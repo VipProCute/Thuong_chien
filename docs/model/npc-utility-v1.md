@@ -1,0 +1,73 @@
+# NPC model `utility-v1` — design note (coordinator, 2026-11-27)
+
+## Problem
+Rules NPCs (`rules-v1`, `sim-core/src/npc`) almost never win on T57 content (player ~63 % share, NPC wins ≤ 2 %). They:
+- set price by a fixed profile rule, never by profit;
+- cap GT deliveries at 35–100 packs/day, and only for one cluster, picked at random each week;
+- do not learn from their own results;
+- hard-code region and category names.
+
+## Constraints (GDD §1.2, §4.5, AGENTS.md)
+- **Fair information.** An NPC sees what a player sees: its own company, stock, orders, sales and reports; `publicSignals`; public content. It never sees cohorts, `market` params, other companies' commands or the full state.
+- **Deterministic and pure.** RNG only from `sim-core/rng` with the seed the caller gives; no clock.
+- **Cheap.** The server decides 3 NPCs per week inside the request. Budget is about 5 ms per NPC per week; a full match is about 300 ms today.
+- **Simultaneous moves.** Four companies, a stochastic market, a 12-week horizon, and actions that are numbers (price index, cover days, delivery limit, hires).
+
+## Algorithms considered
+
+| Approach | Fit here | Verdict |
+|---|---|---|
+| Minimax + alpha-beta | Built for two players, zero-sum, sequential moves and perfect information. Here moves are simultaneous, there are 4 players, the game is not zero-sum, information is hidden and the market is random. A search tree would need the opponents' hidden state, which is cheating. | No |
+| MCTS / Information-Set MCTS (Cowling et al. 2012) | Handles hidden information through determinization. Each rollout is a `resolveWeek` (~25 ms), so hundreds of rollouts per decision blow the budget, and the model needs a demand oracle the NPC must not have. | Not at runtime |
+| Reinforcement learning (Q-learning pricing, Calvano et al., AER 2020) | Learns pricing well, but needs huge offline training and gives an opaque policy. It is a known route to tacit collusion: interesting for research, risky for game balance. | Later research track |
+| **Utility AI + online demand estimate** (Dave Mark, *Behavioral Mathematics for Game AI*) | Each week the NPC scores a small grid of candidate actions with a profit forecast built only from its own history, then picks the best. Each profile has its own weights. Explainable, cheap, fair. | **Runtime** |
+| **Hill climbing / simulated annealing** (Kirkpatrick et al. 1983) | Black-box optimisation over a few profile parameters. The objective is measured with the deterministic harness on paired seeds. Runs offline; the tuned numbers are frozen. | **Offline tuning** |
+
+## Chosen design
+**Runtime (sim-core, `utility-v1`).** Each week, per NPC:
+1. **Belief.** Fit own demand from own history: packs sold and price index for the weeks played, plus stock-out days. A log-linear fit gives `q(p) = q0 · (p/100)^ε`. When there are fewer than 3 distinct prices, ε falls back to a profile prior (e.g. −2). Weeks with heavy stock-out are not used for the fit, because sales were capped by stock rather than demand.
+2. **Candidates.** Price index {95, 97.5, 100, 102.5, 105, 107.5, 110} × cover days {7, 10, 14, 21}: 28 candidates.
+3. **Utility.** For each candidate: expected weekly contribution `q(p) · (unit margin at p) − logistics − carrying/spoilage risk`, minus a cash-safety penalty when a purchase would push cash below `safetyWeeks × fixed weekly cost`. Add a profile term: `shareWeight · q` (coverage builder), `marginWeight · unit margin` (digital optimizer), and the cost leader's preference for low price. Pick the argmax, with softmax noise at temperature `τ` from the seeded RNG so play is not predictable.
+4. **Operations.**
+   - Purchase to the chosen cover, with the existing cash, warehouse and MOQ checks.
+   - Set the GT delivery limit for **every** partnered cluster, sized to the open orders and the warehouse staff capacity rather than a fixed 35–100.
+   - Hire sales or warehouse staff only when the forecast contribution of the added capacity covers the wage within `paybackWeeks`.
+   - Setup: score region × category from public content only (outlet count, public opportunity signals, rent). No hard-coded names.
+
+**Offline (test-harness).** One parameter vector θ per profile: priors, weights, τ, `safetyWeeks`, `paybackWeeks`. Simulated annealing over θ, using a seeded RNG and paired seeds.
+- Objective: hit the strength targets below while keeping the profiles different from each other.
+- The tuned θ is committed as a table in `sim-core/src/npc`. Tuning never runs inside a match.
+
+## Strength targets (PO chose "harder", 2026-11-27)
+Measured on 4-company matches with events off and logit-v2. An even split would be 25 % each.
+- The G2 "sensible plan" player (price 100, cover 14) wins **20–40 %**: NPCs play about as well as a decent player.
+- The best plan in the G2 grid wins **≤ 60 %**: a strong player has an edge, never a sure win.
+- Each NPC profile wins **15–40 %**: every profile is a real threat, and none dominates (GDD B-1 upper bound kept).
+- An NPC never goes bankrupt on more than 2 % of seeds.
+- Gross margin stays honest: the best plan's median net margin is still ≤ 25 % (G2.4), so NPCs must win by playing well, not by the economy getting easier.
+
+## Compatibility
+`MatchConfig.npcModel` is optional. When it is missing, matches use `rules-v1` forever, so old saves and golden hashes keep resolving the same way. Own history is kept in an engine-only `MatchState.companyHistory`, one row per company per week. Every company gets a row, but an NPC reads only its own. The owner response is a whitelist (`OwnerMatchStateSchema`), so the history never reaches the client. New matches switch to `utility-v1` only after the strength gate passes, the same way logit-v2 was switched.
+
+## Initial parameters (T79; T80 tunes these)
+
+`NPC_PARAMS` in `packages/sim-core/src/npc/utility-v1.ts` is the single runtime table. Utility and temperature are in VND-equivalent units; quantity forecasts are packs/week. These are starting values, not a claim that the strength gate passes.
+
+| Parameter | Cost leader | Coverage builder | Digital optimizer |
+|---|---:|---:|---:|
+| `priorElasticity` ε | −2.5 | −2 | −1.5 |
+| `shareWeight` (VND/pack) | 100 | 500 | 0 |
+| `marginWeight` (packs-equivalent) | 0 | 0 | 300 |
+| `lowPriceWeight` (VND at price 95 vs 110) | 500,000 | 0 | 0 |
+| `cashPenaltyWeight` (per VND below reserve) | 2 | 2 | 3 |
+| `carryingWeight` (stock cost × min(1, cover/expiry)) | 0.05 | 0.05 | 0.1 |
+| `tau` τ (VND) | 400,000 | 500,000 | 250,000 |
+| `safetyWeeks` | 2 | 2 | 3 |
+| `paybackWeeks` | 4 | 4 | 3 |
+
+- Fit only positive-sales rows with fewer than three stockout days. Three distinct usable prices enable ordinary least squares in log space; otherwise retain the profile prior and estimate the intercept from usable rows. Clamp fitted ε to [−8, −0.1] to avoid explosive or upward-sloping estimates from noisy short histories. With no usable rows, use own recent sales plus open orders, opening stock in week one, and a 10-pack/partner/SKU weekly floor.
+- Score all 28 price × cover combinations, including feasible purchases, logistics, expiry-weighted carrying risk, staff throughput and the cash reserve penalty. Select one by numerically stable seeded softmax, rather than adding a separate argmax draw.
+- Purchase reservations include due wages/payables, all outstanding POs (including later arrivals), current rent and occupied/incoming warehouse capacity. Candidate forecasts are estimates; actual PO values and capacity reservations use integer/BigInt arithmetic.
+- Set a delivery limit for every partnered cluster × category SKU, bounded by its own open requests and warehouse staff capacity. The engine still enforces the shared daily staff ceiling across limits. With no current order the validator requires zero; the next weekly decision raises the limit when orders appear.
+- Hiring requires the incremental weekly throughput contribution to cover the recurring weekly wage, plus cash funding for the entire `paybackWeeks` window after the safety reserve. Evaluate one hire per operational role; do not hire merely to reach a profile headcount.
+- Setup uses compatible outlet counts, publicly listed supplier margins, rent and public observed competition. Exact score ties use seeded RNG; no region/category identifiers or hidden demand fields enter the utility model.

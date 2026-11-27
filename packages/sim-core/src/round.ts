@@ -79,6 +79,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
     if (unpaid) state.payables.push({ id: id('payable'), companyId: company.id, supplierId: account, purchaseOrderId: `${account}_${state.round}_${weekday}`, amountVnd: unpaid, outstandingVnd: unpaid, dueDay })
     return { paid, unpaid }
   }
+  const historyStockouts = config.npcModel === undefined ? undefined : new Map(state.companies.map(company => [company.id, new Set<number>()]))
   const totals = new Map<string, { delivered: number; sold: number; value: number; stockout: number }>()
   const row = (companyId: string, clusterId: string, skuId: string) => {
     const key = `${companyId}|${clusterId}|${skuId}`
@@ -236,6 +237,11 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
       saleLots.set(key, consumed.lots)
       history.push({ day, outletId: sale.outletId, skuId: sale.skuId, supplierCompanyId: sale.supplierCompanyId, qty: sale.qty })
     }
+    // Own shelves can exhaust even when rivals satisfy all demand; keep this separate from legacy report stockouts.
+    if (historyStockouts) for (const shelf of dayShelves) {
+      const days = historyStockouts.get(shelf.supplierCompanyId)
+      if (days && !(saleLots.get(shelfKey(shelf.outletId, shelf.skuId, shelf.supplierCompanyId)) ?? []).some(lot => lot.qty > 0)) days.add(day)
+    }
     const remainingLots: InventoryLot[] = []
     for (const lot of state.inventoryLots) {
       const updated = consumedLots.get(lot.id)
@@ -279,6 +285,19 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
   state.inventoryLots = state.inventoryLots.filter(l => l.qty > 0)
   state.recentSales = history.filter(s => s.day >= firstDay)
   state.marketCarry = carry
+  if (historyStockouts) {
+    state.companyHistory ??= {}
+    for (const company of state.companies) {
+      const packsSold = [...totals.entries()].filter(([key]) => key.startsWith(`${company.id}|`)).reduce((sum, [, value]) => checked(sum + value.sold), 0)
+      const revenueVnd = ledger.filter(item => item.companyId === company.id).flatMap(item => item.lines)
+        .filter(line => line.account === 'revenue').reduce((sum, line) => checked(sum + line.credit - line.debit), 0)
+      const previous = Object.hasOwn(state.companyHistory, company.id) ? state.companyHistory[company.id] : []
+      state.companyHistory[company.id] = [...previous, {
+        round: state.round, priceIndexBps: company.policies.priceIndexBps, packsSold, revenueVnd,
+        stockoutDays: historyStockouts.get(company.id)!.size,
+      }].slice(-12)
+    }
+  }
   const soldValue = (id: string) => [...totals.entries()].filter(([k]) => k.startsWith(`${id}|`)).reduce((s, [, v]) => checked(s + v.value), 0)
   // Share is per category x region: only sellers of the same category in the same region compete.
   const share = (id: string) => {

@@ -1,4 +1,4 @@
-# contracts@0.5 — M1 interface
+# contracts@0.6 — M1 interface
 
 Changes require coordinator approval before consumers adopt them; no silent schema edits.
 `@tc/contracts` exports all runtime schemas and inferred types through `src/index.ts`.
@@ -75,6 +75,7 @@ To request a change: send the coordinator the field, reason, affected callers/te
 version/replay impact. Approve together, update contracts/tests/docs first, then all consumers.
 
 ## Changes
+- 0.6.0: optional `MatchConfig.npcModel` (missing = `rules-v1` forever); only explicit models append engine-only `companyHistory[companyId]` (≤12 strictly increasing rows, no future/foreign rows): `{ round: 1–12, priceIndexBps: 9500–11000, packsSold, revenueVnd, stockoutDays: 0–7 }`, all safe integers; own sell-out packs, ledger wholesale revenue, distinct known-shelf exhaustion days; never in owner responses. Old saves/hashes unchanged.
 - 0.5.0: optional content `market.categories[].outletMarkupBps` (integer 0–10000, missing = legacy category/default markup) and cohort `priceSensitivityByCategoryBps` (known category IDs → integer 1–200000, missing entry = `priceSensitivityBps`); both models honour these overrides, old content/hashes unchanged.
 - 0.2.0: SET_PRICE_INDEX { indexBps 9500–11000 } and Company.policies.priceIndexBps (default 10000). M1 = free features only (dms.basic, erp.manual, hrms.manual); wholesale floors to 100đ, per-SKU prices inactive.
 - 0.3.0: MatchState.recentSales (default []) = { day, outletId, skuId, supplierCompanyId, qty } for the last 7 days, so reorder history survives weeks. GT orders undelivered 2 days after deliveryDay expire (no ledger effect); offers only for SKUs with stock or a PO due within 3 days.
