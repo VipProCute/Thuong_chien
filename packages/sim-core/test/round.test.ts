@@ -146,6 +146,45 @@ describe('weekly round with the real market', () => {
     for (const [call] of vi.mocked(sellOutDay).mock.calls) expect(call.shelves[0].shelfPriceVnd).toBe(9000)
   })
 
+  it(`ERROR retains a delivered lot's non-reference price into the next week ${context}`, () => {
+    const input = closedOrdersState()
+    input.gtOrders[0].shelfPriceVnd = 9000
+    const first = resolveWeek(input, [], fixtureInventoryCase.config, fixtureContentMini)
+    const shelf = first.state.inventoryLots.find(lot => lot.location.kind === 'SHELF')!
+    expect(shelf).toMatchObject({ qty: 20, shelfPriceVnd: 9000 })
+    const second = resolveWeek({ ...first.state, round: 2, phase: 'PREPARE', phaseDeadline: input.phaseDeadline }, [], fixtureInventoryCase.config, fixtureContentMini)
+    expect(second.report.clusterSku[0].shelfSold).toBe(20)
+    expect(second.report.shelfValueSold).toBe(20 * 9000)
+    expect(first.state.inventoryLots.find(lot => lot.id === shelf.id)).toEqual(shelf)
+  })
+
+  it(`ERROR consumes day 7 deferred demand on day 8 ${context}`, () => {
+    const input = closedOrdersState(), content = structuredClone(fixtureContentMini)
+    content.regions[0].households = content.cohorts[0].count = 700
+    input.gtOrders[0].qty = input.gtOrders[0].remainingQty = 1
+    const first = resolveWeek(input, [], fixtureInventoryCase.config, content)
+    const key = 'deferred:8:factory_households:noodle_cup'
+    expect(first.state.marketCarry?.[key]).toBeGreaterThan(0)
+    vi.mocked(sellOutDay).mockClear()
+    const second = resolveWeek({ ...first.state, round: 2, phase: 'PREPARE', phaseDeadline: input.phaseDeadline }, [], fixtureInventoryCase.config, content)
+    expect(vi.mocked(sellOutDay).mock.calls[0][0]).toMatchObject({ day: 8, carry: first.state.marketCarry })
+    const day8 = vi.mocked(sellOutDay).mock.results[0].value
+    expect(day8.unmet.reduce((sum: number, miss: { qty: number }) => sum + miss.qty, 0)).toBe(100 + first.state.marketCarry![key])
+    expect(day8.carry[key]).toBeUndefined()
+    expect(second.state.marketCarry?.[key]).toBeUndefined()
+  })
+
+  it(`ERROR keeps model carry bounded through 12 weeks seed=1 week=12`, () => {
+    let state = closedOrdersState()
+    for (let week = 1; week <= 12; week++) {
+      state = resolveWeek({ ...state, round: week, phase: 'PREPARE', phaseDeadline: fixtureInventoryCase.state.phaseDeadline }, [], fixtureInventoryCase.config, fixtureContentMini).state
+      const label = `ERROR bounded-carry seed=1 week=${week}`
+      expect(Object.keys(state.marketCarry ?? {}).length, label).toBeLessThanOrEqual(4 * fixtureContentMini.cohorts.length * fixtureContentMini.skus.length)
+      expect(Object.values(state.marketCarry ?? {}).every(Number.isSafeInteger), label).toBe(true)
+      expect(Object.keys(state.marketCarry ?? {}).filter(key => key.startsWith('wallet:')), label).toEqual([`wallet:${week - 1}:factory_households:C07`])
+    }
+  })
+
   it(`ERROR deducts outstanding invoices before reorder reserves pending credit ${context}`, () => {
     const input = structuredClone(fixtureInventoryCase.state)
     input.gtOrders = []

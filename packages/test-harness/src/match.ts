@@ -8,6 +8,8 @@ import { createInitialState, startMatch, pickNpcSetup, decideNpcCommands, create
 export type MatchResult = {
   seed: number
   content: Content
+  model?: string
+  models?: Record<string, MarketModel>
   reports: WeeklyReport[]
   /** Initial PREPARE snapshot followed by each completed week. */
   states: MatchState[]
@@ -81,7 +83,7 @@ export function runMatch(input: { seed: number; weeks: number; content: Content;
     ...(company.profile === 'PLAYER' ? { regionId: input.player?.regionId ?? 'industrial', categoryId: input.player?.categoryId ?? 'C07' }
       : pickNpcSetup(state, company.id, content, createRng(seedFor(seed, `npc-setup:${company.id}`, 0)))),
   })), content, 30_000)
-  const result: MatchResult = { seed, content, states: [state], reports: [], ledger: [], stateHashes: [], commands: [], rerun: () => runMatch(input) }
+  const result: MatchResult = { seed, content, ...(input.model === undefined ? {} : { model: input.model }), ...(input.models === undefined ? {} : { models: input.models }), states: [state], reports: [], ledger: [], stateHashes: [], commands: [], rerun: () => runMatch(input) }
   for (let week = 1; week <= weeks; week++) {
     state = { ...state, round: week, phase: 'PREPARE', phaseDeadline: week * 30_000 }
     const commands = state.companies.flatMap(company => validateCommands(state, company.id,

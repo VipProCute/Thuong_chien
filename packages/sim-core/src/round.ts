@@ -33,6 +33,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
   if (!Object.hasOwn(models, modelId) || !model) throw new Error(`Unknown market model ${modelId}`)
   const state: MatchState = structuredClone(input)
   if (state.round < 1 || state.round > config.weeks || state.matchId !== config.matchId || state.contentVersion !== config.contentVersion || content.contentVersion !== config.contentVersion) throw new Error('Invalid round configuration')
+  if (state.companies.some(c => c.id === 'local')) throw new Error('Company id local is reserved for local supply')
   const player = state.companies.find(c => c.profile === 'PLAYER')
   if (!player) throw new Error('Missing player company')
   const firstDay = (state.round - 1) * 7 + 1
@@ -80,27 +81,41 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
     const key = `${companyId}|${clusterId}|${skuId}`
     let value = totals.get(key); if (!value) { value = { delivered: 0, sold: 0, value: 0, stockout: 0 }; totals.set(key, value) } return value
   }
-  const knownShelves = new Map<string, ShelfStock>()
-  const lotShelfPrices = new Map<string, number>()
-  for (const lot of state.inventoryLots) if (lot.location.kind === 'SHELF' && lot.supplierCompanyId) {
-    // shortcut: persisted lots lack retail prices; use the SKU reference until contracts add a shelf-price field.
-    const shelfPriceVnd = content.skus.find(s => s.id === lot.skuId)!.shelfPriceVnd
-    knownShelves.set(`${lot.location.outletId}|${lot.skuId}|${lot.supplierCompanyId}`, { outletId: lot.location.outletId, skuId: lot.skuId, supplierCompanyId: lot.supplierCompanyId, qty: 0, shelfPriceVnd })
-    lotShelfPrices.set(lot.id, shelfPriceVnd)
+  const localSupply = content.market?.localSupply ?? []
+  const localOutlets = new Map(localSupply.map(row => [row.clusterId, {
+    id: `local_${row.clusterId}`, clusterId: row.clusterId, position: { x: 0, y: 0 },
+    shelfCapacityPacks: Number.MAX_SAFE_INTEGER, creditLimitVnd: 0,
+    storage: content.categories.find(c => c.id === row.categoryId)?.storage ?? 'ambient', receivableDays: 7,
+  }]))
+  const marketContent: Content = { ...content, outlets: [...content.outlets, ...localOutlets.values()] }
+  const localShelves: ShelfStock[] = localSupply.flatMap(row => content.skus.filter(s => s.categoryId === row.categoryId).map(sku => ({
+    outletId: `local_${row.clusterId}`, skuId: sku.id, supplierCompanyId: 'local', qty: row.dailyPacksPerSku,
+    shelfPriceVnd: mulDivFloor(sku.shelfPriceVnd, row.priceBps, 10000),
+  })))
+  const demand = new Map<string, { sold: number; lost: number }>()
+  const demandRow = (clusterId: string, skuId: string) => {
+    const key = `${clusterId}|${skuId}`
+    let value = demand.get(key); if (!value) { value = { sold: 0, lost: 0 }; demand.set(key, value) } return value
   }
-  const shelves = (): ShelfStock[] => [...knownShelves.values()].map(shelf => {
+  const knownShelves = new Map<string, ShelfStock>()
+  for (const lot of state.inventoryLots) if (lot.location.kind === 'SHELF' && lot.supplierCompanyId) {
+    const shelfPriceVnd = lot.shelfPriceVnd ?? content.skus.find(s => s.id === lot.skuId)!.shelfPriceVnd
+    knownShelves.set(`${lot.location.outletId}|${lot.skuId}|${lot.supplierCompanyId}`, { outletId: lot.location.outletId, skuId: lot.skuId, supplierCompanyId: lot.supplierCompanyId, qty: 0, shelfPriceVnd })
+  }
+  const shelves = (): ShelfStock[] => [...[...knownShelves.values()].map(shelf => {
     const matches = (lot: InventoryLot) => lot.location.kind === 'SHELF' && lot.location.outletId === shelf.outletId && lot.skuId === shelf.skuId && lot.supplierCompanyId === shelf.supplierCompanyId
     const qty = state.inventoryLots.filter(matches).reduce((sum, lot) => checked(sum + lot.qty), 0)
     const first = pickFefo(state.inventoryLots, matches, 1).picks[0]
-    return { ...shelf, qty, shelfPriceVnd: first ? lotShelfPrices.get(first.lotId)! : shelf.shelfPriceVnd }
-  })
+    const lot = first && state.inventoryLots.find(l => l.id === first.lotId)
+    return { ...shelf, qty, shelfPriceVnd: lot ? lot.shelfPriceVnd ?? content.skus.find(s => s.id === lot.skuId)!.shelfPriceVnd : shelf.shelfPriceVnd }
+  }), ...localShelves]
   const activity = new Map<string, AlertActivity>()
   const act = (clusterId: string, skuId: string) => {
     const key = `${clusterId}|${skuId}`
     let a = activity.get(key); if (!a) { a = { clusterId, skuId, requestedPacks: 0, deliveryLimitedPacks: 0, capacityLimitedPacks: 0, stockoutOutletCount: 0 }; activity.set(key, a) } return a
   }
   const rng = createRng(seedFor(config.seed, 'market', state.round))
-  let carry: MarketCarry = {}
+  let carry: MarketCarry = state.marketCarry ?? {}
   const history = [...state.recentSales]
   let revenue = 0, cashCollected = 0, wages = 0, wageShortfall = 0
   for (let day = firstDay; day < firstDay + 7; day++) {
@@ -144,9 +159,10 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
       const qty = picks.reduce((s, p) => checked(s + p.qty), 0), cost = picks.reduce((s, p) => checked(s + p.costVnd), 0)
       if (!qty) continue
       outlets.add(outlet.id); salesUsed.set(company.id, outlets); usedLimits.set(limitKey, checked((usedLimits.get(limitKey) ?? 0) + qty)); warehouseUsed.set(company.id, checked((warehouseUsed.get(company.id) ?? 0) + qty))
+      const newShelfIds = new Set<string>()
       state.inventoryLots = moveToShelf(state.inventoryLots, company.id, outlet.id, order.skuId, qty, day, () => {
-        const lotId = id('lot'); lotShelfPrices.set(lotId, order.shelfPriceVnd); return lotId
-      })
+        const lotId = id('lot'); newShelfIds.add(lotId); return lotId
+      }).map(lot => newShelfIds.has(lot.id) ? { ...lot, shelfPriceVnd: order.shelfPriceVnd } : lot)
       knownShelves.set(`${outlet.id}|${order.skuId}|${company.id}`, { outletId: outlet.id, skuId: order.skuId, supplierCompanyId: company.id, qty: 0, shelfPriceVnd: order.shelfPriceVnd })
       order.remainingQty -= qty
       const amount = product(qty, order.wholesalePriceVnd), invoiceId = id('invoice')
@@ -160,9 +176,10 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
     // An order still open 2 days after its delivery day will never ship; nothing was invoiced, so dropping it has no ledger effect.
     state.gtOrders = state.gtOrders.filter(o => o.remainingQty > 0 && day < o.deliveryDay + 2)
     const dayShelves = shelves()
-    const result = model.sellOutDay({ day, content, shelves: dayShelves, carry, rng }); carry = result.carry
+    const result = model.sellOutDay({ day, content: marketContent, shelves: dayShelves, carry, rng }); carry = result.carry
     const missedToday = new Set<string>() // unmet is split by branch; count each cluster x SKU once per day
     for (const miss of result.unmet) {
+      if (miss.branch === 'LOST') { const d = demandRow(miss.clusterId, miss.skuId); d.lost = checked(d.lost + miss.qty) }
       const mine = dayShelves.filter(s => s.supplierCompanyId === player.id && s.skuId === miss.skuId && content.outlets.find(o => o.id === s.outletId)?.clusterId === miss.clusterId)
       if (!mine.length) continue
       const missKey = `${miss.clusterId}|${miss.skuId}`
@@ -170,12 +187,14 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
       const a = act(miss.clusterId, miss.skuId); a.stockoutOutletCount = Math.max(a.stockoutOutletCount, mine.filter(s => !s.qty).length || 1)
     }
     for (const sale of result.sales) {
+      const d = demandRow(sale.clusterId, sale.skuId); d.sold = checked(d.sold + sale.qty)
+      const r = row(sale.supplierCompanyId, sale.clusterId, sale.skuId); r.sold = checked(r.sold + sale.qty); r.value = checked(r.value + sale.shelfValueVnd)
+      if (sale.supplierCompanyId === 'local') continue
       const consumed = consume(state.inventoryLots, l => l.location.kind === 'SHELF' && l.location.outletId === sale.outletId && l.skuId === sale.skuId && l.supplierCompanyId === sale.supplierCompanyId, sale.qty)
       if (consumed.shortBy) throw new Error('Market sold more than shelf stock')
       state.inventoryLots = consumed.lots
-      const r = row(sale.supplierCompanyId, sale.clusterId, sale.skuId); r.sold = checked(r.sold + sale.qty); r.value = checked(r.value + sale.shelfValueVnd)
+      history.push({ day, outletId: sale.outletId, skuId: sale.skuId, supplierCompanyId: sale.supplierCompanyId, qty: sale.qty })
     }
-    for (const s of result.sales) history.push({ day, outletId: s.outletId, skuId: s.skuId, supplierCompanyId: s.supplierCompanyId, qty: s.qty })
     // Offer only what the company can ship: warehouse stock, or a PO arriving within 3 days.
     const canSupply = (companyId: string, skuId: string) => state.inventoryLots.some(l => l.qty > 0 && l.skuId === skuId && l.location.kind === 'WAREHOUSE' && l.location.companyId === companyId)
       || state.purchaseOrders.some(p => p.companyId === companyId && p.skuId === skuId && p.etaDay <= day + 3)
@@ -183,7 +202,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
     // shortcut: persisted sales carry no shelf value; the reorder seam only validates it.
     const recentSales: ShelfSale[] = history.filter(s => s.day > day - 7).map(s => ({ ...s, clusterId: content.outlets.find(o => o.id === s.outletId)!.clusterId, shelfValueVnd: 0 }))
     const reorderContent = { ...content, outlets: content.outlets.map(outlet => ({ ...outlet, creditLimitVnd: Math.max(0, outlet.creditLimitVnd - state.receivables.filter(ar => ar.outletId === outlet.id).reduce((sum, ar) => checked(sum + ar.outstandingVnd), 0)) })) }
-    for (const request of model.outletReorderDay({ day, content: reorderContent, shelves: shelves(), recentSales, openOrders: state.gtOrders, offers, rng })) {
+    for (const request of model.outletReorderDay({ day, content: reorderContent, shelves: shelves().filter(s => s.supplierCompanyId !== 'local'), recentSales, openOrders: state.gtOrders, offers, rng })) {
       const outlet = content.outlets.find(o => o.id === request.outletId)!
       state.gtOrders.push({ ...request, id: id('gt'), remainingQty: request.qty, orderedDay: day, deliveryDay: day + 1, receivableDays: outlet.receivableDays })
     }
@@ -208,18 +227,24 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
   }
   state.inventoryLots = state.inventoryLots.filter(l => l.qty > 0)
   state.recentSales = history.filter(s => s.day >= firstDay)
+  state.marketCarry = carry
   const soldValue = (id: string) => [...totals.entries()].filter(([k]) => k.startsWith(`${id}|`)).reduce((s, [, v]) => checked(s + v.value), 0)
   // Share is per category x region: only sellers of the same category in the same region compete.
   const share = (id: string) => {
     const me = state.companies.find(c => c.id === id)!
     if (!me.regionId || !me.categoryId) return null
-    const total = state.companies.filter(c => c.regionId === me.regionId && c.categoryId === me.categoryId).reduce((s, c) => checked(s + soldValue(c.id)), 0)
-    return total ? mulDivFloor(soldValue(id), 10000, total) : 0
+    const localValue = [...totals.entries()].filter(([key]) => {
+      const [seller, clusterId, skuId] = key.split('|')
+      return seller === 'local' && content.clusters.some(c => c.id === clusterId && c.regionId === me.regionId) && content.skus.some(s => s.id === skuId && s.categoryId === me.categoryId)
+    }).reduce((sum, [, t]) => checked(sum + t.value), 0)
+    const total = state.companies.filter(c => c.regionId === me.regionId && c.categoryId === me.categoryId).reduce((s, c) => checked(s + soldValue(c.id)), localValue)
+    return total ? mulDivFloor(soldValue(id), 10000, total) : null
   }
   state.publicSignals = state.companies.map(c => ({ companyId: c.id, name: c.name, regionId: c.regionId, categoryId: c.categoryId, observedPrices: content.skus.filter(s => s.categoryId === c.categoryId).map(s => ({ skuId: s.id, priceVnd: wholesalePrice(c, s) })), marketShareBps: share(c.id), activeOutletCount: c.partnerOutletIds.length }))
   const clusterSku = [...totals.entries()].filter(([key]) => key.startsWith(`${player.id}|`)).map(([key, t]) => {
     const [, clusterId, skuId] = key.split('|')
-    return { clusterId, skuId, delivered: t.delivered, shelfSold: t.sold, warehouseStock: state.inventoryLots.filter(l => l.location.kind === 'WAREHOUSE' && l.location.companyId === player.id && l.skuId === skuId).reduce((s, l) => checked(s + l.qty), 0), shelfStock: state.inventoryLots.filter(l => l.location.kind === 'SHELF' && l.supplierCompanyId === player.id && l.skuId === skuId && content.outlets.some(o => o.id === (l.location.kind === 'SHELF' ? l.location.outletId : '') && o.clusterId === clusterId)).reduce((s, l) => checked(s + l.qty), 0), stockoutDays: t.stockout }
+    const d = demandRow(clusterId, skuId), totalDemand = checked(d.sold + d.lost)
+    return { clusterId, skuId, demandServedBps: totalDemand ? mulDivFloor(d.sold, 10000, totalDemand) : null, delivered: t.delivered, shelfSold: t.sold, warehouseStock: state.inventoryLots.filter(l => l.location.kind === 'WAREHOUSE' && l.location.companyId === player.id && l.skuId === skuId).reduce((s, l) => checked(s + l.qty), 0), shelfStock: state.inventoryLots.filter(l => l.location.kind === 'SHELF' && l.supplierCompanyId === player.id && l.skuId === skuId && content.outlets.some(o => o.id === (l.location.kind === 'SHELF' ? l.location.outletId : '') && o.clusterId === clusterId)).reduce((s, l) => checked(s + l.qty), 0), stockoutDays: t.stockout }
   })
   const playerEntries = ledger.filter(e => e.companyId === player.id)
   const profit = playerEntries.flatMap(e => e.lines).reduce((s, l) => ['revenue', 'cogs', 'wages', 'logistics', 'rent', 'spoilage', 'hiring', 'severance'].includes(l.account) ? s + l.credit - l.debit : s, 0)

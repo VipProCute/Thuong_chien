@@ -11,9 +11,9 @@ For anyone who wants to change how the market behaves (buyer reaction, outlet or
 | Player strategy as a function (`runMatch({ player: { policy } })`, `packages/test-harness/src/match.ts`) | exists |
 | Invariant checker and replay (`checkInvariants`), 1000-seed sweep, plan simulator (`npm run plan`) | exists |
 | `MarketModel` registry, model id per match, conformance suite | exists (T54) |
-| Market memory across weeks, shelf price kept on lots, local supply as shelves | planned — T53, T55 |
+| Market memory across weeks, shelf price kept on lots, local supply as shelves of seller `local` | exists (T55) |
 | Demand modifiers (seasons, events) passed to the model | planned — T58–T60 |
-| Experiment runner with CSV + manifest | planned — T52 |
+| Experiment runner with CSV + manifest (`npm run experiment -w packages/test-harness -- <name>`) | exists (T52) |
 | Per-day market trace, model description | planned — T65 |
 
 ## Pick the smallest level that does the job
