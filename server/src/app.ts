@@ -34,8 +34,8 @@ const MAX_PLAN_SEEDS = 200 // shortcut: fixed cap bounds CPU per request, raise 
 const MAX_MATCHES_PER_OWNER = 20 // shortcut: no time window; replace with real rate limiting when the server is public
 // New matches name their market model; saves without the field replay on logit-v1 (round.ts fallback). Switched after gate G1 (PLAN-MARKET).
 const DEFAULT_MARKET_MODEL = 'logit-v2'
-// Switched on for new matches only after gate G3 (PLAN-MARKET).
-const DEFAULT_EVENTS = 'off'
+// On for new matches since gate G3 passed (T61, 2026-11-28); saves without the field stay off.
+const DEFAULT_EVENTS = 'on'
 
 const bad = (reply: any, status: number, code: string, message: string) => reply.code(status).send({ error: { code, message } })
 const failed = (app: FastifyInstance, reply: any, status: number, code: string, message: string, err: unknown) => {
