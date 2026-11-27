@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react'
+import { Component, useCallback, useEffect, useRef, useState, type ComponentType, type ErrorInfo, type ReactNode } from 'react'
 import type { WeeklyReport } from '@tc/contracts'
 import { AppTabs, BottomTabBar, EmptyState, ErrorState, Hud, LoadingState, ReadyButton, ToastRegion, useShortcuts, useToast } from '@tc/ui'
 import { ApiError, createMatch, getContent, getReport, ready } from './api/client.ts'
@@ -11,6 +11,16 @@ import { shortcutMap } from './shell/shortcuts.ts'
 
 const modules = import.meta.glob<Record<string, unknown>>('./screens/*/*.{tsx,ts}', { eager: true })
 const names: Record<Route, string> = { setup: 'Setup', dms: 'Dms', erp: 'Erp', hrms: 'Hrms', report: 'Report' }
+class ScreenErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null }
+  static getDerivedStateFromError(error: Error) { return { error } }
+  componentDidCatch(error: Error, info: ErrorInfo) { console.error('Routed screen render failed', error, info.componentStack) }
+  render() {
+    if (this.state.error) return <ErrorState title="Không thể hiển thị màn hình" text={this.state.error.message} retryLabel="Tải lại" onRetry={() => window.location.reload()} />
+    return this.props.children
+  }
+}
+
 function screenFor(route: Route): ComponentType<ScreenProps> | undefined {
   const name = names[route]
   const entry = Object.entries(modules).find(([path]) => path.toLowerCase() === `./screens/${name}/index.tsx`.toLowerCase()
@@ -77,12 +87,6 @@ function MatchShell({ matchId }: { matchId: string }) {
   useEffect(() => {
     if (draft.status === 'error') show({ title: 'Không thể lưu bản nháp', text: 'Vui lòng thử lại.', tone: 'danger' })
   }, [draft.status, show])
-  useEffect(() => {
-    if (state?.phase !== 'PREPARE' || secondsLeft !== 0) return
-    const timer = window.setInterval(() => { void refresh().catch(() => {}) }, 2000)
-    return () => window.clearInterval(timer)
-  }, [state?.phase, secondsLeft, refresh])
-
   const navigate = useCallback((to: Route, options?: { clusterId?: string }) => {
     if (to === 'dms' || to === 'erp' || to === 'hrms') setTab(to)
     setFocusClusterId(options?.clusterId ?? null)
@@ -136,7 +140,7 @@ function MatchShell({ matchId }: { matchId: string }) {
   return <div className="tc-viewport"><div className="tc-app">
     <Hud week={state.round} phase={{ SETUP: 'Thiết lập', PREPARE: 'Chuẩn bị', LOCKED: 'Đã chốt', RESOLVING: 'Đang chạy', REPORT: 'Báo cáo', FINISHED: 'Kết thúc' }[state.phase]} secondsLeft={secondsLeft} cash={report?.kpi.cash ?? state.company.cash} profit={report?.kpi.profitLastWeek ?? 0} marketShare={(report?.kpi.marketShareBps ?? 0) / 100} stockDays={0} alertCount={alertCount} onAlerts={() => navigate('dms')} />
     <div className="tc-subbar">{state.phase === 'PREPARE' && <AppTabs active={tab} onChange={setTab} alerts={{ dms: alertCount > 0 }} />}<div className="tc-subbar__end"><span className="tc-subbar__hint">Hết giờ: lệnh đã xác nhận tự chốt</span><ReadyButton state={readyState} onToggle={() => { void submit() }} /></div></div>
-    <main className="tc-main" id="main">{Boolean(error) && <ErrorState title="Không thể cập nhật trận đấu" text={error instanceof Error ? error.message : 'Vui lòng thử lại.'} onRetry={() => { void refresh().catch(() => {}) }} />}{resolving && <div className="tc-page" role="status">Đang chạy 7 ngày…</div>}{Screen ? <Screen {...props} /> : <div className="tc-page"><EmptyState title="Màn hình đang được xây dựng" text="Vui lòng quay lại sau." /></div>}</main>
+    <main className="tc-main" id="main">{Boolean(error) && <ErrorState title="Không thể cập nhật trận đấu" text={error instanceof Error ? error.message : 'Vui lòng thử lại.'} onRetry={() => { void refresh().catch(() => {}) }} />}{resolving && <div className="tc-page" role="status">Đang chạy 7 ngày…</div>}{Screen ? <ScreenErrorBoundary key={route}><Screen {...props} /></ScreenErrorBoundary> : <div className="tc-page"><EmptyState title="Màn hình đang được xây dựng" text="Vui lòng quay lại sau." /></div>}</main>
     <div className="tc-bottom"><div className="tc-dock"><ReadyButton state={readyState} onToggle={() => { void submit() }} /></div>{state.phase === 'PREPARE' && <BottomTabBar active={tab} onChange={setTab} alerts={{ dms: alertCount > 0 }} />}</div>
     <ToastRegion toasts={toasts} dismiss={dismiss} />
   </div></div>

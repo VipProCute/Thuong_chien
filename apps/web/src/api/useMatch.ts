@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { OwnerMatchState } from '@tc/contracts'
 import { getStateWithServerTime } from './client.ts'
 
@@ -7,6 +7,7 @@ export function useMatch(matchId: string) {
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [serverOffset, setServerOffset] = useState(0)
+  const refreshedDeadline = useRef<number | null>(null)
 
   const refresh = useCallback(async () => {
     try {
@@ -34,12 +35,17 @@ export function useMatch(matchId: string) {
   useEffect(() => {
     const update = () => {
       if (state?.phase !== 'PREPARE' || state.phaseDeadline === null) { setSecondsLeft(null); return }
-      setSecondsLeft(Math.max(0, Math.ceil((state.phaseDeadline - (Date.now() + serverOffset)) / 1000)))
+      const seconds = Math.max(0, Math.ceil((state.phaseDeadline - (Date.now() + serverOffset)) / 1000))
+      setSecondsLeft(seconds)
+      if (seconds === 0 && refreshedDeadline.current !== state.phaseDeadline) {
+        refreshedDeadline.current = state.phaseDeadline
+        void refresh().catch(() => {})
+      }
     }
     update()
     const timer = globalThis.setInterval(update, 250)
     return () => globalThis.clearInterval(timer)
-  }, [serverOffset, state])
+  }, [refresh, serverOffset, state])
 
   return { state, secondsLeft, error, refresh }
 }
