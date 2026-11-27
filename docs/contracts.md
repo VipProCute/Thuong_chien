@@ -1,4 +1,4 @@
-# contracts@0.1 — M1 frozen interface
+# contracts@0.2 — M1 frozen interface
 
 Changes require coordinator approval before consumers adopt them; no silent schema edits.
 `@tc/contracts` exports all runtime schemas and inferred types through `src/index.ts`.
@@ -32,7 +32,7 @@ Objects are strict: unknown keys fail rather than silently accepting client econ
   Receivable/payable amount is original invoice value, outstanding is the uncollected/unpaid portion.
   Ledger balances are debit-positive, credit-negative, all M1 accounts present per company.
   `publicSignals` are prior completed week's observations only; never NPC drafts or forecasts.
-- `commands.ts`: exactly eight M1 commands from GDD §10.4; no arbitrary policy/URL payloads.
+- `commands.ts`: eight original commands plus SET_PRICE_INDEX; no arbitrary policy/URL payloads.
   Money ≤ 1e12, packs ≤ 1e6, headcount operation ≤ 10000; all integers.
   PO/hire/layoff must be positive; zero price/limits/budgets/wages are permitted structurally.
   Replenishment min ≤ target. Drafts contain round, expectedVersion, idempotencyKey, ≤50 commands.
@@ -73,3 +73,7 @@ RNG, hashes and all-company journals; server owns deadline, visibility projectio
 idempotency, whole-round persistence and immutable reports; web renders authoritative DTOs.
 To request a change: send the coordinator the field, reason, affected callers/tests/fixtures and
 version/replay impact. Approve together, update contracts/tests/docs first, then all consumers.
+
+## 0.2.0
+Adds SET_PRICE_INDEX { indexBps: integer 9500–11000 } and Company.policies.priceIndexBps (default 10000).
+M1 uses only dms.basic, erp.manual, hrms.manual; generic wholesale prices floor to 100đ, SKU overrides are inactive.

@@ -43,20 +43,58 @@ describe('validateCommands', () => {
     expect(validate([{ type: 'EXPAND_OUTLETS', regionId: 'industrial', budgetVnd: 1000 }]).rejected).toHaveLength(1)
   })
 
-  test('checks cumulative workforce changes and accepts wage and policies', () => {
+  test('ERROR checks cumulative workforce changes and accepts free policies seed=1 week=1', () => {
     const commands: Command[] = [
       { type: 'LAYOFF', role: 'sales', count: 2 },
       { type: 'LAYOFF', role: 'sales', count: 1 },
       { type: 'HIRE', role: 'sales', count: 10_000 },
       { type: 'HIRE', role: 'sales', count: 1 },
-      { type: 'SET_WAGE', role: 'sales', weeklyVnd: 0 },
-      { type: 'SET_PRICE', skuId: 'noodle_cup', priceVnd: 0 },
-      { type: 'SET_REPLENISHMENT', skuId: 'noodle_cup', minQty: 1, targetQty: 2, maxSpendVnd: 0 },
+      { type: 'SET_PRICE_INDEX', indexBps: 9500 },
       ...fixtureInventoryCase.commands,
     ]
     const result = validate(commands)
     expect(result.rejected.map(row => row.command)).toEqual([commands[1], commands[3]])
-    expect(result.accepted).toHaveLength(6)
+    expect(result.accepted).toHaveLength(4)
+  })
+
+  test.each<[Command, string]>([
+    [{ type: 'SET_PRICE', skuId: 'noodle_cup', priceVnd: 10_000 }, 'Cần DMS 1★ để đặt giá riêng từng SKU'],
+    [{ type: 'SET_WAGE', role: 'sales', weeklyVnd: 1_500_000 }, 'Cần HRMS 1★ để đổi lương'],
+    [{ type: 'SET_REPLENISHMENT', skuId: 'noodle_cup', minQty: 10, targetQty: 100, maxSpendVnd: 1_000_000 }, 'Cần ERP 3★ để tự nhập theo min/target'],
+    [{ type: 'EXPAND_OUTLETS', regionId: 'residential', budgetVnd: 1_000_000 }, 'Cần DMS 1★ để mở vùng khác'],
+  ])('ERROR gates %j seed=1 week=1', (command, reason) => {
+    const content = structuredClone(fixtureContentMini)
+    content.regions.push({ ...content.regions[0], id: 'residential' })
+    expect(validateCommands(state, companyId, [command], content)).toEqual({ accepted: [], rejected: [{ command, reason }] })
+  })
+
+  test('ERROR accepts only delivery limits within outstanding partner requests seed=1 week=1', () => {
+    const input = structuredClone(state)
+    input.companies[0].partnerOutletIds = ['gt_factory_01', 'gt_factory_02']
+    const order = input.gtOrders[0]
+    input.gtOrders.push(
+      { ...order, id: 'partial', outletId: 'gt_factory_02', qty: 30, remainingQty: 20 },
+      { ...order, id: 'rival', companyId: 'rival' },
+      { ...order, id: 'other_sku', skuId: 'other' },
+      { ...order, id: 'other_cluster', clusterId: 'other' },
+      { ...order, id: 'nonpartner', outletId: 'gt_factory_03' },
+      { ...order, id: 'fulfilled', remainingQty: 0 },
+    )
+    const command = fixtureInventoryCase.commands[0]
+    for (const maxPacksPerDay of [0, 80]) {
+      expect(validateCommands(input, companyId, [{ ...command, maxPacksPerDay }], fixtureContentMini).rejected).toEqual([])
+    }
+    const aboveCap = { ...command, maxPacksPerDay: 81 }
+    expect(validateCommands(input, companyId, [aboveCap], fixtureContentMini).rejected).toEqual([
+      { command: aboveCap, reason: 'Cụm đối tác chỉ đề nghị mua tối đa 80 gói' },
+    ])
+    input.gtOrders = []
+    expect(validateCommands(input, companyId, [{ ...command, maxPacksPerDay: 1 }], fixtureContentMini).rejected[0].reason).toContain('0 gói')
+    expect(validateCommands(input, companyId, [{ ...command, maxPacksPerDay: 0 }], fixtureContentMini).rejected).toEqual([])
+  })
+
+  test.each([9499, 11001, 9999.5])('ERROR rejects price index %s outside contract seed=1 week=1', indexBps => {
+    expect(validate([{ type: 'SET_PRICE_INDEX', indexBps }]).rejected).toHaveLength(1)
   })
 
   test('rejects malformed payloads and overflowing PO values', () => {

@@ -4,6 +4,7 @@ import {
   CommandSchema,
   type Content,
   type MatchState,
+  MAX_COMMAND_QTY,
   type Rng,
 } from '@tc/contracts'
 
@@ -62,7 +63,7 @@ export function pickNpcSetup(
 
 /**
  * Weekly decisions for an NPC company.
- * Reads ONLY own company and state.publicSignals (never rivals' private drafts/policies) — GDD fairness.
+ * Reads ONLY own company/orders/stock and state.publicSignals — GDD fairness.
  */
 export function decideNpcCommands(
   state: MatchState,
@@ -71,214 +72,81 @@ export function decideNpcCommands(
   rng: Rng,
 ): Command[] {
   const company = state.companies.find(c => c.id === companyId)
-  if (!company || company.profile === 'PLAYER') return []
+  if (!company || company.profile === 'PLAYER' || !company.regionId || !company.categoryId) return []
 
   const profile = company.profile
-  const regionId = company.regionId ?? content.regions.find(r => r.open)?.id ?? content.regions[0].id
-  const categoryId = company.categoryId ?? content.categories[0].id
-
-  const categorySkus = content.skus.filter(s => s.categoryId === categoryId)
-  const primarySku = categorySkus[0] ?? content.skus[0]
+  const primarySku = content.skus.find(s => s.categoryId === company.categoryId)
   if (!primarySku) return []
 
-  const regionClusters = content.clusters.filter(c => c.regionId === regionId)
+  const partneredOutlets = content.outlets.filter(o => company.partnerOutletIds.includes(o.id))
+  const regionClusters = content.clusters.filter(c => c.regionId === company.regionId
+    && partneredOutlets.some(o => o.clusterId === c.id))
   const primaryCluster = regionClusters.length > 1
     ? regionClusters[rng.nextInt(regionClusters.length)]
-    : (regionClusters[0] ?? content.clusters[0])
+    : regionClusters[0]
 
-  // Supplier offer for primary SKU
   const supplier = content.suppliers.find(s => s.offers.some(o => o.skuId === primarySku.id))
   const offer = supplier?.offers.find(o => o.skuId === primarySku.id)
   const unitCostVnd = offer?.unitCostVnd ?? primarySku.wholesalePriceVnd
   const moq = offer?.moq ?? 1
 
-  // Competitive signals from publicSignals only (never rivals' private policies)
-  const competitorSignals = state.publicSignals.filter(s => s.companyId !== companyId)
-  const compObservedPrices = competitorSignals
+  const compObservedPrices = state.publicSignals
+    .filter(s => s.companyId !== companyId)
     .flatMap(s => s.observedPrices.filter(p => p.skuId === primarySku.id).map(p => p.priceVnd))
-
   const minObserved = compObservedPrices.length > 0 ? Math.min(...compObservedPrices) : primarySku.wholesalePriceVnd
   const avgObserved = compObservedPrices.length > 0
-    ? Math.floor(compObservedPrices.reduce((a, b) => a + b, 0) / compObservedPrices.length)
+    ? Number(compObservedPrices.reduce((sum, price) => sum + BigInt(price), 0n) / BigInt(compObservedPrices.length))
     : primarySku.wholesalePriceVnd
 
-  // Own stock from warehouse lots and open POs
-  const warehouseStock = state.inventoryLots
-    .filter(l => l.owner.kind === 'COMPANY' && l.owner.companyId === companyId && l.skuId === primarySku.id)
-    .reduce((sum, l) => sum + l.qty, 0)
-
-  const openPoStock = state.purchaseOrders
-    .filter(po => po.companyId === companyId && po.skuId === primarySku.id)
-    .reduce((sum, po) => sum + po.qty, 0)
-
-  const totalStock = warehouseStock + openPoStock
-
-  let cashRemaining = Math.max(0, Math.floor(company.cash))
-  let poSpend = 0
-  const commands: Command[] = []
-
-  // Profile-specific rules
+  let indexBps = 10000
   if (profile === 'COST_LEADER') {
-    // 1. Low price: discount 10% or undercut public prices, keeping above cost floor
-    let priceVnd = Math.floor(primarySku.wholesalePriceVnd * 0.90)
-    if (compObservedPrices.length > 0) {
-      priceVnd = Math.min(priceVnd, minObserved - 100)
-    }
-    const costFloor = Math.min(unitCostVnd, Math.floor(primarySku.wholesalePriceVnd * 0.85))
-    priceVnd = Math.max(costFloor, Math.max(1, priceVnd))
-    commands.push({ type: 'SET_PRICE', skuId: primarySku.id, priceVnd })
+    indexBps = primarySku.wholesalePriceVnd === 0 ? 9500 : Math.max(9500, Math.min(9700,
+      Math.floor(Math.max(0, minObserved - 100) / primarySku.wholesalePriceVnd * 10000)))
+  } else if (profile === 'DIGITAL_OPTIMIZER' && primarySku.wholesalePriceVnd > 0) {
+    indexBps = Math.max(9800, Math.min(10300, Math.floor(avgObserved / primarySku.wholesalePriceVnd * 10000)))
+  }
+  const commands: Command[] = [{ type: 'SET_PRICE_INDEX', indexBps }]
 
-    // 2. High delivery limit to move big lots
-    if (primaryCluster) {
-      commands.push({
-        type: 'SET_GT_DELIVERY_LIMIT',
-        clusterId: primaryCluster.id,
-        skuId: primarySku.id,
-        maxPacksPerDay: 100,
-      })
-    }
-
-    // 3. Large lot replenishment policy
+  if (primaryCluster) {
+    const requestedPacks = state.gtOrders
+      .filter(o => o.companyId === companyId && o.clusterId === primaryCluster.id && o.skuId === primarySku.id
+        && partneredOutlets.some(outlet => outlet.id === o.outletId && outlet.clusterId === primaryCluster.id))
+      .reduce((sum, o) => sum + BigInt(o.remainingQty), 0n)
+    const desiredLimit = profile === 'COST_LEADER' ? 100 : profile === 'COVERAGE_BUILDER' ? 50 : 35
     commands.push({
-      type: 'SET_REPLENISHMENT',
+      type: 'SET_GT_DELIVERY_LIMIT',
+      clusterId: primaryCluster.id,
       skuId: primarySku.id,
-      minQty: 80,
-      targetQty: 250,
-      maxSpendVnd: Math.min(cashRemaining, 250 * unitCostVnd),
-    })
-
-    // 4. Big lot PO: order large batch when inventory runs low
-    if (totalStock < 100 && supplier && offer) {
-      const desiredQty = Math.max(moq * 3, 150)
-      const maxAffordable = Math.floor(cashRemaining / unitCostVnd)
-      const poQty = Math.min(desiredQty, maxAffordable)
-      if (poQty >= moq && poQty > 0) {
-        commands.push({
-          type: 'PLACE_PO',
-          supplierId: supplier.id,
-          skuId: primarySku.id,
-          qty: poQty,
-        })
-        poSpend = poQty * unitCostVnd
-        cashRemaining -= poSpend
-      }
-    }
-
-    // 5. Standard wage
-    const salesRole = content.roles.find(r => r.role === 'sales')
-    commands.push({
-      type: 'SET_WAGE',
-      role: 'sales',
-      weeklyVnd: salesRole?.baseWeeklyWageVnd ?? 1_500_000,
-    })
-  } else if (profile === 'COVERAGE_BUILDER') {
-    // 1. Premium price (+10%) to fund expansion
-    let priceVnd = Math.floor(primarySku.wholesalePriceVnd * 1.10)
-    if (compObservedPrices.length > 0) {
-      priceVnd = Math.max(priceVnd, avgObserved + 200)
-    }
-    priceVnd = Math.max(1, priceVnd)
-    commands.push({ type: 'SET_PRICE', skuId: primarySku.id, priceVnd })
-
-    // 2. Moderate delivery limit
-    if (primaryCluster) {
-      commands.push({
-        type: 'SET_GT_DELIVERY_LIMIT',
-        clusterId: primaryCluster.id,
-        skuId: primarySku.id,
-        maxPacksPerDay: 50,
-      })
-    }
-
-    // 3. Replenishment policy
-    commands.push({
-      type: 'SET_REPLENISHMENT',
-      skuId: primarySku.id,
-      minQty: 40,
-      targetQty: 100,
-      maxSpendVnd: Math.min(cashRemaining, 100 * unitCostVnd),
-    })
-
-    // 4. Reserve PO spend first
-    if (totalStock < 50 && supplier && offer) {
-      const desiredQty = Math.max(moq, 60)
-      const maxAffordable = Math.floor(cashRemaining / unitCostVnd)
-      const poQty = Math.min(desiredQty, maxAffordable)
-      if (poQty >= moq && poQty > 0) {
-        commands.push({
-          type: 'PLACE_PO',
-          supplierId: supplier.id,
-          skuId: primarySku.id,
-          qty: poQty,
-        })
-        poSpend = poQty * unitCostVnd
-        cashRemaining -= poSpend
-      }
-    }
-
-    // 5. Expand outlets in region if cash permits
-    if (regionId && cashRemaining >= 20_000_000) {
-      const budgetVnd = Math.min(10_000_000, Math.floor(cashRemaining / 5))
-      commands.push({ type: 'EXPAND_OUTLETS', regionId, budgetVnd })
-      cashRemaining -= budgetVnd
-    }
-
-    // 6. Hire sales staff to cover additional outlets
-    const salesCount = company.workforce.find(w => w.role === 'sales')?.headcount ?? 0
-    if (salesCount < 4 && cashRemaining >= 10_000_000) {
-      commands.push({ type: 'HIRE', role: 'sales', count: 1 })
-    }
-  } else {
-    // DIGITAL_OPTIMIZER: tight stock cover, balanced price
-    // 1. Balanced price (catalog wholesale or market average)
-    let priceVnd = compObservedPrices.length > 0 ? avgObserved : primarySku.wholesalePriceVnd
-    priceVnd = Math.max(1, priceVnd)
-    commands.push({ type: 'SET_PRICE', skuId: primarySku.id, priceVnd })
-
-    // 2. Tight delivery limit
-    if (primaryCluster) {
-      commands.push({
-        type: 'SET_GT_DELIVERY_LIMIT',
-        clusterId: primaryCluster.id,
-        skuId: primarySku.id,
-        maxPacksPerDay: 35,
-      })
-    }
-
-    // 3. Tight replenishment
-    commands.push({
-      type: 'SET_REPLENISHMENT',
-      skuId: primarySku.id,
-      minQty: 15,
-      targetQty: 45,
-      maxSpendVnd: Math.min(cashRemaining, 45 * unitCostVnd),
-    })
-
-    // 4. Lean PO (just-in-time)
-    if (totalStock < 25 && supplier && offer) {
-      const desiredQty = Math.max(moq, 30)
-      const maxAffordable = Math.floor(cashRemaining / unitCostVnd)
-      const poQty = Math.min(desiredQty, maxAffordable)
-      if (poQty >= moq && poQty > 0) {
-        commands.push({
-          type: 'PLACE_PO',
-          supplierId: supplier.id,
-          skuId: primarySku.id,
-          qty: poQty,
-        })
-        poSpend = poQty * unitCostVnd
-        cashRemaining -= poSpend
-      }
-    }
-
-    // 5. Efficient warehouse wage
-    commands.push({
-      type: 'SET_WAGE',
-      role: 'warehouse',
-      weeklyVnd: 1_200_000,
+      maxPacksPerDay: Number(requestedPacks < BigInt(desiredLimit) ? requestedPacks : BigInt(desiredLimit)),
     })
   }
 
-  // Safety: at most 6 commands, every command passes CommandSchema
-  return commands.slice(0, 6).map(cmd => CommandSchema.parse(cmd))
+  const warehouseStock = state.inventoryLots
+    .filter(l => l.owner.kind === 'COMPANY' && l.owner.companyId === companyId && l.skuId === primarySku.id)
+    .reduce((sum, l) => sum + l.qty, 0)
+  const openPoStock = state.purchaseOrders
+    .filter(po => po.companyId === companyId && po.skuId === primarySku.id)
+    .reduce((sum, po) => sum + po.qty, 0)
+  const stockThreshold = profile === 'COST_LEADER' ? 100 : profile === 'COVERAGE_BUILDER' ? 50 : 25
+  let cashRemaining = company.cash
+
+  if (warehouseStock + openPoStock < stockThreshold && supplier && offer) {
+    const desiredQty = profile === 'COST_LEADER' ? Math.max(moq * 3, 150)
+      : profile === 'COVERAGE_BUILDER' ? Math.max(moq, 60) : Math.max(moq, 30)
+    const maxAffordable = unitCostVnd === 0 ? MAX_COMMAND_QTY : Number(BigInt(cashRemaining) / BigInt(unitCostVnd))
+    const poQty = Math.min(desiredQty, maxAffordable, MAX_COMMAND_QTY)
+    if (poQty >= moq && poQty > 0) {
+      commands.push({ type: 'PLACE_PO', supplierId: supplier.id, skuId: primarySku.id, qty: poQty })
+      cashRemaining -= poQty * unitCostVnd
+    }
+  }
+
+  if (profile === 'COVERAGE_BUILDER') {
+    const salesCount = company.workforce.filter(w => w.role === 'sales').reduce((sum, w) => sum + w.headcount, 0)
+    if (salesCount < 4 && cashRemaining >= 10_000_000) {
+      commands.push({ type: 'HIRE', role: 'sales', count: 1 })
+    }
+  }
+
+  return commands.map(cmd => CommandSchema.parse(cmd))
 }

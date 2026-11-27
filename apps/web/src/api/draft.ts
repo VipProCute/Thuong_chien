@@ -9,6 +9,7 @@ type DraftState = { commands: Command[]; history: Command[][] }
 
 export function commandTargetKey(command: Command): string {
   switch (command.type) {
+    case 'SET_PRICE_INDEX': return 'company'
     case 'SET_PRICE': case 'SET_REPLENISHMENT': return command.skuId
     case 'SET_GT_DELIVERY_LIMIT': return `${command.clusterId}:${command.skuId}`
     case 'PLACE_PO': return `${command.supplierId}:${command.skuId}`

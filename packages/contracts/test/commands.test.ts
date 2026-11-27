@@ -11,6 +11,7 @@ const commands: Command[] = [
   { type: 'HIRE', role: 'sales', count: 2 },
   { type: 'LAYOFF', role: 'warehouse', count: 1 },
   { type: 'SET_WAGE', role: 'admin', weeklyVnd: 1_000_000 },
+  { type: 'SET_PRICE_INDEX', indexBps: 10_000 },
 ]
 
 for (const command of commands) {
@@ -20,7 +21,7 @@ for (const command of commands) {
     it('rejects economics injected into the payload', () => expect(CommandSchema.safeParse({ ...command, companyId: 'other', cash: 1 }).success).toBe(false))
     for (const [field, value] of Object.entries(command)) {
       if (typeof value !== 'number') continue
-      const max = field === 'count' ? MAX_COMMAND_HEADCOUNT : field.endsWith('Vnd') ? MAX_COMMAND_MONEY_VND : MAX_COMMAND_QTY
+      const max = field === 'indexBps' ? 11000 : field === 'count' ? MAX_COMMAND_HEADCOUNT : field.endsWith('Vnd') ? MAX_COMMAND_MONEY_VND : MAX_COMMAND_QTY
       for (const invalid of [-1, 0.5, max + 1, Number.NaN, Number.POSITIVE_INFINITY, '1']) {
         it(`rejects ${field}=${invalid}`, () => expect(CommandSchema.safeParse({ ...command, [field]: invalid }).success).toBe(false))
       }
@@ -32,7 +33,7 @@ it('accepts inclusive command caps', () => {
   for (const command of commands) {
     const capped = { ...command }
     for (const [field, value] of Object.entries(command)) {
-      if (typeof value === 'number') Object.assign(capped, { [field]: field === 'count' ? MAX_COMMAND_HEADCOUNT : field.endsWith('Vnd') ? MAX_COMMAND_MONEY_VND : MAX_COMMAND_QTY })
+      if (typeof value === 'number') Object.assign(capped, { [field]: field === 'indexBps' ? 11000 : field === 'count' ? MAX_COMMAND_HEADCOUNT : field.endsWith('Vnd') ? MAX_COMMAND_MONEY_VND : MAX_COMMAND_QTY })
     }
     expect(CommandSchema.safeParse(capped).success).toBe(true)
   }
@@ -41,7 +42,15 @@ it('allows zero policies but not zero PO or headcount operations', () => {
   for (const command of commands) {
     const zero = { ...command }
     for (const [field, value] of Object.entries(command)) if (typeof value === 'number') Object.assign(zero, { [field]: 0 })
-    expect(CommandSchema.safeParse(zero).success).toBe(!['PLACE_PO', 'HIRE', 'LAYOFF'].includes(command.type))
+    expect(CommandSchema.safeParse(zero).success).toBe(!['PLACE_PO', 'HIRE', 'LAYOFF', 'SET_PRICE_INDEX'].includes(command.type))
+  }
+})
+it('ERROR bounds price indices inclusively', () => {
+  for (const indexBps of [9500, 10000, 11000]) {
+    expect(CommandSchema.safeParse({ type: 'SET_PRICE_INDEX', indexBps }).success).toBe(true)
+  }
+  for (const indexBps of [9499, 11001, 9999.5, undefined]) {
+    expect(CommandSchema.safeParse({ type: 'SET_PRICE_INDEX', indexBps }).success).toBe(false)
   }
 })
 it('rejects replenishment targets below the minimum', () => {

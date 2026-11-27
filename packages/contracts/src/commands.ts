@@ -8,6 +8,7 @@ export const MAX_COMMAND_HEADCOUNT = 10_000
 const CommandMoneySchema = MoneyVndSchema.max(MAX_COMMAND_MONEY_VND)
 const CommandQtySchema = QtySchema.max(MAX_COMMAND_QTY)
 const HeadcountSchema = QtySchema.max(MAX_COMMAND_HEADCOUNT).positive()
+export const PriceIndexBpsSchema = z.number().int().min(9500).max(11000)
 
 export const CommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('SET_PRICE'), skuId: SkuIdSchema, priceVnd: CommandMoneySchema }),
@@ -19,6 +20,7 @@ export const CommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('HIRE'), role: RoleSchema, count: HeadcountSchema }),
   z.strictObject({ type: z.literal('LAYOFF'), role: RoleSchema, count: HeadcountSchema }),
   z.strictObject({ type: z.literal('SET_WAGE'), role: RoleSchema, weeklyVnd: CommandMoneySchema }),
+  z.strictObject({ type: z.literal('SET_PRICE_INDEX'), indexBps: PriceIndexBpsSchema }),
 ])
 
 export const RoundSchema = z.number().int().min(1).max(12)
