@@ -11,7 +11,7 @@ const checked = (n: number) => {
   if (!Number.isSafeInteger(n) || n < 0) throw new RangeError('Simulation arithmetic overflow')
   return n
 }
-// shortcut: logistics rate not in content yet, move to content at S3 (GDD §2.2 line 125: transport cost per delivery; no figure given, 300đ/pack ≈ 3% of a 10,000đ wholesale pack is an assumption).
+// Default for content without logisticsPerPackVnd (GDD §2.2: transport cost per delivery, no figure given; 300đ/pack ≈ 3% of a 10,000đ pack is an assumption).
 const LOGISTICS_PER_PACK_VND = 300
 const product = (a: number, b: number) => checked(checked(a) * checked(b)) || 0
 const wholesalePrice = (company: Company, sku: Content['skus'][number]) => Math.floor(mulDivFloor(sku.wholesalePriceVnd, company.policies.priceIndexBps, 10000) / 100) * 100
@@ -200,7 +200,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
       dayPacks.set(company.id, checked((dayPacks.get(company.id) ?? 0) + qty))
       if (company.id === player.id) revenue = checked(revenue + amount)
     }
-    for (const [companyId, packs] of dayPacks) expense(companies.get(companyId)!, 'logistics', checked(packs * LOGISTICS_PER_PACK_VND), weekday, day + 1, 'Chi phí vận chuyển')
+    for (const [companyId, packs] of dayPacks) expense(companies.get(companyId)!, 'logistics', checked(packs * (content.logisticsPerPackVnd ?? LOGISTICS_PER_PACK_VND)), weekday, day + 1, 'Chi phí vận chuyển')
     // An order still open 2 days after its delivery day will never ship; nothing was invoiced, so dropping it has no ledger effect.
     state.gtOrders = state.gtOrders.filter(o => o.remainingQty > 0 && day < o.deliveryDay + 2)
     const dayShelves = shelves()

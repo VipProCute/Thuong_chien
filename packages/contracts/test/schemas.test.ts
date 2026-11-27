@@ -214,6 +214,11 @@ it('0.4.0: validates market params and hides them from public content', () => {
   expect('market' in M1ApiSchemas.createMatch.response.shape.content.shape).toBe(false)
 })
 
+it('0.4.0: content may set its logistics rate per pack', () => {
+  expect(ContentSchema.parse({ ...fixtureContentMini, logisticsPerPackVnd: 450 }).logisticsPerPackVnd).toBe(450)
+  for (const bad of [-1, 1.5, 1_000_001]) expect(ContentSchema.safeParse({ ...fixtureContentMini, logisticsPerPackVnd: bad }).success).toBe(false)
+})
+
 it('0.4.0: report may flag that the player commands were dropped', () => {
   expect(WeeklyReportSchema.parse({ ...report, commandsDropped: true }).commandsDropped).toBe(true)
   expect(WeeklyReportSchema.parse(report).commandsDropped).toBeUndefined()

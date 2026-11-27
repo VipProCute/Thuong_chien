@@ -70,6 +70,8 @@ export const ContentSchema = z.strictObject({
   startingWorkforce: z.strictObject({ sales: QtySchema, warehouse: QtySchema, admin: QtySchema }),
   startingInventory: z.array(z.strictObject({ skuId: SkuIdSchema, qty: QtySchema, unitCostVnd: MoneyVndSchema, expiryDay: QtySchema.positive() })),
   market: MarketParamsSchema.optional(),
+  /** Logistics cost per pack delivered to an outlet; missing = 300 (the pre-0.4 engine constant). */
+  logisticsPerPackVnd: MoneyVndSchema.max(1_000_000).optional(),
 }).superRefine((content, ctx) => {
   const fail = (message: string) => ctx.addIssue({ code: 'custom', message })
   const unique = (ids: string[], label: string) => {
