@@ -1,14 +1,15 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-11-27, session 1 (after T28, T29, T30, T31, T33, T40, T41, T42).
+Last update: 2026-11-27, session 1 (after T32, T34, T37, T43, T44, T45, T46).
 
 ## Where we are
 Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless (scope: `docs/PLAN-M1.md`).
 - Done and merged: contracts 0.2.0, engine (market, RNG, ledger, FEFO lots, round runner, validator, NPC, 0★ gating + price index), An Phú content + public content, server API (+ next week), web API client, UI design system + 7 mockups, `@tc/ui` components, app shell + error boundary, Blender map art, screens setup / ERP / HRMS / report, `.ts` import fix, headless harness + 12-week CLI (`node packages/test-harness/src/cli.ts --seed 1 --weeks 12` → OK).
 - First real browser run (session 1): server + web start, a match is created, the setup screen with the Blender map works and starts week 1. Then two integration bugs showed up (deadline becomes null in PREPARE; the React app unmounts) → task T21.
 - Harness finding: the scripted player loses ≈17M VND every week and every report has 0 alerts → T25 diagnosis.
-- Economy diagnosis merged (`docs/reviews/economy-m1.md`): payroll 18M/week vs a ~10M/week gross-profit ceiling from outlet credit; 6/7 alert kinds missing; sales history reset weekly; rent/logistics never posted.
+- Economy: after T32 content balance, T34 market flow, T37 harness player and T44 money correctness, the scripted player loses in weeks 1–6 and profits from week 7 (seed 1: +8.3M in week 12); best 50-seed policy has a positive median. Open: NPCs barely sell (T47), share mixes categories (T35), rent/logistics not posted (T36).
+- Server P0s from the independent review fixed (T43): commands are no longer dropped, no hidden-demand leak.
 - First visual review done on the real app (setup, DMS, ERP, report; phone report): style matches the mockups; fixes T28–T31 running.
 - Not done yet: the economy fixes, the visual fixes, HRMS visual check, full play-through, independent review.
 
@@ -25,15 +26,12 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless (sc
 ## In flight (uncommitted in the working tree; check `git status` and `logs/<task>.log`)
 | Task | Worker | State |
 |---|---|---|
-| T32 content balance (credit/terms, opening stock for every SKU) | claude-sonnet (GPT attempt stopped on quota) | running |
-| T34 market flow: stale GT orders, empty offers, 7-day sales history (contracts 0.3.0) — touches `round.ts` | claude-sonnet | running |
-| T37 harness scripted player orders sensibly | glm-4.7-flash | running |
-| T43 server P0/P1 fixes from the review (commands validated on the LOCKED state ⇒ all dropped; create response leaks hidden demand; late drafts; error masking; bricked match on resolve error; /next round guard) | claude-sonnet | running |
-| T45 Stepper hint spacing + vi-VN decimals, Card className/flush | claude-haiku | running |
-GPT 5-hour window ran out at ~10:00 (reset ~3.5 h later). Gemini is off.
+| T47 NPC buying policy: POs sized by days of cover (NPCs hold ~0–3% share today) | claude-sonnet | running |
+| T35 market share per category × region (`round.ts`) | claude-sonnet | running |
+GPT still cooling down (5-hour window); Gemini off.
 
 ## Next steps (in order)
-1. Review + merge T32, T34, T37, T43, T45.
+1. Review + merge T47, T35. Then T36 rent + logistics posted to the ledger (after T35, same `round.ts`), then re-run `node packages/test-harness/src/experiments/economy.ts` and `npm run sweep -w packages/test-harness` (last 1000-seed sweep, before the economy fixes: OK, 0 violations).
    - Then T38: public content fields the setup screen shows as "—" (region traits, customer groups, warehouse, delivery conditions, category buying pattern and wholesale margin, fit/risk tags) — contracts + content + setup; after T32 (same content file).
    - Then T44: sim-core P1s from `docs/reviews/architecture-qa-m1.md` (cash reservation ignores open POs/payables/wages; unpaid wages and payables forgiven) — after T34 (same `round.ts`/`validate.ts`). Then the P2/P3 list of that review as small tasks.
 2. Economy fixes from `docs/reviews/economy-m1.md`, **one at a time because they all touch `packages/sim-core/src/round.ts`** (start each after the previous merges):
