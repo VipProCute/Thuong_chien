@@ -1,0 +1,124 @@
+import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+import { loadContent } from '@tc/content'
+import { armMedians, median, medianTable, runExperiment, toCsv, type Experiment, type Row } from '../src/experiment.ts'
+import { runMatch } from '../src/match.ts'
+
+const content = loadContent('an-phu-m1')
+const tiny: Experiment = { name: 'tiny', seeds: [1, 2], weeks: 2, arms: [{ id: 'base' }, { id: 'same', content: base => base }] }
+const metadata = { gitCommit: 'abc123', contractsVersion: '0.3.0', startedAt: '2026-11-27T00:00:00.000Z' }
+const cli = fileURLToPath(new URL('../src/experiment-cli.ts', import.meta.url))
+const runCli = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', timeout: 60_000 })
+
+function row(overrides: Partial<Row> = {}): Row {
+  return { arm: 'base', seed: 1, week: 1, companyId: 'player', profile: 'PLAYER', packsSold: 10,
+    shelfValueVnd: 100, marketShareBps: 1000, revenueVnd: 90, profitVnd: -10, cashVnd: 1000, delivered: 12, stockoutDays: 1,
+    ...overrides }
+}
+
+describe('experiment runner', () => {
+  it('pairs seeds, reports every company/week and replays deterministically', () => {
+    const first = runExperiment(tiny, content, metadata), second = runExperiment(tiny, content, metadata)
+    expect(first.rows, 'ERROR row-count seed=1..2 week=1..2').toHaveLength(2 * 2 * 2 * 4)
+    expect({ ...first, manifest: { ...first.manifest, elapsedMs: 0 } }, 'ERROR replay seed=1..2 week=1..2')
+      .toEqual({ ...second, manifest: { ...second.manifest, elapsedMs: 0 } })
+    expect(first.manifest).toEqual({ ...metadata, name: 'tiny', contentVersion: content.contentVersion,
+      seeds: [1, 2], weeks: 2, arms: ['base', 'same'], node: process.version, elapsedMs: expect.any(Number) })
+    for (const arm of tiny.arms) {
+      expect([...new Set(first.rows.filter(row => row.arm === arm.id).map(row => row.seed))]).toEqual([1, 2])
+      for (const seed of tiny.seeds) {
+        const match = runMatch({ seed, weeks: tiny.weeks, content })
+        match.reports.forEach((report, index) => {
+          const week = index + 1, message = `ERROR weekly-rows seed=${seed} week=${week}`
+          const rows = first.rows.filter(row => row.arm === arm.id && row.seed === seed && row.week === week)
+          expect(rows, message).toHaveLength(4)
+          for (const row of rows) {
+            const state = match.states[week]
+            expect(row.packsSold, message).toBe(state.recentSales.filter(sale => sale.supplierCompanyId === row.companyId
+              && sale.day >= 7 * (week - 1) + 1 && sale.day <= 7 * week).reduce((sum, sale) => sum + sale.qty, 0))
+            expect(row.marketShareBps, message).toBe(state.publicSignals.find(signal => signal.companyId === row.companyId)?.marketShareBps ?? '')
+            if (row.profile === 'PLAYER') {
+              expect(row.packsSold, message).toBe(report.clusterSku.reduce((sum, item) => sum + item.shelfSold, 0))
+              expect(row.shelfValueVnd, message).toBe(report.shelfValueSold)
+              expect(row.revenueVnd, message).toBe(report.revenue)
+              expect(row.profitVnd, message).toBe(report.kpi.profitLastWeek)
+              expect(row.cashVnd, message).toBe(report.kpi.cash)
+              expect(row.delivered, message).toBe(report.clusterSku.reduce((sum, item) => sum + item.delivered, 0))
+              expect(row.stockoutDays, message).toBe(report.clusterSku.reduce((sum, item) => sum + item.stockoutDays, 0))
+            } else {
+              for (const key of ['shelfValueVnd', 'revenueVnd', 'profitVnd', 'cashVnd', 'delivered', 'stockoutDays'] as const) {
+                expect(row[key], message).toBe('')
+              }
+            }
+          }
+        })
+      }
+    }
+    const csv = toCsv(first.rows).trimEnd().split('\n')
+    expect(csv).toHaveLength(first.rows.length + 1)
+    expect(csv[0]).toBe('arm,seed,week,companyId,profile,packsSold,shelfValueVnd,marketShareBps,revenueVnd,profitVnd,cashVnd,delivered,stockoutDays')
+    expect(csv.every(line => line.split(',').length === 13)).toBe(true)
+  }, 30_000)
+
+  it('isolates mutating content transforms and validates their results', () => {
+    const original = structuredClone(content)
+    const result = runExperiment({ ...tiny, seeds: [1], weeks: 1, arms: [
+      { id: 'mutated', content: base => { base.outlets[0].creditLimitVnd *= 2; return base } }, { id: 'base' },
+    ] }, content)
+    expect(content, 'ERROR isolated-content seed=1 week=1').toEqual(original)
+    expect(result.rows.filter(row => row.arm === 'base'), 'ERROR isolated-arm seed=1 week=1')
+      .toEqual(runExperiment({ ...tiny, seeds: [1], weeks: 1, arms: [{ id: 'base' }] }, content).rows)
+    expect(() => runExperiment({ ...tiny, arms: [{ id: 'bad', content: base => ({ ...base, startingCashVnd: -1 }) }] }, content)).toThrow()
+  })
+
+  it.each([{ seeds: [] }, { seeds: [1, 1] }, { seeds: [-1] }, { weeks: 13 }, { arms: [] },
+    { arms: [{ id: 'same' }, { id: 'same' }] }, { arms: [{ id: 'bad,id' }] }])('rejects invalid definitions %j', bad => {
+    expect(() => runExperiment({ ...tiny, ...bad }, content)).toThrow()
+  })
+
+  it('rejects CSV cells needing quoting and preserves empty cells', () => {
+    for (const arm of ['bad,id', 'bad"id', 'bad\nid', 'bad\rid']) expect(() => toCsv([row({ arm })])).toThrow(/quoting/)
+    expect(toCsv([row({ marketShareBps: '', cashVnd: '' })])).toContain('base,1,1,player,PLAYER,10,100,,90,-10,,12,1\n')
+    expect(toCsv([]).split('\n')).toHaveLength(2)
+  })
+
+  it('takes medians of per-seed totals and uses the final week, not weekly medians', () => {
+    const rows = [row({ seed: 2, week: 2, packsSold: 30, profitVnd: 40, marketShareBps: 3000 }),
+      row(), row({ week: 2, packsSold: 20, profitVnd: -20, marketShareBps: 2000 }),
+      row({ seed: 2, packsSold: 50, profitVnd: 60 }), row({ profile: 'COST_LEADER', packsSold: 999 })]
+    expect(armMedians(rows)).toEqual([{ arm: 'base', packsSold: 55, profitVnd: 35, finalShareBps: 2500 }])
+    expect(medianTable(rows)).toContain('base | 55 | 35 | 25.00')
+    expect(armMedians([row({ marketShareBps: '' })])[0].finalShareBps).toBe('')
+    expect(median([3, 1, 2])).toBe(2)
+    expect(() => median([])).toThrow()
+    expect(() => armMedians([row({ profitVnd: Number.MAX_SAFE_INTEGER }), row({ week: 2, profitVnd: 1 })])).toThrow()
+  })
+})
+
+it.each([[], ['../price-response'], ['price-response', 'extra'], ['price-response', '--seeds', '0'],
+  ['price-response', '--seeds', '1.5'], ['price-response', '--seeds', '9007199254740992'], ['price-response', '--unknown']])(
+  'experiment CLI rejects invalid arguments %j', (...args) => {
+    const result = runCli(...args)
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('ERROR experiment:')
+    expect(result.stdout).not.toContain('Results:')
+  })
+
+it('experiment CLI runs under Node, truncates paired seeds and writes research artifacts', () => {
+  const result = runCli('price-response', '--seeds', '1')
+  expect(result.stderr, 'ERROR experiment-cli seed=1 week=1..12').toBe('')
+  expect(result.status, 'ERROR experiment-cli seed=1 week=1..12').toBe(0)
+  expect(result.stdout).toContain('Arc elasticity 95→110')
+  const directory = new URL('../results/price-response/', import.meta.url)
+  const manifest = JSON.parse(readFileSync(new URL('manifest.json', directory), 'utf8'))
+  expect(manifest).toMatchObject({ name: 'price-response', seeds: [1], weeks: 12,
+    contractsVersion: JSON.parse(readFileSync(new URL('../../contracts/package.json', import.meta.url), 'utf8')).version,
+    contentVersion: 'an-phu-m1', node: process.version })
+  expect(manifest.gitCommit).toMatch(/^[a-f0-9]+$|^unknown$/)
+  expect(new Date(manifest.startedAt).toISOString()).toBe(manifest.startedAt)
+  const lines = readFileSync(new URL('rows.csv', directory), 'utf8').trimEnd().split('\n')
+  expect(lines).toHaveLength(manifest.arms.length * 12 * 4 + 1)
+  expect(lines.slice(1).every(line => line.split(',')[1] === '1')).toBe(true)
+}, 90_000)
