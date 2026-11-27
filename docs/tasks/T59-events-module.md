@@ -47,3 +47,6 @@ Read first:
 - `npm run typecheck -w packages/sim-core`
 
 Do not commit. Final report in the AGENTS.md shape.
+
+## Resume note (coordinator)
+A previous run of this task stopped on a GPT usage limit (429). Its partial edits are still in the working tree: read `git status` and `git diff` of your owner paths first, then continue from there, without starting over or reverting unless the partial work is wrong.
