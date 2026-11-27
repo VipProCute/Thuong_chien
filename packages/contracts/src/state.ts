@@ -77,7 +77,10 @@ export const GtOrderSchema = z.strictObject({
   receivableDays: z.number().int().min(7).max(14),
 }).refine(order => order.remainingQty <= order.qty && order.deliveryDay >= order.orderedDay
   && BigInt(order.qty) * BigInt(order.wholesalePriceVnd) <= BigInt(Number.MAX_SAFE_INTEGER), { message: 'Invalid GT order quantity, ETA or value' })
-export const ReceivableSchema = z.strictObject({
+export const RecentSaleSchema = z.strictObject({
+  day: SimulationDaySchema, outletId: OutletIdSchema, skuId: SkuIdSchema, supplierCompanyId: CompanyIdSchema, qty: QtySchema,
+})
+export const ReceivableSchema =z.strictObject({
   id: IdSchema, companyId: CompanyIdSchema, outletId: OutletIdSchema, invoiceId: IdSchema,
   amountVnd: MoneyVndSchema, outstandingVnd: MoneyVndSchema, dueDay: SimulationDaySchema,
 }).refine(value => value.outstandingVnd <= value.amountVnd, { message: 'Outstanding exceeds invoice' })
@@ -103,6 +106,7 @@ export const MatchStateSchema = z.strictObject({
   purchaseOrders: z.array(PurchaseOrderSchema), gtOrders: z.array(GtOrderSchema),
   receivables: z.array(ReceivableSchema), payables: z.array(PayableSchema),
   ledgerBalances: z.array(LedgerBalancesSchema), publicSignals: z.array(PublicCompanySignalSchema),
+  recentSales: z.array(RecentSaleSchema).default([]),
 }).superRefine((state, ctx) => {
   if ((state.phase === 'SETUP') !== (state.round === 0)) ctx.addIssue({ code: 'custom', message: 'Only SETUP uses round zero' })
   if ((state.phase === 'PREPARE') !== (state.phaseDeadline !== null)) ctx.addIssue({ code: 'custom', message: 'Only PREPARE has a server deadline' })
@@ -110,6 +114,7 @@ export const MatchStateSchema = z.strictObject({
 export type MatchState = z.infer<typeof MatchStateSchema>
 export type WorkforceGroup = z.infer<typeof WorkforceGroupSchema>
 export type PurchaseOrder = z.infer<typeof PurchaseOrderSchema>
-export type GtOrder = z.infer<typeof GtOrderSchema>
+export type RecentSale = z.infer<typeof RecentSaleSchema>
+export type GtOrder =z.infer<typeof GtOrderSchema>
 export type Receivable = z.infer<typeof ReceivableSchema>
 export type Payable = z.infer<typeof PayableSchema>

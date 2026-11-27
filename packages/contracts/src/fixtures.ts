@@ -62,7 +62,7 @@ const inventoryCaseState: MatchState = {
       skuId: 'noodle_cup', qty: 60, remainingQty: 60, wholesalePriceVnd: 10_000, shelfPriceVnd: 12_000,
       orderedDay: 0, deliveryDay: 1, receivableDays: 14,
     }],
-    receivables: [], payables: [], publicSignals: [],
+    receivables: [], payables: [], publicSignals: [], recentSales: [],
     ledgerBalances: [{ companyId: 'company_player', balances: {
       cash: 500_000_000, inventory: 700_000, receivable: 0, payable: 0, equity: -500_700_000,
       revenue: 0, cogs: 0, wages: 0, logistics: 0, rent: 0, spoilage: 0, hiring: 0, severance: 0,

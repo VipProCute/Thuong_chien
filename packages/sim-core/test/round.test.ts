@@ -60,8 +60,8 @@ describe('weekly round with the real market', () => {
     expect(result.state.publicSignals[0].observedPrices).toEqual([
       { skuId: 'noodle_cup', priceVnd: firstPrice }, { skuId: 'second_sku', priceVnd: secondPrice },
     ])
+    expect(vi.mocked(outletReorderDay).mock.calls[0][0].offers.length).toBeGreaterThan(0)
     for (const [call] of vi.mocked(outletReorderDay).mock.calls) {
-      expect(call.offers.length).toBeGreaterThan(0)
       for (const offer of call.offers) expect(offer.wholesalePriceVnd).toBe(offer.skuId === 'noodle_cup' ? firstPrice : secondPrice)
     }
     for (const order of result.state.gtOrders) expect(order.wholesalePriceVnd).toBe(order.skuId === 'noodle_cup' ? firstPrice : secondPrice)
@@ -146,7 +146,8 @@ describe('weekly round with the real market', () => {
     expect(sellCalls).toHaveLength(7)
     expect(reorderCalls).toHaveLength(7)
     for (let i = 0; i < 7; i++) {
-      expect(reorderCalls[i][0].recentSales).toEqual(sales.slice(Math.max(0, i - 6), i + 1).flat())
+      const expected = sales.slice(Math.max(0, i - 6), i + 1).flatMap((day, d) => day.map((s: object) => ({ ...s, day: Math.max(0, i - 6) + d + 1, shelfValueVnd: 0 })))
+      expect(reorderCalls[i][0].recentSales).toEqual(expected)
       expect(reorderCalls[i][0].rng).toBe(sellCalls[0][0].rng)
       expect(sellCalls[i][0].rng).toBe(sellCalls[0][0].rng)
     }
@@ -277,5 +278,65 @@ describe('weekly round with the real market', () => {
     expect(week3.report.receivablesOpen).toBe(100_000)
     expect(week3.report.receivablesOpen).toBe(week3.state.ledgerBalances[0].balances.receivable)
     expect(week3.report.receivablesOpen - week2.report.receivablesOpen + week3.report.cashCollected).toBe(week3.report.revenue)
+  })
+
+  const weekInput = (state: ReturnType<typeof closedOrdersState>, round: number) => ({ ...state, round, phase: 'PREPARE' as const, phaseDeadline: fixtureInventoryCase.state.phaseDeadline })
+  const restock = (state: ReturnType<typeof closedOrdersState>) => { state.inventoryLots.push({ ...state.inventoryLots[0], id: 'lot_restock', qty: 5000 }); return state }
+
+  it(`ERROR keeps 7-day sales history across weeks so week 2 day 1 is not a trial order ${context}`, () => {
+    const week1Input = restock(structuredClone(fixtureInventoryCase.state))
+    const week1 = resolveWeek(week1Input, [], fixtureInventoryCase.config, fixtureContentMini)
+    expect(week1.state.recentSales.length).toBeGreaterThan(0)
+    expect(week1.state.recentSales.every(s => s.day >= 1 && s.day <= 7)).toBe(true)
+    vi.mocked(outletReorderDay).mockClear()
+    const week2 = resolveWeek(weekInput(week1.state, 2), [], fixtureInventoryCase.config, fixtureContentMini)
+    const [first] = vi.mocked(outletReorderDay).mock.calls[0]
+    expect(first.day).toBe(8)
+    expect(first.recentSales.length).toBeGreaterThan(0)
+    const reorders = vi.mocked(outletReorderDay).mock.results[0].value as { outletId: string; skuId: string; qty: number }[]
+    expect(reorders.some(r => r.qty > 1)).toBe(true)
+    expect(week2.state.recentSales.every(s => s.day >= 8)).toBe(true)
+  })
+
+  it(`ERROR expires a stale GT order so another supplier can be ordered from ${context}`, () => {
+    const input = structuredClone(fixtureInventoryCase.state)
+    const player = input.companies[0]
+    const rival = { ...structuredClone(player), id: 'company_rival', name: 'Rival', profile: 'COST_LEADER' as const }
+    input.companies.push(rival)
+    input.ledgerBalances.push({ ...structuredClone(input.ledgerBalances[0]), companyId: rival.id })
+    const rivalLot = { ...input.inventoryLots[0], id: 'lot_rival', owner: { kind: 'COMPANY' as const, companyId: rival.id }, location: { kind: 'WAREHOUSE' as const, companyId: rival.id, regionId: 'industrial' } }
+    input.inventoryLots = [rivalLot] // the player has nothing to ship, so gt_order_01 is stale
+    const result = resolveWeek(input, [], fixtureInventoryCase.config, fixtureContentMini)
+    expect(result.state.gtOrders.find(o => o.id === 'gt_order_01')).toBeUndefined()
+    const day = (n: number) => vi.mocked(outletReorderDay).mock.results[n].value as { companyId: string; outletId: string }[]
+    expect(day(1).some(r => r.outletId === 'gt_factory_01')).toBe(false) // blocked by the pending stale order
+    expect(day(2).some(r => r.outletId === 'gt_factory_01' && r.companyId === rival.id)).toBe(true) // day 3: expired, rival ordered
+    expect(result.state.receivables.some(r => r.companyId === rival.id && r.outletId === 'gt_factory_01')).toBe(true)
+    expect(result.ledger.every(isBalanced)).toBe(true)
+  })
+
+  it(`ERROR offers a SKU only with warehouse stock or a PO due within 3 days ${context}`, () => {
+    const offered = (state: ReturnType<typeof closedOrdersState>, week = 1) => {
+      vi.mocked(outletReorderDay).mockClear()
+      state.companies[0].partnerOutletIds = ['gt_factory_01']
+      resolveWeek(weekInput(state, week), [], fixtureInventoryCase.config, fixtureContentMini)
+      return vi.mocked(outletReorderDay).mock.calls.map(([call]) => call.offers.length)
+    }
+    const bare = structuredClone(fixtureInventoryCase.state)
+    bare.inventoryLots = []; bare.gtOrders = []
+    expect(offered(structuredClone(bare)).every(n => n === 0)).toBe(true)
+    const withPo = structuredClone(bare)
+    withPo.purchaseOrders = [{ id: 'po_x', companyId: 'company_player', supplierId: 'noodle_supplier', skuId: 'noodle_cup', qty: 10, unitCostVnd: 7000, placedDay: 0, etaDay: 5, payableId: null }]
+    const counts = offered(withPo)
+    expect(counts[0]).toBe(0) // day 1: PO arrives on day 5, more than 3 days away
+    expect(counts[2]).toBeGreaterThan(0) // day 3: within 3 days
+  })
+
+  it(`ERROR resolves the same input to the same stateHash across weeks ${context}`, () => {
+    const hashes = [1, 2].map(() => {
+      const w1 = resolveWeek(restock(structuredClone(fixtureInventoryCase.state)), [], fixtureInventoryCase.config, fixtureContentMini)
+      return resolveWeek(weekInput(w1.state, 2), [], fixtureInventoryCase.config, fixtureContentMini).stateHash
+    })
+    expect(hashes[0]).toBe(hashes[1])
   })
 })

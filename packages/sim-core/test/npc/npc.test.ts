@@ -16,6 +16,7 @@ const profiles = ['npc_cost', 'npc_coverage', 'npc_digital'] as const
 function buildTestState(overrides?: Partial<MatchState>): MatchState {
   return {
     matchId: 'match_npc_test',
+    recentSales: [],
     contentVersion: fixtureContentMini.contentVersion,
     round: 1,
     phase: 'PREPARE',
