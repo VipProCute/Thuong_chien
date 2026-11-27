@@ -339,4 +339,22 @@ describe('weekly round with the real market', () => {
     })
     expect(hashes[0]).toBe(hashes[1])
   })
+  it(`ERROR keeps unpaid wages owed and pays them first when cash arrives ${context}`, () => {
+    const input = closedOrdersState()
+    input.gtOrders = []
+    input.companies[0].cash = 1_000_000
+    const week1 = resolveWeek(input, [], fixtureInventoryCase.config, fixtureContentMini)
+    expect(week1.report.wages).toBe(1_000_000)
+    expect(week1.report.alerts.some(a => a.kind === 'CASH_SHORTFALL')).toBe(true)
+    expect(week1.state.companies[0].cash).toBe(0)
+    expect(week1.state.payables.filter(p => p.supplierId === 'wages').map(p => p.outstandingVnd)).toEqual([5_400_000])
+    expect(week1.ledger.every(isBalanced)).toBe(true)
+    expect(Object.values(week1.state.ledgerBalances[0].balances).reduce((s, v) => s + v, 0)).toBe(0)
+    const next = { ...week1.state, round: 2, phase: 'PREPARE' as const }
+    next.companies[0].cash = 7_000_000
+    const week2 = resolveWeek(next, [], fixtureInventoryCase.config, fixtureContentMini)
+    // 7.0M pays last week's 5.4M first; only 1.6M is left for this week's 6.4M wages.
+    expect(week2.state.payables.filter(p => p.supplierId === 'wages').map(p => p.outstandingVnd)).toEqual([0, 4_800_000])
+    expect(week2.state.companies[0].cash).toBe(0)
+  })
 })

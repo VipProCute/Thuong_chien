@@ -3,7 +3,7 @@ import type { Company, Content, InventoryLot, LedgerEntry, MatchState, ResolveWe
 import { sellOutDay, outletReorderDay } from './market/index.ts'
 import type { MarketCarry, ShelfSale, ShelfStock } from './market/types.ts'
 import { createRng, seedFor } from './rng/index.ts'
-import { applyEntries, collect, costOfSale, entry, paySupplier, payWages, receiveGoods, saleOnCredit } from './ledger/index.ts'
+import { applyEntries, collect, costOfSale, entry, paySupplier, receiveGoods, saleOnCredit } from './ledger/index.ts'
 import { buildAlerts, type AlertActivity } from './alerts.ts'
 import { consume, expire, moveToShelf, pickFefo, receive } from './inventory/index.ts'
 
@@ -176,7 +176,8 @@ export const resolveWeek: ResolveWeek = (input, commands, config, content) => {
       company.cash = checked(company.cash + amount); ar.outstandingVnd = 0; post(weekday, collect(company.id, amount), 'Thu công nợ GT')
       if (company.id === player.id) cashCollected = checked(cashCollected + amount)
     }
-    for (const ap of state.payables.filter(p => p.dueDay <= day && p.outstandingVnd)) {
+    // Unpaid wages (supplierId 'wages') are settled before supplier invoices.
+    for (const ap of state.payables.filter(p => p.dueDay <= day && p.outstandingVnd).sort((a, b) => +(b.supplierId === 'wages') - +(a.supplierId === 'wages'))) {
       const company = state.companies.find(c => c.id === ap.companyId)!, amount = Math.min(company.cash, ap.outstandingVnd)
       company.cash -= amount; ap.outstandingVnd -= amount; post(weekday, paySupplier(company.id, amount), 'Trả nhà cung cấp')
     }
@@ -184,8 +185,11 @@ export const resolveWeek: ResolveWeek = (input, commands, config, content) => {
   for (const company of state.companies) {
     const due = company.workforce.filter(g => g.effectiveDay <= firstDay + 6).reduce((s, g) => checked(s + product(g.headcount, g.weeklyWageVnd)), 0)
     const paid = Math.min(company.cash, due); company.cash -= paid
-    post(7, payWages(company.id, paid), 'Trả lương tuần')
-    if (company.id === player.id) { wages = paid; wageShortfall = due - paid }
+    const unpaid = due - paid
+    post(7, { companyId: company.id, lines: [{ account: 'wages', debit: due, credit: 0 }, { account: 'cash', debit: 0, credit: paid }, { account: 'payable', debit: 0, credit: unpaid }].filter(l => l.debit || l.credit) as LedgerEntry['lines'] }, 'Trả lương tuần')
+    // Shortfall stays owed: an accrual payable due next week, never forgiven.
+    if (unpaid) state.payables.push({ id: id('payable'), companyId: company.id, supplierId: 'wages', purchaseOrderId: `wages_${state.round}`, amountVnd: unpaid, outstandingVnd: unpaid, dueDay: firstDay + 7 })
+    if (company.id === player.id) { wages = paid; wageShortfall = unpaid }
     // M1 has no erp.auto_po entitlement; retain saved rules without executing them.
   }
   state.inventoryLots = state.inventoryLots.filter(l => l.qty > 0)
