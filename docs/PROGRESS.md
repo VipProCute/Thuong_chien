@@ -1,7 +1,8 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-11-27, end of session 1 — **D2 done, stopped here on purpose; D3 next (user resumes when GPT recovers).**
+Last update: 2026-11-27, session 2 (planning only, no code) — **D2 done; D3 now follows `docs/PLAN-MARKET.md`.**
+Also read before any market, content-balance or engine work: `docs/PLAN-MARKET.md` (order, gates G1–G4) and `docs/ENGINE-INTEGRATION.md` (how market models plug in).
 
 ## Where we are
 Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless (scope: `docs/PLAN-M1.md`). Against the GDD §12.4 five-day plan (M1 slice only — tech shop/vendors/20 categories are out of M1): **D1 and D2 gates passed**, D3 partly.
@@ -30,20 +31,27 @@ Plan simulator, industrial · C07 · price 95% · cover 14 days · 50 seeds: med
 Nothing. Working tree clean at the end of session 1.
 
 ## Next steps — D3 (in order)
-1. **Rebalance with the plan simulator** (content numbers first, one task): payroll vs margin, rent, logistics rate, credit, NPC aggressiveness. Target: a sensible plan has a positive median from about week 6, best plans ≤ ~25% net margin, no profile wins > 40% (GDD §12.5 B-1). Record before/after `npm run plan` outputs in `docs/seed-rationale.md`. Move the logistics rate into content (contracts change).
-2. **Plan simulator speed:** move `runPlan` off the server event loop (worker thread) so the `?tester=1` panel does not freeze the dev server; then profile `resolveWeek` (≈0.5 s/match, zod re-validation) to reach 50 seeds < 20 s. Verify a real run in the tester panel.
+Order and gates for steps 1–2 and 6 come from `docs/PLAN-MARKET.md` (lead's request, 2026-11-27). Why: on 8 paired seeds the price index (95–110%) did not change units sold, even with spare shelf stock, so content must not be tuned before the engine reacts to price. Tasks touching `sim-core/src/round.ts` run one at a time.
+1. **Make the market a swappable model, then make price matter** — T52 experiment runner + price-response experiment, T53 contracts 0.4.0, T54 model seam + conformance suite (`logit-v1` hashes unchanged), T55 runner memory + local supply, T56 model `logit-v2`. **Gate G1.** Then record the default-model switch under Decisions.
+2. **Rebalance on `logit-v2`** — first plan simulator speed (move `runPlan` off the server event loop, profile `resolveWeek` ≈0.5 s/match, 50 seeds < 20 s, verify in the tester panel), then T57 content rebalance: payroll vs margin, rent, logistics rate (move it into content), credit, shelf and warehouse capacity vs demand, local supply size, NPC aggressiveness. **Gate G2.** Record before/after `npm run plan` outputs in `docs/seed-rationale.md`.
 3. **T38 public content fields** shown as "—" on the setup screen (region traits, customer groups, warehouse, delivery conditions, category buying pattern + wholesale margin, fit/risk tags) — contracts + content + setup screen.
 4. **Week 1 opens with pending GT orders** (GDD §12.3 step 2), so the DMS screen has something to decide in week 1.
 5. **Play 12 weeks in the browser** end to end (setup → DMS alert → delivery limit → Ready → report → Tuần tiếp → … → FINISHED), desktop and phone; fix what breaks.
-6. Remaining review findings (`docs/reviews/architecture-qa-m1.md` P2/P3: settled receivables/payables rows kept forever, PO over warehouse capacity stuck, cookie Secure/Max-Age, rate limit, 32-bit stateHash, dead command surface); the resolve-error fallback must tell the player their commands were dropped.
-7. Re-run the 1000-seed sweep after the rebalance; optimise the map image (2.4 MB PNG → WebP); update stale market README/types comment about weekly history.
+6. **Seasons and random demand events** — T58 contracts 0.5.0, T59 events module, T60 wiring, T61 An Phú calendar + first events (**gate G3**), T62 NPCs, T63 server projection, T64 web, T65 research pack (**gate G4**). Steps 3–5 finish M1 and do not wait for this; T38 shares the content file with T57 and T61, so never run them together.
+7. Remaining review findings (`docs/reviews/architecture-qa-m1.md` P2/P3: settled receivables/payables rows kept forever, PO over warehouse capacity stuck, cookie Secure/Max-Age, rate limit, 32-bit stateHash, dead command surface); the resolve-error fallback must tell the player their commands were dropped.
+8. Re-run the 1000-seed sweep after the rebalance; optimise the map image (2.4 MB PNG → WebP); update stale market README/types comment about weekly history.
 
 ## Decisions (keep unless the user changes them)
 - Stack: npm workspaces, TypeScript run natively by Node 25 (relative imports must name `.ts`/`.tsx`; a test guards it), zod, vitest, Vite + React, Fastify, `node:sqlite` (PostgreSQL at beta).
 - Design in HTML/CSS mockups, not Figma (Figma seat is view-only); Blender for map art.
 - M1 follows GDD §3 free features: generic price index only; per-SKU price, wage change, auto-replenishment shown locked.
 
+- Market behaviour (buyer choice, outlet ordering) is a swappable `MarketModel` behind one seam; seasons and events are content data applied by the runner, so they work with any model. Default model stays `logit-v1` until G1 passes. Models are TypeScript added by reviewed PR (no runtime loading, no Python bridge).
+- A gate in `docs/PLAN-MARKET.md` is not worked on while an earlier gate is red; balance (G2) is always judged with events off.
+- Research use is a goal: results come from the experiment runner with paired seeds and a manifest; no claim about a real market without calibration (GDD §4.10).
+
 ## Known limits and open items
+- Price does not affect units sold yet (see `docs/PLAN-MARKET.md` §1); market share excludes local supply, so one seller alone shows 100%.
 - `EXPAND_OUTLETS` is rejected until outlet acquisition cost is in content.
 - HUD stock-days KPI shows 0 until the report carries it.
 - Wage/rent/logistics debt is stored as payables with `supplierId` 'wages' / 'rent' / 'logistics'.
