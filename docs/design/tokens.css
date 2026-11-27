@@ -1,0 +1,138 @@
+/* Thương Chiến Online — design tokens (single source of truth). CSS custom properties only.
+   Font: add once in <head>:
+   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap&subset=vietnamese" rel="stylesheet">
+   Contrast notes (WCAG AA, measured against the surface they sit on):
+   text/primary/danger/profit/amber-text >= 4.5:1 on white and on paper; amber fill (#E8A33D) is NEVER used for text. */
+:root {
+  /* ---------- Color: ink (HUD) ---------- */
+  --tc-ink-900: #13233a;          /* HUD background, primary text */
+  --tc-ink-800: #1c3050;          /* HUD raised elements */
+  --tc-ink-700: #2c4468;          /* HUD borders / dividers */
+  --tc-on-ink: #f6f3ec;           /* text on ink (15:1) */
+  --tc-on-ink-muted: #b4c0d2;     /* secondary text on ink (8.6:1) */
+
+  /* ---------- Color: neutrals (paper UI) ---------- */
+  --tc-bg: #f6f3ec;               /* warm paper page background */
+  --tc-surface: #ffffff;          /* cards */
+  --tc-surface-2: #fbf9f4;        /* table zebra, inset panels */
+  --tc-surface-hover: #f1ede2;
+  --tc-border: #ddd6c6;           /* decorative dividers */
+  --tc-border-control: #8a8372;   /* inputs/buttons outline (3.7:1) */
+  --tc-text: #13233a;
+  --tc-text-muted: #55627a;       /* 5.5:1 on paper */
+  --tc-text-disabled: #8b93a3;
+
+  /* ---------- Color: brand + semantic ---------- */
+  --tc-primary: #0f7b6c;          /* jade (5.2:1 on white; white text on it 5.2:1) */
+  --tc-primary-hover: #0b6659;
+  --tc-primary-active: #085247;
+  --tc-primary-soft: #e1f1ee;
+  --tc-primary-soft-border: #a9d6ce;
+
+  --tc-attn: #e8a33d;             /* amber FILL only: bars, dots, badges with ink text */
+  --tc-attn-strong: #8a5600;      /* amber TEXT (6.1:1) */
+  --tc-attn-soft: #fcf0da;
+  --tc-attn-soft-border: #f0cf93;
+
+  --tc-danger: #c93d22;           /* vermilion: stock-out (5.0:1) */
+  --tc-danger-hover: #a8301a;
+  --tc-danger-soft: #fbe6e0;
+  --tc-danger-soft-border: #f0b5a6;
+
+  --tc-profit: #237a49;           /* profit green (5.3:1) */
+  --tc-profit-soft: #dff1e6;
+  --tc-info: #2f5fb3;
+  --tc-info-soft: #e4ecf8;
+
+  /* Delta colors on the dark HUD */
+  --tc-up-on-ink: #6fd39b;
+  --tc-down-on-ink: #ff8c73;
+
+  --tc-focus: #005fcc;            /* focus ring on paper */
+  --tc-focus-on-ink: #ffd27a;     /* focus ring on HUD */
+
+  /* ---------- Color: map ---------- */
+  --tc-map-land: #e9e2d0;
+  --tc-map-land-open: #efe9d8;
+  --tc-map-land-locked: #ddd5bf;
+  --tc-map-water: #bfd7e3;
+  --tc-map-water-edge: #9fc0d0;
+  --tc-map-road: #ffffff;
+  --tc-map-road-casing: #cfc6ae;
+  --tc-map-border: #8f866b;
+  --tc-map-label: #3d3823;        /* on land (9:1) */
+  --tc-map-region-hover: #e3dcc6;
+  --tc-map-region-selected: #cfe8e2;
+
+  /* ---------- Color: players (also used on map, always paired with shape/letter) ---------- */
+  --tc-player: #0f7b6c;           /* bạn (jade) — circle, letter "B" */
+  --tc-rival-a: #2f5fb3;          /* NPC cost_leader       — circle */
+  --tc-rival-b: #7a4ab8;          /* NPC coverage_builder  — square */
+  --tc-rival-c: #b8366a;          /* NPC digital_optimizer — diamond */
+  --tc-rival-a-soft: #e4ecf8;
+  --tc-rival-b-soft: #efe7f8;
+  --tc-rival-c-soft: #f8e5ee;
+
+  /* ---------- Typography ---------- */
+  --tc-font-sans: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --tc-weight-regular: 400;
+  --tc-weight-medium: 500;
+  --tc-weight-semibold: 600;
+  --tc-weight-bold: 700;
+  --tc-text-xs: 12px;             /* smallest allowed text */
+  --tc-text-sm: 13px;
+  --tc-text-md: 14px;             /* body */
+  --tc-text-lg: 16px;
+  --tc-text-xl: 18px;
+  --tc-text-2xl: 22px;
+  --tc-text-3xl: 28px;
+  --tc-text-4xl: 36px;            /* big numbers */
+  --tc-leading-tight: 1.2;
+  --tc-leading-normal: 1.45;
+
+  /* ---------- Spacing (4px grid) ---------- */
+  --tc-space-1: 4px;
+  --tc-space-2: 8px;
+  --tc-space-3: 12px;
+  --tc-space-4: 16px;
+  --tc-space-5: 20px;
+  --tc-space-6: 24px;
+  --tc-space-8: 32px;
+  --tc-space-10: 40px;
+  --tc-space-12: 48px;
+  --tc-gutter: 24px;              /* page padding desktop; 16px on phone (set in components) */
+
+  /* ---------- Shape, elevation ---------- */
+  --tc-radius-card: 10px;
+  --tc-radius-control: 6px;
+  --tc-radius-pill: 999px;
+  --tc-radius-sheet: 16px;
+  --tc-shadow-sm: 0 1px 2px rgba(19, 35, 58, 0.08);
+  --tc-shadow-md: 0 2px 6px rgba(19, 35, 58, 0.1), 0 1px 2px rgba(19, 35, 58, 0.06);
+  --tc-shadow-lg: 0 12px 32px rgba(19, 35, 58, 0.22), 0 2px 6px rgba(19, 35, 58, 0.1);
+
+  /* ---------- Sizes ---------- */
+  --tc-touch: 44px;               /* minimum touch target on phone */
+  --tc-control-h: 40px;           /* desktop control height; phone overrides to 44px */
+  --tc-hud-h: 68px;               /* HUD incl. timer bar; phone 96px */
+
+  /* ---------- Z-index ---------- */
+  --tc-z-base: 0;
+  --tc-z-sticky: 10;
+  --tc-z-map-ui: 20;
+  --tc-z-drawer-backdrop: 60;
+  --tc-z-drawer: 70;
+  --tc-z-toast: 80;               /* bottom region; never overlaps HUD/timer */
+  --tc-z-hud: 100;                /* HUD always on top */
+
+  /* ---------- Motion ---------- */
+  --tc-dur-fast: 120ms;
+  --tc-dur-base: 200ms;
+  --tc-dur-slow: 320ms;
+  --tc-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --tc-dur-fast: 0ms; --tc-dur-base: 0ms; --tc-dur-slow: 0ms; }
+}

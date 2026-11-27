@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HRMS · Nhân sự tuần 3 · Thương Chiến Online</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&amp;display=swap&amp;subset=vietnamese" rel="stylesheet">
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../components.css">
+</head>
+<body>
+<svg class="tc-sprite" aria-hidden="true" focusable="false"><defs><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol><symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 004 0"/></symbol><symbol id="i-cash" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></symbol><symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V4M4 20h16M8 16l4-5 3 3 5-7"/></symbol><symbol id="i-box" viewBox="0 0 24 24"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></symbol><symbol id="i-truck" viewBox="0 0 24 24"><path d="M3 6h11v10H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></symbol><symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0113 0M16 5a3.5 3.5 0 010 7M18 20a6.5 6.5 0 00-3-5.5"/></symbol><symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></symbol><symbol id="i-sort" viewBox="0 0 24 24"><path d="M8 10l4-4 4 4M8 14l4 4 4-4"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol><symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7L4 12l5 5"/><path d="M4 12h10a6 6 0 010 8h-3"/></symbol><symbol id="i-store" viewBox="0 0 24 24"><path d="M4 9l1.5-5h13L20 9"/><path d="M4 9a3 3 0 006 0 3 3 0 006 0 3 3 0 004 0"/><path d="M5 12v8h14v-8"/></symbol><symbol id="i-shop" viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6z"/><path d="M9 8a3 3 0 016 0"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></symbol><symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol><symbol id="i-trend" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.5"/></symbol><symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol><symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/></symbol></defs></svg>
+<div class="tc-viewport">
+<div class="tc-app">
+<header class="tc-hud" aria-label="Thanh chỉ số">
+  <div class="tc-hud__row">
+    <a class="tc-hud__brand" href="01-setup-map.html" aria-label="Thương Chiến Online"><span class="tc-hud__logo" aria-hidden="true">TC</span><span class="tc-hud__brand-name">Thương Chiến<br>Online</span></a>
+    <div class="tc-hud__week"><span class="tc-hud__week-label">Tuần 3<span class="tc-hud__week-total">/12</span></span><span class="tc-badge tc-badge--phase">Chuẩn bị</span></div>
+    <div class="tc-timer tc-timer--ok" role="timer" aria-label="Còn 16 giây">
+      <svg class="tc-timer__ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="tc-timer__track" cx="22" cy="22" r="18"/><circle class="tc-timer__arc" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="52.8"/></svg>
+      <span class="tc-timer__text"><span class="tc-timer__value">0:16</span><span class="tc-timer__label">còn lại</span></span>
+    </div>
+    <dl class="tc-hud__kpis">
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Tiền mặt</dt><dd class="tc-hud-kpi__value">220 tr</dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Lợi nhuận<span class="tc-hide-phone"> tuần trước</span></dt><dd class="tc-hud-kpi__value">+14,2 tr<span class="tc-hud-kpi__delta tc-delta tc-delta--good tc-delta--up"><span class="tc-sr-only">tăng </span>3,4 tr</span></dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Thị phần</dt><dd class="tc-hud-kpi__value">24,5%<span class="tc-hud-kpi__delta tc-delta tc-delta--good tc-delta--up"><span class="tc-sr-only">tăng </span>1,2 đ</span></dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Tồn kho</dt><dd class="tc-hud-kpi__value">4,0 ngày</dd></div>
+    </dl>
+    <a class="tc-hud__alerts" href="02-dms-week.html#alerts" aria-label="3 cảnh báo ưu tiên"><svg class="tc-icon" aria-hidden="true"><use href="#i-bell"/></svg><span class="tc-hud__alerts-label">Cảnh báo</span><span class="tc-hud__alerts-count">3</span></a>
+  </div>
+  <div class="tc-hud__bar" aria-hidden="true"><span class="tc-hud__bar-fill tc-w-53"></span></div>
+</header>
+<div class="tc-subbar">
+  <div class="tc-tabs" role="tablist" aria-label="Ứng dụng điều hành">
+    <a class="tc-tab" role="tab" href="02-dms-week.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-chart"/></svg><span>DMS</span><kbd class="tc-kbd tc-tab__key" title="Phím tắt 1">1</kbd><span class="tc-tab__dot" role="img" aria-label="Có cảnh báo"></span></a>
+    <a class="tc-tab" role="tab" href="03-erp.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-cash"/></svg><span>ERP</span><kbd class="tc-kbd tc-tab__key" title="Phím tắt 2">2</kbd></a>
+    <a class="tc-tab" role="tab" href="04-hrms.html" aria-selected="true"><svg class="tc-icon" aria-hidden="true"><use href="#i-users"/></svg><span>HRMS</span><kbd class="tc-kbd tc-tab__key" title="Phím tắt 3">3</kbd></a>
+  </div>
+  <div class="tc-subbar__end"><span class="tc-subbar__hint">Hết giờ: lệnh đã xác nhận tự chốt</span><button type="button" class="tc-ready tc-ready--idle" aria-pressed="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-check"/></svg><span class="tc-ready__label">Sẵn sàng</span><kbd class="tc-kbd tc-ready__hint">Enter</kbd></button></div>
+</div>
+
+<main class="tc-main" id="main">
+<div class="tc-page">
+  <div class="tc-page__head">
+    <div>
+      <h1 class="tc-page__title">HRMS · Nhân sự</h1>
+      <p class="tc-page__sub">Nhân viên không tạo doanh thu nếu không có nhu cầu và hàng. Tuyển mới cần 1 tuần để nhận việc.</p>
+    </div>
+  </div>
+
+  <div class="tc-grid tc-grid--4">
+    <div class="tc-kpi"><span class="tc-kpi__label">Quỹ lương</span><span class="tc-kpi__value">18,0 tr</span><span class="tc-kpi__hint">mỗi tuần · 5 người</span></div>
+    <div class="tc-kpi"><span class="tc-kpi__label">Đang tuyển</span><span class="tc-kpi__value">1 người</span><span class="tc-kpi__hint">Admin · vào tuần 4 · +3,6 tr/tuần</span></div>
+    <div class="tc-kpi"><span class="tc-kpi__label">Tải trung bình</span><span class="tc-kpi__value">75%</span><span class="tc-kpi__hint tc-delta--bad tc-strong">Admin 88% · sắp quá tải</span></div>
+    <div class="tc-kpi"><span class="tc-kpi__label">Phí một lần (nháp)</span><span class="tc-kpi__value">1,5 tr</span><span class="tc-kpi__hint">phí tuyển 1 Admin</span></div>
+  </div>
+
+  <div class="tc-layout">
+    <div class="tc-layout__main">
+      <section class="tc-card" aria-labelledby="roles-title">
+        <header class="tc-card__head"><div><h2 class="tc-card__title" id="roles-title">Vai trò, lương và công suất</h2><p class="tc-card__sub">Đổi số người rồi xem công suất. Lương theo mặc định từng vai trò, đổi được khi có HRMS 1★. Ô viền vàng là nháp chưa chốt.</p></div></header>
+        <div class="tc-card__body tc-card__body--flush">
+          <div class="tc-table-wrap">
+            <table class="tc-table">
+              <caption class="tc-sr-only">Nhân sự theo vai trò: số người, lương mỗi tuần, công suất và chi phí</caption>
+              <thead><tr>
+                <th scope="col">Vai trò</th>
+                <th scope="col">Số người</th>
+                <th scope="col">Lương mặc định / người / tuần</th>
+                <th scope="col">Công suất và tải</th>
+                <th scope="col" class="tc-num"><button type="button" class="tc-table__sort">Chi phí / tuần<svg class="tc-icon" aria-hidden="true"><use href="#i-sort"/></svg></button></th>
+              </tr></thead>
+              <tbody>
+                <tr>
+                  <td><div class="tc-table__name">Bán hàng (Sales)</div><div class="tc-table__meta">Tiếp cận tạp hóa</div></td>
+                  <td><div class="tc-stepper tc-stepper--sm" role="group" aria-label="Số người Sales"><button type="button" class="tc-stepper__btn" aria-label="Giảm 1"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="tc-stepper__input" type="text" inputmode="numeric" value="2" aria-label="Số người Sales"><button type="button" class="tc-stepper__btn" aria-label="Tăng 1"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-plus"/></svg></button></div></td>
+                  <td><span class="tc-locked"><div class="tc-stepper tc-stepper--sm tc-stepper--disabled" role="group" aria-label="Lương Sales mỗi tuần, mặc định theo vai trò" aria-disabled="true" aria-describedby="lk-w1"><button type="button" class="tc-stepper__btn" aria-label="Giảm 1" disabled><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="tc-stepper__input" type="text" inputmode="numeric" value="4,0" aria-label="Lương Sales mỗi tuần, mặc định theo vai trò" disabled><button type="button" class="tc-stepper__btn" aria-label="Tăng 1" disabled><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-plus"/></svg></button><span class="tc-stepper__unit">tr</span></div><span class="tc-locked__chip" id="lk-w1"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Cần HRMS 1★</span></span></td>
+                  <td><div class="tc-row tc-row--between"><span class="tc-table__meta">16 tạp hóa tối đa</span><span class="tc-strong tc-nowrap">12/16 · 75%</span></div><div class="tc-bar" role="img" aria-label="Tải 75%"><span class="tc-bar__fill tc-w-75"></span></div></td>
+                  <td class="tc-num">8,0 tr</td>
+                </tr>
+                <tr>
+                  <td><div class="tc-table__name">Kho</div><div class="tc-table__meta">Nhập, xuất, soạn hàng</div><span class="tc-badge tc-badge--warn">Lương thấp hơn mặt bằng 6%</span></td>
+                  <td><div class="tc-stepper tc-stepper--sm" role="group" aria-label="Số người Kho"><button type="button" class="tc-stepper__btn" aria-label="Giảm 1"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="tc-stepper__input" type="text" inputmode="numeric" value="2" aria-label="Số người Kho"><button type="button" class="tc-stepper__btn" aria-label="Tăng 1"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-plus"/></svg></button></div></td>
+                  <td><span class="tc-locked"><div class="tc-stepper tc-stepper--sm tc-stepper--disabled" role="group" aria-label="Lương Kho mỗi tuần, mặc định theo vai trò" aria-disabled="true" aria-describedby="lk-w2"><button type="button" class="tc-stepper__btn" aria-label="Giảm 1" disabled><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="tc-stepper__input" type="text" inputmode="numeric" value="3,2" aria-label="Lương Kho mỗi tuần, mặc định theo vai trò" disabled><button type="button" class="tc-stepper__btn" aria-label="Tăng 1" disabled><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-plus"/></svg></button><span class="tc-stepper__unit">tr</span></div><span class="tc-locked__chip" id="lk-w2"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Cần HRMS 1★</span></span></td>
+                  <td><div class="tc-row tc-row--between"><span class="tc-table__meta">900 đơn vị xuất/ngày</span><span class="tc-strong tc-nowrap">558 · 62%</span></div><div class="tc-bar" role="img" aria-label="Tải 62%"><span class="tc-bar__fill tc-w-62"></span></div></td>
+                  <td class="tc-num">6,4 tr</td>
+                </tr>
+                <tr class="tc-table__row--focus">
+                  <td><div class="tc-table__name">Hành chính (Admin)</div><div class="tc-table__meta">Xử lý đơn và chứng từ</div><span class="tc-badge tc-badge--danger">Sắp quá tải</span></td>
+                  <td><div class="tc-stepper tc-stepper--sm tc-stepper--changed" role="group" aria-label="Số người Admin"><button type="button" class="tc-stepper__btn" aria-label="Giảm 1"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="tc-stepper__input" type="text" inputmode="numeric" value="2" aria-label="Số người Admin"><button type="button" class="tc-stepper__btn" aria-label="Tăng 1"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-plus"/></svg></button></div><div class="tc-table__meta">1 hiện có + 1 đang tuyển</div></td>
+                  <td><span class="tc-locked"><div class="tc-stepper tc-stepper--sm tc-stepper--disabled" role="group" aria-label="Lương Admin mỗi tuần, mặc định theo vai trò" aria-disabled="true" aria-describedby="lk-w3"><button type="button" class="tc-stepper__btn" aria-label="Giảm 1" disabled><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="tc-stepper__input" type="text" inputmode="numeric" value="3,6" aria-label="Lương Admin mỗi tuần, mặc định theo vai trò" disabled><button type="button" class="tc-stepper__btn" aria-label="Tăng 1" disabled><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-plus"/></svg></button><span class="tc-stepper__unit">tr</span></div><span class="tc-locked__chip" id="lk-w3"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Cần HRMS 1★</span></span></td>
+                  <td><div class="tc-row tc-row--between"><span class="tc-table__meta">120 đơn xử lý/ngày</span><span class="tc-strong tc-nowrap">106 · 88%</span></div><div class="tc-bar" role="img" aria-label="Tải 88%"><span class="tc-bar__fill tc-bar__fill--danger tc-w-88"></span></div></td>
+                  <td class="tc-num">3,6 tr<div class="tc-table__meta">7,2 tr từ tuần 4</div></td>
+                </tr>
+                <tr>
+                  <td><div class="tc-table__name">Điều phối vận tải</div><div class="tc-table__meta">Thuê ngoài</div><span class="tc-badge">Chưa tuyển</span></td>
+                  <td><div class="tc-stepper tc-stepper--sm" role="group" aria-label="Số người Điều phối vận tải"><button type="button" class="tc-stepper__btn" aria-label="Giảm 1" disabled><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="tc-stepper__input" type="text" inputmode="numeric" value="0" aria-label="Số người Điều phối vận tải"><button type="button" class="tc-stepper__btn" aria-label="Tăng 1"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-plus"/></svg></button></div></td>
+                  <td><span class="tc-locked"><div class="tc-stepper tc-stepper--sm tc-stepper--disabled" role="group" aria-label="Phí điều phối vận tải mỗi tuần, mặc định theo vai trò" aria-disabled="true" aria-describedby="lk-w4"><button type="button" class="tc-stepper__btn" aria-label="Giảm 1" disabled><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="tc-stepper__input" type="text" inputmode="numeric" value="3,0" aria-label="Phí điều phối vận tải mỗi tuần, mặc định theo vai trò" disabled><button type="button" class="tc-stepper__btn" aria-label="Tăng 1" disabled><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-plus"/></svg></button><span class="tc-stepper__unit">tr</span></div><span class="tc-locked__chip" id="lk-w4"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Cần HRMS 1★</span></span></td>
+                  <td><div class="tc-row tc-row--between"><span class="tc-table__meta">40 chuyến giao/ngày</span><span class="tc-strong tc-nowrap">chưa có</span></div><div class="tc-bar" role="img" aria-label="Chưa có tải"><span class="tc-bar__fill tc-w-0"></span></div></td>
+                  <td class="tc-num">0,0 tr</td>
+                </tr>
+              </tbody>
+              <tfoot><tr class="tc-table__foot"><td>Tổng</td><td>5 người</td><td></td><td>Tải trung bình 75%</td><td class="tc-num">18,0 tr</td></tr></tfoot>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <aside class="tc-layout__rail" aria-label="Tuyển và giảm nhân sự">
+      <section class="tc-card tc-card--primary" aria-labelledby="grp-title">
+        <header class="tc-card__head"><h2 class="tc-card__title" id="grp-title">Tuyển hoặc giảm theo nhóm</h2></header>
+        <div class="tc-card__body tc-stack">
+          <div class="tc-segmented tc-segmented--block" role="radiogroup" aria-label="Phương án nhân sự">
+            <button type="button" class="tc-segmented__btn" role="radio" aria-checked="false">Giữ nguyên<span class="tc-segmented__sub">0</span></button>
+            <button type="button" class="tc-segmented__btn" role="radio" aria-checked="true">+1 Admin<span class="tc-segmented__sub">+3,6 tr</span></button>
+            <button type="button" class="tc-segmented__btn" role="radio" aria-checked="false">+1 Sales +1 Kho<span class="tc-segmented__sub">+7,2 tr</span></button>
+          </div>
+          <dl class="tc-kv">
+            <dt>Quỹ lương hiện tại</dt><dd>18,0 tr/tuần</dd>
+            <dt>Thay đổi từ tuần 4</dt><dd class="tc-delta--bad">+3,6 tr/tuần</dd>
+            <dt>Phí tuyển một lần</dt><dd>1,5 tr</dd>
+            <dt>Phí cho nghỉ việc</dt><dd>1 tuần lương/người</dd>
+            <dt class="tc-kv__total">Quỹ lương sau thay đổi</dt><dd class="tc-kv__total">21,6 tr/tuần</dd>
+          </dl>
+          <div class="tc-row tc-row--wrap">
+            <button type="button" class="tc-btn tc-btn--sm">Giảm 1 Kho</button>
+            <button type="button" class="tc-btn tc-btn--sm">Giảm 1 Sales</button>
+          </div>
+        </div>
+        <footer class="tc-card__foot"><button type="button" class="tc-btn tc-btn--ghost"><svg class="tc-icon" aria-hidden="true"><use href="#i-undo"/></svg>Hoàn tác</button><button type="button" class="tc-btn tc-btn--primary">Đưa vào nháp</button></footer>
+      </section>
+
+      <section class="tc-card tc-card--accent" aria-labelledby="tip-title">
+        <header class="tc-card__head"><h2 class="tc-card__title" id="tip-title">Vì sao nên tuyển Admin</h2></header>
+        <div class="tc-card__body"><p>Admin xử lý 106/120 đơn mỗi ngày. Khi nhập thêm PO ở ERP, đơn tăng và chứng từ sẽ chậm, làm trễ giao cho cụm Nhà Máy.</p></div>
+      </section>
+
+      <section class="tc-card" aria-labelledby="hd-title">
+        <header class="tc-card__head"><h2 class="tc-card__title" id="hd-title">Bản nháp · 1 thay đổi</h2></header>
+        <ul class="tc-card__body tc-draft">
+          <li class="tc-draft__item"><span>Admin<br><span class="tc-draft__from">1</span> → <span class="tc-draft__to">2 người (vào tuần 4)</span></span><button type="button" class="tc-btn tc-btn--ghost tc-btn--sm" aria-label="Hoàn tác: tuyển Admin"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-undo"/></svg>Hoàn tác</button></li>
+        </ul>
+      </section>
+    </aside>
+  </div>
+</div>
+</main>
+<div class="tc-bottom">
+  <div class="tc-dock"><button type="button" class="tc-ready tc-ready--idle" aria-pressed="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-check"/></svg><span class="tc-ready__label">Sẵn sàng</span><kbd class="tc-kbd tc-ready__hint">Enter</kbd></button></div>
+  <nav class="tc-bottomnav" role="tablist" aria-label="Ứng dụng điều hành">
+    <a class="tc-bottomnav__item" role="tab" href="02-dms-week.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-chart"/></svg><span>DMS</span><span class="tc-bottomnav__dot" role="img" aria-label="Có cảnh báo"></span></a>
+    <a class="tc-bottomnav__item" role="tab" href="03-erp.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-cash"/></svg><span>ERP</span></a>
+    <a class="tc-bottomnav__item" role="tab" href="04-hrms.html" aria-selected="true"><svg class="tc-icon" aria-hidden="true"><use href="#i-users"/></svg><span>HRMS</span></a>
+  </nav>
+</div>
+</div>
+</div>
+</body>
+</html>
