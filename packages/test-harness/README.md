@@ -67,3 +67,21 @@ contract changes are made here.
 
 The headless duplicate-resolution test proves deterministic resolution from the
 same snapshot and commands, not server Ready/idempotency or concurrency behavior.
+
+## Plan simulator (`runPlan`, `npm run plan`)
+
+`runPlan(request, content)` runs a `PlanRequest` over `firstSeed … firstSeed+seeds−1` (player region/category,
+price index, `coverDays` ordering rule from `playerCommands`, optional delivery limit and week-1 hires) and
+returns a `PlanResult` (p10/median/p90 per week, NPC median shares, cash-crisis seeds, best/worst seed).
+
+```sh
+npm run plan -w packages/test-harness -- --region industrial --category C07 --price 95 --cover 14 --seeds 50
+```
+
+Flags: `--region --category --price <percent> --cover <days> --limit <packs/day> --hire-sales --hire-warehouse --hire-admin --seeds --weeks --first-seed --json`.
+Bad flags or values print `Lỗi: …` and exit 1.
+
+Limits: one match is ~0.5 s (mostly `resolveWeek`), so 50 seeds × 12 weeks take 25–35 s, not seconds.
+`checkInvariants` costs ~4× a match, so only the first 3 seeds are checked (`invariantViolations` counts those).
+`runMatch` now accepts `player: { regionId, categoryId, policy }` and `MatchResult.rerun` so the replay
+invariant reruns the same plan.

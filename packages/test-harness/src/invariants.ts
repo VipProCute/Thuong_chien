@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { isBalanced, type MatchState, type WeeklyReport } from '@tc/contracts'
 import { resolveWeek } from '@tc/sim-core'
-import { matchConfig, runMatch, type MatchResult } from './match.ts'
+import { matchConfig, type MatchResult } from './match.ts'
 
 export function checkInvariants(result: MatchResult): string[] {
   const errors: string[] = []
@@ -70,7 +70,7 @@ export function checkInvariants(result: MatchResult): string[] {
     }
   }
   try {
-    const replay = runMatch({ seed: result.seed, weeks: result.reports.length, content: result.content })
+    const replay = result.rerun()
     for (let index = 0; index < result.reports.length; index++) {
       if (replay.stateHashes[index] !== result.stateHashes[index]
         || !isDeepStrictEqual(replay.states[index + 1], result.states[index + 1])) fail('replay', index + 1)
