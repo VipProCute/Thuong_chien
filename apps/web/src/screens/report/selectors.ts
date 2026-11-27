@@ -1,5 +1,13 @@
 import type { ClusterSkuReport } from '@tc/contracts'
 
+export function moneyTone(value: number): 'danger' | 'profit' | 'default' {
+  return value < 0 ? 'danger' : value > 0 ? 'profit' : 'default'
+}
+
+export function deliveryExample(rows: ClusterSkuReport[]) {
+  return rows.reduce<ClusterSkuReport | null>((best, row) => row.delivered > (best?.delivered ?? 0) ? row : best, null)
+}
+
 export function reportTotals(rows: ClusterSkuReport[]) {
   const warehouses = new Map<string, number>()
   const totals = { delivered: 0, shelfSold: 0, warehouseStock: 0, shelfStock: 0 }
