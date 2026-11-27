@@ -1,9 +1,9 @@
 import {
-  ContentSchema, RoundSchema, SeedSchema, MAX_COMMAND_QTY, mulDivFloor,
+  ContentSchema, IdSchema, RoundSchema, SeedSchema, MAX_COMMAND_QTY, mulDivFloor,
   type Command, type Content, type LedgerEntry, type MatchConfig, type MatchState,
   type ValidatedCommand, type WeeklyReport,
 } from '@tc/contracts'
-import { createInitialState, startMatch, pickNpcSetup, decideNpcCommands, createRng, seedFor, validateCommands, resolveWeek } from '@tc/sim-core'
+import { createInitialState, startMatch, pickNpcSetup, decideNpcCommands, createRng, seedFor, validateCommands, makeResolveWeek, marketModels, type MarketModel } from '@tc/sim-core'
 
 export type MatchResult = {
   seed: number
@@ -25,8 +25,9 @@ export type PlayerOptions = {
   policy?: (state: MatchState, content: Content, previous?: WeeklyReport) => Command[]
 }
 
-export function matchConfig(seed: number, content: Content): MatchConfig {
-  return { matchId: 'acceptance', seed, contentVersion: content.contentVersion, weeks: 12, prepareSeconds: 30, mode: 'STANDARD_PVE' }
+export function matchConfig(seed: number, content: Content, model?: string): MatchConfig {
+  return { matchId: 'acceptance', seed, contentVersion: content.contentVersion, weeks: 12, prepareSeconds: 30, mode: 'STANDARD_PVE',
+    ...(model === undefined ? {} : { marketModel: IdSchema.parse(model) }) }
 }
 
 export function playerCommands(state: MatchState, content: Content, previous?: WeeklyReport, coverDays = 10): Command[] {
@@ -64,11 +65,12 @@ export function playerCommands(state: MatchState, content: Content, previous?: W
   return commands
 }
 
-export function runMatch(input: { seed: number; weeks: number; content: Content; player?: PlayerOptions }): MatchResult {
+export function runMatch(input: { seed: number; weeks: number; content: Content; player?: PlayerOptions; model?: string; models?: Record<string, MarketModel> }): MatchResult {
   const seed = SeedSchema.parse(input.seed)
   const weeks = RoundSchema.parse(input.weeks)
   const content = ContentSchema.parse(input.content)
-  const config = matchConfig(seed, content)
+  const config = matchConfig(seed, content, input.model)
+  const resolveWeek = makeResolveWeek(input.models ?? marketModels)
   let state = createInitialState(config, content, [
     { id: 'player', name: 'Player', profile: 'PLAYER' },
     { id: 'cost_leader', name: 'Cost leader', profile: 'COST_LEADER' },
@@ -94,7 +96,7 @@ export function runMatch(input: { seed: number; weeks: number; content: Content;
       result.ledger.push(...resolved.ledger)
       state = resolved.state
     } catch (cause) {
-      throw new Error(`ERROR resolve seed=${seed} week=${week}`, { cause })
+      throw new Error(`ERROR resolve seed=${seed} week=${week}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
     }
   }
   return result

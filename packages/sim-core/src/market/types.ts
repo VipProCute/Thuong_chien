@@ -46,3 +46,10 @@ export type ReorderInput = {
 
 export type SellOutDay = (input: SellOutInput) => SellOutResult
 export type OutletReorderDay = (input: ReorderInput) => GtOrderRequest[]
+
+export type MarketModel = {
+  id: string
+  sellOutDay: SellOutDay
+  outletReorderDay: OutletReorderDay
+  claims: { priceMonotone: boolean }
+}
