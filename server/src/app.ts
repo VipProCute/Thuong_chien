@@ -31,8 +31,18 @@ export interface ServerDeps {
 }
 
 const MAX_PLAN_SEEDS = 200 // shortcut: fixed cap bounds CPU per request, raise only with a faster runPlan
+const MAX_MATCHES_PER_OWNER = 20 // shortcut: no time window; replace with real rate limiting when the server is public
 
 const bad = (reply: any, status: number, code: string, message: string) => reply.code(status).send({ error: { code, message } })
+const failed = (app: FastifyInstance, reply: any, status: number, code: string, message: string, err: unknown) => {
+  app.log.error({ err, code }, 'Request failed')
+  return bad(reply, status, code, message)
+}
+const stableJson = (value: unknown): string => {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`
+  if (value && typeof value === 'object') return `{${Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`).join(',')}}`
+  return JSON.stringify(value) ?? 'null'
+}
 const newId = () => randomBytes(16).toString('hex')
 const parseOwner = (header: unknown) => typeof header === 'string' ? /(?:^|;\s*)owner=([A-Za-z0-9_-]+)/.exec(header)?.[1] : undefined
 
@@ -116,7 +126,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     const parsed = CreateMatchRequestSchema.safeParse(req.body)
     if (!parsed.success) return bad(reply, 400, 'BAD_REQUEST', parsed.error.message)
     try {
-      const content = deps.loadContent(parsed.data.contentVersion), id = newId(), owner = parseOwner(req.headers.cookie) ?? newId()
+      const owner = parseOwner(req.headers.cookie) ?? newId()
+      const count = db.prepare('SELECT COUNT(*) AS count FROM matches WHERE owner_id=?').get(owner) as { count: number }
+      if (count.count >= MAX_MATCHES_PER_OWNER) return bad(reply, 429, 'MATCH_LIMIT', 'Match limit reached')
+      const content = deps.loadContent(parsed.data.contentVersion), id = newId()
       const config = { matchId: id, seed: randomBytes(4).readUInt32BE(), contentVersion: parsed.data.contentVersion, weeks: 12 as const, prepareSeconds: 30 as const, mode: parsed.data.mode }
       const state = deps.engine.createInitialState(config, content, [
         { id: 'player', name: 'Doanh nghiệp của bạn', profile: 'PLAYER' },
@@ -126,9 +139,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       ])
       const response = CreateMatchResponseSchema.parse({ state: projection(state), content: publicContent(content) })
       db.prepare('INSERT INTO matches VALUES(?,?,?,?,?,?,?,?)').run(id, owner, JSON.stringify(config), JSON.stringify(state), state.version, state.phase, state.round, state.phaseDeadline)
-      reply.header('set-cookie', `owner=${owner}; HttpOnly; SameSite=Lax; Path=/`)
+      reply.header('set-cookie', `owner=${owner}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`)
       return response
-    } catch (e) { return bad(reply, 400, 'INVALID_MATCH', String(e)) }
+    } catch (e) { return failed(app, reply, 400, 'INVALID_MATCH', 'Could not create the match', e) }
   })
   app.post('/api/matches/:id/start', async (req, reply) => {
     const p = MatchParamsSchema.safeParse(req.params), body = StartMatchRequestSchema.safeParse(req.body)
@@ -143,12 +156,12 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       const next = deps.engine.startMatch(state, picks, content, deps.now() + 30_000)
       updateState(next); db.exec('COMMIT')
       return StartMatchResponseSchema.parse({ state: projection(next) })
-    } catch (e) { try { db.exec('ROLLBACK') } catch {} return bad(reply, 400, 'INVALID_START', String(e)) }
+    } catch (e) { try { db.exec('ROLLBACK') } catch {} return failed(app, reply, 400, 'INVALID_START', 'Could not start the match', e) }
   })
   app.get('/api/matches/:id/state', async (req, reply) => {
     const p = MatchParamsSchema.safeParse(req.params); if (!p.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
     const row = owned(req, reply, p.data.id); if (!row) return
-    try { const state = lazyFinish(row); return GetStateResponseSchema.parse({ state: projection(state) }) } catch (e) { return bad(reply, 500, 'RESOLVE_FAILED', String(e)) }
+    try { const state = lazyFinish(row); return GetStateResponseSchema.parse({ state: projection(state) }) } catch (e) { return failed(app, reply, 500, 'RESOLVE_FAILED', 'Could not resolve the week', e) }
   })
   app.get('/api/matches/:id/content', async (req, reply) => {
     const p = MatchParamsSchema.safeParse(req.params); if (!p.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
@@ -157,7 +170,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       const state = parseState(row)
       reply.header('Cache-Control', 'private, max-age=3600')
       return publicContent(deps.loadContent(state.contentVersion))
-    } catch (e) { return bad(reply, 500, 'CONTENT_FAILED', String(e)) }
+    } catch (e) { return failed(app, reply, 500, 'CONTENT_FAILED', 'Could not load match content', e) }
   })
   app.post('/api/matches/:id/rounds/:n/ready', async (req, reply) => {
     const p = RoundParamsSchema.safeParse(req.params), b = ReadyRequestSchema.safeParse(req.body)
@@ -186,7 +199,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         db.exec('COMMIT')
         return out
       } catch (e) { rollback(); throw e }
-    } catch (e) { return bad(reply, 500, 'RESOLVE_FAILED', String(e)) }
+    } catch (e) { return failed(app, reply, 500, 'RESOLVE_FAILED', 'Could not resolve the week', e) }
   })
   app.post('/api/matches/:id/next', async (req, reply) => {
     const p = MatchParamsSchema.safeParse(req.params), q = NextWeekQuerySchema.safeParse(req.query)
@@ -201,7 +214,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       updateState(next)
       db.exec('COMMIT')
       return NextWeekResponseSchema.parse({ state: projection(next) })
-    } catch (e) { rollback(); return bad(reply, 500, 'NEXT_WEEK_FAILED', String(e)) }
+    } catch (e) { rollback(); return failed(app, reply, 500, 'NEXT_WEEK_FAILED', 'Could not start the next week', e) }
   })
   app.get('/api/matches/:id/rounds/:n/report', async (req, reply) => {
     const p = RoundParamsSchema.safeParse(req.params); if (!p.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
@@ -221,19 +234,23 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     if (parsed.data.seeds > MAX_PLAN_SEEDS) return bad(reply, 400, 'BAD_REQUEST', `seeds must be at most ${MAX_PLAN_SEEDS} on the dev plan route`)
     if (planRunning) return bad(reply, 429, 'PLAN_BUSY', 'A plan is already running')
     let content: Content
-    try { content = deps.loadContent(parsed.data.contentVersion) } catch (e) { return bad(reply, 400, 'INVALID_CONTENT', String(e)) }
+    try { content = deps.loadContent(parsed.data.contentVersion) } catch (e) { return failed(app, reply, 400, 'INVALID_CONTENT', 'Could not load content', e) }
     planRunning = true
-    try { return PlanResultSchema.parse(await runPlan(parsed.data, content)) } catch (e) { return bad(reply, 500, 'PLAN_FAILED', String(e)) } finally { planRunning = false }
+    try { return PlanResultSchema.parse(await runPlan(parsed.data, content)) } catch (e) { return failed(app, reply, 500, 'PLAN_FAILED', 'Could not run the plan', e) } finally { planRunning = false }
   })
 
   app.put('/api/matches/:id/rounds/:n/draft', async (req, reply) => {
     const p = RoundParamsSchema.safeParse(req.params), b = PutDraftRequestSchema.safeParse(req.body)
     if (!p.success || !b.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params or body')
     const row = owned(req, reply, p.data.id); if (!row) return
-    const state = lazyFinish(row), companyId = state.companies[0]!.id // a draft after the deadline must not slip in
-    if (state.phase !== 'PREPARE' || p.data.n !== state.round || b.data.round !== p.data.n) return bad(reply, 409, 'WRONG_PHASE', 'Draft is not for the current prepare round')
+    const originalState = parseState(row), companyId = originalState.companies[0]!.id
     const prev = db.prepare('SELECT * FROM drafts WHERE match_id=? AND round=? AND company_id=?').get(p.data.id, p.data.n, companyId) as any
-    if (prev?.idempotency_key === b.data.idempotencyKey) return JSON.parse(prev.draft_json).response
+    if (prev?.idempotency_key === b.data.idempotencyKey) {
+      if (stableJson(JSON.parse(prev.draft_json).draft) !== stableJson(b.data)) return bad(reply, 409, 'IDEMPOTENCY_MISMATCH', 'Idempotency key was already used for a different draft')
+      return JSON.parse(prev.draft_json).response
+    }
+    const state = lazyFinish(row) // a new draft after the deadline must not slip in
+    if (state.phase !== 'PREPARE' || p.data.n !== state.round || b.data.round !== p.data.n) return bad(reply, 409, 'WRONG_PHASE', 'Draft is not for the current prepare round')
     if (b.data.expectedVersion !== state.version) return bad(reply, 409, 'VERSION_CONFLICT', 'State version has changed')
     const checked = deps.engine.validateCommands(state, companyId, b.data.commands, deps.loadContent(state.contentVersion))
     const response = PutDraftResponseSchema.parse({ draft: b.data, version: state.version + 1, accepted: checked.accepted.map(c => c.command), rejected: checked.rejected })
@@ -243,7 +260,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       const next = { ...current, version: current.version + 1 }
       db.prepare('INSERT INTO drafts VALUES(?,?,?,?,?,?) ON CONFLICT(match_id,round,company_id) DO UPDATE SET draft_json=excluded.draft_json,idempotency_key=excluded.idempotency_key,version=excluded.version').run(p.data.id, p.data.n, companyId, JSON.stringify({ draft: b.data, response }), b.data.idempotencyKey, next.version)
       updateState(next); db.exec('COMMIT'); return response
-    } catch (e) { db.exec('ROLLBACK'); return bad(reply, 500, 'WRITE_FAILED', String(e)) }
+    } catch (e) { rollback(); return failed(app, reply, 500, 'WRITE_FAILED', 'Could not save the draft', e) }
   })
   return app
 }
