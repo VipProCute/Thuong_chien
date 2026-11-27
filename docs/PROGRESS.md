@@ -1,7 +1,7 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-11-27, session 3 — **D3 step 1 in progress: T52, T53, T54 merged; T55 + T56 coding.** Session 3 works on branch `claude/game-market-engine-improvement-7db7dd` (worktree); fast-forward `main` to it when the session ends.
+Last update: 2026-11-27, session 3 — **D3 step 1 done: gate G1 passes on `logit-v2`** (default switch waits for the user's OK). Session 3 works on branch `claude/game-market-engine-improvement-7db7dd` (worktree); fast-forward `main` to it when the session ends.
 Also read before any market, content-balance or engine work: `docs/PLAN-MARKET.md` (order, gates G1–G4) and `docs/ENGINE-INTEGRATION.md` (how market models plug in).
 
 ## Where we are
@@ -28,17 +28,19 @@ Plan simulator, industrial · C07 · price 95% · cover 14 days · 50 seeds: med
 - Repo stays local; do not push to GitHub until the user says so.
 
 ## In flight
-- T55 runner: shelf price on lots, market carry across weeks, local supply as seller `local`, demand-served rate, invariants use the match's model (`gpt-6.1-sol`, brief `docs/tasks/T55-runner-memory-local-supply.md`).
-- T56 model `logit-v2` (anchored weights, no-buy, supplier β from content) + provisional `market` block in content (`gpt-6.1-sol`, `docs/tasks/T56-logit-v2.md`). After both merge the coordinator runs G1: `npm run experiment -w packages/test-harness -- price-response` with a `logit-v2` arm, then un-skips `test/price-response.test.ts`.
+- T71 `resolveWeek` speed, results byte-identical (`gpt-6.1-sol`, `docs/tasks/T71-resolve-week-speed.md`): target ≤ 0.35 s per `logit-v2` match, 50 plan seeds < 20 s; restores the plan-test timeouts relaxed in T55.
+- Decision for the user: switch the default market model to `logit-v2` (new matches write `marketModel` explicitly; saves without the field keep `logit-v1`).
 - Worktree note: this worktree had no `node_modules`, so `@tc/*` resolved to the root checkout. Junctions in `node_modules/@tc/*` now point at the worktree packages; recreate them in any new worktree before trusting cross-package tests.
 
 ## Session 3 findings
 - Second supply ceiling (PLAN-MARKET §1) = company warehouse 12,000 units; with ×5 warehouse the next limit is warehouse staff ≈ 14,000 packs/week (T52, 8 seeds). Base content arc elasticity 95→110 = +0.15, households ÷ 20 = −0.24: price still does nothing under `logit-v1`.
+- **G1 passed (T56b)** on `logit-v2`, 8 paired seeds, base content + provisional market params: packs 67,274 / 62,955 / 59,033 / 51,804 at 95/100/105/110 %, arc elasticity −1.78; spare-stock variant −2.25. `logit-v1` on the same seeds: −0.01. Profit is still negative in every arm → G2.
+- A match costs ~0.9 s (`logit-v1`) / ~1.1 s (`logit-v2`) since local supply (T55); T71 fixes it.
 - G1 is judged where supply is not the binding limit (spare stock); on base content demand ≫ supply, so the price effect there only appears after the G2 rebalance (channel capacity ≥ 1.2 × demand).
 
 ## Next steps — D3 (in order)
 Order and gates for steps 1–2 and 6 come from `docs/PLAN-MARKET.md` (lead's request, 2026-11-27). Why: on 8 paired seeds the price index (95–110%) did not change units sold, even with spare shelf stock, so content must not be tuned before the engine reacts to price. Tasks touching `sim-core/src/round.ts` run one at a time.
-1. **Make the market a swappable model, then make price matter** — ~~T52~~, ~~T53~~, ~~T54~~ merged; T55 runner memory + local supply, T56 model `logit-v2` in flight. **Gate G1.** Then record the default-model switch under Decisions.
+1. ~~**Make the market a swappable model, then make price matter**~~ — T52–T56 merged, **G1 passed** (T56b). Then record the default-model switch under Decisions.
 2. **Rebalance on `logit-v2`** — first plan simulator speed (~~move `runPlan` off the server event loop~~ T67 done; profile `resolveWeek` ≈0.5 s/match, 50 seeds < 20 s, verify in the tester panel), then T57 content rebalance: payroll vs margin, rent, logistics rate (move it into content), credit, shelf and warehouse capacity vs demand, local supply size, NPC aggressiveness. **Gate G2.** Record before/after `npm run plan` outputs in `docs/seed-rationale.md`.
 3. **T38 public content fields** shown as "—" on the setup screen (region traits, customer groups, warehouse, delivery conditions, category buying pattern + wholesale margin, fit/risk tags) — contracts + content + setup screen.
 4. **Week 1 opens with pending GT orders** (GDD §12.3 step 2), so the DMS screen has something to decide in week 1.
