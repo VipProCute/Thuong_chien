@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import { SCREENS } from '../src/App.tsx'
 import { routeFor } from '../src/shell/routing.ts'
 import { shortcutMap } from '../src/shell/shortcuts.ts'
 
 describe('shell routing', () => {
+  it('has a screen for every route', () => {
+    expect(Object.keys(SCREENS).sort()).toEqual(['dms', 'erp', 'hrms', 'report', 'setup'])
+  })
+
   it('routes phases and preserves the chosen operational tab', () => {
     expect(routeFor('SETUP', 'erp')).toBe('setup')
     expect(routeFor('PREPARE', 'dms')).toBe('dms')
