@@ -11,4 +11,4 @@ const dbPath = resolve(dirname(fileURLToPath(import.meta.url)), '../data/game.sq
 mkdirSync(dirname(dbPath), { recursive: true })
 const app = buildServer({ engine, loadContent, dbPath, now: () => Date.now() })
 const port = Number(process.env.PORT ?? 8787)
-await app.listen({ port, host: '0.0.0.0' })
+await app.listen({ port, host: process.env.HOST ?? '127.0.0.1' })

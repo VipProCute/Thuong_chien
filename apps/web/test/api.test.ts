@@ -46,15 +46,27 @@ describe('web API', () => {
   it('replaces a command with the same type and target', () => {
     const first: Command = { type: 'SET_GT_DELIVERY_LIMIT', clusterId: 'CL1', skuId: 'SKU1', maxPacksPerDay: 2 }
     const last: Command = { ...first, maxPacksPerDay: 5 }
-    const result = reduceDraft({ commands: [], history: [] }, { type: 'add', command: first })
+    const result = reduceDraft({ commands: [], history: [], idempotencyKey: 'k0' }, { type: 'add', command: first })
     const replaced = reduceDraft(result, { type: 'add', command: last })
     expect(replaced.commands).toEqual([last])
+  })
+
+  it('reuses the idempotency key across saves of one revision and changes it on a new revision', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ error: { code: 'VERSION_CONFLICT', message: 'Changed' } }, 409)))
+    const command: Command = { type: 'SET_PRICE', skuId: 'SKU1', priceVnd: 10 }
+    const draft = reduceDraft({ commands: [], history: [], idempotencyKey: 'k0' }, { type: 'add', command })
+    await saveDraft('match1', 1, 2, draft.commands, draft.idempotencyKey, vi.fn())
+    await saveDraft('match1', 1, 2, draft.commands, draft.idempotencyKey, vi.fn())
+    const sentKeys = vi.mocked(fetch).mock.calls.map(call => JSON.parse(String((call[1] as RequestInit).body)).idempotencyKey)
+    expect(sentKeys).toEqual([draft.idempotencyKey, draft.idempotencyKey])
+    const changed = reduceDraft(draft, { type: 'replace', targetKey: 'SKU1', command: { ...command, priceVnd: 20 } })
+    expect(changed.idempotencyKey).not.toBe(draft.idempotencyKey)
   })
 
   it('undo restores the previous command list', () => {
     const first: Command = { type: 'SET_PRICE', skuId: 'SKU1', priceVnd: 10 }
     const second: Command = { type: 'SET_PRICE', skuId: 'SKU1', priceVnd: 20 }
-    let draft = reduceDraft({ commands: [], history: [] }, { type: 'add', command: first })
+    let draft = reduceDraft({ commands: [], history: [], idempotencyKey: 'k0' }, { type: 'add', command: first })
     draft = reduceDraft(draft, { type: 'replace', targetKey: 'SKU1', command: second })
     expect(reduceDraft(draft, { type: 'undo' }).commands).toEqual([first])
   })
@@ -62,7 +74,7 @@ describe('web API', () => {
   it('sets conflict status on a 409 save', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ error: { code: 'VERSION_CONFLICT', message: 'Changed' } }, 409)))
     const status = vi.fn()
-    await saveDraft('match1', 1, 2, [], status)
+    await saveDraft('match1', 1, 2, [], 'k0', status)
     expect(status).toHaveBeenLastCalledWith('conflict')
     expect(fetch).toHaveBeenCalledWith('/api/matches/match1/rounds/1/draft', expect.objectContaining({ method: 'PUT' }))
   })

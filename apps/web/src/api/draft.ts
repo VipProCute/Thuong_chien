@@ -5,7 +5,8 @@ import { ApiError, putDraft } from './client.ts'
 
 export type DraftStatus = 'idle' | 'saving' | 'saved' | 'conflict' | 'error'
 type DraftAction = { type: 'add' | 'replace'; command: Command; targetKey?: string } | { type: 'undo' } | { type: 'clear' }
-type DraftState = { commands: Command[]; history: Command[][] }
+// One idempotency key per draft revision: regenerated on every change, reused by every save of that revision (retries included).
+type DraftState = { commands: Command[]; history: Command[][]; idempotencyKey: string }
 
 export function commandTargetKey(command: Command): string {
   switch (command.type) {
@@ -21,15 +22,15 @@ export function commandTargetKey(command: Command): string {
 export function reduceDraft(state: DraftState, action: DraftAction): DraftState {
   if (action.type === 'undo') {
     if (!state.history.length) return state
-    return { commands: state.history.at(-1)!, history: state.history.slice(0, -1) }
+    return { commands: state.history.at(-1)!, history: state.history.slice(0, -1), idempotencyKey: crypto.randomUUID() }
   }
-  if (action.type === 'clear') return { commands: [], history: [...state.history, state.commands] }
+  if (action.type === 'clear') return { commands: [], history: [...state.history, state.commands], idempotencyKey: crypto.randomUUID() }
   const target = action.type === 'replace' && action.targetKey !== undefined ? action.targetKey : commandTargetKey(action.command)
   const found = state.commands.findIndex(command => command.type === action.command.type && commandTargetKey(command) === target)
   const next = [...state.commands]
   if (found < 0) next.push(action.command)
   else next[found] = action.command
-  return { commands: next, history: [...state.history, state.commands] }
+  return { commands: next, history: [...state.history, state.commands], idempotencyKey: crypto.randomUUID() }
 }
 
 function storageKey(matchId: string, round: number): string { return `tc:draft:${matchId}:${round}` }
@@ -44,10 +45,10 @@ function readDraft(key: string): Command[] {
   } catch { return [] }
 }
 
-export async function saveDraft(matchId: string, round: number, expectedVersion: number, commands: Command[], onStatus: (status: DraftStatus) => void): Promise<PutDraftResponse | undefined> {
+export async function saveDraft(matchId: string, round: number, expectedVersion: number, commands: Command[], idempotencyKey: string, onStatus: (status: DraftStatus) => void): Promise<PutDraftResponse | undefined> {
   onStatus('saving')
   try {
-    const response = await putDraft(matchId, round, { round, expectedVersion, idempotencyKey: crypto.randomUUID(), commands })
+    const response = await putDraft(matchId, round, { round, expectedVersion, idempotencyKey, commands })
     onStatus('saved')
     return response
   } catch (error) {
@@ -58,7 +59,7 @@ export async function saveDraft(matchId: string, round: number, expectedVersion:
 
 export function useDraft(matchId: string, round: number, version: number) {
   const key = storageKey(matchId, round)
-  const [state, setState] = useState<DraftState>(() => ({ commands: readDraft(key), history: [] }))
+  const [state, setState] = useState<DraftState>(() => ({ commands: readDraft(key), history: [], idempotencyKey: crypto.randomUUID() }))
   const [status, setStatus] = useState<DraftStatus>('idle')
   const [currentVersion, setCurrentVersion] = useState(version)
 
@@ -66,7 +67,7 @@ export function useDraft(matchId: string, round: number, version: number) {
     setCurrentVersion(version)
   }, [version])
   useEffect(() => {
-    setState({ commands: readDraft(key), history: [] })
+    setState({ commands: readDraft(key), history: [], idempotencyKey: crypto.randomUUID() })
     setStatus('idle')
   }, [key])
   useEffect(() => {
@@ -88,13 +89,13 @@ export function useDraft(matchId: string, round: number, version: number) {
   const undo = useCallback(() => apply({ type: 'undo' }), [apply])
   const clear = useCallback(() => apply({ type: 'clear' }), [apply])
   const save = useCallback(async () => {
-    const result = await saveDraft(matchId, round, currentVersion, state.commands, setStatus)
+    const result = await saveDraft(matchId, round, currentVersion, state.commands, state.idempotencyKey, setStatus)
     if (result) {
       setCurrentVersion(result.version)
       try { globalThis.sessionStorage?.removeItem(key) } catch { /* Storage can be unavailable. */ }
     }
     return result
-  }, [currentVersion, key, matchId, round, state.commands])
+  }, [currentVersion, key, matchId, round, state.commands, state.idempotencyKey])
 
   return { commands: state.commands, add, replace, undo, clear, save, status }
 }
