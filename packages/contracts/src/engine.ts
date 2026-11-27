@@ -10,7 +10,8 @@ export type RejectedCommand = { command: Command; reason: string }
 export type CommandValidationResult = { accepted: ValidatedCommand[]; rejected: RejectedCommand[] }
 export type RoundResult = { state: MatchState; report: WeeklyReport; ledger: LedgerEntry[]; stateHash: string }
 export type ResolveWeek = (state: MatchState, commands: ValidatedCommand[], config: MatchConfig, content: Content) => RoundResult
-export type ValidateCommands = (state: MatchState, companyId: CompanyId, commands: Command[], content: Content) => CommandValidationResult
+// config (optional): event supply modifiers change the PO cost the validator reserves; omitted = no modifiers.
+export type ValidateCommands = (state: MatchState, companyId: CompanyId, commands: Command[], content: Content, config?: MatchConfig) => CommandValidationResult
 export interface Rng { nextU32(): number; nextInt(maxExclusive: number): number }
 
 // sim-core owns the stable seedFor(matchSeed, stream, week) mixer; named streams isolate market, NPC and tie-break draws.

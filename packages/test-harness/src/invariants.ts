@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { isBalanced, type MatchState, type WeeklyReport } from '@tc/contracts'
-import { makeResolveWeek, marketModels } from '@tc/sim-core'
+import { eventSchedule, makeResolveWeek, marketModels } from '@tc/sim-core'
 import { matchConfig, type MatchResult } from './match.ts'
 
 export function checkInvariants(result: MatchResult): string[] {
@@ -32,7 +32,9 @@ export function checkInvariants(result: MatchResult): string[] {
     fail('history', 0)
     return errors
   }
-  const config = matchConfig(result.seed, result.content, result.model, result.npc)
+  const config = matchConfig(result.seed, result.content, result.model, result.npc, result.events)
+  if (result.startWeekOfYear !== undefined) config.startWeekOfYear = result.startWeekOfYear
+  const schedule = eventSchedule(config, result.content)
   const resolveWeek = makeResolveWeek(result.models ?? marketModels)
   const onHand = (state: MatchState, companyId: string, skuId: string) => state.inventoryLots.filter(lot =>
     lot.skuId === skuId && (lot.location.kind === 'WAREHOUSE' ? lot.location.companyId === companyId : lot.supplierCompanyId === companyId))
@@ -57,6 +59,14 @@ export function checkInvariants(result: MatchResult): string[] {
         const restored = { ...resolved.state, companies: resolved.state.companies.map(item => ({ ...item, profile: end.companies.find(original => original.id === item.id)!.profile })) }
         if (!isDeepStrictEqual(restored, end)) fail('reporting-projection', week, `company=${company.id}`)
         report = resolved.report
+      }
+      for (const news of report.marketNews ?? []) {
+        if (news.kind === 'SEASON') continue
+        const visible = schedule.some(event => event.eventId === news.id && news.regionIds.includes(event.regionId)
+          && news.categoryIds.every(id => event.categoryIds.includes(id)) && event.startRound <= report.round + 1
+          && (news.kind === 'WARNING' ? event.warned && event.startRound === report.round + 1
+            : event.phases.some(phase => phase.fromRound <= report.round + 1 && phase.toRound >= report.round)))
+        if (!visible) fail('future-event', week, `company=${company.id} event=${news.id}`)
       }
       for (const sku of result.content.skus) {
         const openingLots = onHand(start, company.id, sku.id)

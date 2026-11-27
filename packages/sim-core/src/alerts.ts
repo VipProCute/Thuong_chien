@@ -1,4 +1,4 @@
-import type { Alert, ClusterSkuReport, Content, MatchState } from '@tc/contracts'
+import type { Alert, ClusterSkuReport, Content, MarketNews, MatchState } from '@tc/contracts'
 
 export type AlertActivity = {
   clusterId: string; skuId: string; requestedPacks: number; deliveryLimitedPacks: number
@@ -7,6 +7,7 @@ export type AlertActivity = {
 type AlertInput = {
   state: MatchState; content: Content; companyId: string; day: number
   clusterSku: ClusterSkuReport[]; activity: AlertActivity[]; wageShortfall: number
+  marketEvents?: MarketNews[]
 }
 type Context = {
   clusterId: string; skuId: string; clusterName: string; skuName: string
@@ -15,7 +16,7 @@ type Context = {
   capacityLimited: number; receivable: number; expiring: number; wageShortfall: number
 }
 type Candidate = { alert: Alert; quantity: number }
-const severity: Alert['kind'][] = ['CASH_SHORTFALL', 'STOCKOUT', 'LOW_STOCK', 'RECEIVABLE_DUE', 'DELIVERY_LIMIT', 'CAPACITY', 'EXPIRY']
+const severity: Alert['kind'][] = ['CASH_SHORTFALL', 'STOCKOUT', 'MARKET_EVENT', 'LOW_STOCK', 'RECEIVABLE_DUE', 'DELIVERY_LIMIT', 'CAPACITY', 'EXPIRY']
 const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
 const sum = (values: number[]) => values.reduce((total, value) => {
   const next = total + value
@@ -89,7 +90,10 @@ export function buildAlerts(input: AlertInput): Alert[] {
   for (const lot of lots) add(lotCluster(lot), lot.skuId)
   const due = state.receivables.filter(r => r.companyId === companyId && r.outstandingVnd > 0 && r.dueDay >= day && r.dueDay <= day + 2)
   for (const ar of due) add(content.outlets.find(o => o.id === ar.outletId)!.clusterId, defaultSku)
-  const candidates: Candidate[] = []
+  const candidates: Candidate[] = (input.marketEvents ?? []).filter(item => item.kind === 'EVENT'
+    && company.regionId !== null && item.regionIds.includes(company.regionId)
+    && company.categoryId !== null && item.categoryIds.includes(company.categoryId))
+    .map(item => ({ alert: { clusterId: defaultCluster, skuId: defaultSku, kind: 'MARKET_EVENT', message: item.text }, quantity: 0 }))
   for (const { clusterId, skuId } of pairs.values()) {
     const row = clusterSku.find(r => r.clusterId === clusterId && r.skuId === skuId)
     const observed = activity.find(r => r.clusterId === clusterId && r.skuId === skuId)

@@ -17,7 +17,8 @@ for (const modelId of ['logit-v1', 'logit-v2']) describe(`${modelId} content mar
     for (const row of markupContent.market!.categories) row.outletMarkupBps = legacyMarkups[row.categoryId]
     const betaContent = structuredClone(content)
     for (const cohort of betaContent.cohorts) {
-      cohort.priceSensitivityByCategoryBps = Object.fromEntries(content.categories.map(category => [category.id, cohort.priceSensitivityBps]))
+      cohort.priceSensitivityByCategoryBps = Object.fromEntries(content.categories.map(category =>
+        [category.id, cohort.priceSensitivityByCategoryBps?.[category.id] ?? cohort.priceSensitivityBps]))
     }
     for (const candidate of [markupContent, betaContent]) {
       const result = runMatch({ seed: 1, weeks: 12, content: candidate, model: modelId })
