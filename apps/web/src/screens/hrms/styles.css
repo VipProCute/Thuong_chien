@@ -1,0 +1,3 @@
+.tc-hrms .tc-field__hint { display: block; white-space: nowrap; }
+.tc-hrms .tc-stepper__unit { white-space: nowrap; }
+.tc-hrms .tc-table th, .tc-hrms .tc-table td { vertical-align: top; }
