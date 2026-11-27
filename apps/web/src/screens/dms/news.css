@@ -1,0 +1,5 @@
+.tc-news { scroll-margin-block: var(--tc-space-4); border-radius: var(--tc-radius-card); }
+.tc-news:focus { outline: 3px solid var(--tc-focus); outline-offset: 4px; }
+.tc-news__item { min-width: 0; }
+.tc-news__item p { margin: 0; overflow-wrap: anywhere; }
+.tc-news__warning { color: var(--tc-attn-strong); font-size: var(--tc-text-sm); }

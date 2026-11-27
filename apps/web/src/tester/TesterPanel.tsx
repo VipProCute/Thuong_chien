@@ -7,16 +7,18 @@ import { bpsToPercent, chartGeometry, formatBps, percentToBps, planLabel } from 
 import './styles.css'
 
 type Run = { id: number; label: string; result: PlanResult }
-type Form = { regionId: string; categoryId: string; percent: number; coverDays: number; limited: boolean; limit: number; sales: number; warehouse: number; admin: number; seeds: string; weeks: number }
+type Form = { regionId: string; categoryId: string; percent: number; coverDays: number; limited: boolean; limit: number; sales: number; warehouse: number; admin: number; seeds: string; weeks: number; events: boolean; startWeekOfYear: number; forceEventId: string }
 type Loaded = { content: PublicContent; npcNames: Record<string, string> }
 
 const number = (value: number) => value.toLocaleString('vi-VN')
 const range = (stat: { p10: number; p90: number }) => <><Money value={stat.p10} /> – <Money value={stat.p90} /></>
 
-const toRequest = (form: Form): PlanRequest => ({
+export const toRequest = (form: Form): PlanRequest => ({
   contentVersion: 'an-phu-m1', regionId: form.regionId, categoryId: form.categoryId,
   priceIndexBps: percentToBps(form.percent), coverDays: form.coverDays, deliveryLimitPerDay: form.limited ? form.limit : null,
   hire: { sales: form.sales, warehouse: form.warehouse, admin: form.admin }, firstSeed: 1, seeds: Number(form.seeds), weeks: form.weeks,
+  events: form.events ? 'on' : 'off', startWeekOfYear: form.startWeekOfYear,
+  ...(form.events && form.forceEventId.trim() ? { forceEventId: form.forceEventId.trim() } : {}),
 })
 
 function ProfitChart({ result }: { result: PlanResult }) {
@@ -54,7 +56,7 @@ export default function TesterPanel() {
       const category = content.categories[0]
       if (!region || !category) throw new Error('Nội dung không có khu đang mở hoặc ngành nào.')
       setLoaded({ content, npcNames: Object.fromEntries(state.competitors.map(rival => [rival.companyId, rival.name])) })
-      setForm({ regionId: region.id, categoryId: category.id, percent: 100, coverDays: 10, limited: false, limit: 100, sales: 0, warehouse: 0, admin: 0, seeds: '50', weeks: 12 })
+      setForm({ regionId: region.id, categoryId: category.id, percent: 100, coverDays: 10, limited: false, limit: 100, sales: 0, warehouse: 0, admin: 0, seeds: '50', weeks: 12, events: false, startWeekOfYear: content.scenarioStarts?.[0] ?? 1, forceEventId: '' })
     }).catch(cause => { if (active) setLoadError(cause) })
     return () => { active = false }
   }, [attempt])
@@ -76,7 +78,7 @@ export default function TesterPanel() {
       setDevOff(false)
       setRuns(current => [{ id: ++nextId.current, label: planLabel(result.request, names), result }, ...current].slice(0, 3))
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 404) setDevOff(true)
+      if (cause instanceof ApiError && cause.status === 404 && !request.forceEventId) setDevOff(true)
       else if (cause instanceof ApiError && cause.status === 429) show({ title: 'Đang chạy một phương án khác', text: 'Chờ lần chạy trước xong rồi thử lại.', tone: 'warn' })
       else setRunError(cause)
     } finally { setRunning(false) }
@@ -129,6 +131,12 @@ export default function TesterPanel() {
           <Segmented label="Số seed" disabled={running} value={form.seeds} options={['10', '50', '200'].map(value => ({ value, label: value }))} onChange={seeds => set({ seeds })} /></div>
         <div className="tc-field"><span className="tc-field__label">Số tuần</span>
           <Stepper label="Số tuần" unit="tuần" min={1} max={12} value={form.weeks} disabled={running} onChange={weeks => set({ weeks })} /></div>
+        <div className="tc-field"><span className="tc-field__label">Sự kiện</span>
+          <Segmented label="Sự kiện" disabled={running} value={form.events ? 'on' : 'off'} options={[{ value: 'off', label: 'Tắt' }, { value: 'on', label: 'Bật' }]} onChange={value => set({ events: value === 'on' })} /></div>
+        <label className="tc-field"><span className="tc-field__label">Tuần bắt đầu</span>
+          <select className="tc-select" disabled={running} value={form.startWeekOfYear} onChange={event => set({ startWeekOfYear: Number(event.target.value) })}>{Array.from({ length: 52 }, (_, index) => <option key={index + 1} value={index + 1}>Tuần {index + 1}</option>)}</select></label>
+        {form.events && <label className="tc-field"><span className="tc-field__label">Ép sự kiện</span>
+          <input className="tc-input" type="text" value={form.forceEventId} disabled={running} onChange={event => set({ forceEventId: event.target.value })} placeholder="ID sự kiện (không bắt buộc)" /></label>}
       </div>
     </Card>
 
