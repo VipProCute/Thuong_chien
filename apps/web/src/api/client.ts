@@ -1,5 +1,6 @@
 import {
   ApiErrorSchema,
+  ContentSchema,
   CreateMatchRequestSchema,
   CreateMatchResponseSchema,
   GetReportResponseSchema,
@@ -25,7 +26,12 @@ import type {
   StartMatchRequest,
   StartMatchResponse,
 } from '@tc/contracts'
-import type { z } from 'zod'
+import { z } from 'zod'
+import type { PublicContent } from '../screens/types.js'
+
+// ContentSchema is refined, so build the public validator from its inner shape instead of omitting the refined schema.
+const { cohorts: _cohorts, ...publicContentShape } = ContentSchema.shape
+const PublicContentSchema = z.strictObject(publicContentShape)
 
 export class ApiError extends Error {
   readonly status: number
@@ -64,6 +70,10 @@ export async function createMatch(body: CreateMatchRequest): Promise<CreateMatch
 export async function startMatch(matchId: string, body: StartMatchRequest): Promise<StartMatchResponse> {
   const params = MatchParamsSchema.parse({ id: matchId })
   return (await request(`/matches/${encodeURIComponent(params.id)}/start`, 'POST', StartMatchRequestSchema.parse(body), StartMatchResponseSchema)).data
+}
+export async function getContent(matchId: string): Promise<PublicContent> {
+  const params = MatchParamsSchema.parse({ id: matchId })
+  return (await request(`/matches/${encodeURIComponent(params.id)}/content`, 'GET', undefined, PublicContentSchema)).data
 }
 export async function getState(matchId: string): Promise<GetStateResponse> {
   return (await getStateWithServerTime(matchId)).data
