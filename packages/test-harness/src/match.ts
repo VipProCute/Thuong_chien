@@ -27,9 +27,12 @@ export type PlayerOptions = {
   policy?: (state: MatchState, content: Content, previous?: WeeklyReport) => Command[]
 }
 
-export function matchConfig(seed: number, content: Content, model?: string): MatchConfig {
+/** Same default as new server matches (server/src/app.ts); pass `model` for another one. */
+export const DEFAULT_MARKET_MODEL = 'logit-v2'
+
+export function matchConfig(seed: number, content: Content, model = DEFAULT_MARKET_MODEL): MatchConfig {
   return { matchId: 'acceptance', seed, contentVersion: content.contentVersion, weeks: 12, prepareSeconds: 30, mode: 'STANDARD_PVE',
-    ...(model === undefined ? {} : { marketModel: IdSchema.parse(model) }) }
+    marketModel: IdSchema.parse(model) }
 }
 
 export function playerCommands(state: MatchState, content: Content, previous?: WeeklyReport, coverDays = 10): Command[] {
