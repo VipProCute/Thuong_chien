@@ -7,8 +7,9 @@ import {
   ReadyRequestSchema, ReadyResponseSchema, RoundParamsSchema, StartMatchRequestSchema,
   StartMatchResponseSchema, WeeklyReportSchema, PlanRequestSchema, PlanResultSchema,
 } from '@tc/contracts'
-import type { Company, Content, MatchConfig, MatchState, PlanRequest, PlanResult, RoundResult, WeeklyReport } from '@tc/contracts'
-import type { ResolveWeek, Rng, SeedFor, ValidateCommands } from '@tc/contracts'
+import type { Command, Company, Content, MatchConfig, MatchState, PlanRequest, PlanResult, RoundResult, ValidatedCommand, WeeklyReport } from '@tc/contracts'
+import type { ResolveWeek, ValidateCommands } from '@tc/contracts'
+import type { roundCommands, setupPicks } from '@tc/sim-core'
 import { publicContent } from '@tc/content'
 
 export interface ServerEngine {
@@ -16,9 +17,8 @@ export interface ServerEngine {
   validateCommands: ValidateCommands
   createInitialState: (config: MatchConfig, content: Content, players: Pick<Company, 'id' | 'name' | 'profile'>[]) => MatchState
   startMatch: (state: MatchState, picks: { companyId: string; regionId: string; categoryId: string }[], content: Content, phaseDeadline: number) => MatchState
-  decideNpcCommands?: (state: MatchState, companyId: string, content: Content, rng: Rng, model?: string) => unknown[]
-  createRng?: (seed: number) => Rng
-  seedFor?: SeedFor
+  setupPicks: typeof setupPicks
+  roundCommands: typeof roundCommands
 }
 export interface ServerDeps {
   engine: ServerEngine
@@ -85,23 +85,18 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   }
   const rollback = () => { if (db.isTransaction) db.exec('ROLLBACK') }
   // `state` is the PREPARE snapshot: commands are validated and NPCs decide before the lock (validate.ts only accepts PREPARE).
-  const finish = (row: any, state: MatchState, content: Content, commands: any[]) => {
+  const finish = (row: any, state: MatchState, content: Content, commands: Command[]) => {
     const cfg: MatchConfig = JSON.parse(row.config_json)
     const locked = { ...state, phase: 'LOCKED' as const, phaseDeadline: null, version: state.version + 1 }
-    const run = (player: any[], withNpc: boolean) => {
-      const all = [...deps.engine.validateCommands(state, state.companies[0]!.id, player, content).accepted]
-      if (withNpc && deps.engine.decideNpcCommands && deps.engine.createRng && deps.engine.seedFor) for (const npc of state.companies.slice(1)) {
-        const rng = deps.engine.createRng(deps.engine.seedFor(cfg.seed, `npc:${npc.id}`, state.round))
-        all.push(...deps.engine.validateCommands(state, npc.id, deps.engine.decideNpcCommands(state, npc.id, content, rng, cfg.npcModel) as any[], content).accepted)
-      }
+    const run = (all: ValidatedCommand[]) => {
       const resolved: RoundResult = deps.engine.resolveWeek(locked, all, cfg, content)
       return { resolved, commands: all, report: WeeklyReportSchema.parse(resolved.report) as WeeklyReport }
     }
     let out
-    try { out = run(commands, true) } catch (e) {
+    try { out = run(deps.engine.roundCommands(state, cfg, content, commands)) } catch (e) {
       if (!commands.length) throw e
       app.log.error(e, 'resolve failed, retrying the round with no player commands (E12)') // never leave the match unreadable
-      out = run([], false)
+      out = run([])
       out.report = WeeklyReportSchema.parse({ ...out.report, commandsDropped: true })
     }
     const { resolved, report, commands: acceptedCommands } = out
@@ -163,7 +158,8 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       const state = parseState(get(p.data.id))
       if (state.phase !== 'SETUP') { db.exec('COMMIT'); return StartMatchResponseSchema.parse({ state: projection(state) }) }
       const content = deps.loadContent(state.contentVersion)
-      const picks = state.companies.map(company => ({ companyId: company.id, regionId: body.data.regionId, categoryId: body.data.categoryId }))
+      const config: MatchConfig = JSON.parse(row.config_json)
+      const picks = deps.engine.setupPicks(state, config, content, body.data)
       const next = deps.engine.startMatch(state, picks, content, deps.now() + 30_000)
       updateState(next); db.exec('COMMIT')
       return StartMatchResponseSchema.parse({ state: projection(next) })
