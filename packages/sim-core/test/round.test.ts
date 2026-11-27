@@ -240,7 +240,7 @@ describe('weekly round with the real market', () => {
     expect(vi.mocked(outletReorderDay).mock.results[1].value[0].qty).toBe(1)
     expect(result.report.cashCollected).toBe(10_000_000)
     expect(result.report.wages).toBe(6_400_000)
-    expect(result.state.companies[0].cash).toBe(500_000_000 + 10_000_000 - 70_000 - 6_400_000)
+    expect(result.state.companies[0].cash).toBe(500_000_000 + 10_000_000 - 70_000 - 6_400_000 - 1_000_000 - 18_000) // + region rent and 60 delivered packs x 300đ
     expect(result.state.receivables[0].outstandingVnd).toBe(0)
     expect(result.state.payables[0].outstandingVnd).toBe(0)
     expect(result.ledger.every(isBalanced)).toBe(true)
@@ -377,8 +377,23 @@ describe('weekly round with the real market', () => {
     const next = { ...week1.state, round: 2, phase: 'PREPARE' as const }
     next.companies[0].cash = 7_000_000
     const week2 = resolveWeek(next, [], fixtureInventoryCase.config, fixtureContentMini)
-    // 7.0M pays last week's 5.4M first; only 1.6M is left for this week's 6.4M wages.
-    expect(week2.state.payables.filter(p => p.supplierId === 'wages').map(p => p.outstandingVnd)).toEqual([0, 4_800_000])
+    // 7.0M pays last week's 5.4M wages first, then 1.0M overdue rent; only 0.6M is left for this week's 6.4M wages.
+    expect(week2.state.payables.filter(p => p.supplierId === 'wages').map(p => p.outstandingVnd)).toEqual([0, 5_800_000])
     expect(week2.state.companies[0].cash).toBe(0)
+  })
+  it(`ERROR posts rent once and logistics per delivered pack; profit is the sum of all costs ${context}`, () => {
+    const result = run(), expected = fixtureInventoryCase.expected
+    const posted = (account: string) => result.ledger.filter(e => e.companyId === 'company_player').flatMap(e => e.lines).filter(l => l.account === account).reduce((s, l) => s + l.debit - l.credit, 0)
+    const rentEntries = result.ledger.filter(e => e.companyId === 'company_player' && e.lines.some(l => l.account === 'rent'))
+    expect(rentEntries).toHaveLength(1)
+    expect(posted('rent')).toBe(1_000_000)
+    expect(posted('logistics')).toBe(result.report.clusterSku[0].delivered * 300)
+    expect(result.report.clusterSku[0].delivered).toBe(60)
+    const slow = run(5), slowCost = slow.ledger.flatMap(e => e.lines).filter(l => l.account === 'logistics').reduce((s, l) => s + l.debit, 0)
+    expect(slow.report.clusterSku[0].delivered).toBeLessThan(60)
+    expect(slowCost).toBe(slow.report.clusterSku[0].delivered * 300) // cost follows packs delivered
+    expect(result.ledger.every(isBalanced)).toBe(true)
+    expect(result.report.kpi.profitLastWeek).toBe(60 * expected.wholesalePriceVnd - expected.cogs - result.report.wages - posted('rent') - posted('logistics'))
+    expect(resolveWeek(closedOrdersState(), [], fixtureInventoryCase.config, fixtureContentMini).stateHash).toBe(run().stateHash)
   })
 })

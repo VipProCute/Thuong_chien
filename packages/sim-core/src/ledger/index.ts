@@ -36,3 +36,5 @@ export const collect = (company: string, amount: number) => posting(company, amo
 export const receiveGoods = (company: string, amount: number) => posting(company, amount, 'inventory', 'payable')
 export const paySupplier = (company: string, amount: number) => posting(company, amount, 'payable', 'cash')
 export const payWages = (company: string, amount: number) => posting(company, amount, 'wages', 'cash')
+export const payRent = (company: string, amount: number) => posting(company, amount, 'rent', 'cash')
+export const payLogistics = (company: string, amount: number) => posting(company, amount, 'logistics', 'cash')

@@ -1,7 +1,7 @@
 import { AccountSchema, isBalanced, LedgerBalancesSchema, LedgerEntrySchema } from '@tc/contracts'
 import type { MatchState } from '@tc/contracts'
 import { describe, expect, test } from 'vitest'
-import { applyEntries, collect, costOfSale, entry, paySupplier, payWages, receiveGoods, saleOnCredit } from '../src/ledger/index.ts'
+import { applyEntries, collect, costOfSale, entry, payLogistics, payRent, paySupplier, payWages, receiveGoods, saleOnCredit } from '../src/ledger/index.ts'
 
 const company = 'company_1'
 const start = (): MatchState['ledgerBalances'] => [LedgerBalancesSchema.parse({ companyId: company, balances: Object.fromEntries(AccountSchema.options.map(account => [account, account === 'inventory' ? 10000 : 0])) })]
@@ -11,7 +11,7 @@ describe('ledger', () => {
   test.each([
     [saleOnCredit, 'receivable', 'revenue'], [costOfSale, 'cogs', 'inventory'],
     [collect, 'cash', 'receivable'], [receiveGoods, 'inventory', 'payable'],
-    [paySupplier, 'payable', 'cash'], [payWages, 'wages', 'cash'],
+    [paySupplier, 'payable', 'cash'], [payWages, 'wages', 'cash'], [payRent, 'rent', 'cash'], [payLogistics, 'logistics', 'cash'],
   ] as const)('helper posts %s to %s and %s', (helper, debit, credit) => {
     const result = make(helper(company, 100))
     expect(isBalanced(result)).toBe(true)
