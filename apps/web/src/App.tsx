@@ -1,0 +1,143 @@
+/// <reference types="vite/client" />
+import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react'
+import type { WeeklyReport } from '@tc/contracts'
+import { AppTabs, BottomTabBar, EmptyState, ErrorState, Hud, LoadingState, ReadyButton, ToastRegion, useShortcuts, useToast } from '@tc/ui'
+import { ApiError, createMatch, getContent, getReport, ready } from './api/client.js'
+import { useDraft } from './api/draft.js'
+import { useMatch } from './api/useMatch.js'
+import type { PublicContent, Route, ScreenProps } from './screens/types.js'
+import { routeFor, type Tab } from './shell/routing.js'
+import { shortcutMap } from './shell/shortcuts.js'
+
+const modules = import.meta.glob<Record<string, unknown>>('./screens/*/*.{tsx,ts}', { eager: true })
+const names: Record<Route, string> = { setup: 'Setup', dms: 'Dms', erp: 'Erp', hrms: 'Hrms', report: 'Report' }
+function screenFor(route: Route): ComponentType<ScreenProps> | undefined {
+  const name = names[route]
+  const entry = Object.entries(modules).find(([path]) => path.toLowerCase() === `./screens/${name}/index.tsx`.toLowerCase()
+    || path.toLowerCase() === `./screens/${name}/${name}screen.tsx`.toLowerCase()
+    || path.toLowerCase() === `./screens/${name}/${name}.tsx`.toLowerCase())
+  const exports = entry?.[1]
+  return (exports?.default ?? exports?.[`${name}Screen`] ?? exports?.[`${name.toUpperCase()}Screen`]) as ComponentType<ScreenProps> | undefined
+}
+
+export default function App() {
+  const [matchId, setMatchId] = useState(() => new URL(location.href).searchParams.get('match'))
+  const [error, setError] = useState<unknown>(null)
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    if (matchId) return
+    let active = true
+    createMatch({ contentVersion: 'an-phu-m1', mode: 'STANDARD_PVE' }).then(({ state }) => {
+      if (!active) return
+      const url = new URL(location.href)
+      url.searchParams.set('match', state.matchId)
+      history.replaceState(history.state, '', url)
+      setMatchId(state.matchId)
+    }).catch(cause => { if (active) setError(cause) })
+    return () => { active = false }
+  }, [matchId, attempt])
+  if (error) return <div className="tc-viewport"><div className="tc-app"><main className="tc-main"><ErrorState title="Không thể tạo trận đấu" text={error instanceof Error ? error.message : 'Vui lòng thử lại.'} onRetry={() => { setError(null); setAttempt(n => n + 1) }} /></main></div></div>
+  if (!matchId) return <div className="tc-viewport"><div className="tc-app"><main className="tc-main"><LoadingState title="Đang tạo trận đấu…" /></main></div></div>
+  return <MatchShell matchId={matchId} />
+}
+
+function MatchShell({ matchId }: { matchId: string }) {
+  const { state, secondsLeft, error, refresh } = useMatch(matchId)
+  const draft = useDraft(matchId, state?.round ?? 0, state?.version ?? 0)
+  const [content, setContent] = useState<PublicContent | null>(null)
+  const [contentError, setContentError] = useState<unknown>(null)
+  const [contentAttempt, setContentAttempt] = useState(0)
+  const [report, setReport] = useState<WeeklyReport | null>(null)
+  const [tab, setTab] = useState<Tab>('dms')
+  const [focusClusterId, setFocusClusterId] = useState<string | null>(null)
+  const [confirmed, setConfirmed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const lastRoute = useRef<Route>('setup')
+  const { toasts, show, dismiss } = useToast()
+
+  useEffect(() => {
+    let active = true
+    getContent(matchId).then(value => { if (active) { setContent(value); setContentError(null) } }).catch(cause => { if (active) setContentError(cause) })
+    return () => { active = false }
+  }, [matchId, contentAttempt])
+  useEffect(() => {
+    if (!state) return
+    const round = state.phase === 'REPORT' || state.phase === 'FINISHED' ? state.round : state.round - 1
+    if (round < 1) { setReport(null); return }
+    let active = true
+    getReport(matchId, round).then(value => { if (active) setReport(value.report) }).catch(cause => { if (active) show({ title: 'Không tải được báo cáo', text: cause instanceof Error ? cause.message : 'Vui lòng thử lại.', tone: 'warn' }) })
+    return () => { active = false }
+  }, [matchId, state?.round, state?.phase, show])
+  useEffect(() => { setConfirmed(false) }, [state?.round, state?.phase])
+  useEffect(() => {
+    if (draft.status !== 'conflict') return
+    show({ title: 'Bản nháp xung đột', text: 'Đang tải lại trạng thái mới nhất.', tone: 'warn' })
+    void refresh().catch(() => {})
+  }, [draft.status, refresh, show])
+  useEffect(() => {
+    if (draft.status === 'error') show({ title: 'Không thể lưu bản nháp', text: 'Vui lòng thử lại.', tone: 'danger' })
+  }, [draft.status, show])
+  useEffect(() => {
+    if (state?.phase !== 'PREPARE' || secondsLeft !== 0) return
+    const timer = window.setInterval(() => { void refresh().catch(() => {}) }, 2000)
+    return () => window.clearInterval(timer)
+  }, [state?.phase, secondsLeft, refresh])
+
+  const navigate = useCallback((to: Route, options?: { clusterId?: string }) => {
+    if (to === 'dms' || to === 'erp' || to === 'hrms') setTab(to)
+    setFocusClusterId(options?.clusterId ?? null)
+  }, [])
+  const submit = async () => {
+    if (!state || state.phase !== 'PREPARE' || busy || confirmed) return
+    setBusy(true)
+    try {
+      const saved = await draft.save()
+      if (!saved) {
+        // Conflicts are reported by the draft-status effect after the refresh.
+        return
+      }
+      if (saved.rejected.length) {
+        for (const rejection of saved.rejected) show({ title: 'Lệnh bị từ chối', text: rejection.reason, tone: 'danger' })
+        await refresh()
+        return
+      }
+      show({ title: 'Đã lưu bản nháp', tone: 'ok' })
+      await ready(matchId, state.round, { expectedVersion: saved.version, idempotencyKey: crypto.randomUUID() })
+      setConfirmed(true)
+      await refresh()
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 409) {
+        show({ title: 'Trạng thái đã thay đổi', text: 'Đang tải lại trạng thái mới nhất.', tone: 'warn' })
+        await refresh().catch(() => {})
+      } else show({ title: 'Không thể xác nhận', text: cause instanceof Error ? cause.message : 'Vui lòng thử lại.', tone: 'danger' })
+    } finally { setBusy(false) }
+  }
+  const actions = {
+    dms: () => { if (state?.phase === 'PREPARE') navigate('dms') },
+    erp: () => { if (state?.phase === 'PREPARE') navigate('erp') },
+    hrms: () => { if (state?.phase === 'PREPARE') navigate('hrms') },
+    ready: () => { void submit() },
+    marketplace: () => show({ title: 'Marketplace · Sắp có', tone: 'warn' }),
+    close: () => setFocusClusterId(null),
+  }
+  useShortcuts({ '1': actions[shortcutMap['1']], '2': actions[shortcutMap['2']], '3': actions[shortcutMap['3']], Enter: actions[shortcutMap.Enter], m: actions[shortcutMap.m], Escape: actions[shortcutMap.Escape] })
+
+  const retry = () => { setContentError(null); setContentAttempt(n => n + 1); void refresh().catch(() => {}) }
+  if ((!state || !content) && (error || contentError)) return <div className="tc-viewport"><div className="tc-app"><main className="tc-main"><ErrorState title="Không thể tải trận đấu" text={(error || contentError) instanceof Error ? ((error || contentError) as Error).message : 'Vui lòng thử lại.'} onRetry={retry} /></main></div></div>
+  if (!state || !content) return <div className="tc-viewport"><div className="tc-app"><main className="tc-main"><LoadingState title="Đang tải trận đấu…" /></main></div></div>
+
+  const resolving = state.phase === 'LOCKED' || state.phase === 'RESOLVING'
+  const route = resolving ? lastRoute.current : routeFor(state.phase, tab)
+  if (!resolving) lastRoute.current = route
+  const Screen = screenFor(route)
+  const props: ScreenProps = { view: { state }, content, companyId: state.company.id, draft, report, focusClusterId, navigate }
+  const readyState = state.phase !== 'PREPARE' || busy ? 'locked' : confirmed ? 'confirmed' : 'idle'
+  const alertCount = report?.alerts.length ?? 0
+  return <div className="tc-viewport"><div className="tc-app">
+    <Hud week={state.round} phase={{ SETUP: 'Thiết lập', PREPARE: 'Chuẩn bị', LOCKED: 'Đã chốt', RESOLVING: 'Đang chạy', REPORT: 'Báo cáo', FINISHED: 'Kết thúc' }[state.phase]} secondsLeft={secondsLeft} cash={report?.kpi.cash ?? state.company.cash} profit={report?.kpi.profitLastWeek ?? 0} marketShare={(report?.kpi.marketShareBps ?? 0) / 100} stockDays={0} alertCount={alertCount} onAlerts={() => navigate('dms')} />
+    <div className="tc-subbar">{state.phase === 'PREPARE' && <AppTabs active={tab} onChange={setTab} alerts={{ dms: alertCount > 0 }} />}<div className="tc-subbar__end"><span className="tc-subbar__hint">Hết giờ: lệnh đã xác nhận tự chốt</span><ReadyButton state={readyState} onToggle={() => { void submit() }} /></div></div>
+    <main className="tc-main" id="main">{Boolean(error) && <ErrorState title="Không thể cập nhật trận đấu" text={error instanceof Error ? error.message : 'Vui lòng thử lại.'} onRetry={() => { void refresh().catch(() => {}) }} />}{resolving && <div className="tc-page" role="status">Đang chạy 7 ngày…</div>}{Screen ? <Screen {...props} /> : <div className="tc-page"><EmptyState title="Màn hình đang được xây dựng" text="Vui lòng quay lại sau." /></div>}</main>
+    <div className="tc-bottom"><div className="tc-dock"><ReadyButton state={readyState} onToggle={() => { void submit() }} /></div>{state.phase === 'PREPARE' && <BottomTabBar active={tab} onChange={setTab} alerts={{ dms: alertCount > 0 }} />}</div>
+    <ToastRegion toasts={toasts} dismiss={dismiss} />
+  </div></div>
+}
