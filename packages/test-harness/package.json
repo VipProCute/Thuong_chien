@@ -12,7 +12,8 @@
     "sim": "node src/cli.ts",
     "sweep": "node src/cli.ts --seeds 1000 --weeks 12",
     "plan": "node src/plan-cli.ts",
-    "experiment": "node src/experiment-cli.ts"
+    "experiment": "node src/experiment-cli.ts",
+    "tune-npc": "node src/tune-npc.ts"
   },
   "dependencies": {
     "@tc/contracts": "*",

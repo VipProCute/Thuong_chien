@@ -1,0 +1,7 @@
+T80 NPC strength experiment and simulated-annealing tuner (theta not frozen yet)
+Scope: packages/test-harness/src/experiments/npc-strength.ts, src/tune-npc.ts, test/npc-strength.test.ts (new); src/experiment.ts (optional Arm.npc forwarded to runMatch), package.json (tune-npc script); packages/sim-core/src/npc/utility-v1.ts (public-content setup weights, defaults keep T79 behaviour); docs/model/npc-utility-v1.md; scripts/agents/run-worker.sh (workers may run npm run tune-npc); docs/tasks/T80-npc-tuning-annealing.md
+What: npc-strength measures, over all 8 player seats with utility-v1 NPCs, the sensible-plan and best-plan win rates, each profile's win rate, NPC bankruptcy share, seat-choice and price/cover diagnostics, and an energy = squared distance to the target bands plus a profile-sameness penalty. tune-npc: seeded simulated annealing over theta (priors, weights, tau, safety, payback, setup weights, noise), one-parameter neighbours within bounds, geometric cooling, seat workers in parallel.
+Baseline (50 seeds, untuned): sensible player wins 95.75%, best plan 96.25%, NPC profiles 1.75% / 2.50% / 0%, every NPC picks residential C07, 0% bankruptcy: 3 PASS, 6 FAIL.
+Tests: npc-strength, NPC and experiment tests 308 passed, 1 skipped (strength gate, skipped until the tuned theta passes).
+Limits: the worker could not run tune-npc (not in its allow-list); the coordinator runs it and freezes the best theta in a follow-up.
+Worker: gpt-6.1-sol · Reviewer: Claude Opus
