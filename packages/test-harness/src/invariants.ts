@@ -13,11 +13,13 @@ export function checkInvariants(result: MatchResult): string[] {
     }
     const shares = new Map<string, number>()
     for (const signal of state.publicSignals) {
-      if (signal.categoryId === null || signal.marketShareBps === null) continue
+      if (signal.categoryId === null || signal.regionId === null || signal.marketShareBps === null) continue
       if (!Number.isInteger(signal.marketShareBps) || signal.marketShareBps < 0) fail('market-share', index, `company=${signal.companyId}`)
-      shares.set(signal.categoryId, (shares.get(signal.categoryId) ?? 0) + signal.marketShareBps)
+      // Share is per category × region (GDD §4.2), so the sellers of one category in one region split ≤ 100%.
+      const key = `${signal.categoryId}|${signal.regionId}`
+      shares.set(key, (shares.get(key) ?? 0) + signal.marketShareBps)
     }
-    for (const [category, bps] of shares) if (bps > 10_000) fail('market-share', index, `category=${category} bps=${bps}`)
+    for (const [key, bps] of shares) if (bps > 10_000) fail('market-share', index, `category|region=${key} bps=${bps}`)
   }
   if (result.states.length !== result.reports.length + 1 || result.commands.length !== result.reports.length || result.stateHashes.length !== result.reports.length) {
     fail('history', 0)

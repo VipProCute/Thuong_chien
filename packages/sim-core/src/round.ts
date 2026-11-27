@@ -88,7 +88,7 @@ export const resolveWeek: ResolveWeek = (input, commands, config, content) => {
   const rng = createRng(seedFor(config.seed, 'market', state.round))
   let carry: MarketCarry = {}
   const history = [...state.recentSales]
-  let revenue = 0, cashCollected = 0, wages = 0, totalShelfValue = 0, wageShortfall = 0
+  let revenue = 0, cashCollected = 0, wages = 0, wageShortfall = 0
   for (let day = firstDay; day < firstDay + 7; day++) {
     const weekday = day - firstDay + 1
     const expired = expire(state.inventoryLots, day)
@@ -157,7 +157,6 @@ export const resolveWeek: ResolveWeek = (input, commands, config, content) => {
       if (consumed.shortBy) throw new Error('Market sold more than shelf stock')
       state.inventoryLots = consumed.lots
       const r = row(sale.supplierCompanyId, sale.clusterId, sale.skuId); r.sold = checked(r.sold + sale.qty); r.value = checked(r.value + sale.shelfValueVnd)
-      totalShelfValue = checked(totalShelfValue + sale.shelfValueVnd)
     }
     for (const s of result.sales) history.push({ day, outletId: s.outletId, skuId: s.skuId, supplierCompanyId: s.supplierCompanyId, qty: s.qty })
     // Offer only what the company can ship: warehouse stock, or a PO arriving within 3 days.
@@ -194,7 +193,14 @@ export const resolveWeek: ResolveWeek = (input, commands, config, content) => {
   }
   state.inventoryLots = state.inventoryLots.filter(l => l.qty > 0)
   state.recentSales = history.filter(s => s.day >= firstDay)
-  const share = (id: string) => totalShelfValue ? mulDivFloor([...totals.entries()].filter(([k]) => k.startsWith(`${id}|`)).reduce((s, [, v]) => checked(s + v.value), 0), 10000, totalShelfValue) : null
+  const soldValue = (id: string) => [...totals.entries()].filter(([k]) => k.startsWith(`${id}|`)).reduce((s, [, v]) => checked(s + v.value), 0)
+  // Share is per category x region: only sellers of the same category in the same region compete.
+  const share = (id: string) => {
+    const me = state.companies.find(c => c.id === id)!
+    if (!me.regionId || !me.categoryId) return null
+    const total = state.companies.filter(c => c.regionId === me.regionId && c.categoryId === me.categoryId).reduce((s, c) => checked(s + soldValue(c.id)), 0)
+    return total ? mulDivFloor(soldValue(id), 10000, total) : 0
+  }
   state.publicSignals = state.companies.map(c => ({ companyId: c.id, name: c.name, regionId: c.regionId, categoryId: c.categoryId, observedPrices: content.skus.filter(s => s.categoryId === c.categoryId).map(s => ({ skuId: s.id, priceVnd: wholesalePrice(c, s) })), marketShareBps: share(c.id), activeOutletCount: c.partnerOutletIds.length }))
   const clusterSku = [...totals.entries()].filter(([key]) => key.startsWith(`${player.id}|`)).map(([key, t]) => {
     const [, clusterId, skuId] = key.split('|')

@@ -72,6 +72,30 @@ describe('weekly round with the real market', () => {
     expect(next.state.publicSignals[0].observedPrices).toEqual(result.state.publicSignals[0].observedPrices)
   })
 
+  it(`ERROR computes market share per category and region only ${context}`, () => {
+    const withRival = () => {
+      const state = closedOrdersState(), a = state.companies[0]
+      state.companies.push({ ...structuredClone(a), id: 'company_rival', name: 'Đối thủ', profile: 'NPC' as never, partnerOutletIds: [] })
+      state.inventoryLots.push({ ...structuredClone(state.inventoryLots[0]), id: 'lot_rival', owner: { kind: 'COMPANY', companyId: 'company_rival' }, location: { kind: 'WAREHOUSE', companyId: 'company_rival', regionId: 'industrial' } })
+      state.gtOrders.push({ ...state.gtOrders[0], id: 'gt_order_rival', companyId: 'company_rival', outletId: 'gt_factory_02' })
+      state.ledgerBalances.push({ ...structuredClone(state.ledgerBalances[0]), companyId: 'company_rival' })
+      return state
+    }
+    const shares = (state: ReturnType<typeof withRival>) => resolveWeek(state, [], fixtureInventoryCase.config, fixtureContentMini).state.publicSignals.map(s => s.marketShareBps)
+    const solo = resolveWeek(closedOrdersState(), [], fixtureInventoryCase.config, fixtureContentMini)
+    expect(solo.report.kpi.marketShareBps).toBe(10000)
+    const two = shares(withRival())
+    expect(two[0]).toBeGreaterThan(0); expect(two[1]).toBeGreaterThan(0)
+    expect(two[0]! + two[1]!).toBeLessThanOrEqual(10000); expect(two[0]! + two[1]!).toBeGreaterThanOrEqual(9999)
+    const other = withRival(); other.companies[1].categoryId = 'C01' // different category: not a competitor
+    expect(shares(other)).toEqual([10000, 10000])
+    const idle = withRival(); idle.gtOrders.pop(); // rival sells nothing: 0, never null
+    expect(shares(idle)).toEqual([10000, 0])
+    const none = withRival(); none.companies[1].regionId = null
+    expect(shares(none)[1]).toBeNull()
+    expect(shares(withRival())).toEqual(two)
+  })
+
   it(`ERROR suspends saved automatic replenishment without deleting it ${context}`, () => {
     const input = closedOrdersState()
     const policy = { skuId: 'noodle_cup', minQty: 1000, targetQty: 2000, maxSpendVnd: 100_000_000 }
