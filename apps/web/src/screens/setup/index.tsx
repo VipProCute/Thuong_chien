@@ -77,7 +77,7 @@ export default function SetupScreen(props: ScreenProps) {
             {['road-ngang', 'road-doc', 'road-nam', 'road-cheo'].map(id => <use key={`${id}-casing`} href={`#${id}`} className="tc-map__road-casing" />)}
             {['road-ngang', 'road-doc', 'road-nam', 'road-cheo'].map(id => <use key={id} href={`#${id}`} className="tc-map__road" />)}
           </svg>
-          {!artFailed && <img className="tc-map__art" src="/assets/an-phu-map.png" alt="" onError={() => setArtFailed(true)} />}
+          {!artFailed && <img className="tc-map__art" src="/assets/an-phu-map.webp" alt="" onError={() => setArtFailed(true)} />}
           <svg className="tc-map tc-map--with-art" viewBox="0 0 1000 700" preserveAspectRatio="none" role="group" aria-label={`Bản đồ ${props.content.map.name}: ${openRegions.length} khu đang mở, ${regions.length - openRegions.length} khu chưa mở`}>
             <defs><pattern id="tc-hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#ddd5bf" /><path d="M0 0v10" stroke="#cfc6ae" strokeWidth="4" /></pattern></defs>
             {regions.map(region => {
