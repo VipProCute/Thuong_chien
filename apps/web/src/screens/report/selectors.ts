@@ -1,0 +1,22 @@
+import type { ClusterSkuReport } from '@tc/contracts'
+
+export function reportTotals(rows: ClusterSkuReport[]) {
+  const warehouses = new Map<string, number>()
+  const totals = { delivered: 0, shelfSold: 0, warehouseStock: 0, shelfStock: 0 }
+  for (const row of rows) {
+    totals.delivered += row.delivered
+    totals.shelfSold += row.shelfSold
+    totals.shelfStock += row.shelfStock
+    warehouses.set(row.skuId, row.warehouseStock)
+  }
+  totals.warehouseStock = [...warehouses.values()].reduce((sum, stock) => sum + stock, 0)
+  return totals
+}
+
+export function opportunities(rows: ClusterSkuReport[]) {
+  return rows.filter(row => row.stockoutDays > 0 && row.warehouseStock > 0).slice(0, 2)
+}
+
+export function shelfStockChange(row: Pick<ClusterSkuReport, 'delivered' | 'shelfSold'>) {
+  return row.delivered - row.shelfSold
+}
