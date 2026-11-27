@@ -130,7 +130,7 @@ function MatchShell({ matchId }: { matchId: string }) {
   const route = resolving ? lastRoute.current : routeFor(state.phase, tab)
   if (!resolving) lastRoute.current = route
   const Screen = screenFor(route)
-  const props: ScreenProps = { view: { state }, content, companyId: state.company.id, draft, report, focusClusterId, navigate }
+  const props: ScreenProps = { view: { state }, content, companyId: state.company.id, draft, report, focusClusterId, navigate, refresh }
   const readyState = state.phase !== 'PREPARE' || busy ? 'locked' : confirmed ? 'confirmed' : 'idle'
   const alertCount = report?.alerts.length ?? 0
   return <div className="tc-viewport"><div className="tc-app">
