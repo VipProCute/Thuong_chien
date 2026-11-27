@@ -96,6 +96,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       if (!commands.length) throw e
       app.log.error(e, 'resolve failed, retrying the round with no player commands (E12)') // never leave the match unreadable
       out = run([], false)
+      out.report = WeeklyReportSchema.parse({ ...out.report, commandsDropped: true })
     }
     const { resolved, report } = out
     const next = { ...resolved.state, phase: (state.round >= cfg.weeks ? 'FINISHED' : 'REPORT') as 'FINISHED' | 'REPORT', phaseDeadline: null, version: locked.version + 1 }
