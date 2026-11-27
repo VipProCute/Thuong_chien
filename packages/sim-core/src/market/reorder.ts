@@ -24,14 +24,37 @@ export const makeOutletReorderDay = (options: { supplierBetaFromContent?: boolea
   const stock = shelvesSnapshot(content, shelves)
   const skus = new Map(content.skus.map(sku => [sku.id, sku]))
   const outlets = new Map(content.outlets.map(outlet => [outlet.id, outlet]))
+  const categories = new Map(content.categories.map(category => [category.id, category]))
+  const marketCategories = new Map(content.market?.categories.map(row => [row.categoryId, row]))
+  const byOutlet = new Map(content.outlets.map(outlet => [outlet.id, {
+    stock: [] as typeof stock, pending: [] as typeof openOrders,
+    stockBySku: new Map<string, number[]>(), pendingBySku: new Map<string, number[]>(),
+    salesBySku: new Map<string, number[]>(), offersBySku: new Map<string, typeof offers>(),
+  }]))
+  for (const shelf of stock) {
+    const index = byOutlet.get(shelf.outletId)!
+    index.stock.push(shelf)
+    const quantities = index.stockBySku.get(shelf.skuId) ?? []
+    quantities.push(shelf.qty)
+    index.stockBySku.set(shelf.skuId, quantities)
+  }
   for (const sale of recentSales) {
     safe(sale.qty)
     MoneyVndSchema.parse(sale.shelfValueVnd)
     if (!skus.has(sale.skuId) || outlets.get(sale.outletId)?.clusterId !== sale.clusterId) throw new RangeError('Unknown recent sale')
+    const index = byOutlet.get(sale.outletId)!
+    const quantities = index.salesBySku.get(sale.skuId) ?? []
+    quantities.push(sale.qty)
+    index.salesBySku.set(sale.skuId, quantities)
   }
   for (const order of openOrders) {
     GtOrderSchema.parse(order)
     if (!skus.has(order.skuId) || outlets.get(order.outletId)?.clusterId !== order.clusterId) throw new RangeError('Unknown open order')
+    const index = byOutlet.get(order.outletId)!
+    index.pending.push(order)
+    const quantities = index.pendingBySku.get(order.skuId) ?? []
+    quantities.push(order.remainingQty)
+    index.pendingBySku.set(order.skuId, quantities)
   }
   const uniqueOffers = new Map<string, (typeof offers)[number]>()
   for (const offer of offers) {
@@ -42,29 +65,35 @@ export const makeOutletReorderDay = (options: { supplierBetaFromContent?: boolea
     if (previous && previous.wholesalePriceVnd !== offer.wholesalePriceVnd) throw new RangeError('Conflicting outlet offer')
     uniqueOffers.set(key, offer)
   }
+  for (const offer of uniqueOffers.values()) {
+    const index = byOutlet.get(offer.outletId)!
+    const suppliers = index.offersBySku.get(offer.skuId) ?? []
+    suppliers.push(offer)
+    index.offersBySku.set(offer.skuId, suppliers)
+  }
   const result: GtOrderRequest[] = []
   const historyDays = Math.min(day, HISTORY_DAYS)
   for (const outlet of [...content.outlets].sort((a, b) => compare(a.id, b.id))) {
-    const pending = openOrders.filter(order => order.outletId === outlet.id)
-    let room = Math.max(0, outlet.shelfCapacityPacks - sum(stock.filter(shelf => shelf.outletId === outlet.id).map(shelf => shelf.qty))
+    const index = byOutlet.get(outlet.id)!
+    const pending = index.pending
+    let room = Math.max(0, outlet.shelfCapacityPacks - sum(index.stock.map(shelf => shelf.qty))
       - sum(pending.map(order => order.remainingQty)))
     // shortcut: the seam has no receivables; the runner must deduct outstanding invoices from available credit before calling.
     let credit = Math.max(0, outlet.creditLimitVnd - sum(pending.map(order => valueVnd(order.remainingQty, order.wholesalePriceVnd))))
-    const outletOffers = [...uniqueOffers.values()].filter(offer => offer.outletId === outlet.id)
-    for (const skuId of [...new Set(outletOffers.map(offer => offer.skuId))].sort(compare)) {
+    for (const skuId of [...index.offersBySku.keys()].sort(compare)) {
       const sku = skus.get(skuId)!
-      if (content.categories.find(category => category.id === sku.categoryId)!.storage === 'chilled' && outlet.storage !== 'chilled') continue
-      const suppliers = outletOffers.filter(offer => offer.skuId === skuId)
+      if (categories.get(sku.categoryId)!.storage === 'chilled' && outlet.storage !== 'chilled') continue
+      const suppliers = index.offersBySku.get(skuId)!
         .sort((a, b) => a.wholesalePriceVnd - b.wholesalePriceVnd || compare(a.companyId, b.companyId))
-      const sold = sum(recentSales.filter(sale => sale.outletId === outlet.id && sale.skuId === skuId).map(sale => sale.qty))
+      const sold = sum(index.salesBySku.get(skuId) ?? [])
       const target = sold === 0 ? TRIAL_PACKS : safe(Number((BigInt(sold) * BigInt(Math.min(TARGET_COVER_DAYS, sku.expiryDays))
         + BigInt(historyDays - 1)) / BigInt(historyDays)))
-      const onHand = sum(stock.filter(shelf => shelf.outletId === outlet.id && shelf.skuId === skuId).map(shelf => shelf.qty))
-      const onOrder = sum(pending.filter(order => order.skuId === skuId).map(order => order.remainingQty))
+      const onHand = sum(index.stockBySku.get(skuId) ?? [])
+      const onOrder = sum(index.pendingBySku.get(skuId) ?? [])
       let needed = Math.min(room, Math.max(0, target - onHand - onOrder))
       if (!needed) continue
       const beta = options.supplierBetaFromContent
-        ? (content.market?.categories.find(row => row.categoryId === sku.categoryId)?.supplierBetaBps ?? BPS) / BPS : 1
+        ? (marketCategories.get(sku.categoryId)?.supplierBetaBps ?? BPS) / BPS : 1
       const shares = allocate(needed, priceWeights(suppliers.map(offer => offer.wholesalePriceVnd), suppliers.map(() => sku.wholesalePriceVnd), beta, options.supplierBetaFromContent), rng)
       const quantities = suppliers.map(() => 0)
       const reserve = (index: number, wanted: number) => {

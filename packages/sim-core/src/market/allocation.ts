@@ -1,4 +1,4 @@
-import { MoneyVndSchema, QtySchema, mulDivFloor } from '@tc/contracts'
+import { MoneyVndSchema, QtySchema } from '@tc/contracts'
 import type { Content, Rng } from '@tc/contracts'
 import type { ShelfStock } from './types.ts'
 
@@ -13,7 +13,9 @@ export function sum(values: number[]): number {
 }
 
 export function valueVnd(qty: number, price: number): number {
-  return mulDivFloor(qty, price, 1)
+  const result = safe(qty) * safe(price)
+  if (!Number.isSafeInteger(result)) throw new RangeError('mulDivFloor overflow')
+  return result === 0 ? 0 : result
 }
 
 export function compare(a: string, b: string): number {
@@ -26,16 +28,17 @@ export function shelfKey(shelf: ShelfStock): string {
 
 export function shelvesSnapshot(content: Content, shelves: ShelfStock[]): ShelfStock[] {
   const result = new Map<string, ShelfStock>()
+  const outlets = new Set(content.outlets.map(outlet => outlet.id))
+  const skus = new Set(content.skus.map(sku => sku.id))
   for (const shelf of shelves) {
-    if (!content.outlets.some(outlet => outlet.id === shelf.outletId)
-      || !content.skus.some(sku => sku.id === shelf.skuId)) throw new RangeError('Unknown market shelf')
+    if (!outlets.has(shelf.outletId) || !skus.has(shelf.skuId)) throw new RangeError('Unknown market shelf')
     safe(shelf.qty)
     MoneyVndSchema.parse(shelf.shelfPriceVnd)
     const key = shelfKey(shelf)
     const previous = result.get(key)
     result.set(key, { ...shelf, qty: safe((previous?.qty ?? 0) + shelf.qty) })
   }
-  return [...result.values()].sort((a, b) => compare(shelfKey(a), shelfKey(b)))
+  return [...result.entries()].sort(([a], [b]) => compare(a, b)).map(([, shelf]) => shelf)
 }
 
 export function priceWeights(prices: number[], references: number[], beta: number, anchored = false): number[] {
