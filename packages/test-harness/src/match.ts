@@ -14,13 +14,23 @@ export type MatchResult = {
   ledger: LedgerEntry[]
   stateHashes: string[]
   commands: ValidatedCommand[][]
+  /** Re-runs this exact match (same player setup and policy) for the replay invariant. */
+  rerun: () => MatchResult
+}
+
+/** Player seat overrides; the default is industrial/C07 with `playerCommands`. */
+export type PlayerOptions = {
+  regionId?: string
+  categoryId?: string
+  policy?: (state: MatchState, content: Content, previous?: WeeklyReport) => Command[]
 }
 
 export function matchConfig(seed: number, content: Content): MatchConfig {
   return { matchId: 'acceptance', seed, contentVersion: content.contentVersion, weeks: 12, prepareSeconds: 30, mode: 'STANDARD_PVE' }
 }
 
-export function playerCommands(state: MatchState, content: Content, previous?: WeeklyReport): Command[] {
+export function playerCommands(state: MatchState, content: Content, previous?: WeeklyReport, coverDays = 10): Command[] {
+  if (coverDays === 0) return []
   const player = state.companies.find(company => company.profile === 'PLAYER')!
   const commands: Command[] = []
   const reserve = 2 * player.workforce.reduce((sum, group) => sum + group.headcount * group.weeklyWageVnd, 0)
@@ -37,7 +47,7 @@ export function playerCommands(state: MatchState, content: Content, previous?: W
     const pending = state.purchaseOrders.filter(po => po.companyId === player.id && po.skuId === sku.id).reduce((sum, po) => sum + po.qty, 0)
     const opening = content.startingInventory.find(lot => lot.skuId === sku.id)?.qty ?? 0
     const lastWeekDelivered = previous?.clusterSku.filter(row => row.skuId === sku.id).reduce((sum, row) => sum + row.delivered, 0) ?? opening
-    const targetCover = opening === 0 ? sku.pack.standardUnits : Math.ceil(lastWeekDelivered / 7 * 10)
+    const targetCover = opening === 0 ? sku.pack.standardUnits : Math.ceil(lastWeekDelivered / 7 * coverDays)
     const target = Math.max(0, targetCover - stock - pending)
     if (target === 0) continue
     const supplier = content.suppliers.find(supplier => supplier.offers.some(offer => offer.skuId === sku.id))
@@ -54,7 +64,7 @@ export function playerCommands(state: MatchState, content: Content, previous?: W
   return commands
 }
 
-export function runMatch(input: { seed: number; weeks: number; content: Content }): MatchResult {
+export function runMatch(input: { seed: number; weeks: number; content: Content; player?: PlayerOptions }): MatchResult {
   const seed = SeedSchema.parse(input.seed)
   const weeks = RoundSchema.parse(input.weeks)
   const content = ContentSchema.parse(input.content)
@@ -66,14 +76,14 @@ export function runMatch(input: { seed: number; weeks: number; content: Content 
     { id: 'digital_optimizer', name: 'Digital optimizer', profile: 'DIGITAL_OPTIMIZER' },
   ])
   state = startMatch(state, state.companies.map(company => ({ companyId: company.id,
-    ...(company.profile === 'PLAYER' ? { regionId: 'industrial', categoryId: 'C07' }
+    ...(company.profile === 'PLAYER' ? { regionId: input.player?.regionId ?? 'industrial', categoryId: input.player?.categoryId ?? 'C07' }
       : pickNpcSetup(state, company.id, content, createRng(seedFor(seed, `npc-setup:${company.id}`, 0)))),
   })), content, 30_000)
-  const result: MatchResult = { seed, content, states: [state], reports: [], ledger: [], stateHashes: [], commands: [] }
+  const result: MatchResult = { seed, content, states: [state], reports: [], ledger: [], stateHashes: [], commands: [], rerun: () => runMatch(input) }
   for (let week = 1; week <= weeks; week++) {
     state = { ...state, round: week, phase: 'PREPARE', phaseDeadline: week * 30_000 }
     const commands = state.companies.flatMap(company => validateCommands(state, company.id,
-      company.profile === 'PLAYER' ? playerCommands(state, content, result.reports.at(-1))
+      company.profile === 'PLAYER' ? (input.player?.policy ?? playerCommands)(state, content, result.reports.at(-1))
         : decideNpcCommands(state, company.id, content, createRng(seedFor(seed, `npc:${company.id}`, week))), content).accepted)
     try {
       const resolved = resolveWeek(state, commands, config, content)
