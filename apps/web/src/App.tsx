@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { Component, useCallback, useEffect, useRef, useState, type ComponentType, type ErrorInfo, type ReactNode } from 'react'
-import type { WeeklyReport } from '@tc/contracts'
+import type { Phase, WeeklyReport } from '@tc/contracts'
 import { AppTabs, BottomTabBar, ErrorState, Hud, LoadingState, ReadyButton, ToastRegion, useShortcuts, useToast } from '@tc/ui'
 import { ApiError, createMatch, getContent, getReport, ready } from './api/client.ts'
 import { useDraft } from './api/draft.ts'
@@ -15,6 +15,8 @@ import { hasOperationalChrome, routeFor, tabForKey, type Tab } from './shell/rou
 import { shortcutMap } from './shell/shortcuts.ts'
 
 export const SCREENS: Record<Route, ComponentType<ScreenProps>> = { setup: SetupScreen, dms: DmsScreen, erp: ErpScreen, hrms: HrmsScreen, report: ReportScreen }
+export const mayShowDraftToast = (phase: Phase | undefined) => phase === 'PREPARE'
+const isDraftToast = (title: string) => ['Đã lưu bản nháp', 'Bản nháp xung đột', 'Không thể lưu bản nháp'].includes(title)
 class ScreenErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null }
   static getDerivedStateFromError(error: Error) { return { error } }
@@ -41,7 +43,7 @@ export default function App() {
     }).catch(cause => { if (active) setError(cause) })
     return () => { active = false }
   }, [matchId, attempt])
-  if (error) return <div className="tc-viewport"><div className="tc-app"><main className="tc-main"><ErrorState title="Không thể tạo trận đấu" text={error instanceof Error ? error.message : 'Vui lòng thử lại.'} onRetry={() => { setError(null); setAttempt(n => n + 1) }} /></main></div></div>
+  if (error) return <div className="tc-viewport"><div className="tc-app"><main className="tc-main"><ErrorState title="Không thể tạo trận đấu" text={error instanceof TypeError ? 'Không kết nối được máy chủ. Kiểm tra máy chủ đã chạy rồi thử lại.' : error instanceof Error ? error.message : 'Vui lòng thử lại.'} onRetry={() => { setError(null); setAttempt(n => n + 1) }} /></main></div></div>
   if (!matchId) return <div className="tc-viewport"><div className="tc-app"><main className="tc-main"><LoadingState title="Đang tạo trận đấu…" /></main></div></div>
   return <MatchShell matchId={matchId} />
 }
@@ -74,6 +76,9 @@ function MatchShell({ matchId }: { matchId: string }) {
     return () => { active = false }
   }, [matchId, state?.round, state?.phase, show])
   useEffect(() => { setConfirmed(false) }, [state?.round, state?.phase])
+  useEffect(() => {
+    if (!mayShowDraftToast(state?.phase)) toasts.filter(toast => isDraftToast(toast.title)).forEach(toast => dismiss(toast.id))
+  }, [state?.phase, toasts, dismiss])
   useEffect(() => {
     if (draft.status !== 'conflict') return
     show({ title: 'Bản nháp xung đột', text: 'Đang tải lại trạng thái mới nhất.', tone: 'warn' })
@@ -136,6 +141,6 @@ function MatchShell({ matchId }: { matchId: string }) {
     {operationalPhase && <div className="tc-subbar"><AppTabs active={tab} onChange={setTab} alerts={{ dms: alertCount > 0 }} /><div className="tc-subbar__end"><span className="tc-subbar__hint">Hết giờ: lệnh đã xác nhận tự chốt</span><ReadyButton state={readyState} onToggle={() => { void submit() }} /></div></div>}
     <main className="tc-main" id="main">{Boolean(error) && <ErrorState title="Không thể cập nhật trận đấu" text={error instanceof Error ? error.message : 'Vui lòng thử lại.'} onRetry={() => { void refresh().catch(() => {}) }} />}{resolving && <div className="tc-page" role="status">Đang chạy 7 ngày…</div>}<ScreenErrorBoundary key={route}><Screen {...props} /></ScreenErrorBoundary></main>
     {operationalPhase && <div className="tc-bottom"><div className="tc-dock"><ReadyButton state={readyState} onToggle={() => { void submit() }} /></div><BottomTabBar active={tab} onChange={setTab} alerts={{ dms: alertCount > 0 }} /></div>}
-    <ToastRegion toasts={toasts} dismiss={dismiss} />
+    <ToastRegion toasts={toasts.filter(toast => !isDraftToast(toast.title) || mayShowDraftToast(state.phase))} dismiss={dismiss} />
   </div></div>
 }

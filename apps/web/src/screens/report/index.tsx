@@ -4,6 +4,7 @@ import { AlertCard, Button, Card, DataTable, EmptyState, ErrorState, Money, type
 import { nextWeek } from '../../api/client.ts'
 import type { ScreenProps } from '../types.ts'
 import { deliveryExample, moneyTone, opportunities, reportTotals } from './selectors.ts'
+import MatchSummary from './summary.tsx'
 import './styles.css'
 
 const number = (value: number) => value.toLocaleString('vi-VN')
@@ -30,6 +31,7 @@ export default function ReportScreen({ view, content, report, navigate, refresh 
     } catch (cause) { setError(cause) } finally { setPending(false) }
   }
 
+  if (view.state.phase === 'FINISHED') return <MatchSummary key={view.state.matchId} matchId={view.state.matchId} startingCash={content.startingCashVnd} />
   if (!report) return <div className="tc-page"><EmptyState title="Chưa có báo cáo tuần" text="Báo cáo sẽ xuất hiện sau khi tuần được chốt." /></div>
   const rows: TableRow[] = [...report.clusterSku.map((row, index) => ({ ...row, rowId: `row-${index}` })), { clusterId: '', skuId: '', ...reportTotals(report.clusterSku), stockoutDays: 0, total: true, rowId: 'total' }]
   const rowKey = (row: TableRow) => row.rowId
@@ -44,9 +46,8 @@ export default function ReportScreen({ view, content, report, navigate, refresh 
   ]
   const chances = opportunities(report.clusterSku)
   const example = deliveryExample(report.clusterSku)
-  const finished = view.state.phase === 'FINISHED'
   return <div className="tc-page">
-    <div className="tc-page__head"><div><h1 className="tc-page__title">{finished ? 'Tổng kết trận đấu' : `Báo cáo tuần ${report.round}`}</h1><p className="tc-page__sub">{finished ? '12 tuần đã kết thúc. Đây là kết quả tuần cuối đã chốt.' : '7 ngày đã chạy xong. Số liệu dưới đây là kết quả đã chốt, không thể sửa.'}</p></div><span className="tc-badge tc-badge--ok">Đã chốt · không đổi khi tải lại</span></div>
+    <div className="tc-page__head"><div><h1 className="tc-page__title">{`Báo cáo tuần ${report.round}`}</h1><p className="tc-page__sub">7 ngày đã chạy xong. Số liệu dưới đây là kết quả đã chốt, không thể sửa.</p></div><span className="tc-badge tc-badge--ok">Đã chốt · không đổi khi tải lại</span></div>
     {report.commandsDropped && <div className="tc-alert tc-alert--p2 tc-report-warning" role="alert"><span className="tc-alert__prio"><svg className="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-alert" /></svg>Cảnh báo</span><span className="tc-alert__title">Lệnh tuần này không được áp dụng</span><span className="tc-alert__text">Máy chủ không xử lý được các lệnh bạn gửi nên đã chạy tuần với lệnh trống. Kiểm tra lại đơn nhập, giá và giới hạn giao rồi đặt lại ở tuần sau.</span></div>}
     <div className="tc-grid tc-grid--3">
       <div className={`tc-kpi tc-kpi--lg tc-kpi--${moneyTone(report.kpi.cash)}`}><span className="tc-kpi__label">Tiền mặt cuối tuần</span><span className={`tc-kpi__value ${moneyTone(report.kpi.cash) === 'danger' ? 'tc-delta--bad' : ''}`}><Money value={report.kpi.cash} /></span></div>

@@ -1,0 +1,3 @@
+.tc-setup-map-footer { display: flex; flex-direction: column; align-items: flex-start; gap: var(--tc-space-2); padding: var(--tc-space-3); }
+.tc-setup-map-footer .tc-map__hint, .tc-setup-map-footer .tc-map-card__legend { position: static; max-width: 100%; }
+.tc-setup-map-footer .tc-map__hint .tc-badge { white-space: normal; }

@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { SCREENS } from '../src/App.tsx'
+import { mayShowDraftToast, SCREENS } from '../src/App.tsx'
 import { hasOperationalChrome, routeFor, tabForKey } from '../src/shell/routing.ts'
 import { shortcutMap } from '../src/shell/shortcuts.ts'
 
 describe('shell routing', () => {
+  it('only shows draft toasts during preparation', () => {
+    expect(['SETUP', 'PREPARE', 'LOCKED', 'RESOLVING', 'REPORT', 'FINISHED'].map(phase => mayShowDraftToast(phase as import('@tc/contracts').Phase))).toEqual([false, true, false, false, false, false])
+    expect(mayShowDraftToast(undefined)).toBe(false)
+  })
+
   it('has a screen for every route', () => {
     expect(Object.keys(SCREENS).sort()).toEqual(['dms', 'erp', 'hrms', 'report', 'setup'])
   })

@@ -5,7 +5,7 @@ import { fixtureContentMini, fixtureInventoryCase } from '@tc/contracts'
 import type { OwnerMatchState, WeeklyReport } from '@tc/contracts'
 import ReportScreen from '../src/screens/report/index.tsx'
 import type { ClusterSkuReport } from '@tc/contracts'
-import { deliveryExample, moneyTone, opportunities, reportTotals, shelfStockChange } from '../src/screens/report/selectors.ts'
+import { deliveryExample, matchTotals, moneyTone, opportunities, reportTotals, shelfStockChange } from '../src/screens/report/selectors.ts'
 
 const row = (overrides: Partial<ClusterSkuReport> = {}): ClusterSkuReport => ({ clusterId: 'cluster-a', skuId: 'sku-a', delivered: 60, shelfSold: 40, warehouseStock: 40, shelfStock: 20, stockoutDays: 2, ...overrides })
 
@@ -27,6 +27,21 @@ describe('dropped commands notice', () => {
     expect(html.indexOf(title)).toBeLessThan(html.indexOf('Tiền mặt cuối tuần'))
     expect(render(false)).not.toContain(title)
     expect(render()).not.toContain(title)
+  })
+})
+
+describe('match summary selectors', () => {
+  const report = (round: number, profitLastWeek: number, cash: number): WeeklyReport => ({ matchId: 'match-a', companyId: 'company-a', round, kpi: { cash, profitLastWeek, marketShareBps: null }, alerts: [], clusterSku: [], revenue: 0, shelfValueSold: 0, cashCollected: 0, receivablesOpen: 0, wages: 0, competitors: [] })
+
+  it('sums all weeks and compares final cash with starting cash, regardless of input order', () => {
+    const last = report(12, -30, 80)
+    expect(matchTotals([last, report(1, 50, 150), report(2, 10, 120)], 100)).toEqual({ profit: 30, last, cashDelta: -20 })
+    expect(matchTotals([report(1, 0, 150)], 100).cashDelta).toBe(50)
+    expect(matchTotals([], 100)).toEqual({ profit: 0, last: null, cashDelta: 0 })
+  })
+
+  it('rejects profit totals outside safe integer range', () => {
+    expect(() => matchTotals([report(1, Number.MAX_SAFE_INTEGER, 0), report(2, 1, 0)], 0)).toThrow()
   })
 })
 

@@ -54,7 +54,7 @@ async function request<T>(path: string, method: string, body: unknown, schema: z
     ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
   })
   let payload: unknown
-  try { payload = await response.json() } catch { throw new ApiError(response.status, 'INVALID_RESPONSE', 'Response was not valid JSON') }
+  try { payload = await response.json() } catch { throw new ApiError(response.status, 'INVALID_RESPONSE', 'Không kết nối được máy chủ. Kiểm tra máy chủ đã chạy rồi thử lại.') }
   if (!response.ok) {
     const parsedError = ApiErrorSchema.safeParse(payload)
     if (parsedError.success) throw new ApiError(response.status, parsedError.data.error.code, parsedError.data.error.message)
