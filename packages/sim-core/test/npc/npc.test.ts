@@ -322,13 +322,24 @@ describe('decideNpcCommands', () => {
     const content = structuredClone(fixtureContentMini)
     content.suppliers[0].offers[0].unitCostVnd = 0
     content.suppliers[0].offers[0].moq = Math.max(1, moq)
-    for (const companyId of profiles) {
+    for (const [i, companyId] of profiles.entries()) {
       const commands = decideNpcCommands(state, companyId, content, createRng(1))
       const po = commands.find(c => c.type === 'PLACE_PO')
-      if (moq > MAX_COMMAND_QTY) expect(po).toBeUndefined()
-      else expect(po?.qty).toBe(moq === 0 ? companyId === 'npc_cost' ? 150 : companyId === 'npc_coverage' ? 60 : 30 : moq)
+      // MOQ above the 12_000-unit warehouse can never be stored, so no PO
+      if (moq >= MAX_COMMAND_QTY) expect(po).toBeUndefined()
+      else expect(po?.qty).toBe(moq === 0 ? [43, 13, 20][i] : moq)
       expect(validateCommands(state, companyId, commands, content).rejected).toEqual([])
     }
+  })
+
+  it('ERROR every profile orders in week 1 and cover targets differ cost > coverage > digital seed=1 week=1', () => {
+    const state = buildTestState()
+    state.inventoryLots = []
+    const qty = profiles.map(id => decideNpcCommands(state, id, fixtureContentMini, createRng(1)).find(c => c.type === 'PLACE_PO')?.qty ?? 0)
+    // empty stock: weekly floor 3 outlets * 10 = 30 packs, cover 13 / 10 / 7 days (56 / 43 / 30 rounded up to MOQ 10)
+    expect(qty).toEqual([60, 50, 30])
+    expect(qty[0]).toBeGreaterThan(qty[1])
+    expect(qty[1]).toBeGreaterThan(qty[2])
   })
 
   it('ERROR own stock plus incoming POs suppress redundant purchases seed=1 week=1', () => {

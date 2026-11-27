@@ -62,6 +62,11 @@ export function pickNpcSetup(
   }
 }
 
+// Target days of cover per profile (T47); cost leader holds the deepest stock, digital the leanest.
+export const COVER_DAYS = { COST_LEADER: 13, COVERAGE_BUILDER: 10, DIGITAL_OPTIMIZER: 7 } as const
+// Floor on weekly packs per public outlet so week 1 and stock-outs do not size POs to zero.
+const MIN_PACKS_PER_OUTLET_WEEK = 10
+
 /**
  * Weekly decisions for an NPC company.
  * Reads ONLY own company/orders/stock and state.publicSignals — GDD fairness.
@@ -86,10 +91,6 @@ export function decideNpcCommands(
     ? regionClusters[rng.nextInt(regionClusters.length)]
     : regionClusters[0]
 
-  const supplier = content.suppliers.find(s => s.offers.some(o => o.skuId === primarySku.id))
-  const offer = supplier?.offers.find(o => o.skuId === primarySku.id)
-  const unitCostVnd = offer?.unitCostVnd ?? primarySku.wholesalePriceVnd
-  const moq = offer?.moq ?? 1
 
   const compObservedPrices = state.publicSignals
     .filter(s => s.companyId !== companyId)
@@ -122,24 +123,35 @@ export function decideNpcCommands(
     })
   }
 
-  const warehouseStock = state.inventoryLots
-    .filter(l => l.owner.kind === 'COMPANY' && l.owner.companyId === companyId && l.skuId === primarySku.id)
-    .reduce((sum, l) => sum + l.qty, 0)
-  const openPoStock = state.purchaseOrders
-    .filter(po => po.companyId === companyId && po.skuId === primarySku.id)
-    .reduce((sum, po) => sum + po.qty, 0)
-  const stockThreshold = profile === 'COST_LEADER' ? 100 : profile === 'COVERAGE_BUILDER' ? 50 : 25
+  const own = (lot: { owner: { kind: string; companyId?: string } }) => lot.owner.kind === 'COMPANY' && lot.owner.companyId === companyId
+  const ownLots = state.inventoryLots.filter(own)
+  const ownPos = state.purchaseOrders.filter(po => po.companyId === companyId)
+  const skuById = (id: string) => content.skus.find(s => s.id === id)
+  const capacityOf = (skuId: string) => skuById(skuId)?.pack.capacityUnits ?? 1
+  let spaceLeft = company.warehouseCapacityUnits
+    - ownLots.reduce((sum, l) => sum + l.qty * capacityOf(l.skuId), 0)
+    - ownPos.reduce((sum, po) => sum + po.qty * capacityOf(po.skuId), 0)
   let cashRemaining = availableCash(state, company)
+  const outletCount = content.regions.find(r => r.id === company.regionId)?.outletCount ?? 0
+  const coverDays = profile === 'COST_LEADER' ? COVER_DAYS.COST_LEADER : profile === 'COVERAGE_BUILDER' ? COVER_DAYS.COVERAGE_BUILDER : COVER_DAYS.DIGITAL_OPTIMIZER
 
-  if (warehouseStock + openPoStock < stockThreshold && supplier && offer) {
-    const desiredQty = profile === 'COST_LEADER' ? Math.max(moq * 3, 150)
-      : profile === 'COVERAGE_BUILDER' ? Math.max(moq, 60) : Math.max(moq, 30)
-    const maxAffordable = unitCostVnd === 0 ? MAX_COMMAND_QTY : Number(cashRemaining > 0n ? cashRemaining / BigInt(unitCostVnd) : 0n)
-    const poQty = Math.min(desiredQty, maxAffordable, MAX_COMMAND_QTY)
-    if (poQty >= moq && poQty > 0) {
-      commands.push({ type: 'PLACE_PO', supplierId: supplier.id, skuId: primarySku.id, qty: poQty })
-      cashRemaining -= BigInt(poQty) * BigInt(unitCostVnd)
-    }
+  // Days-of-cover purchasing (same idea as the harness player); reads only own stock, orders and sales.
+  for (const sku of content.skus.filter(s => s.categoryId === company.categoryId)) {
+    const stock = ownLots.filter(l => l.skuId === sku.id).reduce((sum, l) => sum + l.qty, 0)
+    const pending = ownPos.filter(po => po.skuId === sku.id).reduce((sum, po) => sum + po.qty, 0)
+    const lastWeek = state.recentSales.filter(s => s.supplierCompanyId === companyId && s.skuId === sku.id).reduce((sum, s) => sum + s.qty, 0)
+      + state.gtOrders.filter(o => o.companyId === companyId && o.skuId === sku.id).reduce((sum, o) => sum + o.remainingQty, 0)
+    const weekly = Math.max(state.round > 1 ? lastWeek : stock, outletCount * MIN_PACKS_PER_OUTLET_WEEK)
+    const needed = Math.ceil(weekly * coverDays / 7) - stock - pending
+    const supplier = content.suppliers.find(s => s.offers.some(o => o.skuId === sku.id))
+    const offer = supplier?.offers.find(o => o.skuId === sku.id)
+    if (needed <= 0 || !supplier || !offer) continue
+    const affordable = offer.unitCostVnd === 0 ? MAX_COMMAND_QTY : Number(cashRemaining > 0n ? cashRemaining / BigInt(offer.unitCostVnd) : 0n)
+    const qty = Math.min(Math.ceil(needed / offer.moq) * offer.moq, affordable, Math.floor(Math.max(0, spaceLeft) / capacityOf(sku.id)), MAX_COMMAND_QTY)
+    if (qty < offer.moq || qty <= 0) continue
+    commands.push({ type: 'PLACE_PO', supplierId: supplier.id, skuId: sku.id, qty })
+    cashRemaining -= BigInt(qty) * BigInt(offer.unitCostVnd)
+    spaceLeft -= qty * capacityOf(sku.id)
   }
 
   if (profile === 'COVERAGE_BUILDER') {
