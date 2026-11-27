@@ -9,6 +9,7 @@ export type MatchResult = {
   seed: number
   content: Content
   model?: string
+  npc?: string
   models?: Record<string, MarketModel>
   reports: WeeklyReport[]
   /** Initial PREPARE snapshot followed by each completed week. */
@@ -30,9 +31,9 @@ export type PlayerOptions = {
 /** Same default as new server matches (server/src/app.ts); pass `model` for another one. */
 export const DEFAULT_MARKET_MODEL = 'logit-v2'
 
-export function matchConfig(seed: number, content: Content, model = DEFAULT_MARKET_MODEL): MatchConfig {
+export function matchConfig(seed: number, content: Content, model = DEFAULT_MARKET_MODEL, npc?: string): MatchConfig {
   return { matchId: 'acceptance', seed, contentVersion: content.contentVersion, weeks: 12, prepareSeconds: 30, mode: 'STANDARD_PVE',
-    marketModel: IdSchema.parse(model) }
+    marketModel: IdSchema.parse(model), ...(npc === undefined ? {} : { npcModel: IdSchema.parse(npc) }) }
 }
 
 export function playerCommands(state: MatchState, content: Content, previous?: WeeklyReport, coverDays = 10): Command[] {
@@ -70,11 +71,11 @@ export function playerCommands(state: MatchState, content: Content, previous?: W
   return commands
 }
 
-export function runMatch(input: { seed: number; weeks: number; content: Content; player?: PlayerOptions; model?: string; models?: Record<string, MarketModel> }): MatchResult {
+export function runMatch(input: { seed: number; weeks: number; content: Content; player?: PlayerOptions; model?: string; npc?: string; models?: Record<string, MarketModel> }): MatchResult {
   const seed = SeedSchema.parse(input.seed)
   const weeks = RoundSchema.parse(input.weeks)
   const content = ContentSchema.parse(input.content)
-  const config = matchConfig(seed, content, input.model)
+  const config = matchConfig(seed, content, input.model, input.npc)
   const resolveWeek = makeResolveWeek(input.models ?? marketModels)
   let state = createInitialState(config, content, [
     { id: 'player', name: 'Player', profile: 'PLAYER' },
@@ -84,14 +85,14 @@ export function runMatch(input: { seed: number; weeks: number; content: Content;
   ])
   state = startMatch(state, state.companies.map(company => ({ companyId: company.id,
     ...(company.profile === 'PLAYER' ? { regionId: input.player?.regionId ?? 'industrial', categoryId: input.player?.categoryId ?? 'C07' }
-      : pickNpcSetup(state, company.id, content, createRng(seedFor(seed, `npc-setup:${company.id}`, 0)))),
+      : pickNpcSetup(state, company.id, content, createRng(seedFor(seed, `npc-setup:${company.id}`, 0)), config.npcModel)),
   })), content, 30_000)
-  const result: MatchResult = { seed, content, ...(input.model === undefined ? {} : { model: input.model }), ...(input.models === undefined ? {} : { models: input.models }), states: [state], reports: [], ledger: [], stateHashes: [], commands: [], rerun: () => runMatch(input) }
+  const result: MatchResult = { seed, content, ...(input.model === undefined ? {} : { model: input.model }), ...(config.npcModel === undefined ? {} : { npc: config.npcModel }), ...(input.models === undefined ? {} : { models: input.models }), states: [state], reports: [], ledger: [], stateHashes: [], commands: [], rerun: () => runMatch(input) }
   for (let week = 1; week <= weeks; week++) {
     state = { ...state, round: week, phase: 'PREPARE', phaseDeadline: week * 30_000 }
     const commands = state.companies.flatMap(company => validateCommands(state, company.id,
       company.profile === 'PLAYER' ? (input.player?.policy ?? playerCommands)(state, content, result.reports.at(-1))
-        : decideNpcCommands(state, company.id, content, createRng(seedFor(seed, `npc:${company.id}`, week))), content).accepted)
+        : decideNpcCommands(state, company.id, content, createRng(seedFor(seed, `npc:${company.id}`, week)), config.npcModel), content).accepted)
     try {
       const resolved = resolveWeek(state, commands, config, content)
       result.commands.push(commands)

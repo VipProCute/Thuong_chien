@@ -32,7 +32,7 @@ export function checkInvariants(result: MatchResult): string[] {
     fail('history', 0)
     return errors
   }
-  const config = matchConfig(result.seed, result.content, result.model)
+  const config = matchConfig(result.seed, result.content, result.model, result.npc)
   const resolveWeek = makeResolveWeek(result.models ?? marketModels)
   const onHand = (state: MatchState, companyId: string, skuId: string) => state.inventoryLots.filter(lot =>
     lot.skuId === skuId && (lot.location.kind === 'WAREHOUSE' ? lot.location.companyId === companyId : lot.supplierCompanyId === companyId))

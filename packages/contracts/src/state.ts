@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { CategoryIdSchema, ClusterIdSchema, CompanyIdSchema, IdSchema, LotIdSchema, MatchIdSchema, OutletIdSchema, RegionIdSchema, RoleSchema, SkuIdSchema, SupplierIdSchema } from './ids.ts'
 import { BpsSchema, MoneyVndSchema, QtySchema, SignedMoneyVndSchema } from './money.ts'
-import { CommandSchema, MAX_COMMAND_MONEY_VND, MAX_COMMAND_QTY, PriceIndexBpsSchema, VersionSchema } from './commands.ts'
+import { CommandSchema, MAX_COMMAND_MONEY_VND, MAX_COMMAND_QTY, PriceIndexBpsSchema, RoundSchema, VersionSchema } from './commands.ts'
 import { ContentVersionSchema } from './content.ts'
 import { AccountSchema } from './ledger.ts'
 
@@ -11,6 +11,8 @@ export const MatchConfigSchema = z.strictObject({
   weeks: z.literal(12).default(12), prepareSeconds: z.literal(30).default(30), mode: z.literal('STANDARD_PVE'),
   // Missing = 'logit-v1' forever (old saves); new matches write the id explicitly when the default model changes.
   marketModel: IdSchema.optional(),
+  // Missing = 'rules-v1' forever; explicit models opt into company-history tracking.
+  npcModel: IdSchema.optional(),
 })
 export type MatchConfig = z.infer<typeof MatchConfigSchema>
 export const PhaseSchema = z.enum(['SETUP', 'PREPARE', 'LOCKED', 'RESOLVING', 'REPORT', 'FINISHED'])
@@ -103,6 +105,12 @@ export const PublicCompanySignalSchema = z.strictObject({
   observedPrices: z.array(PricePolicySchema), marketShareBps: BpsSchema.nullable(), activeOutletCount: QtySchema,
 })
 export type PublicCompanySignal = z.infer<typeof PublicCompanySignalSchema>
+export const CompanyHistoryRowSchema = z.strictObject({
+  round: RoundSchema, priceIndexBps: PriceIndexBpsSchema,
+  packsSold: QtySchema, revenueVnd: MoneyVndSchema,
+  stockoutDays: z.number().int().min(0).max(7),
+})
+export type CompanyHistoryRow = z.infer<typeof CompanyHistoryRowSchema>
 export const MatchStateSchema = z.strictObject({
   matchId: MatchIdSchema, contentVersion: ContentVersionSchema,
   round: z.number().int().min(0).max(12), phase: PhaseSchema,
@@ -114,7 +122,19 @@ export const MatchStateSchema = z.strictObject({
   recentSales: z.array(RecentSaleSchema).default([]),
   /** Market model memory across weeks (string key → safe integer). Engine-only, never in an owner projection. */
   marketCarry: z.record(z.string().min(1).max(160), SignedMoneyVndSchema).optional(),
+  /** Own sell-out, wholesale revenue and distinct shelf-exhaustion days. Engine-only. */
+  companyHistory: z.record(CompanyIdSchema, z.array(CompanyHistoryRowSchema).max(12)).optional(),
 }).superRefine((state, ctx) => {
+  for (const [companyId, rows] of Object.entries(state.companyHistory ?? {})) {
+    if (!state.companies.some(company => company.id === companyId)) {
+      ctx.addIssue({ code: 'custom', message: 'History must belong to a match company', path: ['companyHistory', companyId] })
+    }
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i].round > state.round || (i > 0 && rows[i].round <= rows[i - 1].round)) {
+        ctx.addIssue({ code: 'custom', message: 'History rounds must increase and not exceed the state round', path: ['companyHistory', companyId, i, 'round'] })
+      }
+    }
+  }
   if ((state.phase === 'SETUP') !== (state.round === 0)) ctx.addIssue({ code: 'custom', message: 'Only SETUP uses round zero' })
   if ((state.phase === 'PREPARE') !== (state.phaseDeadline !== null)) ctx.addIssue({ code: 'custom', message: 'Only PREPARE has a server deadline' })
 })

@@ -16,7 +16,7 @@ export interface ServerEngine {
   validateCommands: ValidateCommands
   createInitialState: (config: MatchConfig, content: Content, players: Pick<Company, 'id' | 'name' | 'profile'>[]) => MatchState
   startMatch: (state: MatchState, picks: { companyId: string; regionId: string; categoryId: string }[], content: Content, phaseDeadline: number) => MatchState
-  decideNpcCommands?: (state: MatchState, companyId: string, content: Content, rng: Rng) => unknown[]
+  decideNpcCommands?: (state: MatchState, companyId: string, content: Content, rng: Rng, model?: string) => unknown[]
   createRng?: (seed: number) => Rng
   seedFor?: SeedFor
 }
@@ -92,7 +92,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       const all = [...deps.engine.validateCommands(state, state.companies[0]!.id, player, content).accepted]
       if (withNpc && deps.engine.decideNpcCommands && deps.engine.createRng && deps.engine.seedFor) for (const npc of state.companies.slice(1)) {
         const rng = deps.engine.createRng(deps.engine.seedFor(cfg.seed, `npc:${npc.id}`, state.round))
-        all.push(...deps.engine.validateCommands(state, npc.id, deps.engine.decideNpcCommands(state, npc.id, content, rng) as any[], content).accepted)
+        all.push(...deps.engine.validateCommands(state, npc.id, deps.engine.decideNpcCommands(state, npc.id, content, rng, cfg.npcModel) as any[], content).accepted)
       }
       const resolved: RoundResult = deps.engine.resolveWeek(locked, all, cfg, content)
       return { resolved, commands: all, report: WeeklyReportSchema.parse(resolved.report) as WeeklyReport }
