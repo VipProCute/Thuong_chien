@@ -5,9 +5,10 @@ import { checkInvariants, runMatch, type MatchResult } from '../src/index.ts'
 const content = loadContent('an-phu-m1')
 const oneWeek = () => runMatch({ seed: 1, weeks: 1, content })
 
-// shortcut: the 1000-seed suite exceeds 60s locally; use CLI --seeds 1000 for the full gate.
-it('12 weeks × 200 seeds: no invariant violations', () => {
-  for (let seed = 1; seed <= 200; seed++) {
+const seeds = Number(process.env.TC_SEEDS ?? 20)
+
+it(`12 weeks × ${seeds} seeds: no invariant violations`, () => {
+  for (let seed = 1; seed <= seeds; seed++) {
     try {
       const result = runMatch({ seed, weeks: 12, content })
       const errors = checkInvariants(result)

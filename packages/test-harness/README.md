@@ -5,11 +5,12 @@ npm test -w packages/test-harness
 npm run typecheck -w packages/test-harness
 node packages/test-harness/src/cli.ts --seed 1 --weeks 12
 node packages/test-harness/src/cli.ts --seed 1 --weeks 12 --seeds 1000
+npm run sweep -w packages/test-harness
 npm run sim -w packages/test-harness -- --seed 1 --weeks 1
 ```
 
-The automated sweep uses 200 seeds × 12 weeks; the initial 1000-seed test run
-exceeded 60 seconds locally. Use `--seeds 1000` for the full acceptance gate.
+The default invariant test uses 20 seeds × 12 weeks. Set `TC_SEEDS` to increase
+that count; use `npm run sweep -w packages/test-harness` for the 1000-seed CLI gate.
 
 The CLI requires Node with native TypeScript stripping and `module.registerHooks`
 (Node 22.15+ with stripping enabled, or Node 23.6+). It resolves the workspace
