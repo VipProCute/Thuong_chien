@@ -8,6 +8,8 @@ export const MarketNewsSchema = z.strictObject({
   kind: z.enum(['SEASON', 'EVENT', 'WARNING']), id: IdSchema,
   name: z.string().min(1).max(120), text: z.string().min(1).max(240),
   regionIds: z.array(RegionIdSchema), categoryIds: z.array(CategoryIdSchema), weeksLeft: QtySchema,
+  /** Sign of the item's demand and budget effects (public: a player reads it in the text). */
+  demandDirection: z.enum(['UP', 'DOWN', 'MIXED']).optional(),
 })
 export type MarketNews = z.infer<typeof MarketNewsSchema>
 export const AlertKindSchema = z.enum(['STOCKOUT', 'LOW_STOCK', 'DELIVERY_LIMIT', 'RECEIVABLE_DUE', 'CASH_SHORTFALL', 'CAPACITY', 'EXPIRY', 'MARKET_EVENT'])
