@@ -23,12 +23,12 @@ export function pickFefo(lots: readonly InventoryLot[], filter: Filter, qty: num
 export function consume(lots: readonly InventoryLot[], filter: Filter, qty: number): { lots: InventoryLot[]; picks: Pick[]; shortBy: number } {
   const { picks, shortBy } = pickFefo(lots, filter, qty)
   const byId = new Map(picks.map(pick => [pick.lotId, pick]))
-  const result = lots.flatMap(lot => {
+  const result: InventoryLot[] = []
+  for (const lot of lots) {
     const pick = byId.get(lot.id)
-    if (!pick) return [lot]
-    if (pick.qty === lot.qty) return []
-    return [{ ...lot, qty: lot.qty - pick.qty }]
-  })
+    if (!pick) result.push(lot)
+    else if (pick.qty !== lot.qty) result.push({ ...lot, qty: lot.qty - pick.qty })
+  }
   return { lots: result, picks, shortBy }
 }
 

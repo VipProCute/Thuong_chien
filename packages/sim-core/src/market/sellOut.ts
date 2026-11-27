@@ -1,5 +1,5 @@
 import { mulDivFloor, type Sku } from '@tc/contracts'
-import { allocate, compare, priceWeights, safe, shelvesSnapshot, sum, valueVnd, WEIGHT_SCALE } from './allocation.ts'
+import { allocate, compare, priceWeights, safe, shelvesSnapshot, valueVnd, WEIGHT_SCALE } from './allocation.ts'
 import type { MarketCarry, SellOutDay, ShelfSale, UnmetDemand } from './types.ts'
 
 const DAYS_PER_WEEK = 7 // GDD §4.3
@@ -21,6 +21,27 @@ export const makeSellOutDay = (options: { anchored?: boolean; noBuy?: boolean })
   const stock = shelvesSnapshot(content, shelves)
   const skus = new Map(content.skus.map(sku => [sku.id, sku]))
   const outlets = new Map(content.outlets.map(outlet => [outlet.id, outlet]))
+  const categories = [...content.categories].sort((a, b) => compare(a.id, b.id))
+  const categorySkus = new Map<string, Sku[]>()
+  for (const sku of [...content.skus].sort((a, b) => compare(a.id, b.id))) {
+    const rows = categorySkus.get(sku.categoryId) ?? []
+    rows.push(sku)
+    categorySkus.set(sku.categoryId, rows)
+  }
+  const marketCategories = new Map(content.market?.categories.map(row => [row.categoryId, row]))
+  const shelfGroups = new Map<string, Map<string, { indices: number[]; bySku: Map<string, number[]> }>>()
+  for (let i = 0; i < stock.length; i++) {
+    const clusterId = outlets.get(stock[i].outletId)!.clusterId
+    const categoryId = skus.get(stock[i].skuId)!.categoryId
+    const cluster = shelfGroups.get(clusterId) ?? new Map<string, { indices: number[]; bySku: Map<string, number[]> }>()
+    const group = cluster.get(categoryId) ?? { indices: [], bySku: new Map<string, number[]>() }
+    group.indices.push(i)
+    const indices = group.bySku.get(stock[i].skuId) ?? []
+    indices.push(i)
+    group.bySku.set(stock[i].skuId, indices)
+    cluster.set(categoryId, group)
+    shelfGroups.set(clusterId, cluster)
+  }
   const nextCarry: MarketCarry = {}
   const sales = new Map<string, ShelfSale>()
   const unmet = new Map<string, UnmetDemand>()
@@ -28,9 +49,19 @@ export const makeSellOutDay = (options: { anchored?: boolean; noBuy?: boolean })
   const wallets: { key: string; remaining: number }[] = []
   const week = Math.floor((day - 1) / DAYS_PER_WEEK)
 
-  const weightsFor = (indices: number[], beta: number) => priceWeights(
-    indices.map(i => stock[i].shelfPriceVnd), indices.map(i => skus.get(stock[i].skuId)!.shelfPriceVnd), beta, options.anchored,
-  )
+  const weightCache = new Map<number, Map<string, number[]>>()
+  const weightsFor = (indices: number[], beta: number) => {
+    const key = indices.join(',')
+    const byIndices = weightCache.get(beta) ?? new Map<string, number[]>()
+    let weights = byIndices.get(key)
+    if (!weights) {
+      weights = priceWeights(indices.map(i => stock[i].shelfPriceVnd),
+        indices.map(i => skus.get(stock[i].skuId)!.shelfPriceVnd), beta, options.anchored)
+      byIndices.set(key, weights)
+      weightCache.set(beta, byIndices)
+    }
+    return weights
+  }
   const miss = (demand: Demand, qty: number, branch: UnmetDemand['branch']) => {
     if (!qty) return
     const key = `${demand.clusterId}:${demand.sku.id}:${branch}`
@@ -57,7 +88,7 @@ export const makeSellOutDay = (options: { anchored?: boolean; noBuy?: boolean })
   }
 
   for (const cohort of [...content.cohorts].sort((a, b) => compare(a.id, b.id))) {
-    for (const category of [...content.categories].sort((a, b) => compare(a.id, b.id))) {
+    for (const category of categories) {
       const key = `${cohort.id}:${category.id}`
       const remainderKey = `daily:${key}`
       const weeklyUnits = valueVnd(cohort.count, cohort.weeklyDemandUnits[category.id])
@@ -68,21 +99,25 @@ export const makeSellOutDay = (options: { anchored?: boolean; noBuy?: boolean })
       const wallet = { key: walletKey, remaining: carry[walletKey] ?? valueVnd(cohort.count, cohort.weeklyEnvelopeVnd[category.id]) }
       wallets.push(wallet)
       const beta = cohort.priceSensitivityBps / BPS
-      const indices = stock.map((_, i) => i).filter(i => outlets.get(stock[i].outletId)!.clusterId === cohort.clusterId
-        && skus.get(stock[i].skuId)!.categoryId === category.id)
-      const categorySkus = content.skus.filter(sku => sku.categoryId === category.id).sort((a, b) => compare(a.id, b.id))
-      if (!categorySkus.length) {
+      const group = shelfGroups.get(cohort.clusterId)?.get(category.id)
+      const indices = group?.indices ?? []
+      const choicesInCategory = categorySkus.get(category.id) ?? []
+      if (!choicesInCategory.length) {
         if (units) throw new RangeError('Demand category has no SKU')
         continue
       }
-      const offered = new Set(indices.map(i => stock[i].skuId))
-      const choices = categorySkus.filter(sku => offered.has(sku.id)
+      const choices = choicesInCategory.filter(sku => group?.bySku.has(sku.id)
         || (carry[`units:${cohort.id}:${sku.id}`] ?? 0) > 0 || (carry[`deferred:${day}:${cohort.id}:${sku.id}`] ?? 0) > 0)
-      if (!choices.length) choices.push(categorySkus[0])
+      if (!choices.length) choices.push(choicesInCategory[0])
       const weights = weightsFor(indices, beta)
-      const skuWeights = choices.map(sku => sum(indices.map((i, n) => stock[i].skuId === sku.id ? weights[n] : 0)))
+      const weightsBySku = new Map<string, number>()
+      for (let n = 0; n < indices.length; n++) {
+        const skuId = stock[indices[n]].skuId
+        weightsBySku.set(skuId, safe((weightsBySku.get(skuId) ?? 0) + weights[n]))
+      }
+      const skuWeights = choices.map(sku => weightsBySku.get(sku.id) ?? 0)
       if (!skuWeights.some(Boolean)) skuWeights.fill(1)
-      const noBuyWeightBps = options.noBuy ? content.market?.categories.find(row => row.categoryId === category.id)?.noBuyWeightBps ?? 0 : 0
+      const noBuyWeightBps = options.noBuy ? marketCategories.get(category.id)?.noBuyWeightBps ?? 0 : 0
       if (indices.length && noBuyWeightBps) skuWeights.push(mulDivFloor(noBuyWeightBps, valueVnd(indices.length, WEIGHT_SCALE), BPS))
       const allocation = allocate(units, skuWeights, rng)
       for (let n = 0; n < choices.length; n++) {
@@ -91,7 +126,7 @@ export const makeSellOutDay = (options: { anchored?: boolean; noBuy?: boolean })
         const availableUnits = safe(allocation[n] + (carry[unitsKey] ?? 0))
         const packs = Math.floor(availableUnits / sku.pack.standardUnits)
         nextCarry[unitsKey] = availableUnits % sku.pack.standardUnits
-        const skuIndices = indices.filter(i => stock[i].skuId === sku.id)
+        const skuIndices = group?.bySku.get(sku.id) ?? []
         const skuPrices = weightsFor(skuIndices, beta)
         for (const [qty, retry] of [[packs, false], [carry[`deferred:${day}:${cohort.id}:${sku.id}`] ?? 0, true]] as const) {
           if (!qty) continue
@@ -122,9 +157,8 @@ export const makeSellOutDay = (options: { anchored?: boolean; noBuy?: boolean })
     const branches = allocate(demand.qty, STOCKOUT_SPLITS[demand.sku.categoryId] ?? DEFAULT_STOCKOUT_SPLIT, rng)
     const origin = demand.origin === undefined ? undefined : stock[demand.origin]
     for (const branch of [0, 1]) {
-      const indices = stock.map((_, i) => i).filter(i => stock[i].qty > 0
-        && skus.get(stock[i].skuId)!.categoryId === demand.sku.categoryId
-        && outlets.get(stock[i].outletId)!.clusterId === demand.clusterId
+      const candidates = shelfGroups.get(demand.clusterId)?.get(demand.sku.categoryId)?.indices ?? []
+      const indices = candidates.filter(i => stock[i].qty > 0
         && (branch === 0 ? origin !== undefined && stock[i].outletId === origin.outletId && i !== demand.origin
           : origin === undefined || stock[i].outletId !== origin.outletId))
       const shares = allocate(branches[branch], weightsFor(indices, demand.beta), rng)

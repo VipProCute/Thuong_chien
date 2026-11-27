@@ -10,7 +10,7 @@ describe('runPlan', () => {
   it('ERROR plan-determinism: same request twice gives the same result except elapsedMs', () => {
     const request = { ...base, seeds: 2, weeks: 3, priceIndexBps: 9500, coverDays: 14, deliveryLimitPerDay: 50, hire: { sales: 1, warehouse: 1, admin: 0 } }
     expect({ ...runPlan(request, content), elapsedMs: 0 }).toEqual({ ...runPlan(request, content), elapsedMs: 0 })
-  }, 20_000) // shortcut: ~7 s with local supply (0.9 s/match + invariant replay); back to the default once resolveWeek is profiled
+  })
 
   it('ERROR plan-shape: 3 seeds parse with PlanResultSchema and are fully reported', () => {
     const result = runPlan({ ...base, seeds: 3, weeks: 2 }, content)
@@ -32,9 +32,9 @@ describe('runPlan', () => {
     }
   })
 
-  it('ERROR plan-speed: 50 seeds x 12 weeks finish under 90 s', () => {
+  it('ERROR plan-speed: 50 seeds x 12 weeks finish under 40 s', () => {
     const started = performance.now()
     expect(runPlan({ ...base, seeds: 50, weeks: 12 }, content).weeks).toHaveLength(12)
-    expect(performance.now() - started).toBeLessThan(90_000) // shortcut: local supply made a match ~0.9 s; T71 profiles resolveWeek and brings this back under 20 s
+    expect(performance.now() - started).toBeLessThan(40_000) // ~19 s measured after T71; headroom for slower machines
   }, 180_000)
 })
