@@ -8,3 +8,4 @@ logs
 logs/
 *.blend1
 server/data/
+results/

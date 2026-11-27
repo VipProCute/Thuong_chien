@@ -11,7 +11,8 @@
     "typecheck": "tsc -p . --noEmit",
     "sim": "node src/cli.ts",
     "sweep": "node src/cli.ts --seeds 1000 --weeks 12",
-    "plan": "node src/plan-cli.ts"
+    "plan": "node src/plan-cli.ts",
+    "experiment": "node src/experiment-cli.ts"
   },
   "dependencies": {
     "@tc/contracts": "*",
