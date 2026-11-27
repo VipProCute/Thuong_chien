@@ -1,7 +1,7 @@
 import { z } from 'zod'
-import { CompanyIdSchema, IdSchema } from './ids.js'
-import { MoneyVndSchema } from './money.js'
-import { RoundSchema } from './commands.js'
+import { CompanyIdSchema, IdSchema } from './ids.ts'
+import { MoneyVndSchema } from './money.ts'
+import { RoundSchema } from './commands.ts'
 
 export const AccountSchema = z.enum([
   'cash', 'inventory', 'receivable', 'payable', 'equity', 'revenue', 'cogs',

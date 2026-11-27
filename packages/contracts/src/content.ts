@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { CategoryIdSchema, ClusterIdSchema, IdSchema, OutletIdSchema, RegionIdSchema, RoleSchema, SkuIdSchema, SupplierIdSchema } from './ids.js'
-import { MoneyVndSchema, QtySchema } from './money.js'
+import { CategoryIdSchema, ClusterIdSchema, IdSchema, OutletIdSchema, RegionIdSchema, RoleSchema, SkuIdSchema, SupplierIdSchema } from './ids.ts'
+import { MoneyVndSchema, QtySchema } from './money.ts'
 
 export const ContentVersionSchema = z.string().min(1).max(80).regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)
 export const StorageSchema = z.enum(['ambient', 'chilled'])

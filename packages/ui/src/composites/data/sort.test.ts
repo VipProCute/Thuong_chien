@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compareTableValues } from './DataTable.js'
+import { compareTableValues } from './DataTable.tsx'
 
 describe('DataTable comparator', () => {
   it('sorts numbers and Vietnamese strings and preserves ties', () => {

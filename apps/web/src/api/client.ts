@@ -27,7 +27,7 @@ import type {
   StartMatchResponse,
 } from '@tc/contracts'
 import { z } from 'zod'
-import type { PublicContent } from '../screens/types.js'
+import type { PublicContent } from '../screens/types.ts'
 
 // ContentSchema is refined, so build the public validator from its inner shape instead of omitting the refined schema.
 const { cohorts: _cohorts, ...publicContentShape } = ContentSchema.shape

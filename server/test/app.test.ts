@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fixtureContentMini, fixtureInventoryCase } from '@tc/contracts'
 import type { MatchState, WeeklyReport } from '@tc/contracts'
-import { buildServer } from '../src/app.js'
+import { buildServer } from '../src/app.ts'
 
 const dirs: string[] = []
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })

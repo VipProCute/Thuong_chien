@@ -1,5 +1,5 @@
 import { ContentSchema, type Content } from '@tc/contracts'
-import { anPhuM1 } from './an-phu-m1.js'
+import { anPhuM1 } from './an-phu-m1.ts'
 
 const parsedAnPhuM1: Content = ContentSchema.parse(anPhuM1)
 
@@ -13,5 +13,5 @@ export function loadContent(version: string): Content {
 }
 
 export { anPhuM1 }
-export { publicContent } from './public.js'
-export type { PublicContent } from './public.js'
+export { publicContent } from './public.ts'
+export type { PublicContent } from './public.ts'

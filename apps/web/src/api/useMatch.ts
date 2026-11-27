@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { OwnerMatchState } from '@tc/contracts'
-import { getStateWithServerTime } from './client.js'
+import { getStateWithServerTime } from './client.ts'
 
 export function useMatch(matchId: string) {
   const [state, setState] = useState<OwnerMatchState | null>(null)

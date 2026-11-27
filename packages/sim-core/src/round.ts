@@ -1,10 +1,10 @@
 import { mulDivFloor } from '@tc/contracts'
 import type { Company, InventoryLot, LedgerEntry, MatchState, ResolveWeek, WeeklyReport } from '@tc/contracts'
-import { sellOutDay, outletReorderDay } from './market/index.js'
-import type { MarketCarry, ShelfSale, ShelfStock } from './market/types.js'
-import { createRng, seedFor } from './rng/index.js'
-import { applyEntries, collect, costOfSale, entry, paySupplier, payWages, receiveGoods, saleOnCredit } from './ledger/index.js'
-import { consume, expire, moveToShelf, pickFefo, receive } from './inventory/index.js'
+import { sellOutDay, outletReorderDay } from './market/index.ts'
+import type { MarketCarry, ShelfSale, ShelfStock } from './market/types.ts'
+import { createRng, seedFor } from './rng/index.ts'
+import { applyEntries, collect, costOfSale, entry, paySupplier, payWages, receiveGoods, saleOnCredit } from './ledger/index.ts'
+import { consume, expire, moveToShelf, pickFefo, receive } from './inventory/index.ts'
 
 const checked = (n: number) => {
   if (!Number.isSafeInteger(n) || n < 0) throw new RangeError('Simulation arithmetic overflow')

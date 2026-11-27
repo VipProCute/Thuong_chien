@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 'react'
-import { Button } from '../../primitives/Button.js'
+import { Button } from '../../primitives/Button.tsx'
 
 export type DrawerProps = { open: boolean; title: ReactNode; subtitle?: ReactNode; children: ReactNode; footer?: ReactNode; onClose: () => void }
 

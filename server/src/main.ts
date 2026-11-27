@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import Fastify from 'fastify'
 import * as engine from '@tc/sim-core'
 import * as content from '@tc/content'
-import { buildServer } from './app.js'
+import { buildServer } from './app.ts'
 
 const loadContent = (content as { loadContent: (version: string) => import('@tc/contracts').Content }).loadContent
 const dbPath = resolve(dirname(fileURLToPath(import.meta.url)), '../data/game.sqlite')

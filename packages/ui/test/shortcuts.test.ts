@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isTypingTarget } from '../src/composites/shell/Shortcuts.js'
+import { isTypingTarget } from '../src/composites/shell/Shortcuts.ts'
 
 describe('shortcut typing target', () => {
   it('ignores inputs and editable content, but not ordinary controls', () => {

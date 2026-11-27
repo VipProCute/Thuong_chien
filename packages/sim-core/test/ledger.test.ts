@@ -1,7 +1,7 @@
 import { AccountSchema, isBalanced, LedgerBalancesSchema, LedgerEntrySchema } from '@tc/contracts'
 import type { MatchState } from '@tc/contracts'
 import { describe, expect, test } from 'vitest'
-import { applyEntries, collect, costOfSale, entry, paySupplier, payWages, receiveGoods, saleOnCredit } from '../src/ledger/index.js'
+import { applyEntries, collect, costOfSale, entry, paySupplier, payWages, receiveGoods, saleOnCredit } from '../src/ledger/index.ts'
 
 const company = 'company_1'
 const start = (): MatchState['ledgerBalances'] => [LedgerBalancesSchema.parse({ companyId: company, balances: Object.fromEntries(AccountSchema.options.map(account => [account, account === 'inventory' ? 10000 : 0])) })]

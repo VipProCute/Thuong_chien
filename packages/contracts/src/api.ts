@@ -1,9 +1,9 @@
 import { z } from 'zod'
-import { CategoryIdSchema, IdSchema, MatchIdSchema, RegionIdSchema } from './ids.js'
-import { CommandSchema, DraftSchema, RoundSchema, VersionSchema } from './commands.js'
-import { ContentSchema, ContentVersionSchema } from './content.js'
-import { CompanySchema, GtOrderSchema, InventoryLotSchema, LedgerBalancesSchema, MatchStateSchema, PayableSchema, PublicCompanySignalSchema, PurchaseOrderSchema, ReceivableSchema } from './state.js'
-import { WeeklyReportSchema } from './report.js'
+import { CategoryIdSchema, IdSchema, MatchIdSchema, RegionIdSchema } from './ids.ts'
+import { CommandSchema, DraftSchema, RoundSchema, VersionSchema } from './commands.ts'
+import { ContentSchema, ContentVersionSchema } from './content.ts'
+import { CompanySchema, GtOrderSchema, InventoryLotSchema, LedgerBalancesSchema, MatchStateSchema, PayableSchema, PublicCompanySignalSchema, PurchaseOrderSchema, ReceivableSchema } from './state.ts'
+import { WeeklyReportSchema } from './report.ts'
 
 // This is an owner projection, never the engine's all-company snapshot or secret MatchConfig.
 export const OwnerMatchStateSchema = z.strictObject({

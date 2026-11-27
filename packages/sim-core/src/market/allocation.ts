@@ -1,6 +1,6 @@
 import { MoneyVndSchema, QtySchema, mulDivFloor } from '@tc/contracts'
 import type { Content, Rng } from '@tc/contracts'
-import type { ShelfStock } from './types.js'
+import type { ShelfStock } from './types.ts'
 
 const WEIGHT_SCALE = 1_000_000
 

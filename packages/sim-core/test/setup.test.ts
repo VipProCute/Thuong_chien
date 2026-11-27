@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { ContentSchema, MatchStateSchema, fixtureContentMini, fixtureMatchConfig } from '@tc/contracts'
-import { createInitialState, startMatch } from '../src/setup.js'
+import { createInitialState, startMatch } from '../src/setup.ts'
 
 const players = [{ id: 'player', name: 'Player', profile: 'PLAYER' as const }, { id: 'npc', name: 'NPC', profile: 'COST_LEADER' as const }]
 const picks = players.map(player => ({ companyId: player.id, regionId: 'industrial', categoryId: 'C07' }))

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Button } from '../../primitives/Button.js'
+import { Button } from '../../primitives/Button.tsx'
 
 type StateProps = { title: ReactNode; text?: ReactNode }
 export function EmptyState({ title, text }: StateProps) {

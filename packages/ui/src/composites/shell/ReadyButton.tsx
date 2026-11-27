@@ -1,4 +1,4 @@
-import { Icon } from '../../icons.js'
+import { Icon } from '../../icons.tsx'
 
 export type ReadyButtonProps = { state: 'idle' | 'confirmed' | 'locked'; onToggle: () => void }
 export function ReadyButton({ state, onToggle }: ReadyButtonProps) {
