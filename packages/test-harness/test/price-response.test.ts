@@ -16,6 +16,7 @@ describe('price-response experiment', () => {
       const variant = arm.content?.(structuredClone(content)) ?? content
       expect(ContentSchema.safeParse(variant).success, `ERROR content-${arm.id} seed=1 week=1`).toBe(true)
       expect(arm.player).toMatchObject({ regionId: 'industrial', categoryId: 'C07' })
+      expect(arm.model, `ERROR model-${arm.id} seed=1 week=1`).toBe(arm.id.startsWith('v2-') ? 'logit-v2' : undefined)
       const indexBps = Number(arm.id.split('-').at(-1)) * 100
       expect(arm.player!.policy!(match.states[0], variant), `ERROR price-${arm.id} seed=1 week=1`)
         .toEqual([{ type: 'SET_PRICE_INDEX', indexBps }, ...playerCommands(match.states[0], variant, undefined, 14)])
@@ -38,15 +39,16 @@ describe('price-response experiment', () => {
     expect(experiment.summary!([])).toContain('base | n/a')
   })
 
-  it.skip('G1 price response (skipped until T56 logit-v2)', () => {
-    const { rows } = runExperiment({ ...experiment, arms: experiment.arms.filter(arm => /^base-/.test(arm.id)) }, content)
+  // G1 (PLAN-MARKET §2) on the candidate default model; 8 seeds x 4 arms ~ 40 s.
+  it('G1 price response on logit-v2: units fall at every price step, elasticity in [-3.5, -0.7]', () => {
+    const { rows } = runExperiment({ ...experiment, arms: experiment.arms.filter(arm => /^v2-base-/.test(arm.id)) }, content)
     const medians = armMedians(rows)
-    const quantities = [95, 100, 105, 110].map(price => medians.find(row => row.arm === `base-${price}`)!.packsSold)
+    const quantities = [95, 100, 105, 110].map(price => medians.find(row => row.arm === `v2-base-${price}`)!.packsSold)
     for (let index = 1; index < quantities.length; index++) {
       expect(quantities[index], `ERROR G1-${[95, 100, 105, 110][index]} seed=1..8 week=1..12`).toBeLessThan(quantities[index - 1])
     }
     const elasticity = arcElasticity(quantities[0], quantities[3])
     expect(elasticity, 'ERROR G1-elasticity seed=1..8 week=1..12').toBeGreaterThanOrEqual(-3.5)
     expect(elasticity, 'ERROR G1-elasticity seed=1..8 week=1..12').toBeLessThanOrEqual(-0.7)
-  }, 120_000)
+  }, 300_000)
 })

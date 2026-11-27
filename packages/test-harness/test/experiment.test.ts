@@ -25,7 +25,7 @@ describe('experiment runner', () => {
     expect({ ...first, manifest: { ...first.manifest, elapsedMs: 0 } }, 'ERROR replay seed=1..2 week=1..2')
       .toEqual({ ...second, manifest: { ...second.manifest, elapsedMs: 0 } })
     expect(first.manifest).toEqual({ ...metadata, name: 'tiny', contentVersion: content.contentVersion,
-      seeds: [1, 2], weeks: 2, arms: ['base', 'same'], node: process.version, elapsedMs: expect.any(Number) })
+      seeds: [1, 2], weeks: 2, arms: ['base', 'same'], models: ['logit-v1', 'logit-v1'], node: process.version, elapsedMs: expect.any(Number) })
     for (const arm of tiny.arms) {
       expect([...new Set(first.rows.filter(row => row.arm === arm.id).map(row => row.seed))]).toEqual([1, 2])
       for (const seed of tiny.seeds) {
