@@ -32,6 +32,8 @@ export interface ServerDeps {
 
 const MAX_PLAN_SEEDS = 200 // shortcut: fixed cap bounds CPU per request, raise only with a faster runPlan
 const MAX_MATCHES_PER_OWNER = 20 // shortcut: no time window; replace with real rate limiting when the server is public
+// New matches name their market model; saves without the field replay on logit-v1 (round.ts fallback). Switched after gate G1 (PLAN-MARKET).
+const DEFAULT_MARKET_MODEL = 'logit-v2'
 
 const bad = (reply: any, status: number, code: string, message: string) => reply.code(status).send({ error: { code, message } })
 const failed = (app: FastifyInstance, reply: any, status: number, code: string, message: string, err: unknown) => {
@@ -131,7 +133,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       const count = db.prepare('SELECT COUNT(*) AS count FROM matches WHERE owner_id=?').get(owner) as { count: number }
       if (count.count >= MAX_MATCHES_PER_OWNER) return bad(reply, 429, 'MATCH_LIMIT', 'Match limit reached')
       const content = deps.loadContent(parsed.data.contentVersion), id = newId()
-      const config = { matchId: id, seed: randomBytes(4).readUInt32BE(), contentVersion: parsed.data.contentVersion, weeks: 12 as const, prepareSeconds: 30 as const, mode: parsed.data.mode }
+      const config = { matchId: id, seed: randomBytes(4).readUInt32BE(), contentVersion: parsed.data.contentVersion, weeks: 12 as const, prepareSeconds: 30 as const, mode: parsed.data.mode, marketModel: DEFAULT_MARKET_MODEL }
       const state = deps.engine.createInitialState(config, content, [
         { id: 'player', name: 'Doanh nghiệp của bạn', profile: 'PLAYER' },
         { id: 'npc_cost', name: 'Nhà bán giá tốt', profile: 'COST_LEADER' },

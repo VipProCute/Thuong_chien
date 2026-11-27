@@ -251,6 +251,14 @@ describe('game API', () => {
       expect(capped.statusCode).toBe(429); expect(capped.json().error.code).toBe('MATCH_LIMIT')
     } finally { await h.app.close() }
   })
+  it('new matches name logit-v2 as their market model', async () => {
+    const configs: any[] = []
+    const h = harness({ resolveWeek: (state: MatchState, _commands: unknown[], config: any) => { configs.push(config); throw new Error('stop') } }); try {
+      const { id, cookie, version } = await createStart(h)
+      await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/1/ready`, headers: { cookie }, payload: { expectedVersion: version, idempotencyKey: 'model' } })
+      expect(configs[0]?.marketModel).toBe('logit-v2')
+    } finally { await h.app.close() }
+  })
   it('does not return engine exception details', async () => {
     const h = harness({ resolveWeek: () => { throw new Error('secret internals') } }); try {
       const { id, cookie, version } = await createStart(h)
