@@ -4,7 +4,8 @@ import type { GtOrderRequest, OutletReorderDay } from './types.ts'
 
 const TARGET_COVER_DAYS = 14 // GDD §4.10: initial outlet inventory cover.
 const HISTORY_DAYS = 7 // GDD §4.3: seven daily substeps per week.
-const OUTLET_MARKUP_BPS: Record<string, number> = { // GDD §4.13: C07 uses the midpoint of the 8–10% range.
+// shortcut: fallback for content without outletMarkupBps, remove when every content file sets it
+const OUTLET_MARKUP_BPS: Record<string, number> = {
   C01: 1500, C07: 900, C06: 1500, C16: 1800,
 }
 const DEFAULT_MARKUP_BPS = 1500
@@ -12,8 +13,8 @@ const TRIAL_PACKS = 1
 const PRICE_STEP_VND = 100
 const BPS = 10_000
 
-function shelfPrice(wholesalePriceVnd: number, categoryId: string): number {
-  const numerator = BigInt(wholesalePriceVnd) * BigInt(BPS + (OUTLET_MARKUP_BPS[categoryId] ?? DEFAULT_MARKUP_BPS))
+function shelfPrice(wholesalePriceVnd: number, categoryId: string, outletMarkupBps?: number): number {
+  const numerator = BigInt(wholesalePriceVnd) * BigInt(BPS + (outletMarkupBps ?? OUTLET_MARKUP_BPS[categoryId] ?? DEFAULT_MARKUP_BPS))
   const denominator = BigInt(BPS * PRICE_STEP_VND)
   return safe(Number((numerator + denominator / 2n) / denominator * BigInt(PRICE_STEP_VND)))
 }
@@ -108,7 +109,8 @@ export const makeOutletReorderDay = (options: { supplierBetaFromContent?: boolea
       for (let i = 0; i < suppliers.length && needed; i++) reserve(i, needed)
       for (let i = 0; i < suppliers.length; i++) if (quantities[i]) result.push({
         companyId: suppliers[i].companyId, outletId: outlet.id, clusterId: outlet.clusterId, skuId,
-        qty: quantities[i], wholesalePriceVnd: suppliers[i].wholesalePriceVnd, shelfPriceVnd: shelfPrice(suppliers[i].wholesalePriceVnd, sku.categoryId),
+        qty: quantities[i], wholesalePriceVnd: suppliers[i].wholesalePriceVnd,
+        shelfPriceVnd: shelfPrice(suppliers[i].wholesalePriceVnd, sku.categoryId, marketCategories.get(sku.categoryId)?.outletMarkupBps),
       })
     }
   }

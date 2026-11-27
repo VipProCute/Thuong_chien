@@ -1,0 +1,6 @@
+T77 Content may set the outlet markup and a per-category consumer beta (contracts 0.5.0)
+Scope: packages/contracts/src/content.ts, package.json (0.5.0), test/content-market-params.test.ts (new); docs/contracts.md; packages/sim-core/src/market/{reorder.ts,sellOut.ts,README.md}, test/market/content-params.test.ts (new); docs/tasks/T77-content-markup-and-category-beta.md
+What: market.categories[].outletMarkupBps (0-10000, optional; missing = the old engine table, kept as a shortcut fallback) and cohort priceSensitivityByCategoryBps (known category ids -> 1-200000, optional; missing entry = priceSensitivityBps). Both market models read them. Levers T57 needs for the G2 price-optimum check (yogurt markup, residential water beta).
+Tests: contracts 170 passed; sim-core 444 passed; harness golden hashes unchanged; typecheck clean. The harness plan-speed gate failed for the worker (40.8-43.2 s vs 40 s) while the coordinator ran G2 and the sweep on the same CPU; re-run by the coordinator on an idle machine: see the merge note in PROGRESS.
+Limits: no content file sets the new fields yet (T78). package-lock still records an old contracts version (no npm install by workers).
+Worker: gpt-6.1-sol · Reviewer: Claude Opus

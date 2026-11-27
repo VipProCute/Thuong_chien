@@ -1,4 +1,4 @@
-# contracts@0.4 — M1 interface
+# contracts@0.5 — M1 interface
 
 Changes require coordinator approval before consumers adopt them; no silent schema edits.
 `@tc/contracts` exports all runtime schemas and inferred types through `src/index.ts`.
@@ -75,6 +75,7 @@ To request a change: send the coordinator the field, reason, affected callers/te
 version/replay impact. Approve together, update contracts/tests/docs first, then all consumers.
 
 ## Changes
+- 0.5.0: optional content `market.categories[].outletMarkupBps` (integer 0–10000, missing = legacy category/default markup) and cohort `priceSensitivityByCategoryBps` (known category IDs → integer 1–200000, missing entry = `priceSensitivityBps`); both models honour these overrides, old content/hashes unchanged.
 - 0.2.0: SET_PRICE_INDEX { indexBps 9500–11000 } and Company.policies.priceIndexBps (default 10000). M1 = free features only (dms.basic, erp.manual, hrms.manual); wholesale floors to 100đ, per-SKU prices inactive.
 - 0.3.0: MatchState.recentSales (default []) = { day, outletId, skuId, supplierCompanyId, qty } for the last 7 days, so reorder history survives weeks. GT orders undelivered 2 days after deliveryDay expire (no ledger effect); offers only for SKUs with stock or a PO due within 3 days.
 - 0.4.0 (market seam, all optional so 0.3 saves replay): MatchConfig.marketModel (missing = `logit-v1`); shelf lots' shelfPriceVnd (missing = SKU reference); MatchState.marketCarry (model memory, engine-only); content `market` { categories[{noBuyWeightBps, supplierBetaBps}], localSupply[{clusterId, categoryId, priceBps, dailyPacksPerSku}] }, hidden like cohorts; clusterSku.demandServedBps; content.logisticsPerPackVnd (public, missing = 300); WeeklyReport.commandsDropped (server re-ran the week without the player's commands).

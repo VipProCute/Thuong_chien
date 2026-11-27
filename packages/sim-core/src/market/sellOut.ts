@@ -98,7 +98,7 @@ export const makeSellOutDay = (options: { anchored?: boolean; noBuy?: boolean })
       const walletKey = `wallet:${week}:${key}`
       const wallet = { key: walletKey, remaining: carry[walletKey] ?? valueVnd(cohort.count, cohort.weeklyEnvelopeVnd[category.id]) }
       wallets.push(wallet)
-      const beta = cohort.priceSensitivityBps / BPS
+      const beta = (cohort.priceSensitivityByCategoryBps?.[category.id] ?? cohort.priceSensitivityBps) / BPS
       const group = shelfGroups.get(cohort.clusterId)?.get(category.id)
       const indices = group?.indices ?? []
       const choicesInCategory = categorySkus.get(category.id) ?? []
