@@ -68,7 +68,7 @@ describe('public market news', () => {
     const h = await create({ ...content, scenarioStarts })
     const cfg: MatchConfig = JSON.parse(stored(h.dbPath, h.id).config_json)
     const error = `ERROR news-defaults seed=${cfg.seed} week=0`
-    expect(cfg.events, error).toBe('off')
+    expect(cfg.events, error).toBe('on')
     if (scenarioStarts?.length) {
       const picked = scenarioStarts[engine.createRng(engine.seedFor(cfg.seed, 'start-week', 0)).nextInt(scenarioStarts.length)]
       expect(cfg.startWeekOfYear, error).toBe(picked)
@@ -80,7 +80,7 @@ describe('public market news', () => {
     expect(h.created.json().state.marketNews, error).toEqual([])
     const start = await h.request('POST', '/start', { regionId: 'industrial', categoryId: 'C07' })
     expect(start.statusCode, error).toBe(200)
-    expect(start.json().state.marketNews, error).toEqual([])
+    expect(start.json().state.marketNews.every((item: { kind: string }) => item.kind === 'SEASON'), error).toBe(true) // events on: round 1 shows public seasons, no event before firstWeek
     expect(stored(h.dbPath, h.id).config_json, error).toBe(JSON.stringify(cfg))
   })
 
