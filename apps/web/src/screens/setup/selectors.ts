@@ -37,6 +37,16 @@ export function getClusterPins(content: PublicContent) {
   }))
 }
 
+export function getWarehouseMarker(regionId: string) {
+  // shortcut: schematic locations only; use public warehouse coordinates when available.
+  return ({ industrial: { x: 535, y: 128 }, residential: { x: 105, y: 215 } } as Record<string, { x: number; y: number }>)[regionId]
+}
+
+export function isReadyShortcut(event: { key: string; defaultPrevented: boolean; repeat: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; target: EventTarget | null }): boolean {
+  if (event.key !== 'Enter' || event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false
+  return !(typeof Element !== 'undefined' && event.target instanceof Element && event.target.closest('input, textarea, select, button, a, [role="button"], [contenteditable]:not([contenteditable="false"])'))
+}
+
 export function canStartMatch(regionId: string | null, categoryId: string | null): boolean {
   return Boolean(regionId && categoryId)
 }
