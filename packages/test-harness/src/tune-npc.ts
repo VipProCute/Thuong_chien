@@ -14,7 +14,7 @@ export const bounds = {
   lowPriceWeight: [0, 5_000_000, 500_000], cashPenaltyWeight: [0, 8, 1], carryingWeight: [0, 0.5, 0.05],
   tau: [10_000, 2_000_000, 200_000], safetyWeeks: [0, 6, 1], paybackWeeks: [1, 8, 1],
   setupOutletWeight: [0, 2000, 200], setupMarginWeight: [0, 2000, 200], setupCreditWeight: [0, 0.1, 0.01],
-  setupRentWeight: [0, 3, 0.3], setupNoise: [0, 10_000_000, 1_000_000],
+  setupRentWeight: [0, 3, 0.3], setupNoise: [0, 10_000_000, 1_000_000], newsTrust: [0, 0.6, 0.05], warningCoverDays: [0, 7, 1],
 } satisfies Record<keyof Theta[keyof Theta], number[]>
 
 export function neighbour(theta: Theta, rng: Rng): Theta {

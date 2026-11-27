@@ -31,7 +31,7 @@ for (const npcModel of [undefined, 'rules-v1', 'utility-v1']) {
       const before = structuredClone(state)
       const expected = state.companies.flatMap(company => validateCommands(state, company.id,
         company.profile === 'PLAYER' ? playerCommands
-          : decideNpcCommands(state, company.id, content, createRng(seedFor(config.seed, `npc:${company.id}`, state.round)), config.npcModel), content).accepted)
+          : decideNpcCommands(state, company.id, content, createRng(seedFor(config.seed, `npc:${company.id}`, state.round)), config.npcModel, config), content).accepted)
       const commands = roundCommands(state, config, content, playerCommands)
       expect(commands).toEqual(expected)
       expect(roundCommands(state, config, content, playerCommands)).toEqual(commands)
@@ -53,12 +53,15 @@ it('ERROR command-order seed=27 week=1: player first, then NPCs in company order
 })
 
 it('ERROR rng-streams seed=27 week=3: uses each company-specific setup and weekly stream with the selected model', () => {
-  const config = { ...fixtureMatchConfig, seed: 27, npcModel: 'round-test' }
+  const config = { ...fixtureMatchConfig, seed: 27, npcModel: 'round-test', events: 'on' as const, startWeekOfYear: 50 }
   const draws: number[] = []
   npcModels[config.npcModel] = {
     id: config.npcModel,
     pickSetup: (_state, _id, _content, rng) => { draws.push(rng.nextU32()); return playerPick },
-    decide: (_state, _id, _content, rng) => [{ type: 'SET_PRICE_INDEX', indexBps: 9500 + rng.nextInt(1501) }],
+    decide: (_state, _id, _content, rng, passedConfig) => {
+      expect(passedConfig, 'ERROR npc-config seed=27 week=3').toBe(config)
+      return [{ type: 'SET_PRICE_INDEX', indexBps: 9500 + rng.nextInt(1501) }]
+    },
   }
   try {
     const initial = createInitialState(config, content, seats)
