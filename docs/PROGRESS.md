@@ -1,14 +1,16 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-11-27, session 1 (after merging T08, T14, T16, T18, T21a).
+Last update: 2026-11-27, session 1 (after T15, T24, T25, T26, T27 and the visual review).
 
 ## Where we are
 Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless (scope: `docs/PLAN-M1.md`).
 - Done and merged: contracts 0.2.0, engine (market, RNG, ledger, FEFO lots, round runner, validator, NPC, 0★ gating + price index), An Phú content + public content, server API (+ next week), web API client, UI design system + 7 mockups, `@tc/ui` components, app shell + error boundary, Blender map art, screens setup / ERP / HRMS / report, `.ts` import fix, headless harness + 12-week CLI (`node packages/test-harness/src/cli.ts --seed 1 --weeks 12` → OK).
 - First real browser run (session 1): server + web start, a match is created, the setup screen with the Blender map works and starts week 1. Then two integration bugs showed up (deadline becomes null in PREPARE; the React app unmounts) → task T21.
 - Harness finding: the scripted player loses ≈17M VND every week and every report has 0 alerts → T25 diagnosis.
-- Not done yet: DMS screen (T15), the deadline + report-money bugs (T24), economy fixes (after T25), full play-through, visual review of every screen, independent review.
+- Economy diagnosis merged (`docs/reviews/economy-m1.md`): payroll 18M/week vs a ~10M/week gross-profit ceiling from outlet credit; 6/7 alert kinds missing; sales history reset weekly; rent/logistics never posted.
+- First visual review done on the real app (setup, DMS, ERP, report; phone report): style matches the mockups; fixes T28–T31 running.
+- Not done yet: the economy fixes, the visual fixes, HRMS visual check, full play-through, independent review.
 
 ## How work is done
 - One task = one brief in `docs/tasks/Txx-*.md` = one branch `task/Txx-*` = one local PR (merge `--no-ff`, description in `docs/prs/`). Rules in `docs/WORKFLOW.md`. List PRs: `git log --first-parent --oneline main`.
@@ -23,18 +25,27 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless (sc
 ## In flight (uncommitted in the working tree; check `git status` and `logs/<task>.log`)
 | Task | Worker | State |
 |---|---|---|
-| T15 DMS screen | gpt-6.1-sol | running; 2 of its selector tests failed in a mid-run check |
-| T24 root causes: PREPARE without deadline + report revenue ≠ receivables (with `server/test/e2e.test.ts`) | gemini-4-hydrogen-xhigh | running |
-| T25 economy diagnosis → `docs/reviews/economy-m1.md` (no engine edits) | gemini-4-hydrogen-xhigh | running |
+| T28 shell chrome per phase (no Ready/sub-bar in SETUP/REPORT, "Tuần 1/12 · Chọn khu", 1/2/3 first press) | gemini-3.8-flash-high | running |
+| T29 setup screen to mockup (page head + Ready, region panel rows, category tags, pin counts) | gpt-6.1-terra | running |
+| T30 DMS cluster table as one grid (columns misaligned from cluster 2) | gpt-6.1-terra | running |
+| T31 report: negative profit red, real "cách đọc số liệu" numbers | gemini-3.8-flash-high | running |
+| T32 content balance: credit/terms, opening stock for every SKU (fix #1, #6 of the economy review) | gemini-4-hydrogen-xhigh | running |
+| T33 alerts + stock-out days (fix #3) — touches `round.ts` | gemini-4-hydrogen-xhigh | running |
+| 1000-seed sweep | — | running → `logs/sweep-1000.log` |
 If a worker process is gone but its log has no final report, rerun it with the same brief.
 
 ## Next steps (in order)
-1. Review + merge T15, T24; read T25 and turn its ranked fixes into small tasks (content numbers vs code bugs). Cut the 200-seed harness test to a quick default (it takes ~6.5 min).
-2. Visual check of every screen against `docs/design/screens/*` in the browser (preview servers `design`, `server`, `web` in `.claude/launch.json`). Note: when the browser pane is hidden, screenshots are stale — read the DOM instead, or ask the user to show the pane.
-3. Replace the shell's `import.meta.glob` screen lookup with static imports once all five screens exist.
-4. Play GDD §12.3 end to end in the browser (setup → DMS alert → delivery limit → Ready → report → Tuần tiếp) and fix what breaks.
-5. Independent review pass (GDD §13.1 roles: economy, architect, UX, QA/red team) by a reviewer that did not write the code.
-6. Optimise the map image (2.4 MB PNG → WebP).
+1. Review + merge T28–T33 (re-check each screen in the browser against its mockup; HRMS not yet visually checked).
+2. Economy fixes from `docs/reviews/economy-m1.md`, **one at a time because they all touch `packages/sim-core/src/round.ts`** (start each after the previous merges):
+   - T34 market flow: expire stale GT orders after 1–2 days, no offers for SKUs with no stock and no incoming PO, persist 7-day sales history across weeks (contracts change → bump to 0.3.0) (fix #2)
+   - T35 market share per category × region instead of across all categories (fix #4)
+   - T36 post weekly rent and logistics to the ledger (fix #5; only after T32 balance)
+   - T37 harness scripted player: order in week 1 and for every SKU (`packages/test-harness/src/match.ts`)
+   Re-run `node packages/test-harness/src/experiments/economy.ts` after each and record the 50-seed medians in the PR.
+3. Week 1 should open with pending GT orders (GDD §12.3 step 2) — check after T34; may need a small content/setup task.
+4. Play GDD §12.3 end to end in the browser, then the independent review pass (GDD §13.1 roles).
+5. Optimise the map image (2.4 MB PNG → WebP).
+6. `scripts/agents/run-worker.sh`: only edit it when no worker is running (bash re-reads the file while it runs); then wrap the body in a function and allow `npm run build*`.
 
 ## Decisions (keep unless the user changes them)
 - Stack: npm workspaces, TypeScript run natively by Node 25, zod, vitest, Vite + React, Fastify, `node:sqlite` (PostgreSQL at beta).
