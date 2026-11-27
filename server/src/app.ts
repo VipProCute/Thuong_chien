@@ -58,7 +58,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     if (!row || !owner || row.owner_id !== owner) { bad(reply, 404, 'NOT_FOUND', 'Match not found'); return undefined }
     return row
   }
-  const updateState = (state: MatchState) => db.prepare('UPDATE matches SET state_json=?,version=?,phase=?,round=?,deadline=? WHERE id=?').run(JSON.stringify(state), state.version, state.phase, state.round, state.phaseDeadline, state.matchId)
+  const updateState = (state: MatchState) => {
+    if ((state.phase === 'PREPARE') !== (state.phaseDeadline !== null)) throw new Error('Only PREPARE has a server deadline')
+    db.prepare('UPDATE matches SET state_json=?,version=?,phase=?,round=?,deadline=? WHERE id=?').run(JSON.stringify(state), state.version, state.phase, state.round, state.phaseDeadline, state.matchId)
+  }
   const finish = (row: any, state: MatchState, content: Content, commands: any[]) => {
     const cfg: MatchConfig = JSON.parse(row.config_json)
     const player = state.companies[0]!
@@ -70,7 +73,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       all.push(...deps.engine.validateCommands(state, npc.id, npcCommands, content).accepted)
     }
     const resolved: RoundResult = deps.engine.resolveWeek(state, all, cfg, content)
-    const next = { ...resolved.state, phase: 'REPORT' as const, phaseDeadline: null, version: state.version + 1 }
+    const next = { ...resolved.state, phase: (state.round >= cfg.weeks ? 'FINISHED' : 'REPORT') as 'FINISHED' | 'REPORT', phaseDeadline: null, version: state.version + 1 }
     const report: WeeklyReport = resolved.report
     db.prepare('INSERT INTO round_results(match_id,round,report_json,state_hash) VALUES(?,?,?,?)').run(state.matchId, state.round, JSON.stringify(report), resolved.stateHash)
     updateState(next)
@@ -119,13 +122,14 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     const p = MatchParamsSchema.safeParse(req.params), body = StartMatchRequestSchema.safeParse(req.body)
     if (!p.success || !body.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params or body')
     const row = owned(req, reply, p.data.id); if (!row) return
+    db.exec('BEGIN IMMEDIATE')
     try {
-      const state = parseState(row)
-      if (state.phase !== 'SETUP') return StartMatchResponseSchema.parse({ state: projection(state) })
+      const state = parseState(get(p.data.id))
+      if (state.phase !== 'SETUP') { db.exec('COMMIT'); return StartMatchResponseSchema.parse({ state: projection(state) }) }
       const content = deps.loadContent(state.contentVersion)
       const picks = state.companies.map(company => ({ companyId: company.id, regionId: body.data.regionId, categoryId: body.data.categoryId }))
       const next = deps.engine.startMatch(state, picks, content, deps.now() + 30_000)
-      db.exec('BEGIN IMMEDIATE'); updateState(next); db.exec('COMMIT')
+      updateState(next); db.exec('COMMIT')
       return StartMatchResponseSchema.parse({ state: projection(next) })
     } catch (e) { try { db.exec('ROLLBACK') } catch {} return bad(reply, 400, 'INVALID_START', String(e)) }
   })
@@ -208,7 +212,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     const response = PutDraftResponseSchema.parse({ draft: b.data, version: state.version + 1, accepted: checked.accepted.map(c => c.command), rejected: checked.rejected })
     db.exec('BEGIN IMMEDIATE')
     try {
-      const current = parseState(get(p.data.id)); if (current.version !== b.data.expectedVersion) { db.exec('ROLLBACK'); return bad(reply, 409, 'VERSION_CONFLICT', 'State version has changed') }
+      const current = parseState(get(p.data.id)); if (current.phase !== 'PREPARE' || current.round !== p.data.n || current.version !== b.data.expectedVersion) { db.exec('ROLLBACK'); return bad(reply, 409, 'VERSION_CONFLICT', 'State version has changed') }
       const next = { ...current, version: current.version + 1 }
       db.prepare('INSERT INTO drafts VALUES(?,?,?,?,?,?) ON CONFLICT(match_id,round,company_id) DO UPDATE SET draft_json=excluded.draft_json,idempotency_key=excluded.idempotency_key,version=excluded.version').run(p.data.id, p.data.n, companyId, JSON.stringify({ draft: b.data, response }), b.data.idempotencyKey, next.version)
       updateState(next); db.exec('COMMIT'); return response

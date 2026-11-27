@@ -1,0 +1,6 @@
+T24 Write-time deadline invariant, week 12 ends the match, real end-to-end API test
+Scope: server/src/app.ts, server/test/app.test.ts, server/test/e2e.test.ts, packages/sim-core/test/round.test.ts
+What: updateState refuses to store PREPARE without a deadline (fail loudly instead of the earlier rejected "invent 30 s" patch); POST /start runs in BEGIN IMMEDIATE with an in-transaction SETUP check; PUT /draft also checks the round inside its transaction; the 12th week now ends in FINISHED (it stayed in REPORT, so a match never ended). The "revenue 0 vs receivables 1M" report gap was a wrong test identity (it ignored opening receivables): the engine already matches the ledger; the e2e test now checks open AR - previous open AR + collected = revenue every week and open AR = ledger receivable over 12 weeks.
+Tests: npm test -w server -> 11 passed incl. 12-week e2e on the real engine; npx vitest run packages/sim-core -> 346 passed (coordinator run)
+Limits: the null deadline seen once in the browser was most likely a server restart mid-edit by two workers; it can no longer be written silently
+Worker: gemini-4-hydrogen-xhigh (e2e test first written by gpt-6-luna in T21) - Reviewer: coordinator
