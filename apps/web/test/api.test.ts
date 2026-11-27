@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, getState } from '../src/api/client.js'
+import { ApiError, getContent, getState } from '../src/api/client.js'
 import { reduceDraft, saveDraft } from '../src/api/draft.js'
+import { fixtureContentMini } from '@tc/contracts'
 import type { Command } from '@tc/contracts'
 
 const ownerState = {
   matchId: 'match1', contentVersion: 'v1', round: 1, phase: 'PREPARE', phaseDeadline: 1_800_000_000_000, version: 2,
   company: {
     id: 'player', name: 'Player', profile: 'PLAYER', cash: 1000, regionId: 'R1', categoryId: 'C1', partnerOutletIds: [], warehouseCapacityUnits: 0,
-    policies: { prices: [], deliveryLimits: [], replenishment: [] }, workforce: [],
+    policies: { priceIndexBps: 10_000, prices: [], deliveryLimits: [], replenishment: [] }, workforce: [],
   },
   competitors: [], inventoryLots: [], purchaseOrders: [], gtOrders: [], receivables: [], payables: [],
   ledgerBalances: { companyId: 'player', balances: Object.fromEntries(['cash', 'inventory', 'receivable', 'payable', 'equity', 'revenue', 'cogs', 'wages', 'logistics', 'rent', 'spoilage', 'hiring', 'severance'].map(account => [account, 0])) },
@@ -21,6 +22,13 @@ describe('web API', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ state: ownerState })))
     await expect(getState('match1')).resolves.toEqual({ state: ownerState })
     expect(fetch).toHaveBeenCalledWith('/api/matches/match1/state', expect.objectContaining({ credentials: 'include' }))
+  })
+
+  it('fetches and validates public match content', async () => {
+    const { cohorts: _cohorts, ...content } = fixtureContentMini
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(content)))
+    await expect(getContent('match1')).resolves.toEqual(content)
+    expect(fetch).toHaveBeenCalledWith('/api/matches/match1/content', expect.objectContaining({ credentials: 'include' }))
   })
 
   it('throws ApiError with the contract error code', async () => {

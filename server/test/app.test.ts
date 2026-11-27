@@ -51,6 +51,18 @@ describe('game API', () => {
       expect(report.json().report).toEqual(r.json().report)
     } finally { await app.close() }
   })
+  it('returns public content only to the match owner', async () => {
+    const h = harness(); try {
+      const { id, cookie } = await createStart(h)
+      const own = await h.app.inject({ method: 'GET', url: `/api/matches/${id}/content`, headers: { cookie } })
+      expect(own.statusCode).toBe(200)
+      expect(own.headers['cache-control']).toBe('private, max-age=3600')
+      expect(own.json()).not.toHaveProperty('cohorts')
+      const other = await h.app.inject({ method: 'GET', url: `/api/matches/${id}/content`, headers: { cookie: 'owner=not-the-owner' } })
+      expect(other.statusCode).toBe(404)
+    } finally { await h.app.close() }
+  })
+
   it('rejects stale drafts and replays the same idempotency response', async () => {
     const h = harness(); try {
       const { id, cookie, version } = await createStart(h), url = `/api/matches/${id}/rounds/1/draft`

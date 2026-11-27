@@ -1,11 +1,33 @@
 import { describe, expect, it } from 'vitest'
 import { ContentSchema } from '@tc/contracts'
-import { anPhuM1, contentVersions, loadContent } from '../src/index.js'
+import { anPhuM1, contentVersions, loadContent, publicContent } from '../src/index.js'
 
 describe('An Phú M1 scenario content', () => {
   it('passes ContentSchema validation', () => {
     const parsed = ContentSchema.parse(anPhuM1)
     expect(parsed.contentVersion).toBe('an-phu-m1')
+  })
+
+  it('omits cohort data, including every cohort-only numeric value', () => {
+    const publicData = publicContent(loadContent('an-phu-m1'))
+    const serialized = JSON.stringify(publicData)
+    const cohortNumbers = anPhuM1.cohorts.flatMap(cohort => [
+      cohort.count,
+      cohort.priceSensitivityBps,
+      ...Object.values(cohort.weeklyEnvelopeVnd),
+      ...Object.values(cohort.weeklyDemandUnits),
+    ])
+    expect(publicData).not.toHaveProperty('cohorts')
+    const collectNumbers = (value: unknown): number[] => {
+      if (typeof value === 'number') return [value]
+      if (Array.isArray(value)) return value.flatMap(collectNumbers)
+      if (value && typeof value === 'object') return Object.values(value).flatMap(collectNumbers)
+      return []
+    }
+    const publicNumbers = new Set(collectNumbers(publicData))
+    for (const value of new Set(cohortNumbers.filter(number => !publicNumbers.has(number)))) {
+      expect(serialized).not.toMatch(new RegExp(`(?<![0-9])${value}(?![0-9])`))
+    }
   })
 
   it('provides loadContent and contentVersions export', () => {

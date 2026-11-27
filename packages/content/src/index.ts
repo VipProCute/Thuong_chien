@@ -13,3 +13,5 @@ export function loadContent(version: string): Content {
 }
 
 export { anPhuM1 }
+export { publicContent } from './public.js'
+export type { PublicContent } from './public.js'

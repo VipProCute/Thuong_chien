@@ -9,6 +9,7 @@ import {
 } from '@tc/contracts'
 import type { Company, Content, MatchConfig, MatchState, RoundResult, WeeklyReport } from '@tc/contracts'
 import type { ResolveWeek, Rng, SeedFor, ValidateCommands } from '@tc/contracts'
+import { publicContent } from '@tc/content'
 
 export interface ServerEngine {
   resolveWeek: ResolveWeek
@@ -132,6 +133,15 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     const p = MatchParamsSchema.safeParse(req.params); if (!p.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
     const row = owned(req, reply, p.data.id); if (!row) return
     try { const state = lazyFinish(row); return GetStateResponseSchema.parse({ state: projection(state) }) } catch (e) { return bad(reply, 500, 'RESOLVE_FAILED', String(e)) }
+  })
+  app.get('/api/matches/:id/content', async (req, reply) => {
+    const p = MatchParamsSchema.safeParse(req.params); if (!p.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
+    const row = owned(req, reply, p.data.id); if (!row) return
+    try {
+      const state = parseState(row)
+      reply.header('Cache-Control', 'private, max-age=3600')
+      return publicContent(deps.loadContent(state.contentVersion))
+    } catch (e) { return bad(reply, 500, 'CONTENT_FAILED', String(e)) }
   })
   app.post('/api/matches/:id/rounds/:n/ready', async (req, reply) => {
     const p = RoundParamsSchema.safeParse(req.params), b = ReadyRequestSchema.safeParse(req.body)
