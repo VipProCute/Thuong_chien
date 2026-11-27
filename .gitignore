@@ -6,3 +6,4 @@ coverage
 logs
 *.log
 logs/
+*.blend1
