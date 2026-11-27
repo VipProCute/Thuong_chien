@@ -54,7 +54,11 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   db.exec(`PRAGMA journal_mode=WAL;
     CREATE TABLE IF NOT EXISTS matches(id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, config_json TEXT NOT NULL, state_json TEXT NOT NULL, version INTEGER NOT NULL, phase TEXT NOT NULL, round INTEGER NOT NULL, deadline INTEGER);
     CREATE TABLE IF NOT EXISTS drafts(match_id TEXT NOT NULL, round INTEGER NOT NULL, company_id TEXT NOT NULL, draft_json TEXT NOT NULL, idempotency_key TEXT NOT NULL, version INTEGER NOT NULL, PRIMARY KEY(match_id,round,company_id));
-    CREATE TABLE IF NOT EXISTS round_results(match_id TEXT NOT NULL, round INTEGER NOT NULL, report_json TEXT NOT NULL, state_hash TEXT NOT NULL, UNIQUE(match_id,round));`)
+    CREATE TABLE IF NOT EXISTS round_results(match_id TEXT NOT NULL, round INTEGER NOT NULL, report_json TEXT NOT NULL, state_hash TEXT NOT NULL, UNIQUE(match_id,round));
+    CREATE TABLE IF NOT EXISTS ledger_entries(match_id TEXT NOT NULL, tx_id TEXT NOT NULL, round INTEGER NOT NULL, company_id TEXT NOT NULL, entry_json TEXT NOT NULL, PRIMARY KEY(match_id,tx_id));`)
+  const resultColumns = new Set((db.prepare('PRAGMA table_info(round_results)').all() as { name: string }[]).map(column => column.name))
+  if (!resultColumns.has('commands_json')) db.exec('ALTER TABLE round_results ADD COLUMN commands_json TEXT')
+  if (!resultColumns.has('prepare_state_json')) db.exec('ALTER TABLE round_results ADD COLUMN prepare_state_json TEXT')
   const get = (id: string) => db.prepare('SELECT * FROM matches WHERE id=?').get(id) as any
   const result = (id: string, round: number) => db.prepare('SELECT * FROM round_results WHERE match_id=? AND round=?').get(id, round) as any
   const parseState = (row: any): MatchState => JSON.parse(row.state_json)
@@ -91,7 +95,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         all.push(...deps.engine.validateCommands(state, npc.id, deps.engine.decideNpcCommands(state, npc.id, content, rng) as any[], content).accepted)
       }
       const resolved: RoundResult = deps.engine.resolveWeek(locked, all, cfg, content)
-      return { resolved, report: WeeklyReportSchema.parse(resolved.report) as WeeklyReport }
+      return { resolved, commands: all, report: WeeklyReportSchema.parse(resolved.report) as WeeklyReport }
     }
     let out
     try { out = run(commands, true) } catch (e) {
@@ -100,9 +104,13 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       out = run([], false)
       out.report = WeeklyReportSchema.parse({ ...out.report, commandsDropped: true })
     }
-    const { resolved, report } = out
+    const { resolved, report, commands: acceptedCommands } = out
     const next = { ...resolved.state, phase: (state.round >= cfg.weeks ? 'FINISHED' : 'REPORT') as 'FINISHED' | 'REPORT', phaseDeadline: null, version: locked.version + 1 }
-    db.prepare('INSERT INTO round_results(match_id,round,report_json,state_hash) VALUES(?,?,?,?)').run(state.matchId, state.round, JSON.stringify(report), resolved.stateHash)
+    db.prepare('INSERT INTO round_results(match_id,round,report_json,state_hash,commands_json,prepare_state_json) VALUES(?,?,?,?,?,?)').run(
+      state.matchId, state.round, JSON.stringify(report), resolved.stateHash, JSON.stringify(acceptedCommands), JSON.stringify(locked),
+    )
+    const insertLedger = db.prepare('INSERT INTO ledger_entries(match_id,tx_id,round,company_id,entry_json) VALUES(?,?,?,?,?)')
+    for (const entry of resolved.ledger) insertLedger.run(state.matchId, entry.txId, state.round, entry.companyId, JSON.stringify(entry))
     updateState(next)
     return { state: next, report }
   }
