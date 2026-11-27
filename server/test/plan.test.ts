@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as engine from '@tc/sim-core'
-import { PlanRequestSchema, PlanResultSchema, fixtureContentMini } from '@tc/contracts'
-import type { PlanRequest, PlanResult } from '@tc/contracts'
+import { ContentSchema, PlanRequestSchema, PlanResultSchema, fixtureContentMini } from '@tc/contracts'
+import type { Content, PlanRequest, PlanResult } from '@tc/contracts'
 import { buildServer } from '../src/app.ts'
 
 const dirs: string[] = []
@@ -23,10 +23,10 @@ const fakeResult = (request: PlanRequest): PlanResult => ({
   elapsedMs: 0,
 })
 
-function build(devTools: boolean, runPlan = vi.fn(async (request: PlanRequest) => fakeResult(request))) {
+function build(devTools: boolean, runPlan = vi.fn(async (request: PlanRequest) => fakeResult(request)), content: Content = fixtureContentMini) {
   const dir = mkdtempSync(join(tmpdir(), 'tc-plan-')); dirs.push(dir)
   const dbPath = join(dir, 'plan.sqlite')
-  const app = buildServer({ engine, loadContent: () => fixtureContentMini, dbPath, now: () => 1_800_000_000_000, devTools, runPlan })
+  const app = buildServer({ engine, loadContent: () => content, dbPath, now: () => 1_800_000_000_000, devTools, runPlan })
   apps.push(app)
   return { app, dbPath, runPlan }
 }
@@ -63,6 +63,28 @@ describe('POST /api/dev/plan', () => {
     expect(res.statusCode).toBe(200)
     expect(PlanResultSchema.parse(res.json())).toEqual(fakeResult(PlanRequestSchema.parse(body)))
     expect(runPlan).toHaveBeenCalledWith(PlanRequestSchema.parse(body), fixtureContentMini)
+  })
+
+  it('forwards event/calendar overrides and accepts a known forced event', async () => {
+    const content = ContentSchema.parse({ ...fixtureContentMini, events: [{
+      id: 'known-event', name: 'Known event', newsText: 'Public news', weight: 1,
+      scope: {}, phases: [{ weeks: 1, effects: [{ target: 'demand', bps: 12000 }] }],
+    }] })
+    const { app, runPlan } = build(true, undefined, content)
+    const payload = { ...body, events: 'on', startWeekOfYear: 50, forceEventId: 'known-event' }
+    const res = await post(app, payload)
+    expect(res.statusCode, 'ERROR plan-known-event seed=1').toBe(200)
+    expect(runPlan, 'ERROR plan-known-event seed=1').toHaveBeenCalledWith(PlanRequestSchema.parse(payload), content)
+    expect(res.json().request, 'ERROR plan-known-event seed=1').toEqual(PlanRequestSchema.parse(payload))
+  })
+
+  it.each(['unknown-event', 'another-unknown'])('rejects forceEventId=%s without reflecting it or calling runPlan', async forceEventId => {
+    const { app, runPlan } = build(true)
+    const res = await post(app, { ...body, events: 'on', forceEventId })
+    expect(res.statusCode, 'ERROR plan-unknown-event seed=1').toBe(400)
+    expect(res.json(), 'ERROR plan-unknown-event seed=1').toEqual({ error: { code: 'UNKNOWN_EVENT', message: 'Unknown event' } })
+    expect(runPlan, 'ERROR plan-unknown-event seed=1').not.toHaveBeenCalled()
+    expect((await post(app, body)).statusCode, 'ERROR plan-unknown-event seed=1').toBe(200)
   })
 
   it('returns 429 PLAN_BUSY while another plan is running', async () => {

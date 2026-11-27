@@ -9,7 +9,7 @@ import {
 } from '@tc/contracts'
 import type { Command, Company, Content, MatchConfig, MatchState, PlanRequest, PlanResult, RoundResult, ValidatedCommand, WeeklyReport } from '@tc/contracts'
 import type { ResolveWeek, ValidateCommands } from '@tc/contracts'
-import type { roundCommands, setupPicks } from '@tc/sim-core'
+import { createRng, seedFor, eventSchedule, newsFor, type roundCommands, type setupPicks } from '@tc/sim-core'
 import { publicContent } from '@tc/content'
 
 export interface ServerEngine {
@@ -34,6 +34,8 @@ const MAX_PLAN_SEEDS = 200 // shortcut: fixed cap bounds CPU per request, raise 
 const MAX_MATCHES_PER_OWNER = 20 // shortcut: no time window; replace with real rate limiting when the server is public
 // New matches name their market model; saves without the field replay on logit-v1 (round.ts fallback). Switched after gate G1 (PLAN-MARKET).
 const DEFAULT_MARKET_MODEL = 'logit-v2'
+// Switched on for new matches only after gate G3 (PLAN-MARKET).
+const DEFAULT_EVENTS = 'off'
 
 const bad = (reply: any, status: number, code: string, message: string) => reply.code(status).send({ error: { code, message } })
 const failed = (app: FastifyInstance, reply: any, status: number, code: string, message: string, err: unknown) => {
@@ -62,12 +64,15 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   const get = (id: string) => db.prepare('SELECT * FROM matches WHERE id=?').get(id) as any
   const result = (id: string, round: number) => db.prepare('SELECT * FROM round_results WHERE match_id=? AND round=?').get(id, round) as any
   const parseState = (row: any): MatchState => JSON.parse(row.state_json)
-  const projection = (state: MatchState) => {
+  const projection = (state: MatchState, cfg: MatchConfig) => {
+    const content = deps.loadContent(state.contentVersion)
     const own = state.companies[0]!
     const balances = state.ledgerBalances.find(b => b.companyId === own.id)
     return OwnerMatchStateSchema.parse({
       matchId: state.matchId, contentVersion: state.contentVersion, round: state.round, phase: state.phase,
       phaseDeadline: state.phaseDeadline, version: state.version, company: own,
+      ...(cfg.startWeekOfYear === undefined ? {} : { startWeekOfYear: cfg.startWeekOfYear }),
+      marketNews: state.round === 0 ? [] : newsFor(cfg, content, eventSchedule(cfg, content), state.round).slice(0, 8),
       competitors: state.publicSignals.filter(s => s.companyId !== own.id).slice(0, 3),
       inventoryLots: state.inventoryLots.filter(l => l.owner.kind === 'COMPANY' ? l.owner.companyId === own.id : l.supplierCompanyId === own.id),
       purchaseOrders: state.purchaseOrders.filter(x => x.companyId === own.id), gtOrders: state.gtOrders.filter(x => x.companyId === own.id),
@@ -136,14 +141,20 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       const count = db.prepare('SELECT COUNT(*) AS count FROM matches WHERE owner_id=?').get(owner) as { count: number }
       if (count.count >= MAX_MATCHES_PER_OWNER) return bad(reply, 429, 'MATCH_LIMIT', 'Match limit reached')
       const content = deps.loadContent(parsed.data.contentVersion), id = newId()
-      const config = { matchId: id, seed: randomBytes(4).readUInt32BE(), contentVersion: parsed.data.contentVersion, weeks: 12 as const, prepareSeconds: 30 as const, mode: parsed.data.mode, marketModel: DEFAULT_MARKET_MODEL }
+      const seed = randomBytes(4).readUInt32BE()
+      const starts = content.scenarioStarts ?? []
+      const config: MatchConfig = {
+        matchId: id, seed, contentVersion: parsed.data.contentVersion, weeks: 12, prepareSeconds: 30,
+        mode: parsed.data.mode, marketModel: DEFAULT_MARKET_MODEL, events: DEFAULT_EVENTS,
+        ...(starts.length ? { startWeekOfYear: starts[createRng(seedFor(seed, 'start-week', 0)).nextInt(starts.length)] } : {}),
+      }
       const state = deps.engine.createInitialState(config, content, [
         { id: 'player', name: 'Doanh nghiệp của bạn', profile: 'PLAYER' },
         { id: 'npc_cost', name: 'Nhà bán giá tốt', profile: 'COST_LEADER' },
         { id: 'npc_coverage', name: 'Nhà phân phối phủ rộng', profile: 'COVERAGE_BUILDER' },
         { id: 'npc_digital', name: 'Nhà vận hành tối ưu', profile: 'DIGITAL_OPTIMIZER' },
       ])
-      const response = CreateMatchResponseSchema.parse({ state: projection(state), content: publicContent(content) })
+      const response = CreateMatchResponseSchema.parse({ state: projection(state, config), content: publicContent(content) })
       db.prepare('INSERT INTO matches VALUES(?,?,?,?,?,?,?,?)').run(id, owner, JSON.stringify(config), JSON.stringify(state), state.version, state.phase, state.round, state.phaseDeadline)
       reply.header('set-cookie', `owner=${owner}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`)
       return response
@@ -156,19 +167,19 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     db.exec('BEGIN IMMEDIATE')
     try {
       const state = parseState(get(p.data.id))
-      if (state.phase !== 'SETUP') { db.exec('COMMIT'); return StartMatchResponseSchema.parse({ state: projection(state) }) }
+      if (state.phase !== 'SETUP') { db.exec('COMMIT'); return StartMatchResponseSchema.parse({ state: projection(state, JSON.parse(row.config_json)) }) }
       const content = deps.loadContent(state.contentVersion)
       const config: MatchConfig = JSON.parse(row.config_json)
       const picks = deps.engine.setupPicks(state, config, content, body.data)
       const next = deps.engine.startMatch(state, picks, content, deps.now() + 30_000)
       updateState(next); db.exec('COMMIT')
-      return StartMatchResponseSchema.parse({ state: projection(next) })
+      return StartMatchResponseSchema.parse({ state: projection(next, JSON.parse(row.config_json)) })
     } catch (e) { try { db.exec('ROLLBACK') } catch {} return failed(app, reply, 400, 'INVALID_START', 'Could not start the match', e) }
   })
   app.get('/api/matches/:id/state', async (req, reply) => {
     const p = MatchParamsSchema.safeParse(req.params); if (!p.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
     const row = owned(req, reply, p.data.id); if (!row) return
-    try { const state = lazyFinish(row); return GetStateResponseSchema.parse({ state: projection(state) }) } catch (e) { return failed(app, reply, 500, 'RESOLVE_FAILED', 'Could not resolve the week', e) }
+    try { const state = lazyFinish(row); return GetStateResponseSchema.parse({ state: projection(state, JSON.parse(row.config_json)) }) } catch (e) { return failed(app, reply, 500, 'RESOLVE_FAILED', 'Could not resolve the week', e) }
   })
   app.get('/api/matches/:id/content', async (req, reply) => {
     const p = MatchParamsSchema.safeParse(req.params); if (!p.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
@@ -185,11 +196,11 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     let row = owned(req, reply, p.data.id); if (!row) return
     try {
       const prior = result(p.data.id, p.data.n)
-      if (prior) return ReadyResponseSchema.parse({ state: projection(parseState(row)), report: JSON.parse(prior.report_json) })
+      if (prior) return ReadyResponseSchema.parse({ state: projection(parseState(row), JSON.parse(row.config_json)), report: JSON.parse(prior.report_json) })
       let state = lazyFinish(row)
       row = get(p.data.id)
       const priorAfterDeadline = result(p.data.id, p.data.n)
-      if (priorAfterDeadline) return ReadyResponseSchema.parse({ state: projection(state), report: JSON.parse(priorAfterDeadline.report_json) })
+      if (priorAfterDeadline) return ReadyResponseSchema.parse({ state: projection(state, JSON.parse(row.config_json)), report: JSON.parse(priorAfterDeadline.report_json) })
       if (state.phase !== 'PREPARE' || state.round !== p.data.n) return bad(reply, 409, 'WRONG_PHASE', 'Match is not preparing this round')
       if (state.version !== b.data.expectedVersion) return bad(reply, 409, 'VERSION_CONFLICT', 'State version has changed')
       const saved = db.prepare('SELECT draft_json FROM drafts WHERE match_id=? AND round=? AND company_id=?').get(state.matchId, state.round, state.companies[0]!.id) as any
@@ -199,10 +210,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       try {
         row = get(state.matchId); state = parseState(row)
         const existing = result(state.matchId, state.round)
-        if (existing) { db.exec('COMMIT'); return ReadyResponseSchema.parse({ state: projection(state), report: JSON.parse(existing.report_json) }) }
+        if (existing) { db.exec('COMMIT'); return ReadyResponseSchema.parse({ state: projection(state, JSON.parse(row.config_json)), report: JSON.parse(existing.report_json) }) }
         if (state.phase !== 'PREPARE' || state.version !== b.data.expectedVersion) { db.exec('ROLLBACK'); return bad(reply, 409, 'VERSION_CONFLICT', 'State has changed') }
         const finalized = finish(row, state, deps.loadContent(state.contentVersion), commands)
-        const out = ReadyResponseSchema.parse({ state: projection(finalized.state), report: finalized.report }) // before COMMIT: a bad response aborts the round
+        const out = ReadyResponseSchema.parse({ state: projection(finalized.state, JSON.parse(row.config_json)), report: finalized.report }) // before COMMIT: a bad response aborts the round
         db.exec('COMMIT')
         return out
       } catch (e) { rollback(); throw e }
@@ -215,12 +226,12 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     db.exec('BEGIN IMMEDIATE')
     try {
       const row = get(p.data.id), state = parseState(row)
-      if (q.data.round !== undefined && state.round > q.data.round) { db.exec('ROLLBACK'); return NextWeekResponseSchema.parse({ state: projection(state) }) }
+      if (q.data.round !== undefined && state.round > q.data.round) { db.exec('ROLLBACK'); return NextWeekResponseSchema.parse({ state: projection(state, JSON.parse(row.config_json)) }) }
       if (state.phase !== 'REPORT' || state.round >= 12) { db.exec('ROLLBACK'); return bad(reply, 409, 'WRONG_PHASE', 'Match is not ready to start another week') }
       const next = { ...state, round: state.round + 1, phase: 'PREPARE' as const, phaseDeadline: deps.now() + 30_000, version: state.version + 1 }
       updateState(next)
       db.exec('COMMIT')
-      return NextWeekResponseSchema.parse({ state: projection(next) })
+      return NextWeekResponseSchema.parse({ state: projection(next, JSON.parse(row.config_json)) })
     } catch (e) { rollback(); return failed(app, reply, 500, 'NEXT_WEEK_FAILED', 'Could not start the next week', e) }
   })
   app.get('/api/matches/:id/rounds/:n/report', async (req, reply) => {
@@ -242,6 +253,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     if (planRunning) return bad(reply, 429, 'PLAN_BUSY', 'A plan is already running')
     let content: Content
     try { content = deps.loadContent(parsed.data.contentVersion) } catch (e) { return failed(app, reply, 400, 'INVALID_CONTENT', 'Could not load content', e) }
+    if (parsed.data.forceEventId !== undefined && !content.events?.some(event => event.id === parsed.data.forceEventId)) {
+      return bad(reply, 400, 'UNKNOWN_EVENT', 'Unknown event')
+    }
     planRunning = true
     try { return PlanResultSchema.parse(await runPlan(parsed.data, content)) } catch (e) { return failed(app, reply, 500, 'PLAN_FAILED', 'Could not run the plan', e) } finally { planRunning = false }
   })
