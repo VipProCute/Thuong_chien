@@ -1,11 +1,23 @@
 import { describe, expect, it } from 'vitest'
 import { SCREENS } from '../src/App.tsx'
-import { routeFor } from '../src/shell/routing.ts'
+import { hasOperationalChrome, routeFor, tabForKey } from '../src/shell/routing.ts'
 import { shortcutMap } from '../src/shell/shortcuts.ts'
 
 describe('shell routing', () => {
   it('has a screen for every route', () => {
     expect(Object.keys(SCREENS).sort()).toEqual(['dms', 'erp', 'hrms', 'report', 'setup'])
+  })
+
+  it('shows operational chrome only while a week is being prepared or resolved', () => {
+    expect(['PREPARE', 'LOCKED', 'RESOLVING'].map(phase => hasOperationalChrome(phase as 'PREPARE' | 'LOCKED' | 'RESOLVING'))).toEqual([true, true, true])
+    expect(['SETUP', 'REPORT', 'FINISHED'].map(phase => hasOperationalChrome(phase as 'SETUP' | 'REPORT' | 'FINISHED'))).toEqual([false, false, false])
+  })
+
+  it('maps number keys to tabs only while operational chrome is shown', () => {
+    expect(['1', '2', '3', 'x'].map(key => tabForKey('PREPARE', key))).toEqual(['dms', 'erp', 'hrms', null])
+    expect(['1', '2', '3'].map(key => tabForKey('LOCKED', key))).toEqual(['dms', 'erp', 'hrms'])
+    expect(['1', '2', '3'].map(key => tabForKey('SETUP', key))).toEqual([null, null, null])
+    expect(['1', '2', '3'].map(key => tabForKey('REPORT', key))).toEqual([null, null, null])
   })
 
   it('routes phases and preserves the chosen operational tab', () => {
