@@ -8,6 +8,8 @@ import {
   NextWeekResponseSchema,
   MatchParamsSchema,
   PublicContentSchema,
+  PlanRequestSchema,
+  PlanResultSchema,
   PutDraftRequestSchema,
   PutDraftResponseSchema,
   ReadyRequestSchema,
@@ -22,6 +24,8 @@ import type {
   GetReportResponse,
   GetStateResponse,
   NextWeekResponse,
+  PlanRequest,
+  PlanResult,
   PutDraftRequest,
   PutDraftResponse,
   ReadyRequest,
@@ -65,6 +69,10 @@ async function request<T>(path: string, method: string, body: unknown, schema: z
 
 export async function createMatch(body: CreateMatchRequest): Promise<CreateMatchResponse> {
   return (await request('/matches', 'POST', CreateMatchRequestSchema.parse(body), CreateMatchResponseSchema)).data
+}
+/** Dev-only plan simulator; 404 when the server runs without TC_DEV_TOOLS=1, 429 PLAN_BUSY while another run is going. */
+export async function runPlan(body: PlanRequest): Promise<PlanResult> {
+  return (await request('/dev/plan', 'POST', PlanRequestSchema.parse(body), PlanResultSchema)).data
 }
 export async function startMatch(matchId: string, body: StartMatchRequest): Promise<StartMatchResponse> {
   const params = MatchParamsSchema.parse({ id: matchId })
