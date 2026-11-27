@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest'
+import { ContentSchema } from '@tc/contracts'
+import { anPhuM1, contentVersions, loadContent } from '../src/index.js'
+
+describe('An Phú M1 scenario content', () => {
+  it('passes ContentSchema validation', () => {
+    const parsed = ContentSchema.parse(anPhuM1)
+    expect(parsed.contentVersion).toBe('an-phu-m1')
+  })
+
+  it('provides loadContent and contentVersions export', () => {
+    expect(contentVersions).toContain('an-phu-m1')
+    expect(loadContent('an-phu-m1')).toBeDefined()
+    expect(() => loadContent('unknown_version')).toThrow(/Unknown content version/)
+  })
+
+  it('has unique slug IDs across all entities', () => {
+    const slugRegex = /^[A-Za-z0-9][A-Za-z0-9_-]*$/
+    const allIds: string[] = [
+      anPhuM1.map.id,
+      ...anPhuM1.regions.map(r => r.id),
+      ...anPhuM1.clusters.map(c => c.id),
+      ...anPhuM1.outlets.map(o => o.id),
+      ...anPhuM1.categories.map(cat => cat.id),
+      ...anPhuM1.skus.map(s => s.id),
+      ...anPhuM1.suppliers.map(s => s.id),
+      ...anPhuM1.cohorts.map(c => c.id),
+    ]
+
+    for (const id of allIds) {
+      expect(id).toMatch(slugRegex)
+    }
+
+    const uniqueIds = new Set(allIds)
+    expect(uniqueIds.size).toBe(allIds.length)
+  })
+
+  it('ensures every open region has >= startingOutletCount outlets', () => {
+    const openRegions = anPhuM1.regions.filter(r => r.open)
+    expect(openRegions.length).toBeGreaterThanOrEqual(2)
+
+    for (const region of openRegions) {
+      const clusterIds = new Set(anPhuM1.clusters.filter(c => c.regionId === region.id).map(c => c.id))
+      const count = anPhuM1.outlets.filter(o => clusterIds.has(o.clusterId)).length
+      expect(count).toBeGreaterThanOrEqual(anPhuM1.startingOutletCount)
+    }
+  })
+
+  it('ensures wholesale price is strictly less than shelf price for every SKU', () => {
+    for (const sku of anPhuM1.skus) {
+      expect(sku.wholesalePriceVnd).toBeLessThan(sku.shelfPriceVnd)
+    }
+  })
+
+  it('ensures weekly demand × reference price is within the cohort envelope', () => {
+    // Reference price per standard unit for each category (GDD §4.13)
+    const referencePriceVnd: Record<string, number> = {
+      C01: 5_000,
+      C07: 12_000,
+      C06: 7_500,
+      C16: 2_000,
+    }
+
+    for (const cohort of anPhuM1.cohorts) {
+      for (const category of anPhuM1.categories) {
+        const demand = cohort.weeklyDemandUnits[category.id]
+        const envelope = cohort.weeklyEnvelopeVnd[category.id]
+        const refPrice = referencePriceVnd[category.id]
+        expect(demand).toBeDefined()
+        expect(envelope).toBeDefined()
+        expect(refPrice).toBeDefined()
+        expect(demand * refPrice).toBeLessThanOrEqual(envelope)
+      }
+    }
+  })
+
+  it('satisfies layout requirements: 12 GT outlets total, 3 in factory gate cluster', () => {
+    const openRegionClusterIds = new Set(
+      anPhuM1.clusters
+        .filter(c => anPhuM1.regions.find(r => r.id === c.regionId)?.open)
+        .map(c => c.id)
+    )
+    const openOutlets = anPhuM1.outlets.filter(o => openRegionClusterIds.has(o.clusterId))
+    expect(openOutlets.length).toBe(12)
+
+    const factoryGateOutlets = anPhuM1.outlets.filter(o => o.clusterId === 'ind_factory_gate')
+    expect(factoryGateOutlets.length).toBe(3)
+  })
+})
