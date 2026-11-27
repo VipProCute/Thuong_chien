@@ -1,7 +1,7 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-11-27, session 3 — **D3 step 1 done: gate G1 passes on `logit-v2`** — **default model for new matches is now `logit-v2`** (server; harness/plan simulator after T71). Session 3 works on branch `claude/game-market-engine-improvement-7db7dd` (worktree); fast-forward `main` to it when the session ends.
+Last update: 2026-11-27 17:20, end of session 3 — **D3 step 1 done: gate G1 passes on `logit-v2`** — **default model for new matches is now `logit-v2`** (server; harness/plan simulator still default to v1, see In flight). Session 3 worked on branch `claude/game-market-engine-improvement-7db7dd`; `main` was fast-forwarded to it at the end of the session.
 Also read before any market, content-balance or engine work: `docs/PLAN-MARKET.md` (order, gates G1–G4) and `docs/ENGINE-INTEGRATION.md` (how market models plug in).
 
 ## Where we are
@@ -11,7 +11,7 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless (sc
 - Server: Fastify + `node:sqlite`, owner cookie, idempotent drafts/Ready/next-week, lazy deadline, PREPARE-deadline invariant, real-engine 12-week e2e test, independent-review P0s fixed (commands were dropped; hidden demand leaked). Binds 127.0.0.1.
 - Web: design system + 7 mockups (`docs/design`), Blender map art, `@tc/ui`, app shell (phase chrome, shortcuts, error boundary), 5 screens (setup, DMS, ERP, HRMS, report) visually reviewed against the mockups.
 - Tester tools: **experiment runner** `npm run experiment -w packages/test-harness -- price-response [--seeds N]` (paired seeds → `packages/test-harness/results/<name>/rows.csv` + `manifest.json`, ~110 s for 8 seeds × 14 arms); `node packages/test-harness/src/cli.ts --seed 1 --weeks 12`; `npm run sweep -w packages/test-harness` (1000 seeds); `node packages/test-harness/src/experiments/economy.ts` (3 policies × 50 seeds); **plan simulator** `npm run plan -w packages/test-harness -- --region industrial --category C07 --price 95 --cover 14 --seeds 50` (~35 s) and the web panel `http://localhost:5173/?tester=1` (dev only; the server runs plans in a worker thread since T67).
-- Tests: ~630, all green at the end of session 1 (contracts 141, sim-core 370, harness 35, server 23, web 47, content 9, ui 5); typecheck clean; web build OK.
+- Tests: all green at the end of session 3 (contracts 144, sim-core 420, harness 213 + 20 skipped, server 32, web 48, content 9); typecheck clean; web build OK. The harness suite now includes the G1 test (~40 s).
 - Reviews: `docs/reviews/economy-m1.md`, `docs/reviews/architecture-qa-m1.md` (P0 fixed; most P1 fixed; P2/P3 open).
 
 ## Balance status (the main D3 problem)
@@ -28,20 +28,23 @@ Plan simulator, industrial · C07 · price 95% · cover 14 days · 50 seeds: med
 - Repo stays local; do not push to GitHub until the user says so.
 
 ## In flight
-- T71 `resolveWeek` speed, results byte-identical (`gpt-6.1-sol`, `docs/tasks/T71-resolve-week-speed.md`): target ≤ 0.35 s per `logit-v2` match, 50 plan seeds < 20 s; restores the plan-test timeouts relaxed in T55.
-- After T71 merges: switch the harness default (`matchConfig` with no model → `logit-v2`), keep the conformance golden for an explicit `logit-v1`, run the 1000-seed sweep on `logit-v2`.
-- Worktree note: this worktree had no `node_modules`, so `@tc/*` resolved to the root checkout. Junctions in `node_modules/@tc/*` now point at the worktree packages; recreate them in any new worktree before trusting cross-package tests.
+Nothing running. Working tree clean. Start the next session here, in this order:
+1. **Harness default → `logit-v2`** (small, coordinator): `packages/test-harness/src/match.ts` `matchConfig` with no model writes `marketModel: 'logit-v2'`; the conformance golden test keeps an explicit `model: 'logit-v1'` case and gets new no-model hashes; `price-response` keeps its v1 arms explicit (`model: 'logit-v1'`). Then `npm test -w packages/test-harness`, `npm run sweep -w packages/test-harness` (1000 seeds on v2, ~5 min now), `npm run plan …` before/after, and check the tester panel `?tester=1`.
+2. **Line endings**: 14 files are CRLF and 2 mixed in the index (`git ls-files --eol`). Add `.gitattributes` with `* text=auto eol=lf` (+ `*.png *.webp *.blend binary`), run `git add --renormalize .` as its own commit (no other change in it).
+3. **T57 content rebalance on `logit-v2` → gate G2** (GPT `gpt-6.1-sol`, brief to write). Inputs: T52 finding (warehouse 12,000 units is the second ceiling, then warehouse staff ≈ 14,000 packs/week); profit is negative in every price arm; plan simulator is now fast (50 seeds ≈ 19 s). Content owns: payroll vs margin, rent, logistics rate (move `LOGISTICS_PER_PACK_VND` into content — needs a contracts field), credit, shelf/warehouse capacity vs demand, local supply size, no-buy weight, supplier β. Record before/after `npm run plan` in `docs/seed-rationale.md`.
+4. Then PROGRESS steps 3–5 (T38, week-1 pending orders, 12-week browser play-through on v2).
+- Worktree note: this worktree had no `node_modules`, so `@tc/*` resolved to the root checkout. Junctions in `node_modules/@tc/*` point at the worktree packages; recreate them in any new worktree before trusting cross-package tests (PowerShell `New-Item -ItemType Junction`).
 
 ## Session 3 findings
 - Second supply ceiling (PLAN-MARKET §1) = company warehouse 12,000 units; with ×5 warehouse the next limit is warehouse staff ≈ 14,000 packs/week (T52, 8 seeds). Base content arc elasticity 95→110 = +0.15, households ÷ 20 = −0.24: price still does nothing under `logit-v1`.
 - **G1 passed (T56b)** on `logit-v2`, 8 paired seeds, base content + provisional market params: packs 67,274 / 62,955 / 59,033 / 51,804 at 95/100/105/110 %, arc elasticity −1.78; spare-stock variant −2.25. `logit-v1` on the same seeds: −0.01. Profit is still negative in every arm → G2.
-- A match costs ~0.9 s (`logit-v1`) / ~1.1 s (`logit-v2`) since local supply (T55); T71 fixes it.
+- T71: a match is now ~0.33 s (`logit-v1`) / ~0.30 s (`logit-v2`), 50-seed plan ≈ 19 s, results byte-identical.
 - G1 is judged where supply is not the binding limit (spare stock); on base content demand ≫ supply, so the price effect there only appears after the G2 rebalance (channel capacity ≥ 1.2 × demand).
 
 ## Next steps — D3 (in order)
 Order and gates for steps 1–2 and 6 come from `docs/PLAN-MARKET.md` (lead's request, 2026-11-27). Why: on 8 paired seeds the price index (95–110%) did not change units sold, even with spare shelf stock, so content must not be tuned before the engine reacts to price. Tasks touching `sim-core/src/round.ts` run one at a time.
 1. ~~**Make the market a swappable model, then make price matter**~~ — T52–T56 merged, **G1 passed** (T56b). Default switched (see Decisions).
-2. **Rebalance on `logit-v2`** — first plan simulator speed (~~move `runPlan` off the server event loop~~ T67 done; profile `resolveWeek` ≈0.5 s/match, 50 seeds < 20 s, verify in the tester panel), then T57 content rebalance: payroll vs margin, rent, logistics rate (move it into content), credit, shelf and warehouse capacity vs demand, local supply size, NPC aggressiveness. **Gate G2.** Record before/after `npm run plan` outputs in `docs/seed-rationale.md`.
+2. **Rebalance on `logit-v2`** — ~~plan simulator speed~~ (T67 worker thread, T71 2.9× faster; still verify in the tester panel), then T57 content rebalance: payroll vs margin, rent, logistics rate (move it into content), credit, shelf and warehouse capacity vs demand, local supply size, NPC aggressiveness. **Gate G2.** Record before/after `npm run plan` outputs in `docs/seed-rationale.md`.
 3. **T38 public content fields** shown as "—" on the setup screen (region traits, customer groups, warehouse, delivery conditions, category buying pattern + wholesale margin, fit/risk tags) — contracts + content + setup screen.
 4. **Week 1 opens with pending GT orders** (GDD §12.3 step 2), so the DMS screen has something to decide in week 1.
 5. **Play 12 weeks in the browser** end to end (setup → DMS alert → delivery limit → Ready → report → Tuần tiếp → … → FINISHED), desktop and phone; fix what breaks.
