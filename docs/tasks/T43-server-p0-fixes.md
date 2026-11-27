@@ -1,0 +1,9 @@
+# T43 — fix the server P0/P1 findings from the independent review (owner: `server/src/app.ts`, `server/test/**`, `packages/contracts/src/api.ts` + its test)
+
+Read `AGENTS.md` (Ponytail **full**: root causes, smallest fix, one test each) and `docs/reviews/architecture-qa-m1.md` findings **1, 2, 3, 4, 7, 8** (server-side ones). The coordinator verified #1 and #2 in the code.
+
+1. **P0 #1 — every command is dropped.** `finish()` receives the LOCKED state and calls `validateCommands`, which only accepts PREPARE, so all player and NPC commands are rejected. Validate the player draft and decide/validate NPC commands **on the PREPARE snapshot** (before the LOCKED transition), then lock and resolve. Add a server test with the **real** `@tc/sim-core` (not the fake validator): a draft with `PLACE_PO` + `HIRE` → after Ready the state has the PO and the extra headcount; NPC commands are accepted too.
+2. **P0 #2 — hidden demand leak.** `POST /api/matches` returns full content including `cohorts`. Return `publicContent(content)` (as `/content` does) and change `CreateMatchResponseSchema` to the public content shape. Test: the create response has no `cohorts`.
+3. The other server findings named above (#3, #4, #7, #8 in the review: draft PUT accepted after the deadline; COMMIT-then-parse masking errors as 500 "cannot rollback"; a resolve exception bricking the match; `/next` without a round guard) — each with its smallest fix and one test, exactly as the review proposes. If a finding turns out to be wrong when you test it, say so with the evidence instead of changing code.
+
+Run `npm test -w server`, `npm test -w packages/contracts`, `npx vitest run apps/web/test` (the web client parses the create response), `npm run typecheck`. Other agents edit `packages/sim-core/src/round.ts`, contracts `state.ts`, content and web screens right now — do not touch them. Do not commit.
