@@ -30,6 +30,18 @@ describe('An Phú M1 scenario content', () => {
     }
   })
 
+  it('publishes complete, balanced region and category profiles', () => {
+    for (const region of anPhuM1.regions) {
+      const profile = region.publicProfile!
+      expect(profile.customerGroups.reduce((sum, group) => sum + group.shareBps, 0)).toBe(10_000)
+      for (const score of Object.values(profile.traits)) expect(score).toBeGreaterThanOrEqual(0)
+      for (const score of Object.values(profile.traits)) expect(score).toBeLessThanOrEqual(100)
+    }
+    for (const category of anPhuM1.categories) {
+      expect(Object.keys(category.publicProfile!.regionFit).sort()).toEqual(anPhuM1.regions.map(region => region.id).sort())
+    }
+  })
+
   it('provides loadContent and contentVersions export', () => {
     expect(contentVersions).toContain('an-phu-m1')
     expect(loadContent('an-phu-m1')).toBeDefined()

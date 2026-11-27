@@ -581,3 +581,22 @@ PASS G2.5 optima industrial-C01=105; industrial-C07=100; industrial-C06=105; ind
 PASS G2.6 COST_LEADER=0.00% (<=40%), COVERAGE_BUILDER=0.00% (<=40%), DIGITAL_OPTIMIZER=0.00% (<=40%)
 PASS negative seat elasticities: -2.357, -2.768, -1.181, -4.293, -6.384, -1.381, -4.167, -3.946
 ```
+
+## T38b — public profile
+
+Public profiles are display-only labels; none of the hidden cohort, outlet, local-supply or profit figures are exposed directly.
+
+| Public label | Derivation |
+|---|---|
+| `regions[*].publicProfile.purchasingPower` | Rank open regions by household-weighted weekly cohort envelopes: industrial is MID and residential HIGH; locked regions are LOW placeholders because they have no modeled cohorts yet. |
+| `warehouseName` | Use the SETUP map's Kho KCN-1 label for industrial; other names identify each region's planned depot without implying capacity. |
+| `deliveryNote` | Translate each region's map/archetype into a qualitative Vietnamese access and delivery constraint; locked notes are planning flavor, not measured routes. |
+| `customerGroups` | Open-region shares follow their two cohort counts (industrial 54.35/45.65%, residential 50/50%); locked-region groups are provisional archetypes. Shares are basis points totaling 10,000. |
+| `traits.shiftBuying` | Industrial is high because the cohorts are factory-gate and dormitory catchments; residential is low, and locked regions have no modeled shift activity. |
+| `traits.priceSensitivity` | The open cohorts share the same effective general price-sensitivity coefficient, so both receive the same middle rank; locked regions have no coefficient to rank. |
+| `traits.outletDensity` | The two open regions each have six fixed outlets and receive a middle score; locked regions have zero modeled outlets. |
+| `traits.localSupply` | Rank aggregate local-supply capacity relative to weekly cohort demand across each open region's clusters; industrial is slightly higher than residential. Locked regions have no demand or supply baseline. |
+| `categories[*].publicProfile.buyingPattern` | Summarize the content's recurring category use and the T61/T83 calendar themes in player-facing Vietnamese, without quoting demand multipliers. |
+| `categories[*].publicProfile.regionFit` | Rank T78 default-plan 12-week median profits across the eight open region/category seats: top three HIGH, bottom three LOW, remaining two MID. Locked regions are LOW placeholders, not measured T78 seats. |
+
+The locked-region LOW / zero-trait values indicate missing simulation data, not a forecast that those markets are weak; replace those placeholders when cohorts and supply are authored for those regions.

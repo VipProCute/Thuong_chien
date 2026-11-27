@@ -17,6 +17,16 @@ export const anPhuM1: Content = {
       households: 4600,
       outletCount: 6,
       weeklyRentVnd: 1_050_000,
+      publicProfile: {
+        purchasingPower: 'MID',
+        warehouseName: 'Kho KCN-1',
+        deliveryNote: 'Giao theo ca, đường xe tải qua cổng nhà máy',
+        customerGroups: [
+          { name: 'Công nhân quanh cổng nhà máy', shareBps: 5_435 },
+          { name: 'Công nhân khu ký túc xá', shareBps: 4_565 },
+        ],
+        traits: { shiftBuying: 85, priceSensitivity: 55, outletDensity: 50, localSupply: 35 },
+      },
     },
     {
       id: 'residential',
@@ -25,6 +35,16 @@ export const anPhuM1: Content = {
       households: 5000,
       outletCount: 6,
       weeklyRentVnd: 875_000,
+      publicProfile: {
+        purchasingPower: 'HIGH',
+        warehouseName: 'Kho KDC-1',
+        deliveryNote: 'Giao ban ngày, đường phố dân cư đông',
+        customerGroups: [
+          { name: 'Hộ quanh chợ dân sinh', shareBps: 5_000 },
+          { name: 'Hộ dọc phố trung tâm', shareBps: 5_000 },
+        ],
+        traits: { shiftBuying: 20, priceSensitivity: 55, outletDensity: 50, localSupply: 30 },
+      },
     },
     {
       id: 'central_market',
@@ -33,6 +53,17 @@ export const anPhuM1: Content = {
       households: 0,
       outletCount: 0,
       weeklyRentVnd: 6_000_000,
+      publicProfile: {
+        purchasingPower: 'LOW',
+        warehouseName: 'Kho Trung Tâm-1',
+        deliveryNote: 'Giao ngoài giờ chợ, đường trung tâm đông xe',
+        customerGroups: [
+          { name: 'Khách đi chợ', shareBps: 6_000 },
+          { name: 'Hộ dân trung tâm', shareBps: 2_500 },
+          { name: 'Tiểu thương', shareBps: 1_500 },
+        ],
+        traits: { shiftBuying: 0, priceSensitivity: 0, outletDensity: 0, localSupply: 0 },
+      },
     },
     {
       id: 'new_urban',
@@ -41,6 +72,17 @@ export const anPhuM1: Content = {
       households: 0,
       outletCount: 0,
       weeklyRentVnd: 5_500_000,
+      publicProfile: {
+        purchasingPower: 'LOW',
+        warehouseName: 'Kho Đô Thị-1',
+        deliveryNote: 'Giao ban ngày, đường nội khu mới quy hoạch',
+        customerGroups: [
+          { name: 'Hộ gia đình trẻ', shareBps: 6_000 },
+          { name: 'Cư dân căn hộ', shareBps: 3_000 },
+          { name: 'Cửa hàng dịch vụ', shareBps: 1_000 },
+        ],
+        traits: { shiftBuying: 0, priceSensitivity: 0, outletDensity: 0, localSupply: 0 },
+      },
     },
     {
       id: 'suburban',
@@ -49,6 +91,17 @@ export const anPhuM1: Content = {
       households: 0,
       outletCount: 0,
       weeklyRentVnd: 2_500_000,
+      publicProfile: {
+        purchasingPower: 'LOW',
+        warehouseName: 'Kho Ven Đô-1',
+        deliveryNote: 'Giao linh hoạt, đường liên xã và khu dân cư thưa',
+        customerGroups: [
+          { name: 'Hộ dân ven đô', shareBps: 7_000 },
+          { name: 'Hộ làm nông', shareBps: 2_000 },
+          { name: 'Cửa hàng ven đường', shareBps: 1_000 },
+        ],
+        traits: { shiftBuying: 0, priceSensitivity: 0, outletDensity: 0, localSupply: 0 },
+      },
     },
   ],
   clusters: [
@@ -193,24 +246,40 @@ export const anPhuM1: Content = {
       name: 'Nước uống đóng chai',
       standardUnit: 'chai',
       storage: 'ambient',
+      publicProfile: {
+        buyingPattern: 'Mua hằng ngày; tăng nhu cầu khi trời nóng',
+        regionFit: { industrial: 'LOW', residential: 'MID', central_market: 'LOW', new_urban: 'LOW', suburban: 'LOW' },
+      },
     },
     {
       id: 'C07',
       name: 'Mì, phở và bún ăn liền',
       standardUnit: 'suất ăn',
       storage: 'ambient',
+      publicProfile: {
+        buyingPattern: 'Mua thường xuyên; tiện lợi cho bữa nhanh',
+        regionFit: { industrial: 'HIGH', residential: 'HIGH', central_market: 'LOW', new_urban: 'LOW', suburban: 'LOW' },
+      },
     },
     {
       id: 'C06',
       name: 'Sữa chua và sữa lên men',
       standardUnit: 'hũ',
       storage: 'chilled',
+      publicProfile: {
+        buyingPattern: 'Mua thường xuyên; ưu tiên bảo quản lạnh',
+        regionFit: { industrial: 'LOW', residential: 'MID', central_market: 'LOW', new_urban: 'LOW', suburban: 'LOW' },
+      },
     },
     {
       id: 'C16',
       name: 'Giặt xả quần áo',
       standardUnit: 'lần giặt',
       storage: 'ambient',
+      publicProfile: {
+        buyingPattern: 'Mua định kỳ theo tuần hoặc khi gần hết',
+        regionFit: { industrial: 'LOW', residential: 'HIGH', central_market: 'LOW', new_urban: 'LOW', suburban: 'LOW' },
+      },
     },
   ],
   skus: [
