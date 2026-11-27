@@ -1,58 +1,52 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-11-27, session 1 (after T32, T34, T37, T43, T44, T45, T46).
+Last update: 2026-11-27, end of session 1 — **D2 done, stopped here on purpose; D3 next (user resumes when GPT recovers).**
 
 ## Where we are
-Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless (scope: `docs/PLAN-M1.md`).
-- Done and merged: contracts 0.2.0, engine (market, RNG, ledger, FEFO lots, round runner, validator, NPC, 0★ gating + price index), An Phú content + public content, server API (+ next week), web API client, UI design system + 7 mockups, `@tc/ui` components, app shell + error boundary, Blender map art, screens setup / ERP / HRMS / report, `.ts` import fix, headless harness + 12-week CLI (`node packages/test-harness/src/cli.ts --seed 1 --weeks 12` → OK).
-- First real browser run (session 1): server + web start, a match is created, the setup screen with the Blender map works and starts week 1. Then two integration bugs showed up (deadline becomes null in PREPARE; the React app unmounts) → task T21.
-- Harness finding: the scripted player loses ≈17M VND every week and every report has 0 alerts → T25 diagnosis.
-- Economy: after T32 content balance, T34 market flow, T37 harness player and T44 money correctness, the scripted player loses in weeks 1–6 and profits from week 7 (seed 1: +8.3M in week 12); best 50-seed policy has a positive median. Open: NPCs barely sell (T47), share mixes categories (T35), rent/logistics not posted (T36).
-- Server P0s from the independent review fixed (T43): commands are no longer dropped, no hidden-demand leak.
-- First visual review done on the real app (setup, DMS, ERP, report; phone report): style matches the mockups; fixes T28–T31 running.
-- Not done yet: the economy fixes, the visual fixes, HRMS visual check, full play-through, independent review.
+Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless (scope: `docs/PLAN-M1.md`). Against the GDD §12.4 five-day plan (M1 slice only — tech shop/vendors/20 categories are out of M1): **D1 and D2 gates passed**, D3 partly.
+- Engine: contracts 0.3.0; market (sell-out, 4 stock-out branches, reorder, 7-day sales history, stale GT orders expire), RNG, double-entry ledger, FEFO lots, round runner, validator with cash reservation (wages, due payables, open POs), carried wage/rent/logistics debt, rent + logistics posted, alerts (7 rules, max 3) + stock-out days, market share per category × region, 0★ feature gating + generic price index, NPCs (3 profiles, days-of-cover buying, same cash rule as the validator).
+- Content: An Phú, 2 open regions, 4 categories × 3 SKUs, 12 GT outlets; rebalanced credit/terms/opening stock (`docs/seed-rationale.md`).
+- Server: Fastify + `node:sqlite`, owner cookie, idempotent drafts/Ready/next-week, lazy deadline, PREPARE-deadline invariant, real-engine 12-week e2e test, independent-review P0s fixed (commands were dropped; hidden demand leaked). Binds 127.0.0.1.
+- Web: design system + 7 mockups (`docs/design`), Blender map art, `@tc/ui`, app shell (phase chrome, shortcuts, error boundary), 5 screens (setup, DMS, ERP, HRMS, report) visually reviewed against the mockups.
+- Tester tools: `node packages/test-harness/src/cli.ts --seed 1 --weeks 12`; `npm run sweep -w packages/test-harness` (1000 seeds); `node packages/test-harness/src/experiments/economy.ts` (3 policies × 50 seeds); **plan simulator** `npm run plan -w packages/test-harness -- --region industrial --category C07 --price 95 --cover 14 --seeds 50` (~35 s) and the web panel `http://localhost:5173/?tester=1` (dev only).
+- Tests: ~630, all green at the end of session 1 (contracts 141, sim-core 370, harness 35, server 23, web 47, content 9, ui 5); typecheck clean; web build OK.
+- Reviews: `docs/reviews/economy-m1.md`, `docs/reviews/architecture-qa-m1.md` (P0 fixed; most P1 fixed; P2/P3 open).
+
+## Balance status (the main D3 problem)
+Plan simulator, industrial · C07 · price 95% · cover 14 days · 50 seeds: median weekly profit about −10…−18M in every week, total 12-week profit median −148M, player share rises 43% → 79%, cost-leader NPC 57% → 21%. Rent (4.2M/week) + logistics (300đ/pack, assumed) + payroll 18M/week exceed the gross margin. Before rent/logistics and NPC competition the best policy was slightly positive. **No plan is profitable yet.**
 
 ## How work is done
 - One task = one brief in `docs/tasks/Txx-*.md` = one branch `task/Txx-*` = one local PR (merge `--no-ff`, description in `docs/prs/`). Rules in `docs/WORKFLOW.md`. List PRs: `git log --first-parent --oneline main`.
 - Coordinator (Claude Opus) writes briefs, reviews diffs, runs tests, merges. Workers code.
-- Run a worker: `bash scripts/agents/run-worker.sh <model> docs/tasks/Txx.md logs/Txx.log` (Bash, in background). Stop one: `bash scripts/agents/stop-worker.sh docs/tasks/Txx.md` (kills the whole process tree — stopping only the wrapper leaves it running).
-- Accept: read the diff, run its tests, write `docs/prs/Txx.md`, then `bash scripts/agents/accept-task.sh Txx-slug <paths…>`. The script never checks out a branch (workers edit the same tree); it builds the task commit and the `--no-ff` merge with git plumbing. Keep the index clean before running it.
-- After a worker finishes, always run the app for real (server + web), not only the unit tests — session 1 had all tests green while the server could not start.
-- Workers: GPT via the proxycli skill (`gpt-6.1-sol` hardest work, `gpt-6.1-terra` UI, `gpt-6-luna` small tasks). **Gemini is OFF** (2026-11-27): the paid account was banned, then all three accounts hit a ~7-day quota and the main one looks blocked; the user will appeal and use Gemini themselves later. `run-worker.sh` refuses `gemini-*` unless `TC_ALLOW_GEMINI=1` (only with the user’s OK). GPT weekly quota ≈50% left; when a GPT 5-hour window runs out, wait for it — do not ask to use the reset card.
-- Ponytail: level **lite** for every UI/visual task, **full** for logic (rules live in `AGENTS.md`).
+- Workers, in priority order: GPT via proxy (`bash scripts/agents/run-worker.sh <model> docs/tasks/Txx.md logs/Txx.log`, background): `gpt-6.1-sol` hard logic, `gpt-6.1-terra` UI, `gpt-6-luna` small; then Claude Sonnet/Haiku via the Agent tool (do use them — the user asked not to skimp); GLM only for one-shot questions (too slow in agent loops). **Gemini is OFF** until the user turns it back on (`run-worker.sh` refuses `gemini-*` unless `TC_ALLOW_GEMINI=1`). When GPT's 5-hour window is out, wait — never ask to use the reset card.
+- Stop a worker: `bash scripts/agents/stop-worker.sh docs/tasks/Txx.md` (kills the process tree).
+- Accept: read the diff, run **every** affected suite and only then merge, chaining with `&&` (`bash scripts/agents/accept-task.sh Txx-slug <paths…>`; it never checks out a branch). Do not let two workers edit the same file, docs included.
+- After merging UI or server work, run the app for real (preview servers `design`, `server`, `web` in `.claude/launch.json`). When the browser pane is hidden screenshots are stale — read the DOM or ask the user to show the pane.
+- Ponytail: level **lite** for UI/visual work, **full** for logic (`AGENTS.md`).
 - Repo stays local; do not push to GitHub until the user says so.
 
-## In flight (uncommitted in the working tree; check `git status` and `logs/<task>.log`)
-| Task | Worker | State |
-|---|---|---|
-| T47 NPC buying policy: POs sized by days of cover (NPCs hold ~0–3% share today) | claude-sonnet | running |
-| T35 market share per category × region (`round.ts`) | claude-sonnet | running |
-GPT still cooling down (5-hour window); Gemini off.
+## In flight
+Nothing. Working tree clean at the end of session 1.
 
-## Next steps (in order)
-1. Review + merge T47, T35. Then T36 rent + logistics posted to the ledger (after T35, same `round.ts`), then re-run `node packages/test-harness/src/experiments/economy.ts` and `npm run sweep -w packages/test-harness` (last 1000-seed sweep, before the economy fixes: OK, 0 violations).
-   - Then T38: public content fields the setup screen shows as "—" (region traits, customer groups, warehouse, delivery conditions, category buying pattern and wholesale margin, fit/risk tags) — contracts + content + setup; after T32 (same content file).
-   - Then T44: sim-core P1s from `docs/reviews/architecture-qa-m1.md` (cash reservation ignores open POs/payables/wages; unpaid wages and payables forgiven) — after T34 (same `round.ts`/`validate.ts`). Then the P2/P3 list of that review as small tasks.
-2. Economy fixes from `docs/reviews/economy-m1.md`, **one at a time because they all touch `packages/sim-core/src/round.ts`** (start each after the previous merges):
-   - T34 market flow: expire stale GT orders after 1–2 days, no offers for SKUs with no stock and no incoming PO, persist 7-day sales history across weeks (contracts change → bump to 0.3.0) (fix #2)
-   - T35 market share per category × region instead of across all categories (fix #4)
-   - T36 post weekly rent and logistics to the ledger (fix #5; only after T32 balance)
-   - T37 harness scripted player: order in week 1 and for every SKU (`packages/test-harness/src/match.ts`)
-   Re-run `node packages/test-harness/src/experiments/economy.ts` after each and record the 50-seed medians in the PR.
-3. Week 1 should open with pending GT orders (GDD §12.3 step 2) — check after T34; may need a small content/setup task.
-4. Play GDD §12.3 end to end in the browser, then the independent review pass (GDD §13.1 roles).
-5. Optimise the map image (2.4 MB PNG → WebP).
-6. `scripts/agents/run-worker.sh`: only edit it when no worker is running (bash re-reads the file while it runs); then wrap the body in a function and allow `npm run build*`.
+## Next steps — D3 (in order)
+1. **Rebalance with the plan simulator** (content numbers first, one task): payroll vs margin, rent, logistics rate, credit, NPC aggressiveness. Target: a sensible plan has a positive median from about week 6, best plans ≤ ~25% net margin, no profile wins > 40% (GDD §12.5 B-1). Record before/after `npm run plan` outputs in `docs/seed-rationale.md`. Move the logistics rate into content (contracts change).
+2. **Plan simulator speed:** move `runPlan` off the server event loop (worker thread) so the `?tester=1` panel does not freeze the dev server; then profile `resolveWeek` (≈0.5 s/match, zod re-validation) to reach 50 seeds < 20 s. Verify a real run in the tester panel.
+3. **T38 public content fields** shown as "—" on the setup screen (region traits, customer groups, warehouse, delivery conditions, category buying pattern + wholesale margin, fit/risk tags) — contracts + content + setup screen.
+4. **Week 1 opens with pending GT orders** (GDD §12.3 step 2), so the DMS screen has something to decide in week 1.
+5. **Play 12 weeks in the browser** end to end (setup → DMS alert → delivery limit → Ready → report → Tuần tiếp → … → FINISHED), desktop and phone; fix what breaks.
+6. Remaining review findings (`docs/reviews/architecture-qa-m1.md` P2/P3: settled receivables/payables rows kept forever, PO over warehouse capacity stuck, cookie Secure/Max-Age, rate limit, 32-bit stateHash, dead command surface); the resolve-error fallback must tell the player their commands were dropped.
+7. Re-run the 1000-seed sweep after the rebalance; optimise the map image (2.4 MB PNG → WebP); update stale market README/types comment about weekly history.
 
 ## Decisions (keep unless the user changes them)
-- Stack: npm workspaces, TypeScript run natively by Node 25, zod, vitest, Vite + React, Fastify, `node:sqlite` (PostgreSQL at beta).
-- Design in HTML/CSS mockups, not Figma (Figma seat is view-only).
-- M1 follows GDD §3 free features: generic price index only, wage change / per-SKU price / auto-replenishment shown locked.
+- Stack: npm workspaces, TypeScript run natively by Node 25 (relative imports must name `.ts`/`.tsx`; a test guards it), zod, vitest, Vite + React, Fastify, `node:sqlite` (PostgreSQL at beta).
+- Design in HTML/CSS mockups, not Figma (Figma seat is view-only); Blender for map art.
+- M1 follows GDD §3 free features: generic price index only; per-SKU price, wage change, auto-replenishment shown locked.
 
 ## Known limits and open items
-- Shelf retail price and dated sales history are not persisted across weeks (contract change requested in T03d).
 - `EXPAND_OUTLETS` is rejected until outlet acquisition cost is in content.
 - HUD stock-days KPI shows 0 until the report carries it.
+- Wage/rent/logistics debt is stored as payables with `supplierId` 'wages' / 'rent' / 'logistics'.
+- Plan simulator checks invariants on the first 3 seeds only.
 - Several test titles start with "ERROR" (misread rule) — cosmetic.
-- Open question to the user: move GPT workers from the proxy to the official Codex CLI login (ToS-safer, but the Codex sandbox blocks `node`, so the coordinator would run all tests).
+- Open question to the user: move GPT workers from the proxy to the official Codex CLI login (ToS-safer, but the Codex sandbox blocks `node`).
