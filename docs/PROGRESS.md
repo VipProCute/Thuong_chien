@@ -18,24 +18,23 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless (sc
 - Run a worker: `bash scripts/agents/run-worker.sh <model> docs/tasks/Txx.md logs/Txx.log` (Bash, in background). Stop one: `bash scripts/agents/stop-worker.sh docs/tasks/Txx.md` (kills the whole process tree — stopping only the wrapper leaves it running).
 - Accept: read the diff, run its tests, write `docs/prs/Txx.md`, then `bash scripts/agents/accept-task.sh Txx-slug <paths…>`. The script never checks out a branch (workers edit the same tree); it builds the task commit and the `--no-ff` merge with git plumbing. Keep the index clean before running it.
 - After a worker finishes, always run the app for real (server + web), not only the unit tests — session 1 had all tests green while the server could not start.
-- Workers: GPT via the proxycli skill (`gpt-6.1-sol` hardest work, `gpt-6.1-terra` UI, `gpt-6-luna` small tasks). Gemini via proxy: paid Pro account banned 2026-11-27; the user then OKed using the free/family accounts (only `gemini-4-hydrogen-xhigh` and `gemini-3.8-flash-high` return 200). Ask once per new session before using Gemini. GPT weekly quota ≈50% left, user holds the reset card — prefer Gemini for now. Claude Sonnet for design/Blender/review.
+- Workers: GPT via the proxycli skill (`gpt-6.1-sol` hardest work, `gpt-6.1-terra` UI, `gpt-6-luna` small tasks). **Gemini is OFF** (2026-11-27): the paid account was banned, then all three accounts hit a ~7-day quota and the main one looks blocked; the user will appeal and use Gemini themselves later. `run-worker.sh` refuses `gemini-*` unless `TC_ALLOW_GEMINI=1` (only with the user’s OK). GPT weekly quota ≈50% left; when a GPT 5-hour window runs out, wait for it — do not ask to use the reset card.
 - Ponytail: level **lite** for every UI/visual task, **full** for logic (rules live in `AGENTS.md`).
 - Repo stays local; do not push to GitHub until the user says so.
 
 ## In flight (uncommitted in the working tree; check `git status` and `logs/<task>.log`)
 | Task | Worker | State |
 |---|---|---|
-| T28 shell chrome per phase (no Ready/sub-bar in SETUP/REPORT, "Tuần 1/12 · Chọn khu", 1/2/3 first press) | gemini-3.8-flash-high | running |
-| T29 setup screen to mockup (page head + Ready, region panel rows, category tags, pin counts) | gpt-6.1-terra | running |
-| T30 DMS cluster table as one grid (columns misaligned from cluster 2) | gpt-6.1-terra | running |
-| T31 report: negative profit red, real "cách đọc số liệu" numbers | gemini-3.8-flash-high | running |
-| T32 content balance: credit/terms, opening stock for every SKU (fix #1, #6 of the economy review) | gemini-4-hydrogen-xhigh | running |
-| T33 alerts + stock-out days (fix #3) — touches `round.ts` | gemini-4-hydrogen-xhigh | running |
+| T28 shell chrome per phase (no Ready/sub-bar in SETUP/REPORT, "Tuần 1/12 · Chọn khu", 1/2/3 first press) | gpt-6-luna | running (Gemini run stopped on quota) |
+| T31 report: negative profit red, real "cách đọc số liệu" numbers | gpt-6.1-terra | running |
+| T32 content balance: credit/terms, opening stock for every SKU (fix #1, #6 of the economy review) | gpt-6.1-sol | running |
+| T33 alerts + stock-out days (fix #3) — touches `round.ts` | gpt-6.1-sol | running |
 | 1000-seed sweep | — | running → `logs/sweep-1000.log` |
 If a worker process is gone but its log has no final report, rerun it with the same brief.
 
 ## Next steps (in order)
-1. Review + merge T28–T33 (re-check each screen in the browser against its mockup; HRMS not yet visually checked).
+1. Review + merge T28, T31, T32, T33 (re-check each screen in the browser; HRMS not yet visually checked). T29 and T30 are merged.
+   - Then T38: public content fields the setup screen shows as "—" (region traits, customer groups, warehouse, delivery conditions, category buying pattern and wholesale margin, fit/risk tags) — contracts + content + setup; start after T32 merges (same content file).
 2. Economy fixes from `docs/reviews/economy-m1.md`, **one at a time because they all touch `packages/sim-core/src/round.ts`** (start each after the previous merges):
    - T34 market flow: expire stale GT orders after 1–2 days, no offers for SKUs with no stock and no incoming PO, persist 7-day sales history across weeks (contracts change → bump to 0.3.0) (fix #2)
    - T35 market share per category × region instead of across all categories (fix #4)
