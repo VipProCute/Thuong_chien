@@ -1,9 +1,9 @@
 import { z } from 'zod'
 import { CategoryIdSchema, IdSchema, MatchIdSchema, RegionIdSchema } from './ids.ts'
 import { CommandSchema, DraftSchema, RoundSchema, VersionSchema } from './commands.ts'
-import { ContentSchema, ContentVersionSchema } from './content.ts'
+import { ContentSchema, ContentVersionSchema, WeekOfYearSchema } from './content.ts'
 import { CompanySchema, GtOrderSchema, InventoryLotSchema, LedgerBalancesSchema, MatchStateSchema, PayableSchema, PublicCompanySignalSchema, PurchaseOrderSchema, ReceivableSchema } from './state.ts'
-import { WeeklyReportSchema } from './report.ts'
+import { MarketNewsSchema, WeeklyReportSchema } from './report.ts'
 
 // This is an owner projection, never the engine's all-company snapshot or secret MatchConfig.
 export const OwnerMatchStateSchema = z.strictObject({
@@ -14,6 +14,9 @@ export const OwnerMatchStateSchema = z.strictObject({
   inventoryLots: z.array(InventoryLotSchema), purchaseOrders: z.array(PurchaseOrderSchema),
   gtOrders: z.array(GtOrderSchema), receivables: z.array(ReceivableSchema), payables: z.array(PayableSchema),
   ledgerBalances: LedgerBalancesSchema,
+  marketNews: z.array(MarketNewsSchema).max(8).optional(),
+  /** Week of the year of round 1 (public calendar; seasons are public content). */
+  startWeekOfYear: WeekOfYearSchema.optional(),
 }).superRefine((state, ctx) => {
   const fail = (message: string) => ctx.addIssue({ code: 'custom', message })
   const companyId = state.company.id
@@ -33,8 +36,8 @@ export type OwnerMatchState = z.infer<typeof OwnerMatchStateSchema>
 export const MatchParamsSchema = z.strictObject({ id: MatchIdSchema })
 export const RoundParamsSchema = z.strictObject({ id: MatchIdSchema, n: z.string().regex(/^(?:[1-9]|1[0-2])$/).transform(Number).pipe(RoundSchema) })
 export const CreateMatchRequestSchema = z.strictObject({ contentVersion: ContentVersionSchema, mode: z.literal('STANDARD_PVE').default('STANDARD_PVE') })
-// ContentSchema is refined, so build the public shape from its inner shape; cohorts and market params are hidden demand (no oracle).
-const { cohorts: _hiddenDemand, market: _hiddenMarket, ...publicContentShape } = ContentSchema.shape
+// Strict: a response that leaks hidden demand, market params or event definitions fails to parse (no oracle).
+const { cohorts: _hiddenDemand, market: _hiddenMarket, events: _hiddenEvents, ...publicContentShape } = ContentSchema.shape
 export const PublicContentSchema = z.strictObject(publicContentShape)
 export const CreateMatchResponseSchema = z.strictObject({ state: OwnerMatchStateSchema, content: PublicContentSchema })
 // round = the report round the client is leaving; a retry after the match already moved on is a no-op.

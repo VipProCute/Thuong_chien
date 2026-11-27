@@ -32,7 +32,7 @@ describe('web API', () => {
   })
 
   it('fetches and validates public match content', async () => {
-    const { cohorts: _cohorts, ...content } = fixtureContentMini
+    const { cohorts: _cohorts, events: _events, ...content } = fixtureContentMini
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(content)))
     await expect(getContent('match1')).resolves.toEqual(content)
     expect(fetch).toHaveBeenCalledWith('/api/matches/match1/content', expect.objectContaining({ credentials: 'include' }))

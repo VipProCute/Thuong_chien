@@ -17,7 +17,7 @@ describe('0.5.0 content market parameters', () => {
     expect(ContentSchema.safeParse({ ...fixtureContentMini, market }).success).toBe(false)
   })
 
-  it.each([{}, { C07: 1 }, { C07: 80_000 }, { C07: 200_000 }])('ERROR category-beta: accepts %j', priceSensitivityByCategoryBps => {
+  it.each<Record<string, number>>([{}, { C07: 1 }, { C07: 80_000 }, { C07: 200_000 }])('ERROR category-beta: accepts %j', priceSensitivityByCategoryBps => {
     const content = structuredClone(fixtureContentMini)
     content.cohorts[0].priceSensitivityByCategoryBps = priceSensitivityByCategoryBps
     expect(ContentSchema.parse(content)).toEqual(content)

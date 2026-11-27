@@ -1,10 +1,16 @@
 import { z } from 'zod'
-import { ClusterIdSchema, CompanyIdSchema, MatchIdSchema, SkuIdSchema } from './ids.ts'
+import { CategoryIdSchema, ClusterIdSchema, CompanyIdSchema, IdSchema, MatchIdSchema, RegionIdSchema, SkuIdSchema } from './ids.ts'
 import { BpsSchema, MoneyVndSchema, QtySchema, SignedMoneyVndSchema } from './money.ts'
 import { RoundSchema } from './commands.ts'
 import { PublicCompanySignalSchema } from './state.ts'
 
-export const AlertKindSchema = z.enum(['STOCKOUT', 'LOW_STOCK', 'DELIVERY_LIMIT', 'RECEIVABLE_DUE', 'CASH_SHORTFALL', 'CAPACITY', 'EXPIRY'])
+export const MarketNewsSchema = z.strictObject({
+  kind: z.enum(['SEASON', 'EVENT', 'WARNING']), id: IdSchema,
+  name: z.string().min(1).max(120), text: z.string().min(1).max(240),
+  regionIds: z.array(RegionIdSchema), categoryIds: z.array(CategoryIdSchema), weeksLeft: QtySchema,
+})
+export type MarketNews = z.infer<typeof MarketNewsSchema>
+export const AlertKindSchema = z.enum(['STOCKOUT', 'LOW_STOCK', 'DELIVERY_LIMIT', 'RECEIVABLE_DUE', 'CASH_SHORTFALL', 'CAPACITY', 'EXPIRY', 'MARKET_EVENT'])
 export const AlertSchema = z.strictObject({
   clusterId: ClusterIdSchema, skuId: SkuIdSchema, kind: AlertKindSchema, message: z.string().min(1).max(240),
 })
@@ -24,6 +30,7 @@ export const WeeklyReportSchema = z.strictObject({
   competitors: z.array(PublicCompanySignalSchema).max(3),
   /** True when the week could not resolve with the player's commands and was re-run without them (server fallback E12). */
   commandsDropped: z.boolean().optional(),
+  marketNews: z.array(MarketNewsSchema).default([]).optional(),
 })
 export type WeeklyReport = z.infer<typeof WeeklyReportSchema>
 export type Alert = z.infer<typeof AlertSchema>
