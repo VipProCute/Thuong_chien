@@ -1,5 +1,14 @@
-import Fastify from "fastify";
+import { mkdirSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import Fastify from 'fastify'
+import * as engine from '@tc/sim-core'
+import * as content from '@tc/content'
+import { buildServer } from './app.js'
 
-const app = Fastify();
-app.get("/api/health", () => ({ ok: true }));
-await app.listen({ port: 8787 });
+const loadContent = (content as { loadContent: (version: string) => import('@tc/contracts').Content }).loadContent
+const dbPath = resolve(dirname(fileURLToPath(import.meta.url)), '../data/game.sqlite')
+mkdirSync(dirname(dbPath), { recursive: true })
+const app = buildServer({ engine, loadContent, dbPath, now: () => Date.now() })
+const port = Number(process.env.PORT ?? 8787)
+await app.listen({ port, host: '0.0.0.0' })
