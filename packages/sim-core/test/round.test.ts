@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fixtureContentMini, fixtureInventoryCase, isBalanced, MatchStateSchema, WeeklyReportSchema } from '@tc/contracts'
-import { resolveWeek, decideNpcCommands, pickNpcSetup } from '../src/index.ts'
+import { resolveWeek, validateCommands, decideNpcCommands, pickNpcSetup } from '../src/index.ts'
 import { sellOutDay, outletReorderDay } from '../src/market/index.ts'
 import { createRng, seedFor } from '../src/rng/index.ts'
 
@@ -42,6 +42,49 @@ describe('weekly round with the real market', () => {
     expect(first.stateHash).toBe(second.stateHash)
     expect(first).toEqual(second)
     expect({ input, commands, config: fixtureInventoryCase.config, content: fixtureContentMini }).toEqual(before)
+  })
+
+  it.each([
+    [9500, 9500, 11700], [9573, 9600, 11800], [10000, 10000, 12300], [11000, 11000, 13500],
+  ])(`ERROR applies index %i to every SKU and floors wholesale prices to 100đ ${context}`, (indexBps, firstPrice, secondPrice) => {
+    const input = structuredClone(fixtureInventoryCase.state)
+    const content = structuredClone(fixtureContentMini)
+    content.skus[0].wholesalePriceVnd = 10_059
+    content.skus.push({ ...content.skus[0], id: 'second_sku', wholesalePriceVnd: 12_345 })
+    input.companies[0].policies.prices = [{ skuId: 'noodle_cup', priceVnd: 1 }]
+    const { accepted, rejected } = validateCommands(input, fixtureInventoryCase.companyId, [{ type: 'SET_PRICE_INDEX', indexBps }], content)
+    expect(rejected).toEqual([])
+    const result = resolveWeek(input, accepted, fixtureInventoryCase.config, content)
+    expect(result.state.companies[0].policies.priceIndexBps).toBe(indexBps)
+    expect(input.companies[0].policies.priceIndexBps).toBe(10000)
+    expect(result.state.publicSignals[0].observedPrices).toEqual([
+      { skuId: 'noodle_cup', priceVnd: firstPrice }, { skuId: 'second_sku', priceVnd: secondPrice },
+    ])
+    for (const [call] of vi.mocked(outletReorderDay).mock.calls) {
+      expect(call.offers.length).toBeGreaterThan(0)
+      for (const offer of call.offers) expect(offer.wholesalePriceVnd).toBe(offer.skuId === 'noodle_cup' ? firstPrice : secondPrice)
+    }
+    for (const order of result.state.gtOrders) expect(order.wholesalePriceVnd).toBe(order.skuId === 'noodle_cup' ? firstPrice : secondPrice)
+    // Existing commitments keep their agreed price even when this week's offers change.
+    expect(result.state.receivables[0].amountVnd).toBe(60 * 10_000)
+    expect(MatchStateSchema.safeParse(result.state).success).toBe(true)
+    const next = resolveWeek({ ...result.state, round: 2, phase: 'PREPARE', phaseDeadline: input.phaseDeadline }, [], fixtureInventoryCase.config, content)
+    expect(next.state.publicSignals[0].observedPrices).toEqual(result.state.publicSignals[0].observedPrices)
+  })
+
+  it(`ERROR suspends saved automatic replenishment without deleting it ${context}`, () => {
+    const input = closedOrdersState()
+    const policy = { skuId: 'noodle_cup', minQty: 1000, targetQty: 2000, maxSpendVnd: 100_000_000 }
+    input.companies[0].policies.replenishment = [policy]
+    const result = resolveWeek(input, [], fixtureInventoryCase.config, fixtureContentMini)
+    expect(result.state.purchaseOrders).toEqual([])
+    expect(result.state.companies[0].policies.replenishment).toEqual([policy])
+  })
+
+  it(`ERROR rejects overflow before a wholesale offer reaches the market ${context}`, () => {
+    const content = structuredClone(fixtureContentMini)
+    content.skus[0].wholesalePriceVnd = Number.MAX_SAFE_INTEGER
+    expect(() => resolveWeek(fixtureInventoryCase.state, [{ companyId: fixtureInventoryCase.companyId, command: { type: 'SET_PRICE_INDEX', indexBps: 11000 } }], fixtureInventoryCase.config, content)).toThrow('overflow')
   })
 
   it(`ERROR rejects expansion when acquisition pricing is unavailable ${context}`, () => {

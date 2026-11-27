@@ -1,5 +1,5 @@
 import { mulDivFloor } from '@tc/contracts'
-import type { Company, InventoryLot, LedgerEntry, MatchState, ResolveWeek, WeeklyReport } from '@tc/contracts'
+import type { Company, Content, InventoryLot, LedgerEntry, MatchState, ResolveWeek, WeeklyReport } from '@tc/contracts'
 import { sellOutDay, outletReorderDay } from './market/index.ts'
 import type { MarketCarry, ShelfSale, ShelfStock } from './market/types.ts'
 import { createRng, seedFor } from './rng/index.ts'
@@ -11,6 +11,7 @@ const checked = (n: number) => {
   return n
 }
 const product = (a: number, b: number) => mulDivFloor(a, b, 1)
+const wholesalePrice = (company: Company, sku: Content['skus'][number]) => Math.floor(mulDivFloor(sku.wholesalePriceVnd, company.policies.priceIndexBps, 10000) / 100) * 100
 const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
 const stable = (value: unknown): string => {
   if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`
@@ -48,6 +49,7 @@ export const resolveWeek: ResolveWeek = (input, commands, config, content) => {
     const company = state.companies.find(c => c.id === companyId)
     if (!company) throw new Error('Unknown command company')
     switch (command.type) {
+      case 'SET_PRICE_INDEX': company.policies.priceIndexBps = command.indexBps; break
       case 'SET_PRICE': company.policies.prices = [...company.policies.prices.filter(p => p.skuId !== command.skuId), { skuId: command.skuId, priceVnd: command.priceVnd }]; break
       case 'SET_GT_DELIVERY_LIMIT': company.policies.deliveryLimits = [...company.policies.deliveryLimits.filter(p => p.skuId !== command.skuId || p.clusterId !== command.clusterId), { clusterId: command.clusterId, skuId: command.skuId, maxPacksPerDay: command.maxPacksPerDay }]; break
       case 'SET_REPLENISHMENT': company.policies.replenishment = [...company.policies.replenishment.filter(p => p.skuId !== command.skuId), { skuId: command.skuId, minQty: command.minQty, targetQty: command.targetQty, maxSpendVnd: command.maxSpendVnd }]; break
@@ -138,7 +140,7 @@ export const resolveWeek: ResolveWeek = (input, commands, config, content) => {
       totalShelfValue = checked(totalShelfValue + sale.shelfValueVnd)
     }
     salesByDay.push(result.sales)
-    const offers = state.companies.flatMap(c => c.partnerOutletIds.flatMap(outletId => content.skus.filter(s => s.categoryId === c.categoryId).map(s => ({ companyId: c.id, outletId, skuId: s.id, wholesalePriceVnd: c.policies.prices.find(p => p.skuId === s.id)?.priceVnd ?? s.wholesalePriceVnd }))))
+    const offers = state.companies.flatMap(c => c.partnerOutletIds.flatMap(outletId => content.skus.filter(s => s.categoryId === c.categoryId).map(s => ({ companyId: c.id, outletId, skuId: s.id, wholesalePriceVnd: wholesalePrice(c, s) }))))
     const reorderContent = { ...content, outlets: content.outlets.map(outlet => ({ ...outlet, creditLimitVnd: Math.max(0, outlet.creditLimitVnd - state.receivables.filter(ar => ar.outletId === outlet.id).reduce((sum, ar) => checked(sum + ar.outstandingVnd), 0)) })) }
     for (const request of outletReorderDay({ day, content: reorderContent, shelves: shelves(), recentSales: salesByDay.slice(-7).flat(), openOrders: state.gtOrders, offers, rng })) {
       const outlet = content.outlets.find(o => o.id === request.outletId)!
@@ -159,20 +161,11 @@ export const resolveWeek: ResolveWeek = (input, commands, config, content) => {
     const paid = Math.min(company.cash, due); company.cash -= paid
     post(7, payWages(company.id, paid), 'Trả lương tuần')
     if (company.id === player.id) { wages = paid; wageShortfall = due - paid }
-    for (const policy of company.policies.replenishment) {
-      const stock = state.inventoryLots.filter(l => l.location.kind === 'WAREHOUSE' && l.location.companyId === company.id && l.skuId === policy.skuId).reduce((s, l) => checked(s + l.qty), 0)
-      const pending = state.purchaseOrders.filter(p => p.companyId === company.id && p.skuId === policy.skuId).reduce((s, p) => checked(s + p.qty), 0)
-      if (stock + pending >= policy.minQty || !policy.maxSpendVnd) continue
-      const supplier = content.suppliers.find(s => s.offers.some(o => o.skuId === policy.skuId))
-      const offer = supplier?.offers.find(o => o.skuId === policy.skuId)
-      if (!supplier || !offer) continue
-      const qty = Math.min(policy.targetQty - stock - pending, offer.unitCostVnd ? Math.floor(Math.min(policy.maxSpendVnd, company.cash) / offer.unitCostVnd) : policy.targetQty)
-      if (qty >= offer.moq) placePo(company, supplier.id, policy.skuId, qty, firstDay + 6)
-    }
+    // M1 has no erp.auto_po entitlement; retain saved rules without executing them.
   }
   state.inventoryLots = state.inventoryLots.filter(l => l.qty > 0)
   const share = (id: string) => totalShelfValue ? mulDivFloor([...totals.entries()].filter(([k]) => k.startsWith(`${id}|`)).reduce((s, [, v]) => checked(s + v.value), 0), 10000, totalShelfValue) : null
-  state.publicSignals = state.companies.map(c => ({ companyId: c.id, name: c.name, regionId: c.regionId, categoryId: c.categoryId, observedPrices: structuredClone(c.policies.prices), marketShareBps: share(c.id), activeOutletCount: c.partnerOutletIds.length }))
+  state.publicSignals = state.companies.map(c => ({ companyId: c.id, name: c.name, regionId: c.regionId, categoryId: c.categoryId, observedPrices: content.skus.filter(s => s.categoryId === c.categoryId).map(s => ({ skuId: s.id, priceVnd: wholesalePrice(c, s) })), marketShareBps: share(c.id), activeOutletCount: c.partnerOutletIds.length }))
   const clusterSku = [...totals.entries()].filter(([key]) => key.startsWith(`${player.id}|`)).map(([key, t]) => {
     const [, clusterId, skuId] = key.split('|')
     return { clusterId, skuId, delivered: t.delivered, shelfSold: t.sold, warehouseStock: state.inventoryLots.filter(l => l.location.kind === 'WAREHOUSE' && l.location.companyId === player.id && l.skuId === skuId).reduce((s, l) => checked(s + l.qty), 0), shelfStock: state.inventoryLots.filter(l => l.location.kind === 'SHELF' && l.supplierCompanyId === player.id && l.skuId === skuId && content.outlets.some(o => o.id === (l.location.kind === 'SHELF' ? l.location.outletId : '') && o.clusterId === clusterId)).reduce((s, l) => checked(s + l.qty), 0), stockoutDays: t.stockout }

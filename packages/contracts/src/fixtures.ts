@@ -40,6 +40,7 @@ const inventoryCaseState: MatchState = {
       regionId: 'industrial', categoryId: 'C07', partnerOutletIds: ['gt_factory_01', 'gt_factory_02', 'gt_factory_03'],
       warehouseCapacityUnits: 12_000,
       policies: {
+        priceIndexBps: 10000,
         prices: [{ skuId: 'noodle_cup', priceVnd: 10_000 }],
         deliveryLimits: [{ clusterId: 'factory_gate', skuId: 'noodle_cup', maxPacksPerDay: 60 }],
         replenishment: [],

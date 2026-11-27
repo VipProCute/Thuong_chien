@@ -9,9 +9,11 @@ DESC="docs/prs/$ID.md"
 [ "$(git branch --show-current)" = "main" ] || { echo "run from main" >&2; exit 1; }
 TITLE="$(head -1 "$DESC")"; BODY="$(tail -n +2 "$DESC")"  # read now: the file is not on main until the merge
 TRAILER="Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
-git switch -q -c "task/$ID" 2>/dev/null || git switch -q "task/$ID"
+# Never check out another branch: workers keep editing this working tree, and a checkout would
+# briefly remove or overwrite their files. Commit on the task branch and build the merge with plumbing.
 git add -- "$DESC" "$@"
-git commit -q -m "$TITLE" -m "$BODY" -m "$TRAILER"
-git switch -q main
-git merge -q --no-ff "task/$ID" -m "Merge task/$ID: $TITLE" -m "$BODY" -m "$TRAILER"
+TASK=$(git commit-tree "$(git write-tree)" -p main -m "$TITLE" -m "$BODY" -m "$TRAILER")
+git branch -f "task/$ID" "$TASK"
+MERGE=$(git commit-tree "$TASK^{tree}" -p main -p "$TASK" -m "Merge task/$ID: $TITLE" -m "$BODY" -m "$TRAILER")
+git update-ref refs/heads/main "$MERGE"
 git log --oneline -1

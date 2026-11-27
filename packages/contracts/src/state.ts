@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { CategoryIdSchema, ClusterIdSchema, CompanyIdSchema, IdSchema, LotIdSchema, MatchIdSchema, OutletIdSchema, RegionIdSchema, RoleSchema, SkuIdSchema, SupplierIdSchema } from './ids.ts'
 import { BpsSchema, MoneyVndSchema, QtySchema, SignedMoneyVndSchema } from './money.ts'
-import { CommandSchema, MAX_COMMAND_MONEY_VND, MAX_COMMAND_QTY, VersionSchema } from './commands.ts'
+import { CommandSchema, MAX_COMMAND_MONEY_VND, MAX_COMMAND_QTY, PriceIndexBpsSchema, VersionSchema } from './commands.ts'
 import { ContentVersionSchema } from './content.ts'
 import { AccountSchema } from './ledger.ts'
 
@@ -32,6 +32,7 @@ export const CompanySchema = z.strictObject({
   cash: MoneyVndSchema, regionId: RegionIdSchema.nullable(), categoryId: CategoryIdSchema.nullable(),
   partnerOutletIds: z.array(OutletIdSchema), warehouseCapacityUnits: QtySchema,
   policies: z.strictObject({
+    priceIndexBps: PriceIndexBpsSchema.default(10000),
     prices: z.array(PricePolicySchema), deliveryLimits: z.array(DeliveryLimitSchema), replenishment: z.array(ReplenishmentPolicySchema),
   }),
   workforce: z.array(WorkforceGroupSchema),

@@ -1,0 +1,6 @@
+T09 0-star feature gating and the generic price index (contracts 0.2.0)
+Scope: packages/contracts/src/{commands,state,fixtures}.ts, packages/contracts/test/commands.test.ts, packages/contracts/package.json, docs/contracts.md, package-lock.json, packages/sim-core/src/{validate,round}.ts, packages/sim-core/src/npc/index.ts, sim-core tests (validate, round, npc), apps/web/src/api/draft.ts
+What: New SET_PRICE_INDEX (9500-11000 bps of reference wholesale) and Company.policies.priceIndexBps. In M1 only free features exist (GDD 3.1-3.3): SET_PRICE, SET_WAGE, SET_REPLENISHMENT and EXPAND_OUTLETS outside the start region are rejected with the star they need; delivery limits are capped at the packs outlets requested. Round runner prices wholesale = reference x index, floored to 100d. NPCs use the price index and never emit gated commands. Coordinator: draft.ts gives SET_PRICE_INDEX one company-wide draft slot; lockfile version bump.
+Tests: npm test -w packages/contracts -> 140 passed; npm test -w packages/sim-core -> 345 passed; npm test -w server -> 8 passed; npm test -w apps/web -> 24 passed (coordinator run)
+Limits: in-region EXPAND_OUTLETS still rejected until acquisition cost is in content
+Worker: gpt-6.1-sol - Reviewer: coordinator

@@ -1,5 +1,8 @@
 import { CommandSchema, type ValidateCommands } from '@tc/contracts'
 
+// GDD §3.1–3.3
+const FREE_FEATURES: readonly string[] = ['dms.basic', 'erp.manual', 'hrms.manual']
+
 export const validateCommands: ValidateCommands = (state, companyId, commands, content) => {
   const accepted: ReturnType<ValidateCommands>['accepted'] = []
   const rejected: ReturnType<ValidateCommands>['rejected'] = []
@@ -18,15 +21,23 @@ export const validateCommands: ValidateCommands = (state, companyId, commands, c
         const sku = content.skus.find(item => item.id === command.skuId)
         if (!sku || sku.categoryId !== company.categoryId) reason = 'SKU không thuộc ngành công ty'
       }
+      if (!reason && command.type === 'SET_PRICE' && !FREE_FEATURES.includes('dms.sku_price')) reason = 'Cần DMS 1★ để đặt giá riêng từng SKU'
+      if (!reason && command.type === 'SET_WAGE' && !FREE_FEATURES.includes('hrms.wage')) reason = 'Cần HRMS 1★ để đổi lương'
+      if (!reason && command.type === 'SET_REPLENISHMENT' && !FREE_FEATURES.includes('erp.auto_po')) reason = 'Cần ERP 3★ để tự nhập theo min/target'
       if (!reason && command.type === 'SET_GT_DELIVERY_LIMIT') {
         const cluster = content.clusters.find(item => item.id === command.clusterId)
         if (!cluster || cluster.regionId !== company.regionId || !content.outlets.some(outlet => outlet.clusterId === cluster.id && company.partnerOutletIds.includes(outlet.id))) {
           reason = 'Cụm không có điểm đối tác'
+        } else {
+          const requested = state.gtOrders.filter(order => order.companyId === companyId && order.clusterId === cluster.id && order.skuId === command.skuId && company.partnerOutletIds.includes(order.outletId))
+            .reduce((sum, order) => sum + BigInt(order.remainingQty), 0n)
+          if (BigInt(command.maxPacksPerDay) > requested) reason = `Cụm đối tác chỉ đề nghị mua tối đa ${requested} gói`
         }
       }
       if (!reason && command.type === 'EXPAND_OUTLETS') {
         const region = content.regions.find(item => item.id === command.regionId)
-        if (!region || !region.open || region.id !== company.regionId) reason = 'Địa bàn không hợp lệ'
+        if (command.regionId !== company.regionId && !FREE_FEATURES.includes('dms.region_expand')) reason = 'Cần DMS 1★ để mở vùng khác'
+        else if (!region || !region.open) reason = 'Địa bàn không hợp lệ'
         else reason = 'Chưa có chi phí mở điểm bán'
       }
       if (!reason && command.type === 'PLACE_PO') {
