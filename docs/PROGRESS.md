@@ -1,7 +1,7 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-11-27, session 3 — **D3 step 1 done: gate G1 passes on `logit-v2`** (default switch waits for the user's OK). Session 3 works on branch `claude/game-market-engine-improvement-7db7dd` (worktree); fast-forward `main` to it when the session ends.
+Last update: 2026-11-27, session 3 — **D3 step 1 done: gate G1 passes on `logit-v2`** — **default model for new matches is now `logit-v2`** (server; harness/plan simulator after T71). Session 3 works on branch `claude/game-market-engine-improvement-7db7dd` (worktree); fast-forward `main` to it when the session ends.
 Also read before any market, content-balance or engine work: `docs/PLAN-MARKET.md` (order, gates G1–G4) and `docs/ENGINE-INTEGRATION.md` (how market models plug in).
 
 ## Where we are
@@ -29,7 +29,7 @@ Plan simulator, industrial · C07 · price 95% · cover 14 days · 50 seeds: med
 
 ## In flight
 - T71 `resolveWeek` speed, results byte-identical (`gpt-6.1-sol`, `docs/tasks/T71-resolve-week-speed.md`): target ≤ 0.35 s per `logit-v2` match, 50 plan seeds < 20 s; restores the plan-test timeouts relaxed in T55.
-- Decision for the user: switch the default market model to `logit-v2` (new matches write `marketModel` explicitly; saves without the field keep `logit-v1`).
+- After T71 merges: switch the harness default (`matchConfig` with no model → `logit-v2`), keep the conformance golden for an explicit `logit-v1`, run the 1000-seed sweep on `logit-v2`.
 - Worktree note: this worktree had no `node_modules`, so `@tc/*` resolved to the root checkout. Junctions in `node_modules/@tc/*` now point at the worktree packages; recreate them in any new worktree before trusting cross-package tests.
 
 ## Session 3 findings
@@ -40,7 +40,7 @@ Plan simulator, industrial · C07 · price 95% · cover 14 days · 50 seeds: med
 
 ## Next steps — D3 (in order)
 Order and gates for steps 1–2 and 6 come from `docs/PLAN-MARKET.md` (lead's request, 2026-11-27). Why: on 8 paired seeds the price index (95–110%) did not change units sold, even with spare shelf stock, so content must not be tuned before the engine reacts to price. Tasks touching `sim-core/src/round.ts` run one at a time.
-1. ~~**Make the market a swappable model, then make price matter**~~ — T52–T56 merged, **G1 passed** (T56b). Then record the default-model switch under Decisions.
+1. ~~**Make the market a swappable model, then make price matter**~~ — T52–T56 merged, **G1 passed** (T56b). Default switched (see Decisions).
 2. **Rebalance on `logit-v2`** — first plan simulator speed (~~move `runPlan` off the server event loop~~ T67 done; profile `resolveWeek` ≈0.5 s/match, 50 seeds < 20 s, verify in the tester panel), then T57 content rebalance: payroll vs margin, rent, logistics rate (move it into content), credit, shelf and warehouse capacity vs demand, local supply size, NPC aggressiveness. **Gate G2.** Record before/after `npm run plan` outputs in `docs/seed-rationale.md`.
 3. **T38 public content fields** shown as "—" on the setup screen (region traits, customer groups, warehouse, delivery conditions, category buying pattern + wholesale margin, fit/risk tags) — contracts + content + setup screen.
 4. **Week 1 opens with pending GT orders** (GDD §12.3 step 2), so the DMS screen has something to decide in week 1.
@@ -54,7 +54,7 @@ Order and gates for steps 1–2 and 6 come from `docs/PLAN-MARKET.md` (lead's re
 - Design in HTML/CSS mockups, not Figma (Figma seat is view-only); Blender for map art.
 - M1 follows GDD §3 free features: generic price index only; per-SKU price, wage change, auto-replenishment shown locked.
 
-- Market behaviour (buyer choice, outlet ordering) is a swappable `MarketModel` behind one seam; seasons and events are content data applied by the runner, so they work with any model. Default model stays `logit-v1` until G1 passes. Models are TypeScript added by reviewed PR (no runtime loading, no Python bridge).
+- Market behaviour (buyer choice, outlet ordering) is a swappable `MarketModel` behind one seam; seasons and events are content data applied by the runner, so they work with any model. **Default model is `logit-v2` since 2026-11-27 (user's OK after G1 passed, T56b: elasticity −1.78 on 8 paired seeds).** New server matches write `marketModel: 'logit-v2'`; saves without the field replay on `logit-v1`. Models are TypeScript added by reviewed PR (no runtime loading, no Python bridge).
 - A gate in `docs/PLAN-MARKET.md` is not worked on while an earlier gate is red; balance (G2) is always judged with events off.
 - Research use is a goal: results come from the experiment runner with paired seeds and a manifest; no claim about a real market without calibration (GDD §4.10).
 
