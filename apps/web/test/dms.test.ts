@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import DmsScreen from '../src/screens/dms/index.tsx'
 import { CommandSchema, fixtureContentMini, fixtureInventoryCase } from '@tc/contracts'
 import type { Command, InventoryLot, OwnerMatchState, WeeklyReport } from '@tc/contracts'
 import { clusterPins, clusterRows, draftPriceIndex, openOrderPacks, orderedAlerts, perDayCap, priceIndexExample, regionalCompetitors } from '../src/screens/dms/selectors.ts'
@@ -24,6 +27,21 @@ function shelfLot(id: string, outletId: string, qty: number, supplierCompanyId =
 
 afterEach(({ task }) => {
   if (task.result?.state === 'fail') console.error(`ERROR ${task.name} seed=1 week=1`)
+})
+
+describe('DMS table', () => {
+  it('renders clusters in one table with a focused group and cap hints', () => {
+    const twoClusters = { ...content, clusters: [...content.clusters, { id: 'second', name: 'Cụm thứ hai', regionId: 'industrial' }], outlets: content.outlets.map((outlet, index) => index === 2 ? { ...outlet, clusterId: 'second' } : outlet) }
+    const html = renderToStaticMarkup(createElement(DmsScreen, {
+      view: { state }, content: twoClusters, companyId: state.company.id, report, focusClusterId: 'second',
+      draft: { commands: [], status: 'idle', add() {}, undo() {}, clear() {} }, navigate() {}, refresh: async () => {},
+    }))
+    expect(html.match(/<table\b/g)).toHaveLength(1)
+    expect(html.match(/<thead\b/g)).toHaveLength(1)
+    expect(html.match(/<tbody class="tc-table__group/g)).toHaveLength(2)
+    expect(html).toContain('tc-table__group tc-table__group--focus" data-dms-cluster="second"')
+    expect(html).toContain('tối đa 9/ngày')
+  })
 })
 
 describe('DMS selectors', () => {
