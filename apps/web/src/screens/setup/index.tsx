@@ -1,0 +1,126 @@
+import { useState, type KeyboardEvent } from 'react'
+import { Badge, Button, MapPin, formatVnd } from '@tc/ui'
+import { startMatch, ApiError } from '../../api/client.ts'
+import type { ScreenProps } from '../types.ts'
+import { canStartMatch, getClusterPins, getOpenRegions, getRegionPoints } from './selectors.ts'
+
+const lockedDescriptions: Record<string, string> = {
+  central_market: 'Chợ Trung Tâm', new_urban: 'Đô Thị Mới', suburban: 'Ven Đô',
+}
+
+export default function SetupScreen(props: ScreenProps) {
+  const [selectedRegionId, setSelectedRegionId] = useState<string | null>(props.view.state.company.regionId)
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(props.view.state.company.categoryId)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [artFailed, setArtFailed] = useState(false)
+  const regions = props.content.regions
+  const openRegions = getOpenRegions(props.content)
+  const pins = getClusterPins(props.content)
+  const selectedRegion = regions.find(region => region.id === selectedRegionId)
+  const selectedCategory = props.content.categories.find(category => category.id === selectedCategoryId)
+  const canStart = canStartMatch(selectedRegionId, selectedCategoryId)
+  const chooseRegion = (regionId: string) => {
+    setSelectedRegionId(regionId)
+    setError(null)
+  }
+  const submit = async () => {
+    if (!canStart || pending || !selectedRegionId || !selectedCategoryId) return
+    setPending(true)
+    setError(null)
+    try {
+      await startMatch(props.view.state.matchId, { regionId: selectedRegionId, categoryId: selectedCategoryId })
+      await props.refresh()
+    } catch (cause) {
+      setError(cause instanceof ApiError || cause instanceof Error ? cause.message : 'Không thể bắt đầu trận đấu. Vui lòng thử lại.')
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return <div className="tc-setup">
+    <div className="tc-setup__left">
+      <section className="tc-map-card" aria-label={`Bản đồ thành phố ${props.content.map.name}`}>
+        <div className="tc-map-card__legend"><ul className="tc-legend" aria-label="Chú giải">
+          <li className="tc-legend__item"><span className="tc-legend__swatch tc-legend__swatch--selected" />Khu đang chọn</li>
+          <li className="tc-legend__item"><span className="tc-legend__swatch" />Cụm tạp hóa (số tạp hóa)</li>
+          <li className="tc-legend__item"><span className="tc-legend__swatch tc-legend__swatch--kho" />Kho xuất phát</li>
+          <li className="tc-legend__item"><span className="tc-legend__swatch tc-legend__swatch--locked" />Khu chưa mở</li>
+        </ul></div>
+        <div className="tc-map-card__canvas"><div className="tc-map__stage">
+          <svg className="tc-map" viewBox="0 0 1000 700" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+            <defs>
+              <path id="road-ngang" d="M0 232 L1000 240" /><path id="road-doc" d="M705 0 C712 200 690 420 700 640" />
+              <path id="road-nam" d="M0 455 L1000 462" /><path id="road-cheo" d="M120 440 C200 340 300 290 420 245" />
+            </defs>
+            <rect className="tc-map__land" width="1000" height="700" />
+            <path className="tc-map__water" d="M0 612 L1000 604 L1000 700 L0 700z" />
+            <path className="tc-map__river-edge" d="M405 -10 C440 100 485 160 462 250 S455 420 500 500 S520 600 540 660" />
+            <path className="tc-map__river" d="M405 -10 C440 100 485 160 462 250 S455 420 500 500 S520 600 540 660" />
+            {['road-ngang', 'road-doc', 'road-nam', 'road-cheo'].map(id => <use key={`${id}-casing`} href={`#${id}`} className="tc-map__road-casing" />)}
+            {['road-ngang', 'road-doc', 'road-nam', 'road-cheo'].map(id => <use key={id} href={`#${id}`} className="tc-map__road" />)}
+          </svg>
+          {!artFailed && <img className="tc-map__art" src="/assets/an-phu-map.png" alt="" onError={() => setArtFailed(true)} />}
+          <svg className="tc-map tc-map--with-art" viewBox="0 0 1000 700" preserveAspectRatio="none" role="group" aria-label={`Bản đồ ${props.content.map.name}: ${openRegions.length} khu đang mở, ${regions.length - openRegions.length} khu chưa mở`}>
+            <defs><pattern id="tc-hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#ddd5bf" /><path d="M0 0v10" stroke="#cfc6ae" strokeWidth="4" /></pattern></defs>
+            {regions.map(region => {
+              const points = getRegionPoints(region.id)
+              if (!points) return null
+              const selected = region.id === selectedRegionId
+              const residential = region.id === 'residential'
+              const labelX = residential ? 205 : region.id === 'industrial' ? 590 : region.id === 'central_market' ? 590 : region.id === 'new_urban' ? 840 : 250
+              const labelY = residential ? 150 : region.id === 'industrial' ? 76 : region.id === 'central_market' ? 322 : region.id === 'new_urban' ? 335 : 530
+              return <g key={region.id} className={`tc-map__region ${region.open ? 'tc-map__region--open' : 'tc-map__region--locked'}${selected ? ' tc-map__region--selected' : ''}`}
+                {...(region.open ? { tabIndex: 0, role: 'button', 'aria-pressed': selected, 'aria-label': `${region.name}, đang mở${selected ? ', đã chọn' : '. Chạm để xem chi tiết'}`, onClick: () => chooseRegion(region.id), onKeyDown: (event: KeyboardEvent<SVGGElement>) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); chooseRegion(region.id) } } } : { role: 'img', 'aria-label': `${region.name}, chưa mở trong kịch bản này` })}>
+                <polygon points={points} />
+                <text className="tc-map__label" x={labelX} y={labelY}>{region.name}</text>
+                <text className="tc-map__sub" x={labelX} y={labelY + 22}>{region.open ? (selected ? `Đã chọn · ${region.outletCount} tạp hóa` : 'Đang mở · chạm để xem') : 'Chưa mở'}</text>
+                {!region.open && <g className="tc-map__lock" transform={`translate(${labelX} ${labelY + 50})`}><rect x="-8" y="-2" width="16" height="12" rx="2" /><path d="M-5 -2v-4a5 5 0 0110 0v4" /></g>}
+              </g>
+            })}
+            {selectedRegion && pins.filter(pin => props.content.clusters.find(cluster => cluster.id === pin.id)?.regionId === selectedRegion.id).map(pin => <MapPin key={pin.id} {...pin} x={pin.x} y={pin.y} onSelect={() => chooseRegion(selectedRegion.id)} />)}
+          </svg>
+        </div></div>
+        <div className="tc-map__hint"><Badge tone="info">Vị trí đối thủ chỉ hiện sau khi mọi bên chốt</Badge></div>
+      </section>
+      <section aria-labelledby="cat-title">
+        <div className="tc-row tc-row--between"><h2 className="tc-card__title" id="cat-title">Chọn ngành</h2><span className="tc-card__sub">{props.content.categories.length} ngành của bản chơi thử 12 tuần</span></div>
+        <div className="tc-category-list" role="radiogroup" aria-labelledby="cat-title">
+          {props.content.categories.map(category => <label className="tc-category" key={category.id}>
+            <input className="tc-category__input" type="radio" name="nganh" value={category.id} checked={selectedCategoryId === category.id} onChange={() => { setSelectedCategoryId(category.id); setError(null) }} />
+            <span className="tc-category__body"><span className="tc-category__name">{category.name}</span><span className="tc-category__meta">Đơn vị chuẩn: {category.standardUnit} · {category.storage === 'chilled' ? 'Cần bảo quản lạnh' : 'Bảo quản thường'}</span><span className="tc-category__tags">{category.storage === 'chilled' ? <Badge tone="info">Cần bảo quản lạnh</Badge> : <Badge tone="ok">Hàng thiết yếu</Badge>}</span></span>
+          </label>)}
+        </div>
+      </section>
+      <div className="tc-row tc-row--between" aria-live="polite">
+        <div>{error && <p className="tc-text-danger" role="alert">{error}</p>}</div>
+        <Button variant="primary" loading={pending} disabled={!canStart} onClick={() => void submit()}>{pending ? 'Đang bắt đầu…' : 'Sẵn sàng'}</Button>
+      </div>
+    </div>
+    <aside className="tc-setup__side" aria-label="Chi tiết khu đã chọn">
+      {selectedRegion ? <>
+        <section className="tc-card tc-card--primary">
+          <header className="tc-card__head"><div><h2 className="tc-card__title">{selectedRegion.name}</h2><p className="tc-card__sub">Khu đang mở · bản chơi thử 12 tuần</p></div><Badge tone="primary">Đang chọn</Badge></header>
+          <div className="tc-card__body tc-stack"><dl className="tc-kv">
+            <dt>Số khách (hộ)</dt><dd>≈ {selectedRegion.households.toLocaleString('vi-VN')} hộ</dd>
+            <dt>Số tạp hóa trong khu</dt><dd>{selectedRegion.outletCount}</dd>
+            <dt>Tiền thuê kho</dt><dd>{formatVnd(selectedRegion.weeklyRentVnd)}/tuần</dd>
+          </dl><hr className="tc-divider" /><h3 className="tc-field__label">Nhóm khách</h3>
+            <p className="tc-card__sub">Thẻ đặc điểm chi tiết chưa có trong dữ liệu công khai của kịch bản.</p>
+          </div>
+        </section>
+        <section className="tc-card"><header className="tc-card__head"><h2 className="tc-card__title">Đặc điểm thị trường</h2><Badge tone="info">Thẻ khu</Badge></header>
+          <div className="tc-card__body tc-stack"><div className="tc-trait"><span className="tc-trait__label">Quy mô hộ dân</span><strong className="tc-trait__value">{selectedRegion.households.toLocaleString('vi-VN')}</strong></div>
+            <div className="tc-trait"><span className="tc-trait__label">Tạp hóa</span><strong className="tc-trait__value">{selectedRegion.outletCount}</strong></div>
+            <div className="tc-trait"><span className="tc-trait__label">Thuê kho</span><strong className="tc-trait__value">{formatVnd(selectedRegion.weeklyRentVnd)}/tuần</strong></div>
+            {selectedCategory && <p className="tc-card__sub">{selectedCategory.name} · {selectedCategory.standardUnit} · {selectedCategory.storage === 'chilled' ? 'Cần bảo quản lạnh' : 'Bảo quản thường'}.</p>}
+          </div>
+        </section>
+        <section className="tc-card"><header className="tc-card__head"><h2 className="tc-card__title">Đối thủ NPC</h2><span className="tc-card__sub">{props.view.state.competitors.length} bên</span></header>
+          <ul className="tc-card__body tc-stack tc-stack--sm">{props.view.state.competitors.map((competitor, index) => <li className="tc-row tc-row--between" key={competitor.companyId}><Badge tone={(['a', 'b', 'c'] as const)[index]}>{competitor.name}</Badge><span className="tc-badge">Đang chọn…</span></li>)}</ul>
+          <footer className="tc-card__foot"><span className="tc-card__sub">Bạn: <strong>{selectedRegion.name}{selectedCategory ? ` · ${selectedCategory.name}` : ''}</strong></span></footer>
+        </section>
+      </> : <section className="tc-card tc-card--primary"><header className="tc-card__head"><div><h2 className="tc-card__title">Chọn khu vực</h2><p className="tc-card__sub">Chạm một khu đang mở để xem thông tin công khai.</p></div></header><div className="tc-card__body">{regions.filter(region => !region.open).map(region => <p className="tc-card__sub" key={region.id}><span aria-hidden="true">🔒 </span>{lockedDescriptions[region.id] ?? region.name} · Chưa mở</p>)}</div></section>}
+    </aside>
+  </div>
+}
