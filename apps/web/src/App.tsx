@@ -1,16 +1,20 @@
 /// <reference types="vite/client" />
 import { Component, useCallback, useEffect, useRef, useState, type ComponentType, type ErrorInfo, type ReactNode } from 'react'
 import type { WeeklyReport } from '@tc/contracts'
-import { AppTabs, BottomTabBar, EmptyState, ErrorState, Hud, LoadingState, ReadyButton, ToastRegion, useShortcuts, useToast } from '@tc/ui'
+import { AppTabs, BottomTabBar, ErrorState, Hud, LoadingState, ReadyButton, ToastRegion, useShortcuts, useToast } from '@tc/ui'
 import { ApiError, createMatch, getContent, getReport, ready } from './api/client.ts'
 import { useDraft } from './api/draft.ts'
 import { useMatch } from './api/useMatch.ts'
+import DmsScreen from './screens/dms/index.tsx'
+import ErpScreen from './screens/erp/index.tsx'
+import HrmsScreen from './screens/hrms/index.tsx'
+import ReportScreen from './screens/report/index.tsx'
+import SetupScreen from './screens/setup/index.tsx'
 import type { PublicContent, Route, ScreenProps } from './screens/types.ts'
 import { routeFor, type Tab } from './shell/routing.ts'
 import { shortcutMap } from './shell/shortcuts.ts'
 
-const modules = import.meta.glob<Record<string, unknown>>('./screens/*/*.{tsx,ts}', { eager: true })
-const names: Record<Route, string> = { setup: 'Setup', dms: 'Dms', erp: 'Erp', hrms: 'Hrms', report: 'Report' }
+export const SCREENS: Record<Route, ComponentType<ScreenProps>> = { setup: SetupScreen, dms: DmsScreen, erp: ErpScreen, hrms: HrmsScreen, report: ReportScreen }
 class ScreenErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null }
   static getDerivedStateFromError(error: Error) { return { error } }
@@ -19,15 +23,6 @@ class ScreenErrorBoundary extends Component<{ children: ReactNode }, { error: Er
     if (this.state.error) return <ErrorState title="Không thể hiển thị màn hình" text={this.state.error.message} retryLabel="Tải lại" onRetry={() => window.location.reload()} />
     return this.props.children
   }
-}
-
-function screenFor(route: Route): ComponentType<ScreenProps> | undefined {
-  const name = names[route]
-  const entry = Object.entries(modules).find(([path]) => path.toLowerCase() === `./screens/${name}/index.tsx`.toLowerCase()
-    || path.toLowerCase() === `./screens/${name}/${name}screen.tsx`.toLowerCase()
-    || path.toLowerCase() === `./screens/${name}/${name}.tsx`.toLowerCase())
-  const exports = entry?.[1]
-  return (exports?.default ?? exports?.[`${name}Screen`] ?? exports?.[`${name.toUpperCase()}Screen`]) as ComponentType<ScreenProps> | undefined
 }
 
 export default function App() {
@@ -133,14 +128,14 @@ function MatchShell({ matchId }: { matchId: string }) {
   const resolving = state.phase === 'LOCKED' || state.phase === 'RESOLVING'
   const route = resolving ? lastRoute.current : routeFor(state.phase, tab)
   if (!resolving) lastRoute.current = route
-  const Screen = screenFor(route)
+  const Screen = SCREENS[route]
   const props: ScreenProps = { view: { state }, content, companyId: state.company.id, draft, report, focusClusterId, navigate, refresh }
   const readyState = state.phase !== 'PREPARE' || busy ? 'locked' : confirmed ? 'confirmed' : 'idle'
   const alertCount = report?.alerts.length ?? 0
   return <div className="tc-viewport"><div className="tc-app">
     <Hud week={state.round} phase={{ SETUP: 'Thiết lập', PREPARE: 'Chuẩn bị', LOCKED: 'Đã chốt', RESOLVING: 'Đang chạy', REPORT: 'Báo cáo', FINISHED: 'Kết thúc' }[state.phase]} secondsLeft={secondsLeft} cash={report?.kpi.cash ?? state.company.cash} profit={report?.kpi.profitLastWeek ?? 0} marketShare={(report?.kpi.marketShareBps ?? 0) / 100} stockDays={0} alertCount={alertCount} onAlerts={() => navigate('dms')} />
     <div className="tc-subbar">{state.phase === 'PREPARE' && <AppTabs active={tab} onChange={setTab} alerts={{ dms: alertCount > 0 }} />}<div className="tc-subbar__end"><span className="tc-subbar__hint">Hết giờ: lệnh đã xác nhận tự chốt</span><ReadyButton state={readyState} onToggle={() => { void submit() }} /></div></div>
-    <main className="tc-main" id="main">{Boolean(error) && <ErrorState title="Không thể cập nhật trận đấu" text={error instanceof Error ? error.message : 'Vui lòng thử lại.'} onRetry={() => { void refresh().catch(() => {}) }} />}{resolving && <div className="tc-page" role="status">Đang chạy 7 ngày…</div>}{Screen ? <ScreenErrorBoundary key={route}><Screen {...props} /></ScreenErrorBoundary> : <div className="tc-page"><EmptyState title="Màn hình đang được xây dựng" text="Vui lòng quay lại sau." /></div>}</main>
+    <main className="tc-main" id="main">{Boolean(error) && <ErrorState title="Không thể cập nhật trận đấu" text={error instanceof Error ? error.message : 'Vui lòng thử lại.'} onRetry={() => { void refresh().catch(() => {}) }} />}{resolving && <div className="tc-page" role="status">Đang chạy 7 ngày…</div>}<ScreenErrorBoundary key={route}><Screen {...props} /></ScreenErrorBoundary></main>
     <div className="tc-bottom"><div className="tc-dock"><ReadyButton state={readyState} onToggle={() => { void submit() }} /></div>{state.phase === 'PREPARE' && <BottomTabBar active={tab} onChange={setTab} alerts={{ dms: alertCount > 0 }} />}</div>
     <ToastRegion toasts={toasts} dismiss={dismiss} />
   </div></div>
