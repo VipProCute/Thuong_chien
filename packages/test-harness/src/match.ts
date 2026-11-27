@@ -1,0 +1,88 @@
+import {
+  ContentSchema, RoundSchema, SeedSchema, MAX_COMMAND_QTY, mulDivFloor,
+  type Command, type Content, type LedgerEntry, type MatchConfig, type MatchState,
+  type ValidatedCommand, type WeeklyReport,
+} from '@tc/contracts'
+import { createInitialState, startMatch, pickNpcSetup, decideNpcCommands, createRng, seedFor, validateCommands, resolveWeek } from '@tc/sim-core'
+
+export type MatchResult = {
+  seed: number
+  content: Content
+  reports: WeeklyReport[]
+  /** Initial PREPARE snapshot followed by each completed week. */
+  states: MatchState[]
+  ledger: LedgerEntry[]
+  stateHashes: string[]
+  commands: ValidatedCommand[][]
+}
+
+export function matchConfig(seed: number, content: Content): MatchConfig {
+  return { matchId: 'acceptance', seed, contentVersion: content.contentVersion, weeks: 12, prepareSeconds: 30, mode: 'STANDARD_PVE' }
+}
+
+export function playerCommands(state: MatchState, content: Content, previous?: WeeklyReport): Command[] {
+  const player = state.companies.find(company => company.profile === 'PLAYER')!
+  const commands: Command[] = []
+  let cash = player.cash
+  let capacity = player.warehouseCapacityUnits - state.inventoryLots.reduce((sum, lot) =>
+    sum + (lot.location.kind === 'WAREHOUSE' && lot.location.companyId === player.id
+      ? lot.qty * content.skus.find(sku => sku.id === lot.skuId)!.pack.capacityUnits : 0), 0)
+  for (const po of state.purchaseOrders.filter(po => po.companyId === player.id)) {
+    cash -= mulDivFloor(po.qty, po.unitCostVnd, 1)
+    capacity -= po.qty * content.skus.find(sku => sku.id === po.skuId)!.pack.capacityUnits
+  }
+  for (const sku of content.skus.filter(sku => sku.categoryId === player.categoryId)) {
+    const stock = state.inventoryLots.filter(lot => lot.location.kind === 'WAREHOUSE' && lot.location.companyId === player.id && lot.skuId === sku.id).reduce((sum, lot) => sum + lot.qty, 0)
+    const pending = state.purchaseOrders.filter(po => po.companyId === player.id && po.skuId === sku.id).reduce((sum, po) => sum + po.qty, 0)
+    const opening = content.startingInventory.find(lot => lot.skuId === sku.id)?.qty ?? 0
+    const weeklyUse = Math.max(opening, previous?.clusterSku.filter(row => row.skuId === sku.id).reduce((sum, row) => sum + row.delivered, 0) ?? 0)
+    if (stock >= weeklyUse || stock + pending >= weeklyUse) continue
+    const supplier = content.suppliers.find(supplier => supplier.offers.some(offer => offer.skuId === sku.id))
+    const offer = supplier?.offers.find(offer => offer.skuId === sku.id)
+    if (!supplier || !offer) continue
+    const qty = Math.min(MAX_COMMAND_QTY, Math.max(offer.moq, 2 * weeklyUse - stock - pending),
+      offer.unitCostVnd ? Math.floor(Math.max(0, cash) / offer.unitCostVnd) : MAX_COMMAND_QTY,
+      Math.floor(Math.max(0, capacity) / sku.pack.capacityUnits))
+    if (qty < offer.moq) continue
+    commands.push({ type: 'PLACE_PO', supplierId: supplier.id, skuId: sku.id, qty })
+    cash -= mulDivFloor(qty, offer.unitCostVnd, 1)
+    capacity -= qty * sku.pack.capacityUnits
+  }
+  return commands
+}
+
+export function runMatch(input: { seed: number; weeks: number; content: Content }): MatchResult {
+  const seed = SeedSchema.parse(input.seed)
+  const weeks = RoundSchema.parse(input.weeks)
+  const content = ContentSchema.parse(input.content)
+  const config = matchConfig(seed, content)
+  let state = createInitialState(config, content, [
+    { id: 'player', name: 'Player', profile: 'PLAYER' },
+    { id: 'cost_leader', name: 'Cost leader', profile: 'COST_LEADER' },
+    { id: 'coverage_builder', name: 'Coverage builder', profile: 'COVERAGE_BUILDER' },
+    { id: 'digital_optimizer', name: 'Digital optimizer', profile: 'DIGITAL_OPTIMIZER' },
+  ])
+  state = startMatch(state, state.companies.map(company => ({ companyId: company.id,
+    ...(company.profile === 'PLAYER' ? { regionId: 'industrial', categoryId: 'C07' }
+      : pickNpcSetup(state, company.id, content, createRng(seedFor(seed, `npc-setup:${company.id}`, 0)))),
+  })), content, 30_000)
+  const result: MatchResult = { seed, content, states: [state], reports: [], ledger: [], stateHashes: [], commands: [] }
+  for (let week = 1; week <= weeks; week++) {
+    state = { ...state, round: week, phase: 'PREPARE', phaseDeadline: week * 30_000 }
+    const commands = state.companies.flatMap(company => validateCommands(state, company.id,
+      company.profile === 'PLAYER' ? playerCommands(state, content, result.reports.at(-1))
+        : decideNpcCommands(state, company.id, content, createRng(seedFor(seed, `npc:${company.id}`, week))), content).accepted)
+    try {
+      const resolved = resolveWeek(state, commands, config, content)
+      result.commands.push(commands)
+      result.reports.push(resolved.report)
+      result.states.push(resolved.state)
+      result.stateHashes.push(resolved.stateHash)
+      result.ledger.push(...resolved.ledger)
+      state = resolved.state
+    } catch (cause) {
+      throw new Error(`ERROR resolve seed=${seed} week=${week}`, { cause })
+    }
+  }
+  return result
+}

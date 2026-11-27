@@ -7,8 +7,9 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "test": "vitest run --passWithNoTests",
-    "typecheck": "tsc -p . --noEmit"
+    "test": "vitest run",
+    "typecheck": "tsc -p . --noEmit",
+    "sim": "node src/cli.ts"
   },
   "dependencies": {
     "@tc/contracts": "*",
