@@ -3,7 +3,7 @@ import type { Company, Content, InventoryLot, LedgerEntry, MatchState, ResolveWe
 import { sellOutDay, outletReorderDay } from './market/index.ts'
 import type { MarketCarry, ShelfSale, ShelfStock } from './market/types.ts'
 import { createRng, seedFor } from './rng/index.ts'
-import { applyEntries, collect, costOfSale, entry, paySupplier, receiveGoods, saleOnCredit } from './ledger/index.ts'
+import { applyEntries, collect, costOfSale, entry, payLogistics, payRent, paySupplier, payWages, receiveGoods, saleOnCredit } from './ledger/index.ts'
 import { buildAlerts, type AlertActivity } from './alerts.ts'
 import { consume, expire, moveToShelf, pickFefo, receive } from './inventory/index.ts'
 
@@ -11,6 +11,8 @@ const checked = (n: number) => {
   if (!Number.isSafeInteger(n) || n < 0) throw new RangeError('Simulation arithmetic overflow')
   return n
 }
+// shortcut: logistics rate not in content yet, move to content at S3 (GDD §2.2 line 125: transport cost per delivery; no figure given, 300đ/pack ≈ 3% of a 10,000đ wholesale pack is an assumption).
+const LOGISTICS_PER_PACK_VND = 300
 const product = (a: number, b: number) => mulDivFloor(a, b, 1)
 const wholesalePrice = (company: Company, sku: Content['skus'][number]) => Math.floor(mulDivFloor(sku.wholesalePriceVnd, company.policies.priceIndexBps, 10000) / 100) * 100
 const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
@@ -61,6 +63,15 @@ export const resolveWeek: ResolveWeek = (input, commands, config, content) => {
       case 'EXPAND_OUTLETS': throw new Error('Outlet expansion pricing is not defined in content')
     }
   }
+  // Operating expense: cash first, the unpaid part stays owed as a payable (wages are paid first, see the daily AP loop).
+  const expenseHelpers = { wages: payWages, rent: payRent, logistics: payLogistics }
+  const expense = (company: Company, account: keyof typeof expenseHelpers, due: number, weekday: number, dueDay: number, cause: string) => {
+    const paid = Math.min(company.cash, due), unpaid = due - paid
+    company.cash -= paid
+    post(weekday, { companyId: company.id, lines: [expenseHelpers[account](company.id, due).lines[0], { account: 'cash', debit: 0, credit: paid }, { account: 'payable', debit: 0, credit: unpaid }].filter(l => l.debit || l.credit) as LedgerEntry['lines'] }, cause)
+    if (unpaid) state.payables.push({ id: id('payable'), companyId: company.id, supplierId: account, purchaseOrderId: `${account}_${state.round}_${weekday}`, amountVnd: unpaid, outstandingVnd: unpaid, dueDay })
+    return { paid, unpaid }
+  }
   const totals = new Map<string, { delivered: number; sold: number; value: number; stockout: number }>()
   const row = (companyId: string, clusterId: string, skuId: string) => {
     const key = `${companyId}|${clusterId}|${skuId}`
@@ -108,6 +119,7 @@ export const resolveWeek: ResolveWeek = (input, commands, config, content) => {
       post(weekday, receiveGoods(company.id, amount), 'Nhận hàng nhà cung cấp')
       state.purchaseOrders = state.purchaseOrders.filter(p => p !== po)
     }
+    const dayPacks = new Map<string, number>()
     const usedLimits = new Map<string, number>(), warehouseUsed = new Map<string, number>(), salesUsed = new Map<string, Set<string>>()
     for (const order of state.gtOrders.filter(o => o.deliveryDay <= day && o.remainingQty > 0)) {
       const company = state.companies.find(c => c.id === order.companyId)!, outlet = content.outlets.find(o => o.id === order.outletId)!
@@ -138,8 +150,10 @@ export const resolveWeek: ResolveWeek = (input, commands, config, content) => {
       state.receivables.push({ id: id('ar'), companyId: company.id, outletId: outlet.id, invoiceId, amountVnd: amount, outstandingVnd: amount, dueDay: day + order.receivableDays })
       post(weekday, saleOnCredit(company.id, amount), 'Giao hàng GT'); post(weekday, costOfSale(company.id, cost), 'Giá vốn hàng GT')
       row(company.id, order.clusterId, order.skuId).delivered += qty
+      dayPacks.set(company.id, checked((dayPacks.get(company.id) ?? 0) + qty))
       if (company.id === player.id) revenue = checked(revenue + amount)
     }
+    for (const [companyId, packs] of dayPacks) expense(state.companies.find(c => c.id === companyId)!, 'logistics', checked(packs * LOGISTICS_PER_PACK_VND), weekday, day + 1, 'Chi phí vận chuyển')
     // An order still open 2 days after its delivery day will never ship; nothing was invoiced, so dropping it has no ledger effect.
     state.gtOrders = state.gtOrders.filter(o => o.remainingQty > 0 && day < o.deliveryDay + 2)
     const dayShelves = shelves()
@@ -183,11 +197,9 @@ export const resolveWeek: ResolveWeek = (input, commands, config, content) => {
   }
   for (const company of state.companies) {
     const due = company.workforce.filter(g => g.effectiveDay <= firstDay + 6).reduce((s, g) => checked(s + product(g.headcount, g.weeklyWageVnd)), 0)
-    const paid = Math.min(company.cash, due); company.cash -= paid
-    const unpaid = due - paid
-    post(7, { companyId: company.id, lines: [{ account: 'wages', debit: due, credit: 0 }, { account: 'cash', debit: 0, credit: paid }, { account: 'payable', debit: 0, credit: unpaid }].filter(l => l.debit || l.credit) as LedgerEntry['lines'] }, 'Trả lương tuần')
-    // Shortfall stays owed: an accrual payable due next week, never forgiven.
-    if (unpaid) state.payables.push({ id: id('payable'), companyId: company.id, supplierId: 'wages', purchaseOrderId: `wages_${state.round}`, amountVnd: unpaid, outstandingVnd: unpaid, dueDay: firstDay + 7 })
+    const { paid, unpaid } = expense(company, 'wages', due, 7, firstDay + 7, 'Trả lương tuần')
+    const region = content.regions.find(r => r.id === company.regionId)
+    if (region) expense(company, 'rent', region.weeklyRentVnd, 7, firstDay + 7, 'Tiền thuê kho tuần')
     if (company.id === player.id) { wages = paid; wageShortfall = unpaid }
     // M1 has no erp.auto_po entitlement; retain saved rules without executing them.
   }

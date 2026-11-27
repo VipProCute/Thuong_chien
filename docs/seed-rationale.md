@@ -101,4 +101,4 @@ current script: median_weekly_profit=-3460000 mean_profit=-3833062 range=[-17016
 price index 100% + PO to 7 days cover: median_weekly_profit=-2006000 mean_profit=-2392615 range=[-13300000, 7792000] median_rev=54904000 median_share=9674bps median_W12_cash=408021200
 price index 95% + PO to 14 days cover: median_weekly_profit=235100 mean_profit=914502 range=[-10810000, 12000000] median_rev=69450000 median_share=9766bps median_W12_cash=417157500
 ```
-Trung vị lãi tuần 6–12 (đo riêng): current -0,42 tr; 100%+7d -0,12 tr; 95%+14d +1,06 tr (p90 +11,9 tr trên doanh thu 69 tr ⇒ biên ròng tối đa ≈17% < 30%). Giới hạn: `rent`/`logistics` chưa được sim ghi sổ (review §1); khi ghi 4,2 tr/tuần thuê, trung vị sẽ giảm tương ứng.
+Trung vị lãi tuần 6–12 (đo riêng): current -0,42 tr; 100%+7d -0,12 tr; 95%+14d +1,06 tr (p90 +11,9 tr trên doanh thu 69 tr ⇒ biên ròng tối đa ≈17% < 30%). Cập nhật T36: sim đã ghi sổ `rent` (4,2 tr/tuần KCN) và `logistics` (hằng `LOGISTICS_PER_PACK_VND = 300`đ/gói trong `round.ts`, giả định vì GDD §2.2 không nêu số); trung vị lãi tuần 1–12 (50 seed) còn -12,95 tr / -12,07 tr / -11,54 tr cho ba chính sách trên.
