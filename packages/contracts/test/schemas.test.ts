@@ -213,3 +213,9 @@ it('0.4.0: validates market params and hides them from public content', () => {
   for (const value of bad) expect(ContentSchema.safeParse({ ...fixtureContentMini, market: value }).success).toBe(false)
   expect('market' in M1ApiSchemas.createMatch.response.shape.content.shape).toBe(false)
 })
+
+it('0.4.0: report may flag that the player commands were dropped', () => {
+  expect(WeeklyReportSchema.parse({ ...report, commandsDropped: true }).commandsDropped).toBe(true)
+  expect(WeeklyReportSchema.parse(report).commandsDropped).toBeUndefined()
+  expect(WeeklyReportSchema.safeParse({ ...report, commandsDropped: 'yes' }).success).toBe(false)
+})

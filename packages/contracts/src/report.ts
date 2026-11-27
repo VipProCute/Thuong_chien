@@ -22,6 +22,8 @@ export const WeeklyReportSchema = z.strictObject({
   revenue: MoneyVndSchema, shelfValueSold: MoneyVndSchema,
   cashCollected: MoneyVndSchema, receivablesOpen: MoneyVndSchema, wages: MoneyVndSchema,
   competitors: z.array(PublicCompanySignalSchema).max(3),
+  /** True when the week could not resolve with the player's commands and was re-run without them (server fallback E12). */
+  commandsDropped: z.boolean().optional(),
 })
 export type WeeklyReport = z.infer<typeof WeeklyReportSchema>
 export type Alert = z.infer<typeof AlertSchema>
