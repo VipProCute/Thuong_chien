@@ -1,3 +1,5 @@
+.tc-setup .tc-kv { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.tc-setup .tc-kv dd, .tc-setup .tc-trait__label, .tc-setup .tc-category__meta { overflow-wrap: anywhere; }
 .tc-setup-map-footer { display: flex; flex-direction: column; align-items: flex-start; gap: var(--tc-space-2); padding: var(--tc-space-3); }
 .tc-setup-map-footer .tc-map__hint, .tc-setup-map-footer .tc-map-card__legend { position: static; max-width: 100%; }
 .tc-setup-map-footer .tc-map__hint .tc-badge { white-space: normal; }

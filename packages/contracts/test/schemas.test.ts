@@ -219,6 +219,48 @@ it('0.4.0: content may set its logistics rate per pack', () => {
   for (const bad of [-1, 1.5, 1_000_001]) expect(ContentSchema.safeParse({ ...fixtureContentMini, logisticsPerPackVnd: bad }).success).toBe(false)
 })
 
+it('ERROR public profiles parse, remain public, and are optional for old content', () => {
+  const content = structuredClone(fixtureContentMini)
+  expect(ContentSchema.parse(content)).toEqual(content)
+  const { cohorts: _cohorts, market: _market, events: _events, ...publicContent } = content
+  const projected = M1ApiSchemas.createMatch.response.shape.content.parse(publicContent)
+  expect(projected.regions[0].publicProfile).toEqual(content.regions[0].publicProfile)
+  expect(projected.categories[0].publicProfile).toEqual(content.categories[0].publicProfile)
+  delete content.regions[0].publicProfile
+  delete content.categories[0].publicProfile
+  expect(ContentSchema.parse(content)).toEqual(content)
+})
+
+it('ERROR public region profile validates bounds, strict fields and group shares', () => {
+  const region = fixtureContentMini.regions[0]
+  const profile = region.publicProfile!
+  const parse = (patch: object) => ContentSchema.safeParse({ ...fixtureContentMini, regions: [{ ...region, publicProfile: { ...profile, ...patch } }] }).success
+  expect(parse({ warehouseName: 'x'.repeat(80), deliveryNote: 'x'.repeat(160), customerGroups: [{ name: 'x'.repeat(60), shareBps: 10_000 }], traits: { shiftBuying: 0, priceSensitivity: 100, outletDensity: 0, localSupply: 100 } })).toBe(true)
+  for (const patch of [
+    { purchasingPower: 'OTHER' }, { warehouseName: '' }, { warehouseName: 'x'.repeat(81) },
+    { deliveryNote: '' }, { deliveryNote: 'x'.repeat(161) }, { customerGroups: [] },
+    { customerGroups: Array(6).fill({ name: 'x', shareBps: 0 }) },
+    { customerGroups: [{ name: '', shareBps: 10_000 }] }, { customerGroups: [{ name: 'x'.repeat(61), shareBps: 10_000 }] },
+    { customerGroups: [{ name: 'x', shareBps: 9999 }] }, { customerGroups: [{ name: 'x', shareBps: 10_001 }] },
+    { customerGroups: [{ name: 'x', shareBps: -1 }, { name: 'y', shareBps: 10_001 }] },
+    { customerGroups: [{ name: 'x', shareBps: 9999.5 }] },
+    ...['shiftBuying', 'priceSensitivity', 'outletDensity', 'localSupply'].flatMap(key => [-1, 101, 1.5].map(value => ({ traits: { ...profile.traits, [key]: value } }))),
+    { extra: true },
+  ]) expect(parse(patch)).toBe(false)
+})
+
+it('ERROR public category profile validates labels, region fit and references', () => {
+  const category = fixtureContentMini.categories[0]
+  const profile = category.publicProfile!
+  const parse = (patch: object) => ContentSchema.safeParse({ ...fixtureContentMini, categories: [{ ...category, publicProfile: { ...profile, ...patch } }] })
+  for (const level of ['LOW', 'MID', 'HIGH']) expect(parse({ buyingPattern: 'x'.repeat(60), regionFit: { industrial: level } }).success).toBe(true)
+  expect(parse({ regionFit: {} }).success).toBe(true)
+  for (const patch of [{ buyingPattern: '' }, { buyingPattern: 'x'.repeat(61) }, { regionFit: { industrial: 'OTHER' } }, { regionFit: { 'bad id': 'LOW' } }, { extra: true }]) expect(parse(patch).success).toBe(false)
+  const unknown = parse({ regionFit: { missing: 'LOW' } })
+  expect(unknown.success).toBe(false)
+  if (!unknown.success) expect(unknown.error.issues).toContainEqual(expect.objectContaining({ message: 'Unknown category region fit' }))
+})
+
 it('0.4.0: report may flag that the player commands were dropped', () => {
   expect(WeeklyReportSchema.parse({ ...report, commandsDropped: true }).commandsDropped).toBe(true)
   expect(WeeklyReportSchema.parse(report).commandsDropped).toBeUndefined()
