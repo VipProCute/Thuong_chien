@@ -1,0 +1,6 @@
+.tc-erp .tc-field__hint { display: block; white-space: nowrap; }
+.tc-erp .tc-stepper__unit { white-space: nowrap; }
+/* Data tables sit flush inside their card, like .tc-card__body--flush in the mockup. */
+.tc-erp .tc-card__body:has(> .tc-table-wrap) { padding: 0; }
+.tc-erp .tc-layout__rail .tc-table td { padding: 6px 12px; }
+.tc-erp .tc-table--nowrap th, .tc-erp .tc-table--nowrap td { white-space: nowrap; }
