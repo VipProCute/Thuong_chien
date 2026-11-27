@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { QtySchema, RoundSchema, SeedSchema, SignedMoneyVndSchema, type Content } from '@tc/contracts'
 import { runMatch, type PlayerOptions } from './match.ts'
 
-export type Arm = { id: string; content?: (base: Content) => Content; player?: PlayerOptions }
+export type Arm = { id: string; content?: (base: Content) => Content; player?: PlayerOptions; model?: string }
 export type Experiment = { name: string; seeds: number[]; weeks: number; arms: Arm[]; summary?: (rows: Row[]) => string }
 export type Row = {
   arm: string; seed: number; week: number; companyId: string; profile: string
@@ -11,7 +11,7 @@ export type Row = {
 }
 export type Manifest = {
   name: string; gitCommit: string; contractsVersion: string; contentVersion: string
-  seeds: number[]; weeks: number; arms: string[]; startedAt: string; elapsedMs: number; node: string
+  seeds: number[]; weeks: number; arms: string[]; models: string[]; startedAt: string; elapsedMs: number; node: string
 }
 
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)
@@ -35,7 +35,7 @@ export function runExperiment(experiment: Experiment, base: Content,
     // A content transform must not change the baseline seen by another arm.
     const content = arm.content ? arm.content(structuredClone(base)) : base
     for (const seed of experiment.seeds) {
-      const match = runMatch({ seed, weeks: experiment.weeks, content, player: arm.player })
+      const match = runMatch({ seed, weeks: experiment.weeks, content, player: arm.player, model: arm.model })
       match.reports.forEach((report, index) => {
         const week = index + 1, state = match.states[week]
         for (const company of state.companies) {
@@ -57,7 +57,7 @@ export function runExperiment(experiment: Experiment, base: Content,
   }
   return { rows, manifest: {
     name: experiment.name, ...metadata, contentVersion: base.contentVersion, seeds: [...experiment.seeds],
-    weeks: experiment.weeks, arms: experiment.arms.map(arm => arm.id),
+    weeks: experiment.weeks, arms: experiment.arms.map(arm => arm.id), models: experiment.arms.map(arm => arm.model ?? 'logit-v1'),
     elapsedMs: Math.round(performance.now() - started), node: process.version,
   } }
 }
