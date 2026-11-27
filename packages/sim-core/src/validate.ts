@@ -1,4 +1,5 @@
-import { CommandSchema, type Company, type MatchState, type ValidateCommands } from '@tc/contracts'
+import { CommandSchema, type Command, type Company, type Content, type MatchConfig, type MatchState, type ValidateCommands } from '@tc/contracts'
+import { eventSchedule, modifiersFor } from './events/index.ts'
 
 // GDD §3.1–3.3
 const FREE_FEATURES: readonly string[] = ['dms.basic', 'erp.manual', 'hrms.manual']
@@ -13,11 +14,13 @@ export const availableCash = (state: MatchState, company: Company): bigint => {
   ].reduce((cash, owed) => cash - owed, BigInt(company.cash))
 }
 
-export const validateCommands: ValidateCommands = (state, companyId, commands, content) => {
+// Legacy callers omit config; event-aware callers must supply it to reserve modified PO costs.
+export const validateCommands = (state: MatchState, companyId: string, commands: Command[], content: Content, config?: MatchConfig): ReturnType<ValidateCommands> => {
   const accepted: ReturnType<ValidateCommands>['accepted'] = []
   const rejected: ReturnType<ValidateCommands>['rejected'] = []
   const company = state.companies.find(item => item.id === companyId)
   let cash = company ? availableCash(state, company) : 0n
+  const supply = config ? modifiersFor(config, content, eventSchedule(config, content), state.round).supply : undefined
   const workforce = new Map<string, number>()
   for (const group of company?.workforce ?? []) workforce.set(group.role, (workforce.get(group.role) ?? 0) + group.headcount)
 
@@ -55,7 +58,10 @@ export const validateCommands: ValidateCommands = (state, companyId, commands, c
         if (!offer) reason = 'Nhà cung cấp không bán SKU này'
         else if (command.qty < offer.moq) reason = 'Chưa đạt số lượng tối thiểu'
         else {
-          const cost = BigInt(command.qty) * BigInt(offer.unitCostVnd)
+          const categoryId = content.skus.find(sku => sku.id === command.skuId)!.categoryId
+          const costBps = supply?.get(`${company.regionId}:${categoryId}`)?.supplierCostBps ?? 10000
+          const unitCost = BigInt(offer.unitCostVnd) * BigInt(costBps) / 10000n
+          const cost = BigInt(command.qty) * unitCost
           if (cost > BigInt(Number.MAX_SAFE_INTEGER)) reason = 'Giá trị đơn hàng quá lớn'
           else if (cost > cash) reason = `Không đủ tiền: thiếu ${cost - (cash > 0n ? cash : 0n)} VND sau khi giữ lại lương, công nợ đến hạn và đơn đã đặt`
           else cash -= cost

@@ -1,4 +1,4 @@
-import { PlanRequestSchema, PlanResultSchema, type Command, type Content, type PlanResult, type PlanStat } from '@tc/contracts'
+import { ContentSchema, PlanRequestSchema, PlanResultSchema, type Command, type Content, type PlanResult, type PlanStat } from '@tc/contracts'
 import { checkInvariants } from './invariants.ts'
 import { playerCommands, runMatch } from './match.ts'
 
@@ -15,6 +15,14 @@ const INVARIANT_SEEDS = 3
 export function runPlan(input: unknown, content: Content): PlanResult {
   const request = PlanRequestSchema.parse(input)
   if (request.contentVersion !== content.contentVersion) throw new Error(`ERROR plan contentVersion=${request.contentVersion} loaded=${content.contentVersion}`)
+  if (request.forceEventId !== undefined) {
+    const event = content.events?.find(event => event.id === request.forceEventId)
+    if (!event) throw new Error(`ERROR plan unknown event=${request.forceEventId}`)
+    content = ContentSchema.parse({ ...content,
+      events: [{ ...event, scope: { ...event.scope, regionIds: [request.regionId] } }],
+      eventRules: { firstWeek: 4, gapWeeks: { min: 13, max: 13 }, warningAccuracyBps: 10_000 },
+    })
+  }
   const skuIds = content.skus.filter(sku => sku.categoryId === request.categoryId).map(sku => sku.id)
   const clusterIds = content.clusters.filter(cluster => cluster.regionId === request.regionId).map(cluster => cluster.id)
   const week1: Command[] = [
@@ -34,7 +42,8 @@ export function runPlan(input: unknown, content: Content): PlanResult {
 
   const started = performance.now()
   for (let seed = request.firstSeed; seed < request.firstSeed + request.seeds; seed++) {
-    const match = runMatch({ seed, weeks: request.weeks, content, player: { regionId: request.regionId, categoryId: request.categoryId, policy } })
+    const match = runMatch({ seed, weeks: request.weeks, content, events: request.forceEventId === undefined ? request.events : 'on',
+      startWeekOfYear: request.startWeekOfYear, player: { regionId: request.regionId, categoryId: request.categoryId, policy } })
     let total = 0
     match.reports.forEach((report, week) => {
       const row = perWeek[week]

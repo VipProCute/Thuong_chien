@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { loadContent } from '@tc/content'
+import { fixtureContentSeasonsEvents } from '@tc/contracts'
 import { createRng, marketModels, type MarketModel, type ReorderInput, type SellOutInput, type ShelfSale, type ShelfStock } from '@tc/sim-core'
 import { runMatch } from '../src/match.ts'
 import { checkInvariants } from '../src/invariants.ts'
@@ -157,6 +158,15 @@ for (const [id, model] of Object.entries(marketModels)) {
           .toBeLessThanOrEqual(totalQty(low.sales.filter(sale => sale.supplierCompanyId === seller)))
       },
     )
+
+    it.each([1, 2, 3])('ERROR event-conformance seed=%i week=12: seasons and events preserve all invariants', seed => {
+      const label = `ERROR event-conformance seed=${seed} week=12 model=${id}`
+      const match = runMatch({ seed, weeks: 12, content: fixtureContentSeasonsEvents, model: id, events: 'on', startWeekOfYear: 50 })
+      expect(match.reports.some(report => report.marketNews?.some(news => news.kind === 'SEASON')), label).toBe(true)
+      expect(match.reports.some(report => report.marketNews?.some(news => news.kind === 'EVENT')), label).toBe(true)
+      expect(match.states.at(-1)?.phase, label).toBe('FINISHED')
+      expect(checkInvariants(match), label).toEqual([])
+    }, 60_000)
 
     it.each([1, 2, 3])('ERROR full-match seed=%i week=12: all economy and replay invariants', seed => {
       const label = `ERROR full-match seed=${seed} week=12 model=${id}`

@@ -273,7 +273,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     const state = lazyFinish(row) // a new draft after the deadline must not slip in
     if (state.phase !== 'PREPARE' || p.data.n !== state.round || b.data.round !== p.data.n) return bad(reply, 409, 'WRONG_PHASE', 'Draft is not for the current prepare round')
     if (b.data.expectedVersion !== state.version) return bad(reply, 409, 'VERSION_CONFLICT', 'State version has changed')
-    const checked = deps.engine.validateCommands(state, companyId, b.data.commands, deps.loadContent(state.contentVersion))
+    const checked = deps.engine.validateCommands(state, companyId, b.data.commands, deps.loadContent(state.contentVersion), JSON.parse(row.config_json))
     const response = PutDraftResponseSchema.parse({ draft: b.data, version: state.version + 1, accepted: checked.accepted.map(c => c.command), rejected: checked.rejected })
     db.exec('BEGIN IMMEDIATE')
     try {

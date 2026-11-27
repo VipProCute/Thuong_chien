@@ -14,10 +14,15 @@ type Demand = {
   cohortId: string; clusterId: string; beta: number; wallet: { remaining: number }
 }
 
-export const makeSellOutDay = (options: { anchored?: boolean; noBuy?: boolean }): SellOutDay => ({ day, content, shelves, carry, rng }) => {
+export const makeSellOutDay = (options: { anchored?: boolean; noBuy?: boolean }): SellOutDay => ({ day, content, shelves, carry, rng, modifiers }) => {
   safe(day)
   if (day === 0) throw new RangeError('Market day must be positive')
   for (const amount of Object.values(carry)) safe(amount)
+  for (const modifier of modifiers?.values() ?? []) {
+    safe(modifier.demandBps)
+    safe(modifier.budgetBps)
+    safe(modifier.sensitivityBps)
+  }
   const stock = shelvesSnapshot(content, shelves)
   const skus = new Map(content.skus.map(sku => [sku.id, sku]))
   const outlets = new Map(content.outlets.map(outlet => [outlet.id, outlet]))
@@ -90,15 +95,20 @@ export const makeSellOutDay = (options: { anchored?: boolean; noBuy?: boolean })
   for (const cohort of [...content.cohorts].sort((a, b) => compare(a.id, b.id))) {
     for (const category of categories) {
       const key = `${cohort.id}:${category.id}`
+      const modifier = modifiers?.get(key)
       const remainderKey = `daily:${key}`
-      const weeklyUnits = valueVnd(cohort.count, cohort.weeklyDemandUnits[category.id])
+      const baseWeeklyUnits = valueVnd(cohort.count, cohort.weeklyDemandUnits[category.id])
+      const weeklyUnits = modifier && modifier.demandBps !== BPS ? mulDivFloor(baseWeeklyUnits, modifier.demandBps, BPS) : baseWeeklyUnits
       const numerator = safe(weeklyUnits + (carry[remainderKey] ?? 0))
       const units = Math.floor(numerator / DAYS_PER_WEEK)
       nextCarry[remainderKey] = numerator % DAYS_PER_WEEK
       const walletKey = `wallet:${week}:${key}`
-      const wallet = { key: walletKey, remaining: carry[walletKey] ?? valueVnd(cohort.count, cohort.weeklyEnvelopeVnd[category.id]) }
+      const wallet = { key: walletKey, remaining: carry[walletKey] ?? (modifier && modifier.budgetBps !== BPS
+        ? mulDivFloor(valueVnd(cohort.count, cohort.weeklyEnvelopeVnd[category.id]), modifier.budgetBps, BPS)
+        : valueVnd(cohort.count, cohort.weeklyEnvelopeVnd[category.id])) }
       wallets.push(wallet)
-      const beta = (cohort.priceSensitivityByCategoryBps?.[category.id] ?? cohort.priceSensitivityBps) / BPS
+      const betaBps = cohort.priceSensitivityByCategoryBps?.[category.id] ?? cohort.priceSensitivityBps
+      const beta = (modifier && modifier.sensitivityBps !== BPS ? mulDivFloor(betaBps, modifier.sensitivityBps, BPS) : betaBps) / BPS
       const group = shelfGroups.get(cohort.clusterId)?.get(category.id)
       const indices = group?.indices ?? []
       const choicesInCategory = categorySkus.get(category.id) ?? []

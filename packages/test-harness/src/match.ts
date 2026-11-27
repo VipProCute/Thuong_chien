@@ -1,15 +1,17 @@
 import {
-  ContentSchema, IdSchema, RoundSchema, SeedSchema, MAX_COMMAND_QTY, mulDivFloor,
+  ContentSchema, EventsModeSchema, IdSchema, RoundSchema, SeedSchema, WeekOfYearSchema, MAX_COMMAND_QTY, mulDivFloor,
   type Command, type Content, type LedgerEntry, type MatchConfig, type MatchState,
   type ValidatedCommand, type WeeklyReport,
 } from '@tc/contracts'
-import { createInitialState, startMatch, setupPicks, roundCommands, makeResolveWeek, marketModels, type MarketModel } from '@tc/sim-core'
+import { createInitialState, createRng, seedFor, startMatch, setupPicks, roundCommands, makeResolveWeek, marketModels, type MarketModel } from '@tc/sim-core'
 
 export type MatchResult = {
   seed: number
   content: Content
   model?: string
   npc?: string
+  events?: MatchConfig['events']
+  startWeekOfYear?: number
   models?: Record<string, MarketModel>
   reports: WeeklyReport[]
   /** Initial PREPARE snapshot followed by each completed week. */
@@ -31,9 +33,13 @@ export type PlayerOptions = {
 /** Same default as new server matches (server/src/app.ts); pass `model` for another one. */
 export const DEFAULT_MARKET_MODEL = 'logit-v2'
 
-export function matchConfig(seed: number, content: Content, model = DEFAULT_MARKET_MODEL, npc?: string): MatchConfig {
+export function matchConfig(seed: number, content: Content, model = DEFAULT_MARKET_MODEL, npc?: string, events?: MatchConfig['events']): MatchConfig {
+  const mode = EventsModeSchema.optional().parse(events)
+  const starts = content.scenarioStarts ?? []
   return { matchId: 'acceptance', seed, contentVersion: content.contentVersion, weeks: 12, prepareSeconds: 30, mode: 'STANDARD_PVE',
-    marketModel: IdSchema.parse(model), ...(npc === undefined ? {} : { npcModel: IdSchema.parse(npc) }) }
+    marketModel: IdSchema.parse(model), ...(npc === undefined ? {} : { npcModel: IdSchema.parse(npc) }),
+    ...(mode === undefined ? {} : { events: mode }),
+    ...(mode === 'on' ? { startWeekOfYear: starts.length ? starts[createRng(seedFor(seed, 'start-week', 0)).nextInt(starts.length)] : 1 } : {}) }
 }
 
 export function playerCommands(state: MatchState, content: Content, previous?: WeeklyReport, coverDays = 10): Command[] {
@@ -71,11 +77,12 @@ export function playerCommands(state: MatchState, content: Content, previous?: W
   return commands
 }
 
-export function runMatch(input: { seed: number; weeks: number; content: Content; player?: PlayerOptions; model?: string; npc?: string; models?: Record<string, MarketModel> }): MatchResult {
+export function runMatch(input: { seed: number; weeks: number; content: Content; player?: PlayerOptions; model?: string; npc?: string; events?: MatchConfig['events']; startWeekOfYear?: number; models?: Record<string, MarketModel> }): MatchResult {
   const seed = SeedSchema.parse(input.seed)
   const weeks = RoundSchema.parse(input.weeks)
   const content = ContentSchema.parse(input.content)
-  const config = matchConfig(seed, content, input.model, input.npc)
+  const config = matchConfig(seed, content, input.model, input.npc, input.events)
+  if (input.startWeekOfYear !== undefined) config.startWeekOfYear = WeekOfYearSchema.parse(input.startWeekOfYear)
   const resolveWeek = makeResolveWeek(input.models ?? marketModels)
   let state = createInitialState(config, content, [
     { id: 'player', name: 'Player', profile: 'PLAYER' },
@@ -86,7 +93,9 @@ export function runMatch(input: { seed: number; weeks: number; content: Content;
   state = startMatch(state, setupPicks(state, config, content, {
     regionId: input.player?.regionId ?? 'industrial', categoryId: input.player?.categoryId ?? 'C07',
   }), content, 30_000)
-  const result: MatchResult = { seed, content, ...(input.model === undefined ? {} : { model: input.model }), ...(config.npcModel === undefined ? {} : { npc: config.npcModel }), ...(input.models === undefined ? {} : { models: input.models }), states: [state], reports: [], ledger: [], stateHashes: [], commands: [], rerun: () => runMatch(input) }
+  const result: MatchResult = { seed, content, ...(input.model === undefined ? {} : { model: input.model }), ...(config.npcModel === undefined ? {} : { npc: config.npcModel }),
+    ...(config.events === undefined ? {} : { events: config.events }), ...(config.startWeekOfYear === undefined ? {} : { startWeekOfYear: config.startWeekOfYear }),
+    ...(input.models === undefined ? {} : { models: input.models }), states: [state], reports: [], ledger: [], stateHashes: [], commands: [], rerun: () => runMatch(input) }
   for (let week = 1; week <= weeks; week++) {
     state = { ...state, round: week, phase: 'PREPARE', phaseDeadline: week * 30_000 }
     const commands = roundCommands(state, config, content, (input.player?.policy ?? playerCommands)(state, content, result.reports.at(-1)))

@@ -25,6 +25,8 @@ export type MarketCarry = Record<string, number>
 
 export type SellOutInput = {
   day: number; content: Content; shelves: ShelfStock[]; carry: MarketCarry; rng: Rng
+  /** CohortId:categoryId → multipliers; missing entries mean 10,000 bps. */
+  modifiers?: Map<string, { demandBps: number; budgetBps: number; sensitivityBps: number }>
 }
 export type SellOutResult = { sales: ShelfSale[]; unmet: UnmetDemand[]; carry: MarketCarry }
 
