@@ -1,13 +1,20 @@
 import { isDeepStrictEqual } from 'node:util'
 import { isBalanced, type MatchState, type WeeklyReport } from '@tc/contracts'
-import { resolveWeek } from '@tc/sim-core'
+import { makeResolveWeek, marketModels } from '@tc/sim-core'
 import { matchConfig, type MatchResult } from './match.ts'
 
 export function checkInvariants(result: MatchResult): string[] {
   const errors: string[] = []
   const fail = (name: string, week: number, detail = '') => errors.push(`ERROR ${name} seed=${result.seed} week=${week}${detail ? ` ${detail}` : ''}`)
   for (const entry of result.ledger) if (!isBalanced(entry)) fail('ledger', entry.week, `tx=${entry.txId} company=${entry.companyId}`)
+  const shelfPrices = new Map<string, number>()
   for (const [index, state] of result.states.entries()) {
+    for (const value of Object.values(state.marketCarry ?? {})) if (!Number.isSafeInteger(value)) fail('market-carry', index)
+    for (const lot of state.inventoryLots) if (lot.location.kind === 'SHELF') {
+      const price = shelfPrices.get(lot.id)
+      if (price !== undefined && lot.shelfPriceVnd !== price) fail('shelf-price', index, `lot=${lot.id}`)
+      if (lot.shelfPriceVnd !== undefined) shelfPrices.set(lot.id, lot.shelfPriceVnd)
+    }
     for (const company of state.companies) {
       if (!Number.isSafeInteger(company.cash) || company.cash < 0) fail('cash', index, `company=${company.id}`)
     }
@@ -25,7 +32,8 @@ export function checkInvariants(result: MatchResult): string[] {
     fail('history', 0)
     return errors
   }
-  const config = matchConfig(result.seed, result.content)
+  const config = matchConfig(result.seed, result.content, result.model)
+  const resolveWeek = makeResolveWeek(result.models ?? marketModels)
   const onHand = (state: MatchState, companyId: string, skuId: string) => state.inventoryLots.filter(lot =>
     lot.skuId === skuId && (lot.location.kind === 'WAREHOUSE' ? lot.location.companyId === companyId : lot.supplierCompanyId === companyId))
   for (let index = 0; index < result.reports.length; index++) {

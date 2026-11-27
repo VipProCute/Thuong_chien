@@ -172,9 +172,9 @@ for (const [id, model] of Object.entries(marketModels)) {
 }
 
 const goldenHashes = [
-  ['6f9f226f', '06782066', '060291df', 'ed43a555', '21e9251d', '2a942860', '96c8b4a6', '81ffbbfd', 'b60dad6e', '251c55bf', '9db24088', '9467ae3a'],
-  ['f4ae00ed', 'e2730e17', '6022562d', '4d610168', 'f4c53cf2', '060aa9c0', 'dd43ef21', '67ec5437', '3e5922e6', 'a2e18051', '693e40df', 'e17e7739'],
-  ['baa4d40e', 'ebc3d730', '38c1e2b7', '006f75e0', '47f963b1', '72b3e139', '9cd8bfec', 'c87f6501', '0ff3f901', 'dd5b86ec', '7643be46', '97e7a1e3'],
+  ['0874aead', '2a1d0fd8', '211f3b52', 'bdf91766', '41a174bd', '8fff7c70', '51d14fdb', '064acd5d', '63ece308', '38386e6a', '985246f8', '71bfef1c'],
+  ['2d70fe03', '490cc6d4', 'd7f77e64', '10d8cd1b', '3e9605df', '3dace162', '7ccc425b', 'f057fdc4', '15aa92f9', '79155f03', '9c30de33', '402714fd'],
+  ['3a061192', 'cb91f3a5', 'a00ade71', '21d169df', '48600e6f', '53cf1686', 'e0d40c85', '2390b825', '37c8648a', '128ef7f7', 'd448aed0', '93b9760c'],
 ]
 
 describe('market model selection and compatibility', () => {

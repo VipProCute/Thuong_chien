@@ -21,7 +21,6 @@ export type UnmetDemand = {
 }
 
 /** Market memory carried from one day to the next inside a week (pantry, deferred need). JSON-serialisable. */
-// shortcut: carry resets every week, persist it in MatchState once multi-week pantry effects matter (S2).
 export type MarketCarry = Record<string, number>
 
 export type SellOutInput = {
