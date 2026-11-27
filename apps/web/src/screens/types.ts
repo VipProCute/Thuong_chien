@@ -28,4 +28,6 @@ export type ScreenProps = {
   /** Cluster to focus when arriving from an alert (alert → cluster navigation, GDD §9). */
   focusClusterId: string | null
   navigate(to: Route, options?: { clusterId?: string }): void
+  /** Re-read server state, e.g. after the setup screen calls startMatch. */
+  refresh(): Promise<unknown>
 }
