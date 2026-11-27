@@ -33,7 +33,12 @@ export type OwnerMatchState = z.infer<typeof OwnerMatchStateSchema>
 export const MatchParamsSchema = z.strictObject({ id: MatchIdSchema })
 export const RoundParamsSchema = z.strictObject({ id: MatchIdSchema, n: z.string().regex(/^(?:[1-9]|1[0-2])$/).transform(Number).pipe(RoundSchema) })
 export const CreateMatchRequestSchema = z.strictObject({ contentVersion: ContentVersionSchema, mode: z.literal('STANDARD_PVE').default('STANDARD_PVE') })
-export const CreateMatchResponseSchema = z.strictObject({ state: OwnerMatchStateSchema, content: ContentSchema })
+// ContentSchema is refined, so build the public shape from its inner shape; cohorts are hidden demand (no oracle).
+const { cohorts: _hiddenDemand, ...publicContentShape } = ContentSchema.shape
+export const PublicContentSchema = z.strictObject(publicContentShape)
+export const CreateMatchResponseSchema = z.strictObject({ state: OwnerMatchStateSchema, content: PublicContentSchema })
+// round = the report round the client is leaving; a retry after the match already moved on is a no-op.
+export const NextWeekQuerySchema = z.strictObject({ round: RoundParamsSchema.shape.n.optional() })
 export const StartMatchRequestSchema = z.strictObject({ regionId: RegionIdSchema, categoryId: CategoryIdSchema })
 export const StartMatchResponseSchema = z.strictObject({ state: OwnerMatchStateSchema })
 export const GetStateRequestSchema = MatchParamsSchema
@@ -69,6 +74,6 @@ export const M1ApiSchemas = {
   getState: { method: 'GET', path: '/api/matches/:id/state', params: MatchParamsSchema, response: GetStateResponseSchema },
   putDraft: { method: 'PUT', path: '/api/matches/:id/rounds/:n/draft', params: RoundParamsSchema, request: PutDraftRequestSchema, response: PutDraftResponseSchema },
   ready: { method: 'POST', path: '/api/matches/:id/rounds/:n/ready', params: RoundParamsSchema, request: ReadyRequestSchema, response: ReadyResponseSchema },
-  nextWeek: { method: 'POST', path: '/api/matches/:id/next', params: MatchParamsSchema, response: NextWeekResponseSchema },
+  nextWeek: { method: 'POST', path: '/api/matches/:id/next', params: MatchParamsSchema, query: NextWeekQuerySchema, response: NextWeekResponseSchema },
   getReport: { method: 'GET', path: '/api/matches/:id/rounds/:n/report', params: RoundParamsSchema, response: GetReportResponseSchema },
 } as const

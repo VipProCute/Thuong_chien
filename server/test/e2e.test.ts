@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -81,6 +82,31 @@ describe('real M1 API flow', () => {
         }
       }
       expect(state.phase).toBe('FINISHED')
+    } finally { await app.close() }
+  })
+  it('applies the player draft and NPC commands in the real engine', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-e2e-')); dirs.push(dir)
+    const dbPath = join(dir, 'cmd.sqlite')
+    const app = buildServer({ engine, loadContent, dbPath, now: () => 1_800_000_000_000 })
+    try {
+      const created = await app.inject({ method: 'POST', url: '/api/matches', payload: { contentVersion: 'an-phu-m1' } })
+      const cookie = String(created.headers['set-cookie']).split(';')[0]!, id = created.json().state.matchId as string
+      const started = await app.inject({ method: 'POST', url: `/api/matches/${id}/start`, headers: { cookie }, payload: { regionId: 'industrial', categoryId: 'C07' } })
+      const version = started.json().state.version as number
+      const commands: Command[] = [{ type: 'PLACE_PO', supplierId: 'sup_hung_phu', skuId: 'c07_noodle_cup', qty: 60 }, { type: 'HIRE', role: 'sales', count: 3 }]
+      const draft = await app.inject({ method: 'PUT', url: `/api/matches/${id}/rounds/1/draft`, headers: { cookie }, payload: { round: 1, expectedVersion: version, idempotencyKey: 'd', commands } })
+      expect(draft.json().accepted).toHaveLength(2)
+      const ready = await app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/1/ready`, headers: { cookie }, payload: { expectedVersion: draft.json().version, idempotencyKey: 'r' } })
+      expect(ready.statusCode).toBe(200)
+      const own = ready.json().state
+      expect(own.payables.some((x: any) => x.purchaseOrderId === 'po_1_1' && x.amountVnd === 60 * 7000)).toBe(true) // PO placed, received and invoiced in week 1
+      expect(own.company.workforce.some((g: any) => g.role === 'sales' && g.headcount === 3)).toBe(true)
+      const db = new DatabaseSync(dbPath)
+      const full = JSON.parse((db.prepare('SELECT state_json FROM matches WHERE id=?').get(id) as any).state_json)
+      db.close()
+      // NPC commands were accepted too: some NPC hired (a new workforce group) or has a PO/invoice (seed is random, so accept any)
+      const npcActed = full.companies.slice(1).some((c: any) => c.workforce.length > 3) || [...full.payables, ...full.purchaseOrders].some((x: any) => x.companyId.startsWith('npc_'))
+      expect(npcActed).toBe(true)
     } finally { await app.close() }
   })
 })

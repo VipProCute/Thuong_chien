@@ -9,7 +9,7 @@ import { buildServer } from '../src/app.ts'
 
 const dirs: string[] = []
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
-function harness() {
+function harness(over: Record<string, unknown> = {}, throwOnCommands = false) {
   const dir = mkdtempSync(join(tmpdir(), 'tc-server-')); dirs.push(dir)
   let now = 1_800_000_000_000, resolves = 0
   const initial = structuredClone(fixtureInventoryCase.state)
@@ -17,7 +17,8 @@ function harness() {
     createInitialState: (config: any) => ({ ...structuredClone(initial), matchId: config.matchId, contentVersion: config.contentVersion, round: 0, phase: 'SETUP' as const, phaseDeadline: null, version: 0 }),
     startMatch: (state: MatchState, _picks: any[], _content: any, deadline: number) => ({ ...state, phase: 'PREPARE' as const, round: 1, phaseDeadline: deadline, version: state.version + 1 }),
     validateCommands: (_s: MatchState, _id: string, commands: any[]) => ({ accepted: commands.map(command => ({ companyId: 'company_player', command })), rejected: [] }),
-    resolveWeek: (state: MatchState): any => {
+    resolveWeek: (state: MatchState, commands: unknown[]): any => {
+      if (throwOnCommands && commands.length) throw new Error('boom')
       resolves++
       const next = { ...state, phase: 'RESOLVING' as const, phaseDeadline: null }
       const report: WeeklyReport = { matchId: state.matchId, companyId: state.companies[0]!.id, round: state.round as 1,
@@ -25,6 +26,7 @@ function harness() {
         shelfValueSold: 0, cashCollected: 0, receivablesOpen: 0, wages: 0, competitors: [] }
       return { state: next, report, ledger: [], stateHash: 'hash' }
     },
+    ...over,
   }
   const dbPath = join(dir, 'test.sqlite')
   const app = buildServer({ engine, loadContent: () => fixtureContentMini, dbPath, now: () => now })
@@ -147,6 +149,48 @@ describe('game API', () => {
       const finalReady = await app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/12/ready`, headers: { cookie }, payload: { expectedVersion: week12.version, idempotencyKey: 'ready-12' } })
       expect(finalReady.statusCode).toBe(200)
       expect(finalReady.json().state).toMatchObject({ round: 12, phase: 'FINISHED', phaseDeadline: null })
+    } finally { await h.app.close() }
+  })
+  it('create response carries public content only (no hidden cohorts)', async () => {
+    const h = harness(); try {
+      const created = await h.app.inject({ method: 'POST', url: '/api/matches', payload: { contentVersion: fixtureContentMini.contentVersion } })
+      expect(created.statusCode).toBe(200); expect(created.json().content).not.toHaveProperty('cohorts')
+      expect(JSON.stringify(created.json())).not.toContain('weeklyDemandUnits')
+    } finally { await h.app.close() }
+  })
+  it('refuses a draft written after the deadline and resolves the week with the earlier draft only', async () => {
+    const h = harness(); try {
+      const { id, cookie, version } = await createStart(h), url = `/api/matches/${id}/rounds/1/draft`
+      h.now(1_800_000_031_000)
+      const late = await h.app.inject({ method: 'PUT', url, headers: { cookie }, payload: draftBody(version) })
+      expect(late.statusCode).toBe(409); expect(late.json().error.code).toBe('WRONG_PHASE'); expect(h.resolves()).toBe(1)
+    } finally { await h.app.close() }
+  })
+  it('a response that fails validation after resolve returns the real error and stores nothing', async () => {
+    const h = harness({ resolveWeek: (state: MatchState) => ({ state, report: { bogus: true }, ledger: [], stateHash: 'h' }) }); try {
+      const { id, cookie, version } = await createStart(h)
+      const r = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/1/ready`, headers: { cookie }, payload: { expectedVersion: version, idempotencyKey: 'bad-report' } })
+      expect(r.statusCode).toBe(500); expect(r.json().error.message).not.toContain('rollback')
+      expect((await h.app.inject({ method: 'GET', url: `/api/matches/${id}/rounds/1/report`, headers: { cookie } })).statusCode).toBe(404)
+      expect((await h.app.inject({ method: 'GET', url: `/api/matches/${id}/state`, headers: { cookie } })).json().state.phase).toBe('PREPARE')
+    } finally { await h.app.close() }
+  })
+  it('a resolve failure with drafted commands falls back to an empty round instead of bricking the match', async () => {
+    const h = harness({}, true); try {
+      const { id, cookie, version } = await createStart(h)
+      await h.app.inject({ method: 'PUT', url: `/api/matches/${id}/rounds/1/draft`, headers: { cookie }, payload: draftBody(version) })
+      h.now(1_800_000_031_000)
+      const read = await h.app.inject({ method: 'GET', url: `/api/matches/${id}/state`, headers: { cookie } })
+      expect(read.statusCode).toBe(200); expect(read.json().state.phase).toBe('REPORT')
+    } finally { await h.app.close() }
+  })
+  it('next with a stale round returns the current state and does not skip a week', async () => {
+    const h = harness(); try {
+      const { id, cookie, version } = await createStart(h)
+      await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/1/ready`, headers: { cookie }, payload: { expectedVersion: version, idempotencyKey: 'r' } })
+      const url = `/api/matches/${id}/next?round=1`
+      const first = await h.app.inject({ method: 'POST', url, headers: { cookie } }), retry = await h.app.inject({ method: 'POST', url, headers: { cookie } })
+      expect(first.statusCode).toBe(200); expect(retry.statusCode).toBe(200); expect(retry.json()).toEqual(first.json()); expect(retry.json().state.round).toBe(2)
     } finally { await h.app.close() }
   })
   it('rejects storing PREPARE with a null deadline', async () => {
