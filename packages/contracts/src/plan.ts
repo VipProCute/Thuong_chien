@@ -1,8 +1,9 @@
 // Tester plan simulator (dev tool): a business plan in, many seeded headless matches out.
 // Coordinator-owned seam shared by the harness (runPlan), the dev server route and the web tester panel.
 import { z } from 'zod'
-import { CategoryIdSchema, CompanyIdSchema, RegionIdSchema } from './ids.ts'
-import { ContentVersionSchema } from './content.ts'
+import { CategoryIdSchema, CompanyIdSchema, IdSchema, RegionIdSchema } from './ids.ts'
+import { ContentVersionSchema, WeekOfYearSchema } from './content.ts'
+import { EventsModeSchema } from './state.ts'
 
 export const PlanRequestSchema = z.strictObject({
   contentVersion: ContentVersionSchema,
@@ -24,6 +25,10 @@ export const PlanRequestSchema = z.strictObject({
   /** Server route caps this lower to bound CPU time. */
   seeds: z.number().int().min(1).max(1000).default(50),
   weeks: z.number().int().min(1).max(12).default(12),
+  events: EventsModeSchema.default('off').optional(),
+  startWeekOfYear: WeekOfYearSchema.optional(),
+  /** Dev/tester override; the plan runner validates that the event exists in its content. */
+  forceEventId: IdSchema.optional(),
 })
 export type PlanRequest = z.infer<typeof PlanRequestSchema>
 

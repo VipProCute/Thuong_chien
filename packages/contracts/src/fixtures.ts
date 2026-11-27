@@ -1,6 +1,7 @@
 import type { Content } from './content.ts'
 import type { Command } from './commands.ts'
 import type { MatchConfig, MatchState } from './state.ts'
+import type { MarketNews } from './report.ts'
 
 // Test-only economics; the content owner supplies the full, balanced two-region M1 scenario.
 export const fixtureContentMini: Content = {
@@ -25,6 +26,29 @@ export const fixtureContentMini: Content = {
   startingCashVnd: 500_000_000, startingWarehouseCapacityUnits: 12_000, startingOutletCount: 3,
   startingWorkforce: { sales: 2, warehouse: 2, admin: 1 },
   startingInventory: [{ skuId: 'noodle_cup', qty: 100, unitCostVnd: 7000, expiryDay: 180 }],
+  scenarioStarts: [], modifierClampBps: { min: 5000, max: 20_000 }, seasons: [], events: [],
+}
+
+export const fixtureContentSeasonsEvents: Content = {
+  ...fixtureContentMini,
+  scenarioStarts: [1, 20, 50],
+  seasons: [{
+    id: 'tet', name: 'Cận Tết', fromWeek: 50, toWeek: 3,
+    scope: { regionIds: ['industrial'], categoryIds: ['C07'] }, effects: [{ target: 'budget', bps: 12_000 }],
+  }],
+  events: [{
+    id: 'stockpile', name: 'Tích trữ', newsText: 'Người dân tăng mua mì ly trước mưa bão.',
+    scope: { regionIds: ['industrial'], categoryIds: ['C07'] }, weight: 2,
+    phases: [
+      { weeks: 1, effects: [{ target: 'demand', bps: 15_000 }] },
+      { weeks: 2, effects: [{ target: 'demand', bps: 8000 }] },
+    ],
+  }],
+  eventRules: { firstWeek: 4, gapWeeks: { min: 3, max: 5 }, warningAccuracyBps: 7000 },
+}
+export const fixtureMarketNews: MarketNews = {
+  kind: 'EVENT', id: 'stockpile', name: 'Tích trữ', text: 'Người dân tăng mua mì ly trước mưa bão.',
+  regionIds: ['industrial'], categoryIds: ['C07'], weeksLeft: 3,
 }
 
 export const fixtureMatchConfig: MatchConfig = {

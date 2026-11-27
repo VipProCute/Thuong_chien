@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { CategoryIdSchema, ClusterIdSchema, IdSchema, OutletIdSchema, RegionIdSchema, RoleSchema, SkuIdSchema, SupplierIdSchema } from './ids.ts'
-import { MoneyVndSchema, QtySchema } from './money.ts'
+import { BpsSchema, MoneyVndSchema, QtySchema } from './money.ts'
 
 export const ContentVersionSchema = z.string().min(1).max(80).regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)
 export const StorageSchema = z.enum(['ambient', 'chilled'])
@@ -60,6 +60,42 @@ export const MarketParamsSchema = z.strictObject({
   })).default([]),
 })
 export type MarketParams = z.infer<typeof MarketParamsSchema>
+export const WeekOfYearSchema = z.number().int().min(1).max(52)
+export const EffectTargetSchema = z.enum(['demand', 'budget', 'sensitivity', 'supplierCost', 'leadTime', 'deliveryCapacity', 'logistics'])
+export const EffectSchema = z.strictObject({
+  target: EffectTargetSchema, bps: z.number().int().min(1).max(100_000),
+})
+export const EffectScopeSchema = z.strictObject({
+  regionIds: z.array(RegionIdSchema).optional(), categoryIds: z.array(CategoryIdSchema).optional(),
+})
+export const SeasonSchema = z.strictObject({
+  id: IdSchema, name: z.string().min(1).max(120),
+  fromWeek: WeekOfYearSchema, toWeek: WeekOfYearSchema,
+  scope: EffectScopeSchema, effects: z.array(EffectSchema).min(1).max(8),
+})
+export const EventPhaseSchema = z.strictObject({
+  weeks: z.number().int().min(1).max(3), effects: z.array(EffectSchema).min(1).max(8),
+})
+export const MarketEventSchema = z.strictObject({
+  id: IdSchema, name: z.string().min(1).max(120), newsText: z.string().min(1).max(240),
+  scope: EffectScopeSchema, weight: z.number().int().min(1),
+  phases: z.array(EventPhaseSchema).min(1).max(3),
+})
+export const ModifierClampBpsSchema = z.strictObject({
+  min: z.number().int().min(1).max(10_000), max: z.number().int().min(10_000),
+})
+export const EventRulesSchema = z.strictObject({
+  firstWeek: z.number().int().min(1).default(4),
+  gapWeeks: z.strictObject({ min: z.number().int().min(1), max: z.number().int().min(1) })
+    .refine(gap => gap.min <= gap.max, { message: 'Event gap min must not exceed max' }).default({ min: 3, max: 5 }),
+  warningAccuracyBps: BpsSchema.default(7000),
+})
+export type Effect = z.infer<typeof EffectSchema>
+export type EffectScope = z.infer<typeof EffectScopeSchema>
+export type Season = z.infer<typeof SeasonSchema>
+export type EventPhase = z.infer<typeof EventPhaseSchema>
+export type MarketEvent = z.infer<typeof MarketEventSchema>
+export type EventRules = z.infer<typeof EventRulesSchema>
 export const ContentSchema = z.strictObject({
   contentVersion: ContentVersionSchema,
   map: z.strictObject({ id: IdSchema, name: z.string().min(1).max(120), version: QtySchema.positive(), width: QtySchema.positive(), height: QtySchema.positive() }),
@@ -74,6 +110,12 @@ export const ContentSchema = z.strictObject({
   market: MarketParamsSchema.optional(),
   /** Logistics cost per pack delivered to an outlet; missing = 300 (the pre-0.4 engine constant). */
   logisticsPerPackVnd: MoneyVndSchema.max(1_000_000).optional(),
+  // Optional output types preserve legacy in-memory constructors; Zod still applies these defaults on parse.
+  scenarioStarts: z.array(WeekOfYearSchema).default([]).optional(),
+  modifierClampBps: ModifierClampBpsSchema.default({ min: 5000, max: 20_000 }).optional(),
+  seasons: z.array(SeasonSchema).default([]).optional(),
+  events: z.array(MarketEventSchema).default([]).optional(),
+  eventRules: EventRulesSchema.optional(),
 }).superRefine((content, ctx) => {
   const fail = (message: string) => ctx.addIssue({ code: 'custom', message })
   const unique = (ids: string[], label: string) => {
@@ -82,11 +124,19 @@ export const ContentSchema = z.strictObject({
   for (const key of ['regions', 'clusters', 'outlets', 'categories', 'skus', 'suppliers', 'cohorts'] as const) {
     unique(content[key].map(value => value.id), key)
   }
+  for (const key of ['seasons', 'events'] as const) unique((content[key] ?? []).map(value => value.id), key)
+  unique((content.scenarioStarts ?? []).map(String), 'scenarioStarts')
   unique(content.roles.map(value => value.role), 'roles')
   const regions = new Map(content.regions.map(value => [value.id, value]))
   const clusters = new Map(content.clusters.map(value => [value.id, value]))
   const categories = new Set(content.categories.map(value => value.id))
   const skus = new Set(content.skus.map(value => value.id))
+  for (const key of ['seasons', 'events'] as const) {
+    for (const item of content[key] ?? []) {
+      for (const regionId of item.scope.regionIds ?? []) if (!regions.has(regionId)) fail(`Unknown ${key} region`)
+      for (const categoryId of item.scope.categoryIds ?? []) if (!categories.has(categoryId)) fail(`Unknown ${key} category`)
+    }
+  }
   for (const cluster of content.clusters) if (!regions.has(cluster.regionId)) fail('Unknown cluster region')
   for (const outlet of content.outlets) {
     if (!clusters.has(outlet.clusterId)) fail('Unknown outlet cluster')

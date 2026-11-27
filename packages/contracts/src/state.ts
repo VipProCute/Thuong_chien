@@ -2,10 +2,11 @@ import { z } from 'zod'
 import { CategoryIdSchema, ClusterIdSchema, CompanyIdSchema, IdSchema, LotIdSchema, MatchIdSchema, OutletIdSchema, RegionIdSchema, RoleSchema, SkuIdSchema, SupplierIdSchema } from './ids.ts'
 import { BpsSchema, MoneyVndSchema, QtySchema, SignedMoneyVndSchema } from './money.ts'
 import { CommandSchema, MAX_COMMAND_MONEY_VND, MAX_COMMAND_QTY, PriceIndexBpsSchema, RoundSchema, VersionSchema } from './commands.ts'
-import { ContentVersionSchema } from './content.ts'
+import { ContentVersionSchema, WeekOfYearSchema } from './content.ts'
 import { AccountSchema } from './ledger.ts'
 
 export const SeedSchema = z.number().int().min(0).max(0xffff_ffff)
+export const EventsModeSchema = z.enum(['off', 'on'])
 export const MatchConfigSchema = z.strictObject({
   matchId: MatchIdSchema, seed: SeedSchema, contentVersion: ContentVersionSchema,
   weeks: z.literal(12).default(12), prepareSeconds: z.literal(30).default(30), mode: z.literal('STANDARD_PVE'),
@@ -13,6 +14,9 @@ export const MatchConfigSchema = z.strictObject({
   marketModel: IdSchema.optional(),
   // Missing = 'rules-v1' forever; explicit models opt into company-history tracking.
   npcModel: IdSchema.optional(),
+  startWeekOfYear: WeekOfYearSchema.optional(),
+  // Missing = off; do not materialize defaults in persisted config (old saves replay unchanged).
+  events: EventsModeSchema.optional(),
 })
 export type MatchConfig = z.infer<typeof MatchConfigSchema>
 export const PhaseSchema = z.enum(['SETUP', 'PREPARE', 'LOCKED', 'RESOLVING', 'REPORT', 'FINISHED'])

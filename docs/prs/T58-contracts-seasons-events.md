@@ -1,0 +1,6 @@
+T58 Contracts 0.7.0: seasons, random demand events, market news
+Scope: packages/contracts/src/{api,content,fixtures,plan,report,state}.ts, package.json (0.7.0), test/{schemas,content-market-params,seasons-events}.test.ts; packages/content/src/public.ts; apps/web/src/screens/types.ts, apps/web/test/api.test.ts; docs/contracts.md; docs/tasks/T58-contracts-seasons-events.md
+What: MatchConfig startWeekOfYear + events (off|on, missing = off); content scenarioStarts, modifierClampBps, seasons (public), events (hidden), eventRules; effect {target, bps} with 7 targets; scope {regionIds?, categoryIds?}; MarketNews item on WeeklyReport and OwnerMatchState; alert kind MARKET_EVENT; PlanRequest events/startWeekOfYear/forceEventId. Coordinator: PublicContentSchema kept strict (the worker had made it strip unknown keys, which would hide a leak), the old "response with hidden demand is rejected" test restored, OwnerMatchState.startWeekOfYear added for the SETUP season strip.
+Tests: contracts 233; server 34; content 9; web 52; typecheck contracts and web clean. sim-core: 3 failures in the working tree come from T78's in-progress content (perf golden, content-params legacy hash), not from this change.
+Limits: nothing reads the fields yet (T59 schedule, T60 wiring, T63 server, T64 web).
+Worker: gpt-6.1-sol · Reviewer: Claude Opus

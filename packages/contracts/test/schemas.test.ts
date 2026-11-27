@@ -16,7 +16,7 @@ const report: WeeklyReport = {
   kpi: { cash: 500_000_000, profitLastWeek: -1, marketShareBps: null }, alerts: [],
   clusterSku: [{ clusterId: 'factory_gate', skuId: 'noodle_cup', delivered: 60, shelfSold: 40, warehouseStock: 40, shelfStock: 20, stockoutDays: 0 }],
   revenue: expected.revenue, shelfValueSold: expected.shelfValueSold, cashCollected: 0, receivablesOpen: expected.receivablesOpen,
-  wages: 0, competitors: [],
+  wages: 0, competitors: [], marketNews: [],
 }
 
 it('keeps the contract guide within 80 lines', () => {
@@ -143,7 +143,7 @@ it('parses requests and responses for all seven M1 endpoints', () => {
   const draft = { round: 1, expectedVersion: 0, idempotencyKey: 'draft_01', commands: fixtureInventoryCase.commands }
   const setup = { ...ownerState, phase: 'SETUP', round: 0, phaseDeadline: null }
   expect(M1ApiSchemas.createMatch.request.parse({ contentVersion: fixtureContentMini.contentVersion }).mode).toBe('STANDARD_PVE')
-  const { cohorts: _hidden, ...publicContent } = fixtureContentMini
+  const { cohorts: _hidden, events: _hiddenEvents, ...publicContent } = fixtureContentMini
   expect(M1ApiSchemas.createMatch.response.safeParse({ state: setup, content: publicContent }).success).toBe(true)
   expect(M1ApiSchemas.createMatch.response.safeParse({ state: setup, content: fixtureContentMini }).success).toBe(false) // no hidden demand
   expect(M1ApiSchemas.startMatch.request.safeParse({ regionId: 'industrial', categoryId: 'C07' }).success).toBe(true)
