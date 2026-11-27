@@ -3,6 +3,7 @@ import { Badge, MapPin, formatVnd } from '@tc/ui'
 import { startMatch, ApiError } from '../../api/client.ts'
 import type { ScreenProps } from '../types.ts'
 import { canStartMatch, getClusterPins, getOpenRegions, getRegionPoints, getWarehouseMarker, isReadyShortcut } from './selectors.ts'
+import './styles.css'
 
 const lockedDescriptions: Record<string, string> = {
   central_market: 'Chợ Trung Tâm', new_urban: 'Đô Thị Mới', suburban: 'Ven Đô',
@@ -58,12 +59,6 @@ export default function SetupScreen(props: ScreenProps) {
     <div className="tc-setup">
     <div className="tc-setup__left">
       <section className="tc-map-card" aria-label={`Bản đồ thành phố ${props.content.map.name}`}>
-        <div className="tc-map-card__legend"><ul className="tc-legend" aria-label="Chú giải">
-          <li className="tc-legend__item"><span className="tc-legend__swatch tc-legend__swatch--selected" />Khu đang chọn</li>
-          <li className="tc-legend__item"><span className="tc-legend__swatch" />Cụm tạp hóa (số tạp hóa)</li>
-          <li className="tc-legend__item"><span className="tc-legend__swatch tc-legend__swatch--kho" />Kho xuất phát</li>
-          <li className="tc-legend__item"><span className="tc-legend__swatch tc-legend__swatch--locked" />Khu chưa mở</li>
-        </ul></div>
         <div className="tc-map-card__canvas"><div className="tc-map__stage">
           <svg className="tc-map" viewBox="0 0 1000 700" preserveAspectRatio="none" aria-hidden="true" focusable="false">
             <defs>
@@ -99,7 +94,15 @@ export default function SetupScreen(props: ScreenProps) {
             {selectedRegion && pins.filter(pin => props.content.clusters.find(cluster => cluster.id === pin.id)?.regionId === selectedRegion.id).map(pin => <MapPin key={pin.id} {...pin} x={pin.x} y={pin.y} onSelect={() => chooseRegion(selectedRegion.id)} />)}
           </svg>
         </div></div>
-        <div className="tc-map__hint"><Badge tone="info">Vị trí đối thủ chỉ hiện sau khi mọi bên chốt</Badge></div>
+        <div className="tc-setup-map-footer">
+          <div className="tc-map__hint"><Badge tone="info">Vị trí đối thủ chỉ hiện sau khi mọi bên chốt</Badge></div>
+          <div className="tc-map-card__legend"><ul className="tc-legend" aria-label="Chú giải">
+            <li className="tc-legend__item"><span className="tc-legend__swatch tc-legend__swatch--selected" />Khu đang chọn</li>
+            <li className="tc-legend__item"><span className="tc-legend__swatch" />Cụm tạp hóa (số tạp hóa)</li>
+            <li className="tc-legend__item"><span className="tc-legend__swatch tc-legend__swatch--kho" />Kho xuất phát</li>
+            <li className="tc-legend__item"><span className="tc-legend__swatch tc-legend__swatch--locked" />Khu chưa mở</li>
+          </ul></div>
+        </div>
       </section>
       <section aria-labelledby="cat-title">
         <div className="tc-row tc-row--between"><h2 className="tc-card__title" id="cat-title">Chọn ngành</h2><span className="tc-card__sub">{props.content.categories.length} ngành của bản chơi thử 12 tuần</span></div>

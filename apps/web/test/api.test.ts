@@ -38,6 +38,11 @@ describe('web API', () => {
     expect(fetch).toHaveBeenCalledWith('/api/matches/match1/content', expect.objectContaining({ credentials: 'include' }))
   })
 
+  it('localizes invalid JSON responses without changing the error code', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('not json', { status: 502 })))
+    await expect(getState('match1')).rejects.toMatchObject({ name: 'ApiError', status: 502, code: 'INVALID_RESPONSE', message: 'Không kết nối được máy chủ. Kiểm tra máy chủ đã chạy rồi thử lại.' })
+  })
+
   it('throws ApiError with the contract error code', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ error: { code: 'NOT_FOUND', message: 'Missing' } }, 404)))
     await expect(getState('match1')).rejects.toMatchObject({ name: 'ApiError', status: 404, code: 'NOT_FOUND' })
