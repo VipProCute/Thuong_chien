@@ -19,7 +19,14 @@ cd "$ROOT" || exit 1
 env $UNSET ANTHROPIC_BASE_URL="$BASE" ANTHROPIC_AUTH_TOKEN="$CLIPROXY_KEY" CLAUDE_CONFIG_DIR="$CFG" \
   claude -p "Read the file $TASK and do the task it describes. Follow AGENTS.md. End with the final report it requires." \
   --model "$MODEL" --permission-mode acceptEdits \
-  --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "Bash(npm test -w *)" "Bash(npm run typecheck*)" "Bash(npx vitest run *)" "Bash(node --test *)" "Bash(git status*)" "Bash(git diff*)" \
-  --disallowedTools "WebFetch" "WebSearch" \
-  --max-turns 120 > "$LOG" 2>&1
-echo "worker $MODEL exit $? log $LOG" >&2
+  --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "Bash(npm test*)" "Bash(npm run typecheck*)" "Bash(npx vitest *)" "Bash(npx tsc *)" "Bash(node --test *)" "Bash(mkdir *)" "Bash(ls *)" "Bash(git status*)" "Bash(git diff*)" \
+  --disallowedTools "WebFetch" "WebSearch" "PowerShell" \
+  --output-format stream-json --verbose --max-turns 120 > "$LOG.jsonl" 2>&1
+CODE=$?
+# Human-readable log: the final report plus every denied tool call.
+node -e '
+const lines = require("fs").readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean)
+for (const l of lines) { let o; try { o = JSON.parse(l) } catch { continue }
+  if (o.type === "result") { console.log(o.result || o.subtype); for (const d of o.permission_denials || []) console.log("DENIED", d.tool_name, JSON.stringify(d.tool_input).slice(0, 200)) } }
+' "$LOG.jsonl" > "$LOG"
+echo "worker $MODEL exit $CODE log $LOG" >&2
