@@ -38,6 +38,7 @@ export const CohortSchema = z.strictObject({
   weeklyEnvelopeVnd: z.record(CategoryIdSchema, MoneyVndSchema),
   weeklyDemandUnits: z.record(CategoryIdSchema, QtySchema),
   priceSensitivityBps: z.number().int().min(1).max(100_000),
+  priceSensitivityByCategoryBps: z.record(CategoryIdSchema, z.number().int().min(1).max(200_000)).optional(),
 })
 export const RoleContentSchema = z.strictObject({
   role: RoleSchema, baseWeeklyWageVnd: MoneyVndSchema, dailyCapacity: QtySchema.positive(),
@@ -46,6 +47,7 @@ export const RoleContentSchema = z.strictObject({
 export const MarketParamsSchema = z.strictObject({
   categories: z.array(z.strictObject({
     categoryId: CategoryIdSchema,
+    outletMarkupBps: z.number().int().min(0).max(10_000).optional(),
     /** Weight of not buying, in bps of the total weight of the category's offers when all sit at reference price. Missing = 0. */
     noBuyWeightBps: z.number().int().min(0).max(1_000_000),
     /** Outlet supplier-split price sensitivity, fixed-point beta (10000 = 1). Missing = 10000. */
@@ -105,6 +107,9 @@ export const ContentSchema = z.strictObject({
   }
   for (const cohort of content.cohorts) {
     if (!regions.has(cohort.regionId) || clusters.get(cohort.clusterId)?.regionId !== cohort.regionId) fail('Invalid cohort catchment')
+    for (const categoryId of Object.keys(cohort.priceSensitivityByCategoryBps ?? {})) {
+      if (!categories.has(categoryId)) fail('Unknown cohort price sensitivity category')
+    }
     for (const field of ['weeklyEnvelopeVnd', 'weeklyDemandUnits'] as const) {
       const keys = Object.keys(cohort[field])
       if (keys.length !== categories.size || keys.some(key => !categories.has(key))) fail(`Incomplete cohort ${field}`)
