@@ -3,9 +3,9 @@ import { DatabaseSync } from 'node:sqlite'
 import { randomBytes } from 'node:crypto'
 import {
   CreateMatchRequestSchema, CreateMatchResponseSchema, GetReportResponseSchema, GetStateResponseSchema,
-  MatchParamsSchema, NextWeekResponseSchema, OwnerMatchStateSchema, PutDraftRequestSchema, PutDraftResponseSchema,
+  MatchParamsSchema, NextWeekQuerySchema, NextWeekResponseSchema, OwnerMatchStateSchema, PutDraftRequestSchema, PutDraftResponseSchema,
   ReadyRequestSchema, ReadyResponseSchema, RoundParamsSchema, StartMatchRequestSchema,
-  StartMatchResponseSchema,
+  StartMatchResponseSchema, WeeklyReportSchema,
 } from '@tc/contracts'
 import type { Company, Content, MatchConfig, MatchState, RoundResult, WeeklyReport } from '@tc/contracts'
 import type { ResolveWeek, Rng, SeedFor, ValidateCommands } from '@tc/contracts'
@@ -62,19 +62,28 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     if ((state.phase === 'PREPARE') !== (state.phaseDeadline !== null)) throw new Error('Only PREPARE has a server deadline')
     db.prepare('UPDATE matches SET state_json=?,version=?,phase=?,round=?,deadline=? WHERE id=?').run(JSON.stringify(state), state.version, state.phase, state.round, state.phaseDeadline, state.matchId)
   }
+  const rollback = () => { if (db.isTransaction) db.exec('ROLLBACK') }
+  // `state` is the PREPARE snapshot: commands are validated and NPCs decide before the lock (validate.ts only accepts PREPARE).
   const finish = (row: any, state: MatchState, content: Content, commands: any[]) => {
     const cfg: MatchConfig = JSON.parse(row.config_json)
-    const player = state.companies[0]!
-    const validated = deps.engine.validateCommands(state, player.id, commands, content)
-    const all = [...validated.accepted]
-    if (deps.engine.decideNpcCommands && deps.engine.createRng && deps.engine.seedFor) for (const npc of state.companies.slice(1)) {
-      const rng = deps.engine.createRng(deps.engine.seedFor(cfg.seed, `npc:${npc.id}`, state.round))
-      const npcCommands = deps.engine.decideNpcCommands(state, npc.id, content, rng) as any[]
-      all.push(...deps.engine.validateCommands(state, npc.id, npcCommands, content).accepted)
+    const locked = { ...state, phase: 'LOCKED' as const, phaseDeadline: null, version: state.version + 1 }
+    const run = (player: any[], withNpc: boolean) => {
+      const all = [...deps.engine.validateCommands(state, state.companies[0]!.id, player, content).accepted]
+      if (withNpc && deps.engine.decideNpcCommands && deps.engine.createRng && deps.engine.seedFor) for (const npc of state.companies.slice(1)) {
+        const rng = deps.engine.createRng(deps.engine.seedFor(cfg.seed, `npc:${npc.id}`, state.round))
+        all.push(...deps.engine.validateCommands(state, npc.id, deps.engine.decideNpcCommands(state, npc.id, content, rng) as any[], content).accepted)
+      }
+      const resolved: RoundResult = deps.engine.resolveWeek(locked, all, cfg, content)
+      return { resolved, report: WeeklyReportSchema.parse(resolved.report) as WeeklyReport }
     }
-    const resolved: RoundResult = deps.engine.resolveWeek(state, all, cfg, content)
-    const next = { ...resolved.state, phase: (state.round >= cfg.weeks ? 'FINISHED' : 'REPORT') as 'FINISHED' | 'REPORT', phaseDeadline: null, version: state.version + 1 }
-    const report: WeeklyReport = resolved.report
+    let out
+    try { out = run(commands, true) } catch (e) {
+      if (!commands.length) throw e
+      app.log.error(e, 'resolve failed, retrying the round with no player commands (E12)') // never leave the match unreadable
+      out = run([], false)
+    }
+    const { resolved, report } = out
+    const next = { ...resolved.state, phase: (state.round >= cfg.weeks ? 'FINISHED' : 'REPORT') as 'FINISHED' | 'REPORT', phaseDeadline: null, version: locked.version + 1 }
     db.prepare('INSERT INTO round_results(match_id,round,report_json,state_hash) VALUES(?,?,?,?)').run(state.matchId, state.round, JSON.stringify(report), resolved.stateHash)
     updateState(next)
     return { state: next, report }
@@ -89,12 +98,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
           const saved = db.prepare('SELECT draft_json FROM drafts WHERE match_id=? AND round=? AND company_id=?').get(state.matchId, state.round, state.companies[0]!.id) as any
           const draft = saved ? JSON.parse(saved.draft_json).draft : null
           const commands = draft?.round === state.round ? draft.commands : []
-          const locked = { ...state, phase: 'LOCKED' as const, phaseDeadline: null, version: state.version + 1 }
-          updateState(locked)
-          finish({ ...row, config_json: row.config_json }, locked, deps.loadContent(state.contentVersion), commands)
+          finish(row, state, deps.loadContent(state.contentVersion), commands)
         }
         db.exec('COMMIT')
-      } catch (e) { db.exec('ROLLBACK'); throw e }
+      } catch (e) { rollback(); throw e }
       return parseState(get(state.matchId))
     }
     return state
@@ -112,7 +119,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         { id: 'npc_coverage', name: 'Nhà phân phối phủ rộng', profile: 'COVERAGE_BUILDER' },
         { id: 'npc_digital', name: 'Nhà vận hành tối ưu', profile: 'DIGITAL_OPTIMIZER' },
       ])
-      const response = CreateMatchResponseSchema.parse({ state: projection(state), content })
+      const response = CreateMatchResponseSchema.parse({ state: projection(state), content: publicContent(content) })
       db.prepare('INSERT INTO matches VALUES(?,?,?,?,?,?,?,?)').run(id, owner, JSON.stringify(config), JSON.stringify(state), state.version, state.phase, state.round, state.phaseDeadline)
       reply.header('set-cookie', `owner=${owner}; HttpOnly; SameSite=Lax; Path=/`)
       return response
@@ -169,26 +176,27 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         const existing = result(state.matchId, state.round)
         if (existing) { db.exec('COMMIT'); return ReadyResponseSchema.parse({ state: projection(state), report: JSON.parse(existing.report_json) }) }
         if (state.phase !== 'PREPARE' || state.version !== b.data.expectedVersion) { db.exec('ROLLBACK'); return bad(reply, 409, 'VERSION_CONFLICT', 'State has changed') }
-        const locked = { ...state, phase: 'LOCKED' as const, phaseDeadline: null, version: state.version + 1 }
-        updateState(locked)
-        const finalized = finish(row, locked, deps.loadContent(state.contentVersion), commands)
+        const finalized = finish(row, state, deps.loadContent(state.contentVersion), commands)
+        const out = ReadyResponseSchema.parse({ state: projection(finalized.state), report: finalized.report }) // before COMMIT: a bad response aborts the round
         db.exec('COMMIT')
-        return ReadyResponseSchema.parse({ state: projection(finalized.state), report: finalized.report })
-      } catch (e) { db.exec('ROLLBACK'); throw e }
+        return out
+      } catch (e) { rollback(); throw e }
     } catch (e) { return bad(reply, 500, 'RESOLVE_FAILED', String(e)) }
   })
   app.post('/api/matches/:id/next', async (req, reply) => {
-    const p = MatchParamsSchema.safeParse(req.params); if (!p.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
+    const p = MatchParamsSchema.safeParse(req.params), q = NextWeekQuerySchema.safeParse(req.query)
+    if (!p.success || !q.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
     if (!owned(req, reply, p.data.id)) return
     db.exec('BEGIN IMMEDIATE')
     try {
       const row = get(p.data.id), state = parseState(row)
+      if (q.data.round !== undefined && state.round > q.data.round) { db.exec('ROLLBACK'); return NextWeekResponseSchema.parse({ state: projection(state) }) }
       if (state.phase !== 'REPORT' || state.round >= 12) { db.exec('ROLLBACK'); return bad(reply, 409, 'WRONG_PHASE', 'Match is not ready to start another week') }
       const next = { ...state, round: state.round + 1, phase: 'PREPARE' as const, phaseDeadline: deps.now() + 30_000, version: state.version + 1 }
       updateState(next)
       db.exec('COMMIT')
       return NextWeekResponseSchema.parse({ state: projection(next) })
-    } catch (e) { db.exec('ROLLBACK'); return bad(reply, 500, 'NEXT_WEEK_FAILED', String(e)) }
+    } catch (e) { rollback(); return bad(reply, 500, 'NEXT_WEEK_FAILED', String(e)) }
   })
   app.get('/api/matches/:id/rounds/:n/report', async (req, reply) => {
     const p = RoundParamsSchema.safeParse(req.params); if (!p.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
@@ -203,7 +211,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     const p = RoundParamsSchema.safeParse(req.params), b = PutDraftRequestSchema.safeParse(req.body)
     if (!p.success || !b.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params or body')
     const row = owned(req, reply, p.data.id); if (!row) return
-    const state = parseState(row), companyId = state.companies[0]!.id
+    const state = lazyFinish(row), companyId = state.companies[0]!.id // a draft after the deadline must not slip in
     if (state.phase !== 'PREPARE' || p.data.n !== state.round || b.data.round !== p.data.n) return bad(reply, 409, 'WRONG_PHASE', 'Draft is not for the current prepare round')
     const prev = db.prepare('SELECT * FROM drafts WHERE match_id=? AND round=? AND company_id=?').get(p.data.id, p.data.n, companyId) as any
     if (prev?.idempotency_key === b.data.idempotencyKey) return JSON.parse(prev.draft_json).response

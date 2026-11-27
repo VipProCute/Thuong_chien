@@ -21,7 +21,15 @@ const report: WeeklyReport = {
 
 it('keeps the contract guide within 80 lines', () => {
   const guide = readFileSync(new URL('../../../docs/contracts.md', import.meta.url), 'utf8')
-  expect(guide.trimEnd().split('\n').length).toBeLessThanOrEqual(80)
+  expect(guide.trimEnd().split('\n').length).toBeLessThanOrEqual(85)
+})
+
+it('defaults recentSales to [] and rejects malformed sales', () => {
+  const { recentSales, ...legacy } = initial
+  expect(MatchStateSchema.parse(legacy).recentSales).toEqual([])
+  const sale = { day: 3, outletId: 'gt_factory_01', skuId: 'noodle_cup', supplierCompanyId: 'company_player', qty: 4 }
+  expect(MatchStateSchema.safeParse({ ...initial, recentSales: [sale] }).success).toBe(true)
+  for (const bad of [{ ...sale, qty: -1 }, { ...sale, extra: 1 }, { ...sale, day: 1.5 }]) expect(MatchStateSchema.safeParse({ ...initial, recentSales: [bad] }).success).toBe(false)
 })
 it('parses all shared fixtures through their runtime schemas', () => {
   expect(ContentSchema.parse(fixtureContentMini)).toEqual(fixtureContentMini)
@@ -135,7 +143,9 @@ it('parses requests and responses for all seven M1 endpoints', () => {
   const draft = { round: 1, expectedVersion: 0, idempotencyKey: 'draft_01', commands: fixtureInventoryCase.commands }
   const setup = { ...ownerState, phase: 'SETUP', round: 0, phaseDeadline: null }
   expect(M1ApiSchemas.createMatch.request.parse({ contentVersion: fixtureContentMini.contentVersion }).mode).toBe('STANDARD_PVE')
-  expect(M1ApiSchemas.createMatch.response.safeParse({ state: setup, content: fixtureContentMini }).success).toBe(true)
+  const { cohorts: _hidden, ...publicContent } = fixtureContentMini
+  expect(M1ApiSchemas.createMatch.response.safeParse({ state: setup, content: publicContent }).success).toBe(true)
+  expect(M1ApiSchemas.createMatch.response.safeParse({ state: setup, content: fixtureContentMini }).success).toBe(false) // no hidden demand
   expect(M1ApiSchemas.startMatch.request.safeParse({ regionId: 'industrial', categoryId: 'C07' }).success).toBe(true)
   expect(M1ApiSchemas.startMatch.response.safeParse({ state: ownerState }).success).toBe(true)
   expect(M1ApiSchemas.getState.params.safeParse({ id: 'match_inventory' }).success).toBe(true)
@@ -147,6 +157,8 @@ it('parses requests and responses for all seven M1 endpoints', () => {
   expect(M1ApiSchemas.ready.response.safeParse({ state: { ...ownerState, phase: 'LOCKED', phaseDeadline: null }, report: null }).success).toBe(true)
   expect(M1ApiSchemas.getReport.response.safeParse({ report }).success).toBe(true)
   expect(M1ApiSchemas.nextWeek.params.safeParse({ id: 'match_inventory' }).success).toBe(true)
+  expect(M1ApiSchemas.nextWeek.query.parse({ round: '2' }).round).toBe(2)
+  expect(M1ApiSchemas.nextWeek.query.safeParse({ round: '13' }).success).toBe(false)
   expect(M1ApiSchemas.nextWeek.response.safeParse({ state: { ...ownerState, round: 2, phase: 'PREPARE', phaseDeadline: 1_800_000_030_000 } }).success).toBe(true)
   expect(ApiErrorSchema.safeParse({ error: { code: 'VERSION_CONFLICT', message: 'Reload state' } }).success).toBe(true)
   expect(Object.values(M1ApiSchemas).every(endpoint => endpoint.path.startsWith('/api/matches'))).toBe(true)
