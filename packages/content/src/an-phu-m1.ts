@@ -412,6 +412,32 @@ export const anPhuM1: Content = {
       priceSensitivityBps: 18_000,
     },
   ],
+  market: {
+    categories: [
+      { categoryId: 'C01', noBuyWeightBps: 2_500, supplierBetaBps: 30_000 },
+      { categoryId: 'C07', noBuyWeightBps: 2_500, supplierBetaBps: 20_000 },
+      { categoryId: 'C06', noBuyWeightBps: 2_500, supplierBetaBps: 25_000 },
+      { categoryId: 'C16', noBuyWeightBps: 2_500, supplierBetaBps: 25_000 },
+    ],
+    localSupply: [
+      { clusterId: 'ind_factory_gate', categoryId: 'C01', priceBps: 10_000, dailyPacksPerSku: 508 },
+      { clusterId: 'ind_factory_gate', categoryId: 'C07', priceBps: 10_000, dailyPacksPerSku: 516 },
+      { clusterId: 'ind_factory_gate', categoryId: 'C06', priceBps: 10_000, dailyPacksPerSku: 381 },
+      { clusterId: 'ind_factory_gate', categoryId: 'C16', priceBps: 10_000, dailyPacksPerSku: 76 },
+      { clusterId: 'ind_worker_dorm', categoryId: 'C01', priceBps: 10_000, dailyPacksPerSku: 427 },
+      { clusterId: 'ind_worker_dorm', categoryId: 'C07', priceBps: 10_000, dailyPacksPerSku: 506 },
+      { clusterId: 'ind_worker_dorm', categoryId: 'C06', priceBps: 10_000, dailyPacksPerSku: 240 },
+      { clusterId: 'ind_worker_dorm', categoryId: 'C16', priceBps: 10_000, dailyPacksPerSku: 54 },
+      { clusterId: 'res_market_square', categoryId: 'C01', priceBps: 10_000, dailyPacksPerSku: 508 },
+      { clusterId: 'res_market_square', categoryId: 'C07', priceBps: 10_000, dailyPacksPerSku: 344 },
+      { clusterId: 'res_market_square', categoryId: 'C06', priceBps: 10_000, dailyPacksPerSku: 476 },
+      { clusterId: 'res_market_square', categoryId: 'C16', priceBps: 10_000, dailyPacksPerSku: 97 },
+      { clusterId: 'res_central_avenue', categoryId: 'C01', priceBps: 10_000, dailyPacksPerSku: 508 },
+      { clusterId: 'res_central_avenue', categoryId: 'C07', priceBps: 10_000, dailyPacksPerSku: 344 },
+      { clusterId: 'res_central_avenue', categoryId: 'C06', priceBps: 10_000, dailyPacksPerSku: 571 },
+      { clusterId: 'res_central_avenue', categoryId: 'C16', priceBps: 10_000, dailyPacksPerSku: 97 },
+    ],
+  },
   roles: [
     {
       role: 'sales',

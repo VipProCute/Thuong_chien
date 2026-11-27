@@ -1,5 +1,5 @@
-import type { Sku } from '@tc/contracts'
-import { allocate, compare, priceWeights, safe, shelvesSnapshot, sum, valueVnd } from './allocation.ts'
+import { mulDivFloor, type Sku } from '@tc/contracts'
+import { allocate, compare, priceWeights, safe, shelvesSnapshot, sum, valueVnd, WEIGHT_SCALE } from './allocation.ts'
 import type { MarketCarry, SellOutDay, ShelfSale, UnmetDemand } from './types.ts'
 
 const DAYS_PER_WEEK = 7 // GDD §4.3
@@ -14,7 +14,7 @@ type Demand = {
   cohortId: string; clusterId: string; beta: number; wallet: { remaining: number }
 }
 
-export const sellOutDay: SellOutDay = ({ day, content, shelves, carry, rng }) => {
+export const makeSellOutDay = (options: { anchored?: boolean; noBuy?: boolean }): SellOutDay => ({ day, content, shelves, carry, rng }) => {
   safe(day)
   if (day === 0) throw new RangeError('Market day must be positive')
   for (const amount of Object.values(carry)) safe(amount)
@@ -29,7 +29,7 @@ export const sellOutDay: SellOutDay = ({ day, content, shelves, carry, rng }) =>
   const week = Math.floor((day - 1) / DAYS_PER_WEEK)
 
   const weightsFor = (indices: number[], beta: number) => priceWeights(
-    indices.map(i => stock[i].shelfPriceVnd), indices.map(i => skus.get(stock[i].skuId)!.shelfPriceVnd), beta,
+    indices.map(i => stock[i].shelfPriceVnd), indices.map(i => skus.get(stock[i].skuId)!.shelfPriceVnd), beta, options.anchored,
   )
   const miss = (demand: Demand, qty: number, branch: UnmetDemand['branch']) => {
     if (!qty) return
@@ -82,6 +82,8 @@ export const sellOutDay: SellOutDay = ({ day, content, shelves, carry, rng }) =>
       const weights = weightsFor(indices, beta)
       const skuWeights = choices.map(sku => sum(indices.map((i, n) => stock[i].skuId === sku.id ? weights[n] : 0)))
       if (!skuWeights.some(Boolean)) skuWeights.fill(1)
+      const noBuyWeightBps = options.noBuy ? content.market?.categories.find(row => row.categoryId === category.id)?.noBuyWeightBps ?? 0 : 0
+      if (indices.length && noBuyWeightBps) skuWeights.push(mulDivFloor(noBuyWeightBps, valueVnd(indices.length, WEIGHT_SCALE), BPS))
       const allocation = allocate(units, skuWeights, rng)
       for (let n = 0; n < choices.length; n++) {
         const sku = choices[n]
@@ -151,3 +153,5 @@ export const sellOutDay: SellOutDay = ({ day, content, shelves, carry, rng }) =>
   return { sales: [...sales.entries()].sort(([a], [b]) => compare(a, b)).map(([, sale]) => sale),
     unmet: [...unmet.entries()].sort(([a], [b]) => compare(a, b)).map(([, item]) => item), carry: nextCarry }
 }
+
+export const sellOutDay = makeSellOutDay({})

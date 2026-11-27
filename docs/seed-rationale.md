@@ -102,3 +102,54 @@ price index 100% + PO to 7 days cover: median_weekly_profit=-2006000 mean_profit
 price index 95% + PO to 14 days cover: median_weekly_profit=235100 mean_profit=914502 range=[-10810000, 12000000] median_rev=69450000 median_share=9766bps median_W12_cash=417157500
 ```
 Trung vị lãi tuần 6–12 (đo riêng): current -0,42 tr; 100%+7d -0,12 tr; 95%+14d +1,06 tr (p90 +11,9 tr trên doanh thu 69 tr ⇒ biên ròng tối đa ≈17% < 30%). Cập nhật T36: sim đã ghi sổ `rent` (4,2 tr/tuần KCN) và `logistics` (hằng `LOGISTICS_PER_PACK_VND = 300`đ/gói trong `round.ts`, giả định vì GDD §2.2 không nêu số); trung vị lãi tuần 1–12 (50 seed) còn -12,95 tr / -12,07 tr / -11,54 tr cho ba chính sách trên.
+
+## T56 — Tham số thị trường tạm thời cho logit-v2
+
+Các giá trị dưới đây đều là **assumption (giả định)**, chưa phải số liệu hiệu chỉnh hay kết quả đo. `noBuyWeightBps = 2_500` tương ứng trọng số không mua `w0 = 0,25` so với tổng trọng số chào bán ở giá tham chiếu: tỷ lệ không mua lý thuyết `w0 / (1 + w0) = 20%`, còn `80%` nhu cầu để phân bổ. `supplierBetaBps / 10_000` là β chia đơn hàng giữa nhà cung cấp, không phải β của cohort. Mọi giá local đều bằng `100%` giá kệ tham chiếu của từng SKU để tách ảnh hưởng sức chứa trước khi hiệu chỉnh.
+
+Với từng cụm × ngành trong vùng mở, đặt `D = sum(cohort.count × cohort.weeklyDemandUnits[categoryId])` (đơn vị chuẩn/tuần), `n = 3` SKU và `u_s = sku.pack.standardUnits`. Giả định nhu cầu đơn vị chuẩn sau no-buy chia đều cho ba SKU ở giá tham chiếu, lượng gói tiềm năng/ngày là `P = 0.8 × D / (7 × n) × sum_s(1 / u_s)`. Chọn cùng một trần gói cho mỗi SKU: `dailyPacksPerSku = round(P / 3 / n) = round(P / 9)`, nên tổng sức chứa local `n × dailyPacksPerSku` xấp xỉ một phần ba `P`. Quy cách theo thứ tự SKU trong content: C01 `(1, 3, 6)`, C07 `(1, 1, 30)`, C06 `(1, 4, 1)`, C16 `(16, 40, 25)` đơn vị chuẩn/gói. Công thức trần rút gọn lần lượt là `round(2D / 315)`, `round(122D / 14_175)`, `round(D / 105)`, `round(17D / 31_500)`.
+
+Đây chỉ là **aggregate-capacity heuristic** (ước lượng sức chứa tổng), **không phải thị phần thực bán đã đo**: một trần giống nhau cho mọi SKU không thể khớp nhu cầu gói không đồng nhất giữa các quy cách; độ phủ/khả năng tiếp cận (reach), ví tiền (wallet) và tồn kho (stock) còn làm thay đổi doanh số. T57 sẽ đo và hiệu chỉnh; T56 không chạy thử nghiệm và không khẳng định local thực bán được một phần ba thị trường.
+
+| Tham số / Trường dữ liệu | Giá trị | Nguồn GDD / Thiết kế | Ghi chú / Căn cứ giả định |
+|---|---|---|---|
+| `market.categories[C01].noBuyWeightBps` | `2_500` | assumption — T56 | `w0 = 0,25`; không mua lý thuyết 20% ở giá tham chiếu, còn 80% để tính P. |
+| `market.categories[C01].supplierBetaBps` | `30_000` | assumption — T56 | β = 3,0; tạm đặt độ nhạy giá nhà cung cấp cao nhất cho nước, T57 hiệu chỉnh. |
+| `market.categories[C07].noBuyWeightBps` | `2_500` | assumption — T56 | `w0 = 0,25`; không mua lý thuyết 20% ở giá tham chiếu, còn 80% để tính P. |
+| `market.categories[C07].supplierBetaBps` | `20_000` | assumption — T56 | β = 2,0; điểm khởi đầu thấp hơn C01, chưa phải ước lượng thực nghiệm; T57 hiệu chỉnh. |
+| `market.categories[C06].noBuyWeightBps` | `2_500` | assumption — T56 | `w0 = 0,25`; không mua lý thuyết 20% ở giá tham chiếu, còn 80% để tính P. |
+| `market.categories[C06].supplierBetaBps` | `25_000` | assumption — T56 | β = 2,5; điểm khởi đầu giữa C07 và C01, T57 hiệu chỉnh. |
+| `market.categories[C16].noBuyWeightBps` | `2_500` | assumption — T56 | `w0 = 0,25`; không mua lý thuyết 20% ở giá tham chiếu, còn 80% để tính P. |
+| `market.categories[C16].supplierBetaBps` | `25_000` | assumption — T56 | β = 2,5; điểm khởi đầu giữa C07 và C01, T57 hiệu chỉnh. |
+| `market.localSupply[ind_factory_gate,C01].priceBps` | `10_000` | assumption — T56 | 100% giá kệ tham chiếu mỗi SKU; giữ giá trung tính để tách ảnh hưởng sức chứa. |
+| `market.localSupply[ind_factory_gate,C01].dailyPacksPerSku` | `508` | assumption — T56; PLAN-MARKET §5.3 | D = 10.000 × 8 = 80.000 đơn vị chuẩn/tuần; P ≈ 4.571,43 gói/ngày; round(P/9) = 508 gói/SKU/ngày. |
+| `market.localSupply[ind_factory_gate,C07].priceBps` | `10_000` | assumption — T56 | 100% giá kệ tham chiếu mỗi SKU; giữ giá trung tính để tách ảnh hưởng sức chứa. |
+| `market.localSupply[ind_factory_gate,C07].dailyPacksPerSku` | `516` | assumption — T56; PLAN-MARKET §5.3 | D = 10.000 × 6 = 60.000 đơn vị chuẩn/tuần; P ≈ 4.647,62 gói/ngày; round(P/9) = 516 gói/SKU/ngày. |
+| `market.localSupply[ind_factory_gate,C06].priceBps` | `10_000` | assumption — T56 | 100% giá kệ tham chiếu mỗi SKU; giữ giá trung tính để tách ảnh hưởng sức chứa. |
+| `market.localSupply[ind_factory_gate,C06].dailyPacksPerSku` | `381` | assumption — T56; PLAN-MARKET §5.3 | D = 10.000 × 4 = 40.000 đơn vị chuẩn/tuần; P ≈ 3.428,57 gói/ngày; round(P/9) = 381 gói/SKU/ngày. |
+| `market.localSupply[ind_factory_gate,C16].priceBps` | `10_000` | assumption — T56 | 100% giá kệ tham chiếu mỗi SKU; giữ giá trung tính để tách ảnh hưởng sức chứa. |
+| `market.localSupply[ind_factory_gate,C16].dailyPacksPerSku` | `76` | assumption — T56; PLAN-MARKET §5.3 | D = 10.000 × 14 = 140.000 đơn vị chuẩn/tuần; P = 680 gói/ngày; round(P/9) = 76 gói/SKU/ngày. |
+| `market.localSupply[ind_worker_dorm,C01].priceBps` | `10_000` | assumption — T56 | 100% giá kệ tham chiếu mỗi SKU; giữ giá trung tính để tách ảnh hưởng sức chứa. |
+| `market.localSupply[ind_worker_dorm,C01].dailyPacksPerSku` | `427` | assumption — T56; PLAN-MARKET §5.3 | D = 8.400 × 8 = 67.200 đơn vị chuẩn/tuần; P = 3.840 gói/ngày; round(P/9) = 427 gói/SKU/ngày. |
+| `market.localSupply[ind_worker_dorm,C07].priceBps` | `10_000` | assumption — T56 | 100% giá kệ tham chiếu mỗi SKU; giữ giá trung tính để tách ảnh hưởng sức chứa. |
+| `market.localSupply[ind_worker_dorm,C07].dailyPacksPerSku` | `506` | assumption — T56; PLAN-MARKET §5.3 | D = 8.400 × 7 = 58.800 đơn vị chuẩn/tuần; P ≈ 4.554,67 gói/ngày; round(P/9) = 506 gói/SKU/ngày. |
+| `market.localSupply[ind_worker_dorm,C06].priceBps` | `10_000` | assumption — T56 | 100% giá kệ tham chiếu mỗi SKU; giữ giá trung tính để tách ảnh hưởng sức chứa. |
+| `market.localSupply[ind_worker_dorm,C06].dailyPacksPerSku` | `240` | assumption — T56; PLAN-MARKET §5.3 | D = 8.400 × 3 = 25.200 đơn vị chuẩn/tuần; P = 2.160 gói/ngày; round(P/9) = 240 gói/SKU/ngày. |
+| `market.localSupply[ind_worker_dorm,C16].priceBps` | `10_000` | assumption — T56 | 100% giá kệ tham chiếu mỗi SKU; giữ giá trung tính để tách ảnh hưởng sức chứa. |
+| `market.localSupply[ind_worker_dorm,C16].dailyPacksPerSku` | `54` | assumption — T56; PLAN-MARKET §5.3 | D = 8.400 × 12 = 100.800 đơn vị chuẩn/tuần; P = 489,6 gói/ngày; round(P/9) = 54 gói/SKU/ngày. |
+| `market.localSupply[res_market_square,C01].priceBps` | `10_000` | assumption — T56 | 100% giá kệ tham chiếu mỗi SKU; giữ giá trung tính để tách ảnh hưởng sức chứa. |
+| `market.localSupply[res_market_square,C01].dailyPacksPerSku` | `508` | assumption — T56; PLAN-MARKET §5.3 | D = 10.000 × 8 = 80.000 đơn vị chuẩn/tuần; P ≈ 4.571,43 gói/ngày; round(P/9) = 508 gói/SKU/ngày. |
+| `market.localSupply[res_market_square,C07].priceBps` | `10_000` | assumption — T56 | 100% giá kệ tham chiếu mỗi SKU; giữ giá trung tính để tách ảnh hưởng sức chứa. |
+| `market.localSupply[res_market_square,C07].dailyPacksPerSku` | `344` | assumption — T56; PLAN-MARKET §5.3 | D = 10.000 × 4 = 40.000 đơn vị chuẩn/tuần; P ≈ 3.098,41 gói/ngày; round(P/9) = 344 gói/SKU/ngày. |
+| `market.localSupply[res_market_square,C06].priceBps` | `10_000` | assumption — T56 | 100% giá kệ tham chiếu mỗi SKU; giữ giá trung tính để tách ảnh hưởng sức chứa. |
+| `market.localSupply[res_market_square,C06].dailyPacksPerSku` | `476` | assumption — T56; PLAN-MARKET §5.3 | D = 10.000 × 5 = 50.000 đơn vị chuẩn/tuần; P ≈ 4.285,71 gói/ngày; round(P/9) = 476 gói/SKU/ngày. |
+| `market.localSupply[res_market_square,C16].priceBps` | `10_000` | assumption — T56 | 100% giá kệ tham chiếu mỗi SKU; giữ giá trung tính để tách ảnh hưởng sức chứa. |
+| `market.localSupply[res_market_square,C16].dailyPacksPerSku` | `97` | assumption — T56; PLAN-MARKET §5.3 | D = 10.000 × 18 = 180.000 đơn vị chuẩn/tuần; P ≈ 874,29 gói/ngày; round(P/9) = 97 gói/SKU/ngày. |
+| `market.localSupply[res_central_avenue,C01].priceBps` | `10_000` | assumption — T56 | 100% giá kệ tham chiếu mỗi SKU; giữ giá trung tính để tách ảnh hưởng sức chứa. |
+| `market.localSupply[res_central_avenue,C01].dailyPacksPerSku` | `508` | assumption — T56; PLAN-MARKET §5.3 | D = 10.000 × 8 = 80.000 đơn vị chuẩn/tuần; P ≈ 4.571,43 gói/ngày; round(P/9) = 508 gói/SKU/ngày. |
+| `market.localSupply[res_central_avenue,C07].priceBps` | `10_000` | assumption — T56 | 100% giá kệ tham chiếu mỗi SKU; giữ giá trung tính để tách ảnh hưởng sức chứa. |
+| `market.localSupply[res_central_avenue,C07].dailyPacksPerSku` | `344` | assumption — T56; PLAN-MARKET §5.3 | D = 10.000 × 4 = 40.000 đơn vị chuẩn/tuần; P ≈ 3.098,41 gói/ngày; round(P/9) = 344 gói/SKU/ngày. |
+| `market.localSupply[res_central_avenue,C06].priceBps` | `10_000` | assumption — T56 | 100% giá kệ tham chiếu mỗi SKU; giữ giá trung tính để tách ảnh hưởng sức chứa. |
+| `market.localSupply[res_central_avenue,C06].dailyPacksPerSku` | `571` | assumption — T56; PLAN-MARKET §5.3 | D = 10.000 × 6 = 60.000 đơn vị chuẩn/tuần; P ≈ 5.142,86 gói/ngày; round(P/9) = 571 gói/SKU/ngày. |
+| `market.localSupply[res_central_avenue,C16].priceBps` | `10_000` | assumption — T56 | 100% giá kệ tham chiếu mỗi SKU; giữ giá trung tính để tách ảnh hưởng sức chứa. |
+| `market.localSupply[res_central_avenue,C16].dailyPacksPerSku` | `97` | assumption — T56; PLAN-MARKET §5.3 | D = 10.000 × 18 = 180.000 đơn vị chuẩn/tuần; P ≈ 874,29 gói/ngày; round(P/9) = 97 gói/SKU/ngày. |

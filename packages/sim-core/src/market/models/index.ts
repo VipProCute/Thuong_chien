@@ -1,5 +1,6 @@
 import type { MarketModel } from '../types.ts'
 import { logitV1 } from './logit-v1.ts'
+import { logitV2 } from './logit-v2.ts'
 
-export const marketModels: Record<string, MarketModel> = { [logitV1.id]: logitV1 }
-export { logitV1 }
+export const marketModels: Record<string, MarketModel> = { [logitV1.id]: logitV1, [logitV2.id]: logitV2 }
+export { logitV1, logitV2 }

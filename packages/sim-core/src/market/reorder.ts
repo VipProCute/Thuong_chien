@@ -18,7 +18,7 @@ function shelfPrice(wholesalePriceVnd: number, categoryId: string): number {
   return safe(Number((numerator + denominator / 2n) / denominator * BigInt(PRICE_STEP_VND)))
 }
 
-export const outletReorderDay: OutletReorderDay = ({ day, content, shelves, recentSales, openOrders, offers, rng }) => {
+export const makeOutletReorderDay = (options: { supplierBetaFromContent?: boolean }): OutletReorderDay => ({ day, content, shelves, recentSales, openOrders, offers, rng }) => {
   safe(day)
   if (day === 0) throw new RangeError('Market day must be positive')
   const stock = shelvesSnapshot(content, shelves)
@@ -63,7 +63,9 @@ export const outletReorderDay: OutletReorderDay = ({ day, content, shelves, rece
       const onOrder = sum(pending.filter(order => order.skuId === skuId).map(order => order.remainingQty))
       let needed = Math.min(room, Math.max(0, target - onHand - onOrder))
       if (!needed) continue
-      const shares = allocate(needed, priceWeights(suppliers.map(offer => offer.wholesalePriceVnd), suppliers.map(() => sku.wholesalePriceVnd), 1), rng)
+      const beta = options.supplierBetaFromContent
+        ? (content.market?.categories.find(row => row.categoryId === sku.categoryId)?.supplierBetaBps ?? BPS) / BPS : 1
+      const shares = allocate(needed, priceWeights(suppliers.map(offer => offer.wholesalePriceVnd), suppliers.map(() => sku.wholesalePriceVnd), beta, options.supplierBetaFromContent), rng)
       const quantities = suppliers.map(() => 0)
       const reserve = (index: number, wanted: number) => {
         const price = suppliers[index].wholesalePriceVnd
@@ -83,3 +85,5 @@ export const outletReorderDay: OutletReorderDay = ({ day, content, shelves, rece
   }
   return result
 }
+
+export const outletReorderDay = makeOutletReorderDay({})

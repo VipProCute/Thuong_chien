@@ -2,7 +2,7 @@ import { MoneyVndSchema, QtySchema, mulDivFloor } from '@tc/contracts'
 import type { Content, Rng } from '@tc/contracts'
 import type { ShelfStock } from './types.ts'
 
-const WEIGHT_SCALE = 1_000_000
+export const WEIGHT_SCALE = 1_000_000
 
 export function safe(value: number): number {
   return QtySchema.parse(value)
@@ -38,8 +38,9 @@ export function shelvesSnapshot(content: Content, shelves: ShelfStock[]): ShelfS
   return [...result.values()].sort((a, b) => compare(shelfKey(a), shelfKey(b)))
 }
 
-export function priceWeights(prices: number[], references: number[], beta: number): number[] {
+export function priceWeights(prices: number[], references: number[], beta: number, anchored = false): number[] {
   const utilities = prices.map((price, i) => -beta * Math.log(Math.max(price, 1) / references[i]))
+  if (anchored) return utilities.map(utility => Math.max(1, Math.round(Math.exp(Math.min(utility, Math.log(1000))) * WEIGHT_SCALE)))
   const max = Math.max(...utilities)
   return utilities.map(utility => Math.max(1, Math.round(Math.exp(utility - max) * WEIGHT_SCALE)))
 }
