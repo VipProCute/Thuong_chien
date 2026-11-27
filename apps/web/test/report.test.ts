@@ -1,8 +1,34 @@
 import { describe, expect, it } from 'vitest'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { fixtureContentMini, fixtureInventoryCase } from '@tc/contracts'
+import type { OwnerMatchState, WeeklyReport } from '@tc/contracts'
+import ReportScreen from '../src/screens/report/index.tsx'
 import type { ClusterSkuReport } from '@tc/contracts'
 import { deliveryExample, moneyTone, opportunities, reportTotals, shelfStockChange } from '../src/screens/report/selectors.ts'
 
 const row = (overrides: Partial<ClusterSkuReport> = {}): ClusterSkuReport => ({ clusterId: 'cluster-a', skuId: 'sku-a', delivered: 60, shelfSold: 40, warehouseStock: 40, shelfStock: 20, stockoutDays: 2, ...overrides })
+
+describe('dropped commands notice', () => {
+  it('renders an alert above the KPIs only when commands were dropped', () => {
+    const { companies, publicSignals, ledgerBalances, ...snapshot } = fixtureInventoryCase.state
+    const state: OwnerMatchState = { ...snapshot, company: companies[0], competitors: publicSignals, ledgerBalances: ledgerBalances[0] }
+    const { cohorts: _cohorts, ...content } = fixtureContentMini
+    const report: WeeklyReport = { matchId: state.matchId, companyId: state.company.id, round: 1, kpi: { cash: 0, profitLastWeek: 0, marketShareBps: null }, alerts: [], clusterSku: [], revenue: 0, shelfValueSold: 0, cashCollected: 0, receivablesOpen: 0, wages: 0, competitors: [] }
+    const render = (commandsDropped?: boolean) => renderToStaticMarkup(createElement(ReportScreen, {
+      view: { state }, content, companyId: state.company.id, report: { ...report, commandsDropped }, focusClusterId: null,
+      draft: { commands: [], status: 'idle', add() {}, undo() {}, clear() {} }, navigate() {}, refresh: async () => {},
+    }))
+    const title = 'Lệnh tuần này không được áp dụng'
+    const html = render(true)
+    expect(html).toContain('role="alert"')
+    expect(html).toContain(title)
+    expect(html).toContain('Máy chủ không xử lý được các lệnh bạn gửi')
+    expect(html.indexOf(title)).toBeLessThan(html.indexOf('Tiền mặt cuối tuần'))
+    expect(render(false)).not.toContain(title)
+    expect(render()).not.toContain(title)
+  })
+})
 
 describe('weekly report selectors', () => {
   it('uses danger, profit and neutral tones according to the money sign', () => {

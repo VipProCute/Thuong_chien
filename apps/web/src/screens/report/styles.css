@@ -1,3 +1,6 @@
+.tc-report-warning { background: var(--tc-attn-soft); }
+.tc-report-warning:hover { box-shadow: var(--tc-shadow-sm); transform: none; }
+
 @container (max-width: 767px) {
   .tc-report-next { position: sticky; bottom: 0; z-index: var(--tc-z-sticky); padding: var(--tc-space-2) 0; background: var(--tc-bg); }
   .tc-report-next .tc-btn { width: 100%; min-height: 44px; }

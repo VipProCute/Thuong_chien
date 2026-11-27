@@ -51,6 +51,7 @@ describe('game API', () => {
       expect(d.statusCode).toBe(200)
       const r = await app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/1/ready`, headers: { cookie }, payload: { expectedVersion: d.json().version, idempotencyKey: 'ready-one' } })
       expect(r.statusCode).toBe(200); expect(r.json().report.round).toBe(1)
+      expect(r.json().report).not.toHaveProperty('commandsDropped')
       const report = await app.inject({ method: 'GET', url: `/api/matches/${id}/rounds/1/report`, headers: { cookie } })
       expect(report.json().report).toEqual(r.json().report)
     } finally { await app.close() }
@@ -184,6 +185,17 @@ describe('game API', () => {
       h.now(1_800_000_031_000)
       const read = await h.app.inject({ method: 'GET', url: `/api/matches/${id}/state`, headers: { cookie } })
       expect(read.statusCode).toBe(200); expect(read.json().state.phase).toBe('REPORT')
+    } finally { await h.app.close() }
+  })
+  it('reports dropped commands in Ready and the stored report', async () => {
+    const h = harness({}, true); try {
+      const { id, cookie, version } = await createStart(h)
+      const draft = await h.app.inject({ method: 'PUT', url: `/api/matches/${id}/rounds/1/draft`, headers: { cookie }, payload: draftBody(version) })
+      expect(draft.statusCode).toBe(200)
+      const ready = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/1/ready`, headers: { cookie }, payload: { expectedVersion: draft.json().version, idempotencyKey: 'ready-fallback' } })
+      expect(ready.statusCode).toBe(200); expect(ready.json().report.commandsDropped).toBe(true)
+      const report = await h.app.inject({ method: 'GET', url: `/api/matches/${id}/rounds/1/report`, headers: { cookie } })
+      expect(report.statusCode).toBe(200); expect(report.json().report).toEqual(ready.json().report)
     } finally { await h.app.close() }
   })
   it('next with a stale round returns the current state and does not skip a week', async () => {
