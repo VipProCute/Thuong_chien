@@ -15,6 +15,7 @@
     "@tc/content": "*",
     "@tc/contracts": "*",
     "@tc/sim-core": "*",
+    "@tc/test-harness": "*",
     "fastify": "5.12.8"
   }
 }

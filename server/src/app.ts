@@ -5,9 +5,9 @@ import {
   CreateMatchRequestSchema, CreateMatchResponseSchema, GetReportResponseSchema, GetStateResponseSchema,
   MatchParamsSchema, NextWeekQuerySchema, NextWeekResponseSchema, OwnerMatchStateSchema, PutDraftRequestSchema, PutDraftResponseSchema,
   ReadyRequestSchema, ReadyResponseSchema, RoundParamsSchema, StartMatchRequestSchema,
-  StartMatchResponseSchema, WeeklyReportSchema,
+  StartMatchResponseSchema, WeeklyReportSchema, PlanRequestSchema, PlanResultSchema,
 } from '@tc/contracts'
-import type { Company, Content, MatchConfig, MatchState, RoundResult, WeeklyReport } from '@tc/contracts'
+import type { Company, Content, MatchConfig, MatchState, PlanRequest, PlanResult, RoundResult, WeeklyReport } from '@tc/contracts'
 import type { ResolveWeek, Rng, SeedFor, ValidateCommands } from '@tc/contracts'
 import { publicContent } from '@tc/content'
 
@@ -25,7 +25,12 @@ export interface ServerDeps {
   loadContent: (version: string) => Content
   dbPath: string
   now: () => number
+  /** Dev-only plan simulator: the /api/dev/plan route exists only when devTools is true and runPlan is given. */
+  devTools?: boolean
+  runPlan?: (request: PlanRequest, content: Content) => PlanResult | Promise<PlanResult>
 }
+
+const MAX_PLAN_SEEDS = 200 // shortcut: fixed cap bounds CPU per request, raise only with a faster runPlan
 
 const bad = (reply: any, status: number, code: string, message: string) => reply.code(status).send({ error: { code, message } })
 const newId = () => randomBytes(16).toString('hex')
@@ -206,6 +211,20 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     return GetReportResponseSchema.parse({ report: JSON.parse(saved.report_json) })
   })
   app.addHook('onClose', async () => { db.close() })
+
+  // Never touches the matches database; the flag allows one run at a time.
+  let planRunning = false
+  const runPlan = deps.runPlan
+  if (deps.devTools && runPlan) app.post('/api/dev/plan', async (req, reply) => {
+    const parsed = PlanRequestSchema.safeParse(req.body)
+    if (!parsed.success) return bad(reply, 400, 'BAD_REQUEST', parsed.error.message)
+    if (parsed.data.seeds > MAX_PLAN_SEEDS) return bad(reply, 400, 'BAD_REQUEST', `seeds must be at most ${MAX_PLAN_SEEDS} on the dev plan route`)
+    if (planRunning) return bad(reply, 429, 'PLAN_BUSY', 'A plan is already running')
+    let content: Content
+    try { content = deps.loadContent(parsed.data.contentVersion) } catch (e) { return bad(reply, 400, 'INVALID_CONTENT', String(e)) }
+    planRunning = true
+    try { return PlanResultSchema.parse(await runPlan(parsed.data, content)) } catch (e) { return bad(reply, 500, 'PLAN_FAILED', String(e)) } finally { planRunning = false }
+  })
 
   app.put('/api/matches/:id/rounds/:n/draft', async (req, reply) => {
     const p = RoundParamsSchema.safeParse(req.params), b = PutDraftRequestSchema.safeParse(req.body)
