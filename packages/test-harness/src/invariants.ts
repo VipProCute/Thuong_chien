@@ -1,0 +1,80 @@
+import { isDeepStrictEqual } from 'node:util'
+import { isBalanced, type MatchState, type WeeklyReport } from '@tc/contracts'
+import { resolveWeek } from '@tc/sim-core'
+import { matchConfig, runMatch, type MatchResult } from './match.ts'
+
+export function checkInvariants(result: MatchResult): string[] {
+  const errors: string[] = []
+  const fail = (name: string, week: number, detail = '') => errors.push(`ERROR ${name} seed=${result.seed} week=${week}${detail ? ` ${detail}` : ''}`)
+  for (const entry of result.ledger) if (!isBalanced(entry)) fail('ledger', entry.week, `tx=${entry.txId} company=${entry.companyId}`)
+  for (const [index, state] of result.states.entries()) {
+    for (const company of state.companies) {
+      if (!Number.isSafeInteger(company.cash) || company.cash < 0) fail('cash', index, `company=${company.id}`)
+    }
+    const shares = new Map<string, number>()
+    for (const signal of state.publicSignals) {
+      if (signal.categoryId === null || signal.marketShareBps === null) continue
+      if (!Number.isInteger(signal.marketShareBps) || signal.marketShareBps < 0) fail('market-share', index, `company=${signal.companyId}`)
+      shares.set(signal.categoryId, (shares.get(signal.categoryId) ?? 0) + signal.marketShareBps)
+    }
+    for (const [category, bps] of shares) if (bps > 10_000) fail('market-share', index, `category=${category} bps=${bps}`)
+  }
+  if (result.states.length !== result.reports.length + 1 || result.commands.length !== result.reports.length || result.stateHashes.length !== result.reports.length) {
+    fail('history', 0)
+    return errors
+  }
+  const config = matchConfig(result.seed, result.content)
+  const onHand = (state: MatchState, companyId: string, skuId: string) => state.inventoryLots.filter(lot =>
+    lot.skuId === skuId && (lot.location.kind === 'WAREHOUSE' ? lot.location.companyId === companyId : lot.supplierCompanyId === companyId))
+  for (let index = 0; index < result.reports.length; index++) {
+    const week = index + 1, firstDay = index * 7 + 1, lastDay = firstDay + 6
+    const start = result.states[index], end = result.states[index + 1]
+    for (const company of start.companies) {
+      const finalCash = end.companies.find(item => item.id === company.id)!.cash
+      if (!Number.isSafeInteger(company.cash) || !Number.isSafeInteger(finalCash)) continue
+      let cash = BigInt(company.cash)
+      for (const entry of result.ledger.filter(entry => entry.week === week && entry.companyId === company.id && isBalanced(entry))) {
+        for (const line of entry.lines.filter(line => line.account === 'cash')) cash += BigInt(line.debit) - BigInt(line.credit)
+        if (cash < 0n || cash > BigInt(Number.MAX_SAFE_INTEGER)) fail('cash', week, `company=${company.id} tx=${entry.txId}`)
+      }
+      if (cash !== BigInt(finalCash)) fail('cash-ledger', week, `company=${company.id}`)
+      let report: WeeklyReport = result.reports[index]
+      if (company.profile !== 'PLAYER') {
+        // Reassign only the reporting seat; validated commands and all economics stay unchanged.
+        const projected = { ...start, round: week, phase: 'PREPARE' as const, phaseDeadline: week * 30_000,
+          companies: start.companies.map(item => ({ ...item, profile: item.id === company.id ? 'PLAYER' as const : item.profile === 'PLAYER' ? company.profile : item.profile })) }
+        const resolved = resolveWeek(projected, result.commands[index], config, result.content)
+        const restored = { ...resolved.state, companies: resolved.state.companies.map(item => ({ ...item, profile: end.companies.find(original => original.id === item.id)!.profile })) }
+        if (!isDeepStrictEqual(restored, end)) fail('reporting-projection', week, `company=${company.id}`)
+        report = resolved.report
+      }
+      for (const sku of result.content.skus) {
+        const openingLots = onHand(start, company.id, sku.id)
+        const opening = openingLots.reduce((sum, lot) => sum + lot.qty, 0)
+        const closing = onHand(end, company.id, sku.id).reduce((sum, lot) => sum + lot.qty, 0)
+        const ordered = result.commands[index].reduce((sum, item) => sum + (item.companyId === company.id && item.command.type === 'PLACE_PO' && item.command.skuId === sku.id ? item.command.qty : 0), 0)
+        const pending = (state: MatchState) => state.purchaseOrders.filter(po => po.companyId === company.id && po.skuId === sku.id && po.placedDay <= firstDay).reduce((sum, po) => sum + po.qty, 0)
+        const received = pending(start) + ordered - pending(end)
+        const sold = report.clusterSku.filter(row => row.skuId === sku.id).reduce((sum, row) => sum + row.shelfSold, 0)
+        const knownExpired = openingLots.filter(lot => lot.expiryDay < firstDay).reduce((sum, lot) => sum + lot.qty, 0)
+        // shortcut: midweek expiry is bounded, not observed; upgrade when public quantity movements exist.
+        const maxExpired = openingLots.filter(lot => lot.expiryDay < lastDay).reduce((sum, lot) => sum + lot.qty, 0)
+          + (firstDay + sku.expiryDays < lastDay ? received : 0)
+        const loss = opening + received - sold - closing
+        if (received < 0 || loss < knownExpired || loss > maxExpired) {
+          fail('inventory', week, `company=${company.id} sku=${sku.id} start=${opening} received=${received} sold=${sold} onHand=${closing} loss=${loss} expired=[${knownExpired},${maxExpired}]`)
+        }
+      }
+    }
+  }
+  try {
+    const replay = runMatch({ seed: result.seed, weeks: result.reports.length, content: result.content })
+    for (let index = 0; index < result.reports.length; index++) {
+      if (replay.stateHashes[index] !== result.stateHashes[index]
+        || !isDeepStrictEqual(replay.states[index + 1], result.states[index + 1])) fail('replay', index + 1)
+    }
+  } catch (error) {
+    fail('replay', 0, error instanceof Error ? error.message : String(error))
+  }
+  return errors
+}
