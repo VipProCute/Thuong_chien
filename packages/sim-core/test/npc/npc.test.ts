@@ -409,5 +409,5 @@ describe('decideNpcCommands', () => {
       }
     }
     expect(rejected).toEqual([])
-  })
+  }, 30_000) // 150 real weeks; the 5 s default fails under parallel load
 })
