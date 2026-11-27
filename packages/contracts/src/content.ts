@@ -42,6 +42,22 @@ export const CohortSchema = z.strictObject({
 export const RoleContentSchema = z.strictObject({
   role: RoleSchema, baseWeeklyWageVnd: MoneyVndSchema, dailyCapacity: QtySchema.positive(),
 })
+/** Market model parameters; hidden like cohorts (they reveal demand). Missing rows = logit-v1 behaviour. */
+export const MarketParamsSchema = z.strictObject({
+  categories: z.array(z.strictObject({
+    categoryId: CategoryIdSchema,
+    /** Weight of not buying, in bps of the total weight of the category's offers when all sit at reference price. Missing = 0. */
+    noBuyWeightBps: z.number().int().min(0).max(1_000_000),
+    /** Outlet supplier-split price sensitivity, fixed-point beta (10000 = 1). Missing = 10000. */
+    supplierBetaBps: z.number().int().min(1).max(100_000),
+  })).default([]),
+  /** Local supply (wet market, small shops) per cluster × category: shelf price in bps of each SKU's reference shelf price, packs per SKU per day. */
+  localSupply: z.array(z.strictObject({
+    clusterId: ClusterIdSchema, categoryId: CategoryIdSchema,
+    priceBps: z.number().int().min(1).max(100_000), dailyPacksPerSku: QtySchema.max(1_000_000),
+  })).default([]),
+})
+export type MarketParams = z.infer<typeof MarketParamsSchema>
 export const ContentSchema = z.strictObject({
   contentVersion: ContentVersionSchema,
   map: z.strictObject({ id: IdSchema, name: z.string().min(1).max(120), version: QtySchema.positive(), width: QtySchema.positive(), height: QtySchema.positive() }),
@@ -53,6 +69,7 @@ export const ContentSchema = z.strictObject({
   startingOutletCount: QtySchema.positive(),
   startingWorkforce: z.strictObject({ sales: QtySchema, warehouse: QtySchema, admin: QtySchema }),
   startingInventory: z.array(z.strictObject({ skuId: SkuIdSchema, qty: QtySchema, unitCostVnd: MoneyVndSchema, expiryDay: QtySchema.positive() })),
+  market: MarketParamsSchema.optional(),
 }).superRefine((content, ctx) => {
   const fail = (message: string) => ctx.addIssue({ code: 'custom', message })
   const unique = (ids: string[], label: string) => {
@@ -92,6 +109,12 @@ export const ContentSchema = z.strictObject({
     }
   }
   for (const lot of content.startingInventory) if (!skus.has(lot.skuId)) fail('Unknown opening inventory SKU')
+  if (content.market) {
+    unique(content.market.categories.map(row => row.categoryId), 'market categories')
+    unique(content.market.localSupply.map(row => `${row.clusterId}|${row.categoryId}`), 'local supply rows')
+    for (const row of content.market.categories) if (!categories.has(row.categoryId)) fail('Unknown market category')
+    for (const row of content.market.localSupply) if (!clusters.has(row.clusterId) || !categories.has(row.categoryId)) fail('Unknown local supply cluster or category')
+  }
 })
 
 export type Content = z.infer<typeof ContentSchema>

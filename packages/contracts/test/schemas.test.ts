@@ -182,3 +182,34 @@ it('rejects engine snapshots, seed leaks and foreign private records in owner re
     { phase: 'SETUP' }, { phase: 'REPORT' },
   ]) expect(OwnerMatchStateSchema.safeParse({ ...ownerState, ...patch }).success).toBe(false)
 })
+
+it('0.4.0: market fields are optional, so 0.3 saves and content still parse unchanged', () => {
+  expect(MatchConfigSchema.parse(fixtureMatchConfig)).toEqual(fixtureMatchConfig)
+  expect(MatchConfigSchema.parse({ ...fixtureMatchConfig, marketModel: 'logit-v2' }).marketModel).toBe('logit-v2')
+  expect(MatchStateSchema.parse(initial)).toEqual(initial)
+  expect(MatchStateSchema.safeParse({ ...initial, marketCarry: { 'defer|factory_gate|noodle_cup': 4 } }).success).toBe(true)
+  expect(MatchStateSchema.safeParse({ ...initial, marketCarry: { k: 1.5 } }).success).toBe(false)
+  const shelf = initial.inventoryLots.find(lot => lot.location.kind === 'SHELF')
+  const warehouse = initial.inventoryLots.find(lot => lot.location.kind === 'WAREHOUSE')!
+  if (shelf) expect(MatchStateSchema.safeParse({ ...initial, inventoryLots: [{ ...shelf, shelfPriceVnd: 11_400 }] }).success).toBe(true)
+  expect(MatchStateSchema.safeParse({ ...initial, inventoryLots: [{ ...warehouse, shelfPriceVnd: 11_400 }] }).success).toBe(false)
+  expect(WeeklyReportSchema.parse({ ...report, clusterSku: [{ ...report.clusterSku[0], demandServedBps: 7000 }] }).clusterSku[0].demandServedBps).toBe(7000)
+  expect(WeeklyReportSchema.safeParse({ ...report, clusterSku: [{ ...report.clusterSku[0], demandServedBps: 10_001 }] }).success).toBe(false)
+})
+
+it('0.4.0: validates market params and hides them from public content', () => {
+  const market = {
+    categories: [{ categoryId: 'C07', noBuyWeightBps: 2500, supplierBetaBps: 18_000 }],
+    localSupply: [{ clusterId: 'factory_gate', categoryId: 'C07', priceBps: 9500, dailyPacksPerSku: 40 }],
+  }
+  expect(ContentSchema.parse({ ...fixtureContentMini, market }).market).toEqual(market)
+  expect(ContentSchema.parse({ ...fixtureContentMini, market: {} }).market).toEqual({ categories: [], localSupply: [] })
+  const bad = [
+    { ...market, categories: [...market.categories, market.categories[0]] },
+    { ...market, localSupply: [{ ...market.localSupply[0], clusterId: 'nowhere' }] },
+    { ...market, categories: [{ ...market.categories[0], categoryId: 'C99' }] },
+    { ...market, localSupply: [{ ...market.localSupply[0], priceBps: 0 }] },
+  ]
+  for (const value of bad) expect(ContentSchema.safeParse({ ...fixtureContentMini, market: value }).success).toBe(false)
+  expect('market' in M1ApiSchemas.createMatch.response.shape.content.shape).toBe(false)
+})
