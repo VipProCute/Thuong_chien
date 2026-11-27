@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thư viện component · Thương Chiến Online</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&amp;display=swap&amp;subset=vietnamese" rel="stylesheet">
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../components.css">
+</head>
+<body>
+<svg class="tc-sprite" aria-hidden="true" focusable="false"><defs><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol><symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 004 0"/></symbol><symbol id="i-cash" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></symbol><symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V4M4 20h16M8 16l4-5 3 3 5-7"/></symbol><symbol id="i-box" viewBox="0 0 24 24"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></symbol><symbol id="i-truck" viewBox="0 0 24 24"><path d="M3 6h11v10H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></symbol><symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0113 0M16 5a3.5 3.5 0 010 7M18 20a6.5 6.5 0 00-3-5.5"/></symbol><symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></symbol><symbol id="i-sort" viewBox="0 0 24 24"><path d="M8 10l4-4 4 4M8 14l4 4 4-4"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol><symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7L4 12l5 5"/><path d="M4 12h10a6 6 0 010 8h-3"/></symbol><symbol id="i-store" viewBox="0 0 24 24"><path d="M4 9l1.5-5h13L20 9"/><path d="M4 9a3 3 0 006 0 3 3 0 006 0 3 3 0 004 0"/><path d="M5 12v8h14v-8"/></symbol><symbol id="i-shop" viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6z"/><path d="M9 8a3 3 0 016 0"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></symbol><symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol><symbol id="i-trend" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.5"/></symbol><symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol><symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/></symbol></defs></svg>
+<main class="tc-page">
+  <div class="tc-page__head">
+    <div><h1 class="tc-page__title">Thư viện component</h1><p class="tc-page__sub">Mọi trạng thái của component dùng chung. Bố cục điện thoại và ngăn kéo dạng sheet xem ở <a href="06-mobile-dms.html">06-mobile-dms.html</a>.</p></div>
+  </div>
+
+  <section class="tc-card"><header class="tc-card__head"><h2 class="tc-card__title">Màu</h2></header>
+    <div class="tc-card__body tc-swatches">
+      <div class="tc-swatch"><span class="tc-swatch__chip tc-swatch__chip--ink"></span>HUD ink #13233A</div>
+      <div class="tc-swatch"><span class="tc-swatch__chip tc-swatch__chip--paper"></span>Giấy #F6F3EC</div>
+      <div class="tc-swatch"><span class="tc-swatch__chip tc-swatch__chip--surface"></span>Bề mặt #FFFFFF</div>
+      <div class="tc-swatch"><span class="tc-swatch__chip tc-swatch__chip--primary"></span>Jade #0F7B6C</div>
+      <div class="tc-swatch"><span class="tc-swatch__chip tc-swatch__chip--attn"></span>Hổ phách #E8A33D</div>
+      <div class="tc-swatch"><span class="tc-swatch__chip tc-swatch__chip--danger"></span>Hết hàng #C93D22</div>
+      <div class="tc-swatch"><span class="tc-swatch__chip tc-swatch__chip--profit"></span>Lợi nhuận #237A49</div>
+      <div class="tc-swatch"><span class="tc-swatch__chip tc-swatch__chip--land"></span>Đất #E9E2D0</div>
+      <div class="tc-swatch"><span class="tc-swatch__chip tc-swatch__chip--water"></span>Nước #BFD7E3</div>
+      <div class="tc-swatch"><span class="tc-swatch__chip tc-swatch__chip--primary"></span>Bạn (tròn) #0F7B6C</div>
+      <div class="tc-swatch"><span class="tc-swatch__chip tc-swatch__chip--a"></span>Minh Phát (tròn) #2F5FB3</div>
+      <div class="tc-swatch"><span class="tc-swatch__chip tc-swatch__chip--b"></span>Tân Hòa (vuông) #7A4AB8</div>
+      <div class="tc-swatch"><span class="tc-swatch__chip tc-swatch__chip--c"></span>Số Việt (thoi) #B8366A</div>
+    </div>
+  </section>
+
+  <div class="tc-grid tc-grid--2">
+    <section class="tc-card"><header class="tc-card__head"><h2 class="tc-card__title">Nút</h2></header>
+      <div class="tc-card__body tc-row tc-row--wrap">
+        <button type="button" class="tc-btn tc-btn--primary">Chính</button>
+        <button type="button" class="tc-btn">Phụ</button>
+        <button type="button" class="tc-btn tc-btn--ghost">Ghost</button>
+        <button type="button" class="tc-btn tc-btn--danger">Xóa</button>
+        <button type="button" class="tc-btn tc-btn--sm">Nhỏ</button>
+        <button type="button" class="tc-btn tc-btn--icon" aria-label="Đóng"><svg class="tc-icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+        <button type="button" class="tc-btn" disabled>Vô hiệu</button>
+        <button type="button" class="tc-btn tc-btn--soon" disabled aria-disabled="true">Marketplace<span class="tc-badge tc-badge--soon">Sắp có</span></button>
+        <button type="button" class="tc-btn tc-btn--primary" aria-busy="true">Đang lưu</button>
+      </div>
+    </section>
+    <section class="tc-card"><header class="tc-card__head"><h2 class="tc-card__title">Nút Sẵn sàng: idle, confirmed, locked</h2></header>
+      <div class="tc-card__body tc-row tc-row--wrap">
+        <button type="button" class="tc-ready tc-ready--idle" aria-pressed="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-check"/></svg><span class="tc-ready__label">Sẵn sàng</span><kbd class="tc-kbd tc-ready__hint">Enter</kbd></button>
+        <button type="button" class="tc-ready tc-ready--confirmed" aria-pressed="true"><svg class="tc-icon" aria-hidden="true"><use href="#i-check"/></svg><span class="tc-ready__label">Đã sẵn sàng</span><span class="tc-ready__hint">Bấm để hủy</span></button>
+        <button type="button" class="tc-ready tc-ready--locked" disabled aria-disabled="true"><svg class="tc-icon" aria-hidden="true"><use href="#i-lock"/></svg><span class="tc-ready__label">Đã chốt lệnh</span></button>
+      </div>
+    </section>
+  </div>
+
+  <section class="tc-card"><header class="tc-card__head"><h2 class="tc-card__title">Đồng hồ: bình thường, sắp hết (≤10s), gấp (≤5s), chưa tính giờ</h2></header>
+    <div class="tc-card__body">
+      <div class="tc-on-ink">
+        <div class="tc-timer" role="timer" aria-label="Còn 22 giây"><svg class="tc-timer__ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="tc-timer__track" cx="22" cy="22" r="18"/><circle class="tc-timer__arc" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="30.2"/></svg><span class="tc-timer__text"><span class="tc-timer__value">0:22</span><span class="tc-timer__label">còn lại</span></span></div>
+        <div class="tc-timer tc-timer--warn" role="timer" aria-label="Còn 9 giây"><svg class="tc-timer__ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="tc-timer__track" cx="22" cy="22" r="18"/><circle class="tc-timer__arc" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="79.2"/></svg><span class="tc-timer__text"><span class="tc-timer__value">0:09</span><span class="tc-timer__label">còn lại</span></span></div>
+        <div class="tc-timer tc-timer--crit" role="timer" aria-label="Còn 4 giây"><svg class="tc-timer__ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="tc-timer__track" cx="22" cy="22" r="18"/><circle class="tc-timer__arc" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="98.0"/></svg><span class="tc-timer__text"><span class="tc-timer__value">0:04</span><span class="tc-timer__label">còn lại</span></span></div>
+        <div class="tc-timer tc-timer--idle" role="timer" aria-label="Chưa tính giờ"><svg class="tc-timer__ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="tc-timer__track" cx="22" cy="22" r="18"/><circle class="tc-timer__arc" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="113.1"/></svg><span class="tc-timer__text"><span class="tc-timer__value">—</span><span class="tc-timer__label">chưa tính giờ</span></span></div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="g-alert"><h2 class="tc-card__title" id="g-alert">Thẻ cảnh báo: ưu tiên 1, 2, 3 (đang chọn ở thẻ 1)</h2>
+    <div class="tc-alert-list">
+      <a class="tc-alert tc-alert--p1 tc-alert--active" href="02-dms-week.html#cl-nm"><span class="tc-alert__prio"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-alert"/></svg>Ưu tiên 1</span><span class="tc-alert__title">3 tạp hóa sắp hết mì ly</span><span class="tc-alert__text">Cụm Nhà Máy: hết kệ sau ~2 ngày.</span><span class="tc-alert__cta">Mở cụm Nhà Máy<svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-arrow"/></svg></span></a>
+      <a class="tc-alert tc-alert--p2" href="02-dms-week.html#cl-ktx"><span class="tc-alert__prio"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-trend"/></svg>Ưu tiên 2</span><span class="tc-alert__title">Minh Phát hạ giá 8%</span><span class="tc-alert__text">Cụm Ký Túc Xá.</span><span class="tc-alert__cta">Mở cụm Ký Túc Xá<svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-arrow"/></svg></span></a>
+      <a class="tc-alert tc-alert--p3" href="02-dms-week.html#cl-cho"><span class="tc-alert__prio"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-cash"/></svg>Ưu tiên 3</span><span class="tc-alert__title">Nợ quá hạn 38 tr</span><span class="tc-alert__text">Cụm Chợ Ca Đêm.</span><span class="tc-alert__cta">Mở cụm Chợ Ca Đêm<svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-arrow"/></svg></span></a>
+    </div>
+  </section>
+
+  <div class="tc-grid tc-grid--4">
+    <div class="tc-kpi"><span class="tc-kpi__label">Tiền mặt</span><span class="tc-kpi__value">220 tr</span><span class="tc-kpi__hint">KPI cơ bản</span></div>
+    <div class="tc-kpi tc-kpi--profit"><span class="tc-kpi__label">Lợi nhuận</span><span class="tc-kpi__value">+14,2 tr</span><span class="tc-delta tc-delta--good tc-delta--up">3,4 tr</span></div>
+    <div class="tc-kpi tc-kpi--danger"><span class="tc-kpi__label">Phải thu</span><span class="tc-kpi__value">118 tr</span><span class="tc-delta tc-delta--bad tc-delta--up">38 tr quá hạn</span></div>
+    <div class="tc-kpi"><span class="tc-kpi__label">Thị phần</span><span class="tc-kpi__value">24,5%</span><span class="tc-delta tc-delta--flat">không đổi</span></div>
+  </div>
+
+  <div class="tc-grid tc-grid--2">
+    <section class="tc-card"><header class="tc-card__head"><h2 class="tc-card__title">Badge và chip</h2></header>
+      <div class="tc-card__body tc-stack">
+        <div class="tc-row tc-row--wrap"><span class="tc-badge">Mặc định</span><span class="tc-badge tc-badge--ok">Ổn</span><span class="tc-badge tc-badge--warn">Chú ý</span><span class="tc-badge tc-badge--danger">Hết hàng</span><span class="tc-badge tc-badge--info">Thông tin</span><span class="tc-badge tc-badge--primary">Đang chọn</span><span class="tc-badge tc-badge--soon">Sắp có</span></div>
+        <div class="tc-row tc-row--wrap"><span class="tc-badge tc-badge--me">Bạn</span><span class="tc-badge tc-badge--a">Minh Phát</span><span class="tc-badge tc-badge--b">Tân Hòa</span><span class="tc-badge tc-badge--c">Số Việt</span></div>
+        <div class="tc-row tc-row--wrap"><button type="button" class="tc-chip" aria-pressed="true">Tất cả cụm</button><button type="button" class="tc-chip" aria-pressed="false">Sắp hết hàng</button><button type="button" class="tc-chip" aria-pressed="false">Có đối thủ</button></div>
+      </div>
+    </section>
+    <section class="tc-card"><header class="tc-card__head"><h2 class="tc-card__title">Preset, stepper, switch, ô nhập</h2></header>
+      <div class="tc-card__body tc-stack">
+        <div class="tc-segmented" role="radiogroup" aria-label="Preset giá"><button type="button" class="tc-segmented__btn" role="radio" aria-checked="false">Tiết kiệm<span class="tc-segmented__sub">−5%</span></button><button type="button" class="tc-segmented__btn" role="radio" aria-checked="true">Cân bằng<span class="tc-segmented__sub">0%</span></button><button type="button" class="tc-segmented__btn" role="radio" aria-checked="false">Cao cấp<span class="tc-segmented__sub">+5%</span></button></div>
+        <div class="tc-segmented" role="radiogroup" aria-label="Preset số lượng nhập"><button type="button" class="tc-segmented__btn" role="radio" aria-checked="false">0</button><button type="button" class="tc-segmented__btn" role="radio" aria-checked="true">1 tuần</button><button type="button" class="tc-segmented__btn" role="radio" aria-checked="false">2 tuần</button></div>
+        <div class="tc-row tc-row--wrap"><div class="tc-stepper" role="group" aria-label="Giới hạn giao"><button type="button" class="tc-stepper__btn" aria-label="Giảm 10"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="tc-stepper__input" type="text" inputmode="numeric" value="120" aria-label="Giới hạn giao"><button type="button" class="tc-stepper__btn" aria-label="Tăng 10"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-plus"/></svg></button><span class="tc-stepper__unit">/ngày</span></div><div class="tc-stepper tc-stepper--sm tc-stepper--changed" role="group" aria-label="Đã sửa"><button type="button" class="tc-stepper__btn" aria-label="Giảm 10"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="tc-stepper__input" type="text" inputmode="numeric" value="150" aria-label="Đã sửa"><button type="button" class="tc-stepper__btn" aria-label="Tăng 10"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-plus"/></svg></button><span class="tc-stepper__unit">/ngày</span></div><div class="tc-stepper tc-stepper--sm" role="group" aria-label="Tối thiểu"><button type="button" class="tc-stepper__btn" aria-label="Giảm 1" disabled><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-minus"/></svg></button><input class="tc-stepper__input" type="text" inputmode="numeric" value="0" aria-label="Tối thiểu"><button type="button" class="tc-stepper__btn" aria-label="Tăng 1"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-plus"/></svg></button></div></div>
+        <label class="tc-switch"><input class="tc-switch__input" type="checkbox" role="switch" checked><span class="tc-switch__track"></span><span class="tc-switch__label">Tự bổ sung</span></label>
+        <div class="tc-field"><label class="tc-field__label" for="g-in">Ô nhập</label><input class="tc-input" id="g-in" value="10.500"><span class="tc-field__hint">Gợi ý dưới ô nhập.</span></div>
+        <div class="tc-field"><label class="tc-field__label" for="g-err">Ô nhập lỗi</label><input class="tc-input" id="g-err" value="-5" aria-invalid="true" aria-describedby="g-err-h"><span class="tc-field__hint tc-delta--bad" id="g-err-h">Không được nhỏ hơn 0.</span></div>
+      </div>
+    </section>
+  </div>
+
+  <section class="tc-card"><header class="tc-card__head"><h2 class="tc-card__title">Bảng dữ liệu: cột sắp xếp (tăng), số căn phải, hàng đang chọn</h2></header>
+    <div class="tc-card__body tc-card__body--flush"><div class="tc-table-wrap"><table class="tc-table">
+      <thead><tr><th scope="col">SKU</th><th scope="col" class="tc-num" aria-sort="ascending"><button type="button" class="tc-table__sort">Còn đủ<svg class="tc-icon" aria-hidden="true"><use href="#i-sort"/></svg></button></th><th scope="col" class="tc-num"><button type="button" class="tc-table__sort">Tồn quầy<svg class="tc-icon" aria-hidden="true"><use href="#i-sort"/></svg></button></th><th scope="col" class="tc-num">Giá sỉ</th></tr></thead>
+      <tbody>
+        <tr class="tc-table__row--focus"><td class="tc-table__sku">Mì ly 65g</td><td class="tc-num"><span class="tc-badge tc-badge--danger">1,5 ngày</span></td><td class="tc-num">180</td><td class="tc-num">10.000đ</td></tr>
+        <tr><td class="tc-table__sku">Mì gói 75g</td><td class="tc-num">3,0 ngày</td><td class="tc-num">1.800</td><td class="tc-num">3.600đ</td></tr>
+      </tbody></table></div></div>
+  </section>
+
+  <section class="tc-card"><header class="tc-card__head"><h2 class="tc-card__title">Bản đồ: ghim cụm và vùng</h2></header>
+    <div class="tc-card__body tc-grid tc-grid--2">
+      <svg viewBox="0 0 520 150" class="tc-map" role="img" aria-label="Các trạng thái ghim cụm tạp hóa">
+        <rect class="tc-map__land" width="520" height="150"/>
+        <g class="tc-pin " data-cluster="g1" transform="translate(50 60)" tabindex="0" role="button" aria-label="Mặc định" aria-pressed="false"><circle class="tc-pin__pulse" r="18"/><circle class="tc-pin__ring" r="20"/><circle class="tc-pin__dot" r="15"/><text class="tc-pin__count" y="5">3</text><text class="tc-pin__label" y="38">Mặc định</text></g>
+        <g class="tc-pin tc-pin--selected" data-cluster="g2" transform="translate(140 60)" tabindex="0" role="button" aria-label="Đang chọn" aria-pressed="true"><circle class="tc-pin__pulse" r="18"/><circle class="tc-pin__ring" r="20"/><circle class="tc-pin__dot" r="15"/><text class="tc-pin__count" y="5">3</text><text class="tc-pin__label" y="38">Đang chọn</text></g>
+        <g class="tc-pin tc-pin--stockout" data-cluster="g3" transform="translate(230 60)" tabindex="0" role="button" aria-label="Hết hàng" aria-pressed="false"><circle class="tc-pin__pulse" r="18"/><circle class="tc-pin__ring" r="20"/><circle class="tc-pin__dot" r="15"/><text class="tc-pin__count" y="5">4</text><g class="tc-pin__flag" transform="translate(-15 -14)"><circle class="tc-pin__flag-bg" r="8"/><text class="tc-pin__flag-text" y="4">!</text></g><text class="tc-pin__label" y="38">Hết hàng</text></g>
+        <g class="tc-pin " data-cluster="g4" transform="translate(320 60)" tabindex="0" role="button" aria-label="Có đối thủ" aria-pressed="false"><circle class="tc-pin__pulse" r="18"/><circle class="tc-pin__ring" r="20"/><circle class="tc-pin__dot" r="15"/><text class="tc-pin__count" y="5">3</text><circle class="tc-pin__rival tc-pin__rival--a" cx="16" cy="-13" r="6.5"/><rect class="tc-pin__rival tc-pin__rival--b" x="14" y="-3" width="12" height="12" rx="2"/><text class="tc-pin__label" y="38">Có đối thủ</text></g>
+        <g class="tc-pin tc-pin--stockout tc-pin--selected" data-cluster="g5" transform="translate(410 60)" tabindex="0" role="button" aria-label="Hết hàng, đang chọn, có đối thủ" aria-pressed="true"><circle class="tc-pin__pulse" r="18"/><circle class="tc-pin__ring" r="20"/><circle class="tc-pin__dot" r="15"/><text class="tc-pin__count" y="5">2</text><path class="tc-pin__rival tc-pin__rival--c" d="M16 -21l8 8-8 8-8-8z"/><g class="tc-pin__flag" transform="translate(-15 -14)"><circle class="tc-pin__flag-bg" r="8"/><text class="tc-pin__flag-text" y="4">!</text></g><text class="tc-pin__label" y="38">Tất cả</text></g>
+        <g class="tc-kho" transform="translate(490 60)"><rect class="tc-kho__box" x="-13" y="-13" width="26" height="26" rx="5"/><text class="tc-kho__text" y="5">K</text></g>
+      </svg>
+      <svg viewBox="0 0 520 150" class="tc-map" role="img" aria-label="Các trạng thái vùng bản đồ">
+        <defs><pattern id="tc-hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#ddd5bf"/><path d="M0 0v10" stroke="#cfc6ae" stroke-width="4"/></pattern></defs>
+        <rect class="tc-map__land" width="520" height="150"/>
+        <g class="tc-map__region tc-map__region--open" tabindex="0" role="button" aria-pressed="false" aria-label="Vùng mở"><polygon points="10,10 165,10 165,140 10,140"/><text class="tc-map__label" x="88" y="80">Đang mở</text></g>
+        <g class="tc-map__region tc-map__region--open tc-map__region--selected" tabindex="0" role="button" aria-pressed="true" aria-label="Vùng đang chọn"><polygon points="177,10 342,10 342,140 177,140"/><text class="tc-map__label" x="260" y="80">Đã chọn</text></g>
+        <g class="tc-map__region tc-map__region--locked" role="img" aria-label="Vùng chưa mở"><polygon points="354,10 510,10 510,140 354,140"/><text class="tc-map__label" x="432" y="80">Chưa mở</text></g>
+      </svg>
+    </div>
+  </section>
+
+  <div class="tc-grid tc-grid--3">
+    <section class="tc-card"><div class="tc-state"><span class="tc-state__icon"><svg class="tc-icon tc-icon--lg" aria-hidden="true"><use href="#i-inbox"/></svg></span><h3 class="tc-state__title">Chưa có cảnh báo</h3><p class="tc-state__text">Tuần này chưa có tạp hóa nào sắp hết hàng. Bạn có thể bấm Sẵn sàng.</p></div></section>
+    <section class="tc-card"><div class="tc-state" role="status" aria-busy="true"><div class="tc-spinner" aria-hidden="true"></div><h3 class="tc-state__title">Đang tải bản chụp đầu tuần</h3><span class="tc-skeleton tc-skeleton--short"></span><span class="tc-skeleton tc-skeleton--block"></span></div></section>
+    <section class="tc-card"><div class="tc-state tc-state--error" role="alert"><span class="tc-state__icon"><svg class="tc-icon tc-icon--lg" aria-hidden="true"><use href="#i-alert"/></svg></span><h3 class="tc-state__title">Không tải được dữ liệu</h3><p class="tc-state__text">Kết nối bị gián đoạn. Lệnh nháp của bạn vẫn được giữ.</p><button type="button" class="tc-btn">Thử lại</button></div></section>
+  </div>
+
+  <section class="tc-card"><header class="tc-card__head"><h2 class="tc-card__title">Toast: ok, cảnh báo, lỗi (luôn ở dưới giữa, không che đồng hồ)</h2></header>
+    <div class="tc-card__body tc-stack">
+      <div class="tc-toast tc-toast--ok"><svg class="tc-icon" aria-hidden="true"><use href="#i-check"/></svg><div class="tc-toast__body"><strong>Đã cập nhật giới hạn giao</strong><span>Mì ly · Cụm Ký Túc Xá · 150/ngày</span></div><button type="button" class="tc-toast__action">Hoàn tác</button></div>
+      <div class="tc-toast tc-toast--warn"><svg class="tc-icon" aria-hidden="true"><use href="#i-alert"/></svg><div class="tc-toast__body"><strong>Còn 10 giây</strong><span>Lệnh đã xác nhận sẽ tự chốt.</span></div></div>
+      <div class="tc-toast tc-toast--danger"><svg class="tc-icon" aria-hidden="true"><use href="#i-alert"/></svg><div class="tc-toast__body"><strong>Không đủ tiền cho PO-0036</strong><span>Thiếu 12,4 tr. Giảm số lượng hoặc bỏ PO.</span></div><button type="button" class="tc-toast__action">Sửa PO</button></div>
+    </div>
+  </section>
+
+  <section class="tc-card"><header class="tc-card__head"><h2 class="tc-card__title">Ngăn kéo bên phải (desktop). Bắt đầu dưới HUD nên không che đồng hồ</h2></header>
+    <div class="tc-card__body"><div class="tc-demo-frame"><div class="tc-demo-frame__hud">HUD luôn hiện: 0:22 còn lại</div>
+      <div class="tc-drawer-backdrop tc-drawer-backdrop--open"></div>
+      <aside class="tc-drawer tc-drawer--open" role="dialog" aria-modal="false" aria-labelledby="g-dr-t"><header class="tc-drawer__head"><h3 class="tc-drawer__title" id="g-dr-t">Chi tiết cụm Nhà Máy</h3><button type="button" class="tc-btn tc-btn--ghost tc-btn--icon" aria-label="Đóng"><svg class="tc-icon" aria-hidden="true"><use href="#i-close"/></svg></button></header><div class="tc-drawer__body"><p>Nội dung ngăn kéo. Esc để đóng.</p></div><footer class="tc-drawer__foot"><button type="button" class="tc-btn tc-btn--primary tc-grow">Xong</button></footer></aside>
+    </div></div>
+  </section>
+</main>
+</body>
+</html>

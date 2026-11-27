@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chọn khu và ngành · Thương Chiến Online</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&amp;display=swap&amp;subset=vietnamese" rel="stylesheet">
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../components.css">
+</head>
+<body>
+<svg class="tc-sprite" aria-hidden="true" focusable="false"><defs><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol><symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 004 0"/></symbol><symbol id="i-cash" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></symbol><symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V4M4 20h16M8 16l4-5 3 3 5-7"/></symbol><symbol id="i-box" viewBox="0 0 24 24"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></symbol><symbol id="i-truck" viewBox="0 0 24 24"><path d="M3 6h11v10H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></symbol><symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0113 0M16 5a3.5 3.5 0 010 7M18 20a6.5 6.5 0 00-3-5.5"/></symbol><symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></symbol><symbol id="i-sort" viewBox="0 0 24 24"><path d="M8 10l4-4 4 4M8 14l4 4 4-4"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol><symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7L4 12l5 5"/><path d="M4 12h10a6 6 0 010 8h-3"/></symbol><symbol id="i-store" viewBox="0 0 24 24"><path d="M4 9l1.5-5h13L20 9"/><path d="M4 9a3 3 0 006 0 3 3 0 006 0 3 3 0 004 0"/><path d="M5 12v8h14v-8"/></symbol><symbol id="i-shop" viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6z"/><path d="M9 8a3 3 0 016 0"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></symbol><symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol><symbol id="i-trend" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.5"/></symbol><symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol><symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/></symbol></defs></svg>
+<div class="tc-viewport">
+<div class="tc-app">
+<header class="tc-hud" aria-label="Thanh chỉ số">
+  <div class="tc-hud__row">
+    <a class="tc-hud__brand" href="01-setup-map.html" aria-label="Thương Chiến Online"><span class="tc-hud__logo" aria-hidden="true">TC</span><span class="tc-hud__brand-name">Thương Chiến<br>Online</span></a>
+    <div class="tc-hud__week"><span class="tc-hud__week-label">Tuần 1<span class="tc-hud__week-total">/12</span></span><span class="tc-badge tc-badge--phase">Chọn khu</span></div>
+    <div class="tc-timer tc-timer--idle" role="timer" aria-label="chưa tính giờ">
+      <svg class="tc-timer__ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="tc-timer__track" cx="22" cy="22" r="18"/><circle class="tc-timer__arc" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="113.1"/></svg>
+      <span class="tc-timer__text"><span class="tc-timer__value">—</span><span class="tc-timer__label">chưa tính giờ</span></span>
+    </div>
+    <dl class="tc-hud__kpis">
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Tiền mặt</dt><dd class="tc-hud-kpi__value">500 tr</dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Lợi nhuận<span class="tc-hide-phone"> tuần trước</span></dt><dd class="tc-hud-kpi__value">—</dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Thị phần</dt><dd class="tc-hud-kpi__value">—</dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Tồn kho</dt><dd class="tc-hud-kpi__value">—</dd></div>
+    </dl>
+    <a class="tc-hud__alerts" href="#alerts" aria-label="0 cảnh báo ưu tiên"><svg class="tc-icon" aria-hidden="true"><use href="#i-bell"/></svg><span class="tc-hud__alerts-label">Cảnh báo</span><span class="tc-hud__alerts-count tc-hud__alerts-count--zero">0</span></a>
+  </div>
+  <div class="tc-hud__bar" aria-hidden="true"><span class="tc-hud__bar-fill tc-w-0"></span></div>
+</header>
+
+<div class="tc-subbar tc-subbar--keep">
+  <h1 class="tc-subbar__title">Chọn khu và ngành</h1>
+  <div class="tc-subbar__end">
+    <span class="tc-subbar__hint">Các bên chốt kín, công bố đồng thời. Bạn được đổi cả hai lựa chọn trước khi bấm Sẵn sàng.</span>
+    <button type="button" class="tc-ready tc-ready--idle" aria-pressed="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-check"/></svg><span class="tc-ready__label">Sẵn sàng</span><kbd class="tc-kbd tc-ready__hint">Enter</kbd></button>
+  </div>
+</div>
+
+<main class="tc-main tc-main--fill" id="main">
+  <div class="tc-setup">
+    <div class="tc-setup__left">
+      <section class="tc-map-card" aria-label="Bản đồ thành phố An Phú">
+        <div class="tc-map-card__legend">
+          <ul class="tc-legend" aria-label="Chú giải">
+            <li class="tc-legend__item"><span class="tc-legend__swatch tc-legend__swatch--selected"></span>Khu đang chọn</li>
+            <li class="tc-legend__item"><span class="tc-legend__swatch"></span>Cụm tạp hóa (số tạp hóa)</li>
+            <li class="tc-legend__item"><span class="tc-legend__swatch tc-legend__swatch--kho"></span>Kho xuất phát</li>
+            <li class="tc-legend__item"><span class="tc-legend__swatch tc-legend__swatch--locked"></span>Khu chưa mở</li>
+          </ul>
+        </div>
+        <div class="tc-map-card__canvas">
+          <div class="tc-map__stage">
+            <!-- 1. flat base (fallback look) -->
+            <svg class="tc-map" viewBox="0 0 1000 700" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+              <defs>
+              <path id="road-ngang" d="M0 232 L1000 240"/>
+              <path id="road-doc" d="M705 0 C712 200 690 420 700 640"/>
+              <path id="road-nam" d="M0 455 L1000 462"/>
+              <path id="road-cheo" d="M120 440 C200 340 300 290 420 245"/>
+              </defs>
+              <rect class="tc-map__land" width="1000" height="700"/>
+              <path class="tc-map__water" d="M0 612 L1000 604 L1000 700 L0 700z"/>
+              <path class="tc-map__river-edge" d="M405 -10 C440 100 485 160 462 250 S455 420 500 500 S520 600 540 660"/>
+            <path class="tc-map__river" d="M405 -10 C440 100 485 160 462 250 S455 420 500 500 S520 600 540 660"/>
+            <use href="#road-ngang" class="tc-map__road-casing"/><use href="#road-ngang" class="tc-map__road"/>
+            <use href="#road-doc" class="tc-map__road-casing"/><use href="#road-doc" class="tc-map__road"/>
+            <use href="#road-nam" class="tc-map__road-casing"/><use href="#road-nam" class="tc-map__road"/>
+            <use href="#road-cheo" class="tc-map__road-casing"/><use href="#road-cheo" class="tc-map__road"/>
+            </svg>
+            <!-- 2. raster art (Blender render, 1600x1120). Missing file renders nothing, flat base stays. -->
+            <img class="tc-map__art" src="../assets/an-phu-map.png" alt="" onerror="this.hidden=true">
+            <!-- 3. interactive regions and pins -->
+            <svg class="tc-map tc-map--with-art" viewBox="0 0 1000 700" preserveAspectRatio="none" role="group" aria-label="Bản đồ An Phú: 2 khu đang mở, 3 khu chưa mở">
+              <defs><pattern id="tc-hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#ddd5bf"/><path d="M0 0v10" stroke="#cfc6ae" stroke-width="4"/></pattern></defs>
+              <g class="tc-map__region tc-map__region--open" tabindex="0" role="button" aria-pressed="false" aria-label="Khu Dân Cư, đang mở. Chạm để xem chi tiết">
+              <polygon points="40,70 370,40 400,225 380,425 60,445 20,255"/>
+              <text class="tc-map__label" x="205" y="150">Khu Dân Cư</text>
+              <text class="tc-map__sub" x="205" y="172">Đang mở · chạm để xem</text>
+            </g>
+            <g class="tc-map__region tc-map__region--open tc-map__region--selected" tabindex="0" role="button" aria-pressed="true" aria-label="Khu Công Nghiệp, đang mở, đã chọn">
+              <polygon points="495,30 950,36 960,225 690,215 495,200"/>
+              <text class="tc-map__label" x="590" y="76">Khu Công Nghiệp</text>
+              <text class="tc-map__sub" x="590" y="97">Đã chọn · 12 tạp hóa</text>
+            </g>
+            <g class="tc-map__region tc-map__region--locked" role="img" aria-label="Chợ Trung Tâm, chưa mở trong kịch bản này">
+              <polygon points="510,250 650,235 705,340 620,425 505,412"/>
+              <text class="tc-map__label" x="590" y="322">Chợ Trung Tâm</text>
+              <text class="tc-map__sub" x="590" y="344">Chưa mở</text>
+              <g class="tc-map__lock" transform="translate(590 372)"><rect x="-8" y="-2" width="16" height="12" rx="2"/><path d="M-5 -2v-4a5 5 0 0110 0v4"/></g>
+            </g>
+            <g class="tc-map__region tc-map__region--locked" role="img" aria-label="Đô Thị Mới, chưa mở trong kịch bản này">
+              <polygon points="715,245 955,255 945,440 745,445 720,350"/>
+              <text class="tc-map__label" x="840" y="335">Đô Thị Mới</text>
+              <text class="tc-map__sub" x="840" y="357">Chưa mở</text>
+              <g class="tc-map__lock" transform="translate(840 385)"><rect x="-8" y="-2" width="16" height="12" rx="2"/><path d="M-5 -2v-4a5 5 0 0110 0v4"/></g>
+            </g>
+            <g class="tc-map__region tc-map__region--locked" role="img" aria-label="Ven Đô, chưa mở trong kịch bản này">
+              <polygon points="60,475 380,455 620,462 930,472 930,596 60,596"/>
+              <text class="tc-map__label" x="250" y="530">Ven Đô</text>
+              <text class="tc-map__sub" x="250" y="552">Chưa mở</text>
+              <g class="tc-map__lock" transform="translate(250 575)"><rect x="-8" y="-2" width="16" height="12" rx="2"/><path d="M-5 -2v-4a5 5 0 0110 0v4"/></g>
+            </g>
+              <g class="tc-kho" transform="translate(535 128)"><rect class="tc-kho__box" x="-13" y="-13" width="26" height="26" rx="5"/><text class="tc-kho__text" y="5">K</text></g>
+            <text class="tc-pin__label" x="535" y="162">Kho KCN-1</text>
+            <g class="tc-pin " data-cluster="nm" transform="translate(625 158)" tabindex="0" role="button" aria-label="Cụm Nhà Máy, 4 tạp hóa" aria-pressed="false"><circle class="tc-pin__pulse" r="18"/><circle class="tc-pin__ring" r="20"/><circle class="tc-pin__dot" r="15"/><text class="tc-pin__count" y="5">4</text><text class="tc-pin__label" y="38">Nhà Máy</text></g>
+            <g class="tc-pin " data-cluster="ktx" transform="translate(735 132)" tabindex="0" role="button" aria-label="Cụm Ký Túc Xá công nhân, 3 tạp hóa" aria-pressed="false"><circle class="tc-pin__pulse" r="18"/><circle class="tc-pin__ring" r="20"/><circle class="tc-pin__dot" r="15"/><text class="tc-pin__count" y="5">3</text><text class="tc-pin__label" y="38">Ký Túc Xá</text></g>
+            <g class="tc-pin " data-cluster="cho" transform="translate(840 160)" tabindex="0" role="button" aria-label="Cụm Chợ Ca Đêm, 3 tạp hóa" aria-pressed="false"><circle class="tc-pin__pulse" r="18"/><circle class="tc-pin__ring" r="20"/><circle class="tc-pin__dot" r="15"/><text class="tc-pin__count" y="5">3</text><text class="tc-pin__label" y="38">Chợ Ca Đêm</text></g>
+            <g class="tc-pin " data-cluster="nt" transform="translate(920 128)" tabindex="0" role="button" aria-label="Cụm Ngã Tư Đường 12, 2 tạp hóa" aria-pressed="false"><circle class="tc-pin__pulse" r="18"/><circle class="tc-pin__ring" r="20"/><circle class="tc-pin__dot" r="15"/><text class="tc-pin__count" y="5">2</text><text class="tc-pin__label" y="38">Ngã Tư Đ.12</text></g>
+            </svg>
+          </div>
+        </div>
+        <div class="tc-map__hint"><span class="tc-badge tc-badge--info">Vị trí đối thủ chỉ hiện sau khi mọi bên chốt</span></div>
+      </section>
+
+      <section aria-labelledby="cat-title">
+        <div class="tc-row tc-row--between">
+          <h2 class="tc-card__title" id="cat-title">Chọn ngành</h2>
+          <span class="tc-card__sub">4 ngành của bản chơi thử 12 tuần</span>
+        </div>
+        <div class="tc-category-list" role="radiogroup" aria-labelledby="cat-title">
+          <label class="tc-category"><input class="tc-category__input" type="radio" name="nganh" value="C01"><span class="tc-category__body"><span class="tc-category__name">Nước đóng chai</span><span class="tc-category__meta">Mua hằng ngày · biên sỉ ~22%</span><span class="tc-category__tags"><span class="tc-badge tc-badge--ok">Hợp khu này</span></span></span></label>
+          <label class="tc-category"><input class="tc-category__input" type="radio" name="nganh" value="C07" checked><span class="tc-category__body"><span class="tc-category__name">Mì ăn liền</span><span class="tc-category__meta">Mua hằng ngày · biên sỉ ~30%</span><span class="tc-category__tags"><span class="tc-badge tc-badge--ok">Hợp khu này</span><span class="tc-badge tc-badge--warn">Rủi ro: hết kệ giờ ca</span></span></span></label>
+          <label class="tc-category"><input class="tc-category__input" type="radio" name="nganh" value="C06"><span class="tc-category__body"><span class="tc-category__name">Sữa chua</span><span class="tc-category__meta">Hạn dùng ngắn · biên sỉ ~26%</span><span class="tc-category__tags"><span class="tc-badge tc-badge--info">Cần bảo quản lạnh</span></span></span></label>
+          <label class="tc-category"><input class="tc-category__input" type="radio" name="nganh" value="C16"><span class="tc-category__body"><span class="tc-category__name">Giặt xả</span><span class="tc-category__meta">Mua theo tuần · biên sỉ ~24%</span><span class="tc-category__tags"><span class="tc-badge">Hợp Khu Dân Cư hơn</span></span></span></label>
+        </div>
+      </section>
+    </div>
+
+    <aside class="tc-setup__side" aria-label="Chi tiết khu đã chọn">
+      <section class="tc-card tc-card--primary">
+        <header class="tc-card__head">
+          <div><h2 class="tc-card__title">Khu Công Nghiệp</h2><p class="tc-card__sub">Khu đang mở · bản chơi thử 12 tuần</p></div>
+          <span class="tc-badge tc-badge--primary">Đang chọn</span>
+        </header>
+        <div class="tc-card__body tc-stack">
+          <dl class="tc-kv">
+            <dt>Số khách (hộ)</dt><dd>≈ 18.400 hộ</dd>
+            <dt>Sức mua ước tính</dt><dd>1,8 tỷ đ/tuần</dd>
+            <dt>Số tạp hóa trong khu</dt><dd>34 (bạn bắt đầu với 12)</dd>
+            <dt>Tiền thuê kho</dt><dd>4,2 tr/tuần</dd>
+            <dt>Kho xuất phát</dt><dd>Kho KCN-1 · 12.000 đơn vị</dd>
+            <dt>Điều kiện giao hàng</dt><dd>Xe tải 2,5 tấn · kẹt giờ ca</dd>
+          </dl>
+          <hr class="tc-divider">
+          <h3 class="tc-field__label">Nhóm khách</h3>
+          <div class="tc-stack tc-stack--sm">
+            <div class="tc-trait"><span class="tc-trait__label">Công nhân theo ca</span><div class="tc-bar" role="img" aria-label="62%"><span class="tc-bar__fill tc-w-62"></span></div><span class="tc-trait__value">62%</span></div>
+            <div class="tc-trait"><span class="tc-trait__label">Hộ thuê trọ</span><div class="tc-bar" role="img" aria-label="28%"><span class="tc-bar__fill tc-w-28"></span></div><span class="tc-trait__value">28%</span></div>
+            <div class="tc-trait"><span class="tc-trait__label">Tiểu thương</span><div class="tc-bar" role="img" aria-label="10%"><span class="tc-bar__fill tc-w-10"></span></div><span class="tc-trait__value">10%</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="tc-card">
+        <header class="tc-card__head"><h2 class="tc-card__title">Đặc điểm thị trường</h2><span class="tc-badge tc-badge--info">Thẻ khu</span></header>
+        <div class="tc-card__body tc-stack">
+          <div class="tc-trait"><span class="tc-trait__label">Mua theo ca</span><div class="tc-bar" role="img" aria-label="Cao"><span class="tc-bar__fill tc-w-85"></span></div><span class="tc-trait__value">Cao</span></div>
+          <div class="tc-trait"><span class="tc-trait__label">Nhạy giá</span><div class="tc-bar" role="img" aria-label="Trung bình"><span class="tc-bar__fill tc-bar__fill--warn tc-w-55"></span></div><span class="tc-trait__value">Vừa</span></div>
+          <div class="tc-trait"><span class="tc-trait__label">Mật độ tạp hóa</span><div class="tc-bar" role="img" aria-label="Cao"><span class="tc-bar__fill tc-w-80"></span></div><span class="tc-trait__value">Cao</span></div>
+          <div class="tc-trait"><span class="tc-trait__label">Nguồn địa phương</span><div class="tc-bar" role="img" aria-label="Thấp"><span class="tc-bar__fill tc-bar__fill--muted tc-w-30"></span></div><span class="tc-trait__value">Thấp</span></div>
+          <p class="tc-card__sub">Khách mua theo ca nên hợp mì ly và nước đóng chai. Giờ đổi ca dễ làm hết hàng trên kệ.</p>
+        </div>
+      </section>
+
+      <section class="tc-card">
+        <header class="tc-card__head"><h2 class="tc-card__title">Đối thủ NPC</h2><span class="tc-card__sub">3 bên</span></header>
+        <ul class="tc-card__body tc-stack tc-stack--sm">
+          <li class="tc-row tc-row--between"><span class="tc-badge tc-badge--a">Minh Phát · giá rẻ</span><span class="tc-badge">Đang chọn…</span></li>
+          <li class="tc-row tc-row--between"><span class="tc-badge tc-badge--b">Tân Hòa · phủ rộng</span><span class="tc-badge">Đang chọn…</span></li>
+          <li class="tc-row tc-row--between"><span class="tc-badge tc-badge--c">Số Việt · tối ưu số</span><span class="tc-badge">Đang chọn…</span></li>
+        </ul>
+        <footer class="tc-card__foot"><span class="tc-card__sub">Bạn: <strong>Khu Công Nghiệp · Mì ăn liền</strong></span></footer>
+      </section>
+    </aside>
+  </div>
+</main>
+
+</div>
+</div>
+</body>
+</html>

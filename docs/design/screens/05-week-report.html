@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Báo cáo tuần 2 · Thương Chiến Online</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&amp;display=swap&amp;subset=vietnamese" rel="stylesheet">
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../components.css">
+</head>
+<body>
+<svg class="tc-sprite" aria-hidden="true" focusable="false"><defs><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol><symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 004 0"/></symbol><symbol id="i-cash" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></symbol><symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V4M4 20h16M8 16l4-5 3 3 5-7"/></symbol><symbol id="i-box" viewBox="0 0 24 24"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></symbol><symbol id="i-truck" viewBox="0 0 24 24"><path d="M3 6h11v10H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></symbol><symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0113 0M16 5a3.5 3.5 0 010 7M18 20a6.5 6.5 0 00-3-5.5"/></symbol><symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></symbol><symbol id="i-sort" viewBox="0 0 24 24"><path d="M8 10l4-4 4 4M8 14l4 4 4-4"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol><symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7L4 12l5 5"/><path d="M4 12h10a6 6 0 010 8h-3"/></symbol><symbol id="i-store" viewBox="0 0 24 24"><path d="M4 9l1.5-5h13L20 9"/><path d="M4 9a3 3 0 006 0 3 3 0 006 0 3 3 0 004 0"/><path d="M5 12v8h14v-8"/></symbol><symbol id="i-shop" viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6z"/><path d="M9 8a3 3 0 016 0"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></symbol><symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol><symbol id="i-trend" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.5"/></symbol><symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol><symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/></symbol></defs></svg>
+<div class="tc-viewport">
+<div class="tc-app">
+<header class="tc-hud" aria-label="Thanh chỉ số">
+  <div class="tc-hud__row">
+    <a class="tc-hud__brand" href="01-setup-map.html" aria-label="Thương Chiến Online"><span class="tc-hud__logo" aria-hidden="true">TC</span><span class="tc-hud__brand-name">Thương Chiến<br>Online</span></a>
+    <div class="tc-hud__week"><span class="tc-hud__week-label">Tuần 2<span class="tc-hud__week-total">/12</span></span><span class="tc-badge tc-badge--phase">Báo cáo</span></div>
+    <div class="tc-timer tc-timer--idle" role="timer" aria-label="Tổng kết">
+      <svg class="tc-timer__ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="tc-timer__track" cx="22" cy="22" r="18"/><circle class="tc-timer__arc" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="113.1"/></svg>
+      <span class="tc-timer__text"><span class="tc-timer__value">—</span><span class="tc-timer__label">Tổng kết</span></span>
+    </div>
+    <dl class="tc-hud__kpis">
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Tiền mặt</dt><dd class="tc-hud-kpi__value">220 tr<span class="tc-hud-kpi__delta tc-delta tc-delta--bad tc-delta--down"><span class="tc-sr-only">giảm </span>46 tr</span></dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Lợi nhuận<span class="tc-hide-phone"> tuần trước</span></dt><dd class="tc-hud-kpi__value">+14,2 tr<span class="tc-hud-kpi__delta tc-delta tc-delta--good tc-delta--up"><span class="tc-sr-only">tăng </span>3,4 tr</span></dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Thị phần</dt><dd class="tc-hud-kpi__value">24,5%<span class="tc-hud-kpi__delta tc-delta tc-delta--good tc-delta--up"><span class="tc-sr-only">tăng </span>1,2 đ</span></dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Tồn kho</dt><dd class="tc-hud-kpi__value">4,0 ngày</dd></div>
+    </dl>
+    <a class="tc-hud__alerts" href="#van-de" aria-label="3 cảnh báo ưu tiên"><svg class="tc-icon" aria-hidden="true"><use href="#i-bell"/></svg><span class="tc-hud__alerts-label">Cảnh báo</span><span class="tc-hud__alerts-count">3</span></a>
+  </div>
+  <div class="tc-hud__bar" aria-hidden="true"><span class="tc-hud__bar-fill tc-w-0"></span></div>
+</header>
+<div class="tc-subbar">
+  <div class="tc-tabs" role="tablist" aria-label="Ứng dụng điều hành">
+    <a class="tc-tab" role="tab" href="02-dms-week.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-chart"/></svg><span>DMS</span><kbd class="tc-kbd tc-tab__key" title="Phím tắt 1">1</kbd></a>
+    <a class="tc-tab" role="tab" href="03-erp.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-cash"/></svg><span>ERP</span><kbd class="tc-kbd tc-tab__key" title="Phím tắt 2">2</kbd></a>
+    <a class="tc-tab" role="tab" href="04-hrms.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-users"/></svg><span>HRMS</span><kbd class="tc-kbd tc-tab__key" title="Phím tắt 3">3</kbd></a>
+  </div>
+  <div class="tc-subbar__end"><span class="tc-subbar__hint">Chi tiết xem ở DMS, ERP, HRMS. Chính sách đã đặt vẫn tiếp tục chạy.</span><a class="tc-ready tc-ready--idle" href="02-dms-week.html"><span class="tc-ready__label">Tuần tiếp</span><svg class="tc-icon" aria-hidden="true"><use href="#i-arrow"/></svg></a></div>
+</div>
+
+<main class="tc-main" id="main">
+<div class="tc-page">
+  <div class="tc-page__head">
+    <div>
+      <h1 class="tc-page__title">Báo cáo tuần 2</h1>
+      <p class="tc-page__sub">7 ngày đã chạy xong. Số liệu dưới đây là kết quả đã chốt, không thể sửa.</p>
+    </div>
+    <span class="tc-badge tc-badge--ok"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Đã chốt · không đổi khi tải lại</span>
+  </div>
+
+  <div class="tc-grid tc-grid--3">
+    <div class="tc-kpi tc-kpi--lg"><span class="tc-kpi__label">Tiền mặt cuối tuần</span><span class="tc-kpi__value">220 tr</span><span class="tc-delta tc-delta--bad tc-delta--down"><span class="tc-sr-only">giảm </span>46 tr so với tuần 1 · do nhập hàng</span></div>
+    <div class="tc-kpi tc-kpi--lg tc-kpi--profit"><span class="tc-kpi__label">Lợi nhuận tuần</span><span class="tc-kpi__value">+14,2 tr</span><span class="tc-delta tc-delta--good tc-delta--up"><span class="tc-sr-only">tăng </span>3,4 tr so với tuần 1</span></div>
+    <div class="tc-kpi tc-kpi--lg"><span class="tc-kpi__label">Thị phần</span><span class="tc-kpi__value">24,5%</span><span class="tc-delta tc-delta--good tc-delta--up"><span class="tc-sr-only">tăng </span>1,2 điểm % so với tuần 1</span></div>
+  </div>
+
+  <div class="tc-grid tc-grid--2">
+    <section id="van-de" aria-labelledby="issues-title" class="tc-stack">
+      <h2 class="tc-card__title" id="issues-title">3 vấn đề cần xử lý</h2>
+      <a class="tc-alert tc-alert--p1" href="02-dms-week.html#cl-nm">
+        <span class="tc-alert__prio"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-alert"/></svg>Ưu tiên 1</span>
+        <span class="tc-alert__title">Mì ly hết kệ 2 ngày ở Cụm Nhà Máy</span>
+        <span class="tc-alert__text">3 tạp hóa hết hàng dù kho còn 400 ly. Ước tính bỏ lỡ 310 ly, tương đương 3,1 tr doanh thu.</span>
+        <span class="tc-alert__cta">Chỉnh giới hạn giao ở DMS<svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-arrow"/></svg></span>
+      </a>
+      <a class="tc-alert tc-alert--p2" href="02-dms-week.html#cl-ktx">
+        <span class="tc-alert__prio"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-trend"/></svg>Ưu tiên 2</span>
+        <span class="tc-alert__title">Minh Phát hạ giá mì gói 8% ở Cụm Ký Túc Xá</span>
+        <span class="tc-alert__text">Thị phần mì gói của bạn ở cụm này giảm 1,4 điểm %.</span>
+        <span class="tc-alert__cta">Xem giá ở DMS<svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-arrow"/></svg></span>
+      </a>
+      <a class="tc-alert tc-alert--p3" href="03-erp.html">
+        <span class="tc-alert__prio"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-cash"/></svg>Ưu tiên 3</span>
+        <span class="tc-alert__title">Chợ Ca Đêm nợ 38 tr, quá hạn 10 ngày</span>
+        <span class="tc-alert__text">Tiền chưa thu chưa vào tiền mặt. Tổng phải thu hiện là 118 tr.</span>
+        <span class="tc-alert__cta">Xem công nợ ở ERP<svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-arrow"/></svg></span>
+      </a>
+    </section>
+
+    <section aria-labelledby="opp-title" class="tc-stack">
+      <h2 class="tc-card__title" id="opp-title">2 cơ hội</h2>
+      <article class="tc-card tc-card--primary">
+        <div class="tc-card__body tc-stack tc-stack--sm">
+          <div class="tc-row tc-row--between"><h3 class="tc-card__title">Mở thêm 2 tạp hóa ở Ngã Tư Đường 12</h3><span class="tc-badge tc-badge--ok">Ít đối thủ</span></div>
+          <p class="tc-muted">Cụm này chỉ có Số Việt, còn nhiều khách chưa mua mì ly. Sức bán 860 đơn chờ/tuần.</p>
+          <div><a class="tc-btn tc-btn--sm" href="02-dms-week.html#cl-nt">Xem cụm ở DMS</a></div>
+        </div>
+      </article>
+      <article class="tc-card tc-card--primary">
+        <div class="tc-card__body tc-stack tc-stack--sm">
+          <div class="tc-row tc-row--between"><h3 class="tc-card__title">Thử giá Cao cấp +5% cho mì ly</h3><span class="tc-badge tc-badge--info">Khách ca ít nhạy giá</span></div>
+          <p class="tc-muted">Mì ly hết kệ dù giá cân bằng. Giá 10.500đ cho thêm 500đ lãi mỗi ly, ước tính +2,0 tr mỗi tuần.</p>
+          <div><a class="tc-btn tc-btn--sm" href="02-dms-week.html">Đặt preset giá</a></div>
+        </div>
+      </article>
+    </section>
+  </div>
+
+  <div class="tc-layout">
+    <div class="tc-layout__main">
+      <section class="tc-card" aria-labelledby="stock-title">
+        <header class="tc-card__head"><div><h2 class="tc-card__title" id="stock-title">Giao hàng, bán tại quầy và tồn theo vị trí</h2><p class="tc-card__sub">Kho là kho của bạn. Quầy là kệ các tạp hóa đối tác. Đơn vị theo SKU.</p></div></header>
+        <div class="tc-card__body tc-card__body--flush">
+          <div class="tc-table-wrap">
+            <table class="tc-table tc-table--nowrap">
+              <caption class="tc-sr-only">Tồn kho đầu tuần, hàng giao, tồn quầy đầu tuần, bán tại quầy, tồn kho và tồn quầy cuối tuần theo SKU</caption>
+              <thead><tr>
+                <th scope="col">SKU</th>
+                <th scope="col" class="tc-num">Kho đầu tuần</th>
+                <th scope="col" class="tc-num">Giao cho tạp hóa</th>
+                <th scope="col" class="tc-num">Quầy đầu tuần</th>
+                <th scope="col" class="tc-num">Bán tại quầy</th>
+                <th scope="col" class="tc-num">Kho cuối tuần</th>
+                <th scope="col" class="tc-num">Quầy cuối tuần</th>
+              </tr></thead>
+              <tbody>
+                <tr><td class="tc-table__sku">Mì ly 65g</td><td class="tc-num">4.400</td><td class="tc-num">4.000</td><td class="tc-num">1.800</td><td class="tc-num">3.850</td><td class="tc-num"><span class="tc-badge tc-badge--danger">400</span></td><td class="tc-num">1.950</td></tr>
+                <tr><td class="tc-table__sku">Mì gói 75g</td><td class="tc-num">17.000</td><td class="tc-num">12.000</td><td class="tc-num">6.450</td><td class="tc-num">11.700</td><td class="tc-num">5.000</td><td class="tc-num">6.750</td></tr>
+                <tr><td class="tc-table__sku">Thùng mì 30 gói</td><td class="tc-num">850</td><td class="tc-num">600</td><td class="tc-num">270</td><td class="tc-num">590</td><td class="tc-num">250</td><td class="tc-num">280</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="tc-card__body tc-stack">
+            <h3 class="tc-field__label">Cách đọc số liệu (ví dụ minh họa)</h3>
+            <div class="tc-flow" role="img" aria-label="Kho 100 gói, giao 60, quầy bán 40, còn kho 40 và quầy 20">
+              <div class="tc-flow__node"><span class="tc-flow__label">Kho đầu tuần</span><span class="tc-flow__value">100</span></div>
+              <div class="tc-flow__arrow"><svg class="tc-icon" aria-hidden="true"><use href="#i-truck"/></svg>giao 60</div>
+              <div class="tc-flow__node"><span class="tc-flow__label">Quầy nhận</span><span class="tc-flow__value">60</span></div>
+              <div class="tc-flow__arrow"><svg class="tc-icon" aria-hidden="true"><use href="#i-store"/></svg>bán 40</div>
+              <div class="tc-flow__node tc-flow__node--result"><span class="tc-flow__label">Cuối tuần: kho · quầy</span><span class="tc-flow__value">40 · 20</span></div>
+            </div>
+            <p class="tc-card__sub">Doanh thu của bạn tính trên 60 gói giao theo giá sỉ. Thị phần tính trên 40 gói bán tại quầy theo giá kệ.</p>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <aside class="tc-layout__rail" aria-label="Doanh thu và thị phần">
+      <section class="tc-card" aria-labelledby="rev-title">
+        <header class="tc-card__head"><h2 class="tc-card__title" id="rev-title">Doanh thu và tiền đã thu</h2></header>
+        <div class="tc-card__body tc-stack">
+          <div class="tc-stack tc-stack--sm">
+            <div class="tc-row tc-row--between"><span>Doanh thu (giá sỉ)</span><strong>142,0 tr</strong></div>
+            <div class="tc-bar tc-bar--lg" role="img" aria-label="142 triệu"><span class="tc-bar__fill tc-w-100"></span></div>
+            <div class="tc-row tc-row--between"><span>Tiền đã thu</span><strong class="tc-delta--good">96,0 tr</strong></div>
+            <div class="tc-bar tc-bar--lg" role="img" aria-label="96 triệu, 68%"><span class="tc-bar__fill tc-bar__fill--ok tc-w-68"></span></div>
+            <div class="tc-row tc-row--between"><span>Chưa thu (thêm vào phải thu)</span><strong class="tc-delta--bad">46,0 tr</strong></div>
+            <div class="tc-bar tc-bar--lg" role="img" aria-label="46 triệu, 32%"><span class="tc-bar__fill tc-bar__fill--warn tc-w-32"></span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="tc-card" aria-labelledby="share-title">
+        <header class="tc-card__head"><h2 class="tc-card__title" id="share-title">Thay đổi thị phần</h2><span class="tc-card__sub">so với tuần 1</span></header>
+        <ul class="tc-card__body tc-stack">
+          <li class="tc-rival"><span class="tc-badge tc-badge--me">Bạn · An Lộc</span><div class="tc-bar" role="img" aria-label="24,5%"><span class="tc-bar__fill tc-w-25"></span></div><span class="tc-rival__share">24,5% <span class="tc-delta tc-delta--good tc-delta--up"><span class="tc-sr-only">tăng </span>1,2</span></span></li>
+          <li class="tc-rival"><span class="tc-badge tc-badge--a">Minh Phát</span><div class="tc-bar" role="img" aria-label="28,0%"><span class="tc-bar__fill tc-bar__fill--a tc-w-28"></span></div><span class="tc-rival__share">28,0% <span class="tc-delta tc-delta--neutral tc-delta--down"><span class="tc-sr-only">giảm </span>0,6</span></span></li>
+          <li class="tc-rival"><span class="tc-badge tc-badge--b">Tân Hòa</span><div class="tc-bar" role="img" aria-label="19,3%"><span class="tc-bar__fill tc-bar__fill--b tc-w-19"></span></div><span class="tc-rival__share">19,3% <span class="tc-delta tc-delta--neutral tc-delta--up"><span class="tc-sr-only">tăng </span>0,2</span></span></li>
+          <li class="tc-rival"><span class="tc-badge tc-badge--c">Số Việt</span><div class="tc-bar" role="img" aria-label="12,7%"><span class="tc-bar__fill tc-bar__fill--c tc-w-13"></span></div><span class="tc-rival__share">12,7% <span class="tc-delta tc-delta--neutral tc-delta--down"><span class="tc-sr-only">giảm </span>0,3</span></span></li>
+          <li class="tc-rival"><span class="tc-badge">Nguồn địa phương</span><div class="tc-bar" role="img" aria-label="15,5%"><span class="tc-bar__fill tc-bar__fill--muted tc-w-16"></span></div><span class="tc-rival__share">15,5% <span class="tc-delta tc-delta--neutral tc-delta--down"><span class="tc-sr-only">giảm </span>0,5</span></span></li>
+        </ul>
+      </section>
+    </aside>
+  </div>
+</div>
+</main>
+<div class="tc-bottom">
+  <div class="tc-dock"><a class="tc-ready tc-ready--idle" href="02-dms-week.html"><span class="tc-ready__label">Tuần tiếp</span><svg class="tc-icon" aria-hidden="true"><use href="#i-arrow"/></svg></a></div>
+  <nav class="tc-bottomnav" role="tablist" aria-label="Ứng dụng điều hành">
+    <a class="tc-bottomnav__item" role="tab" href="02-dms-week.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-chart"/></svg><span>DMS</span></a>
+    <a class="tc-bottomnav__item" role="tab" href="03-erp.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-cash"/></svg><span>ERP</span></a>
+    <a class="tc-bottomnav__item" role="tab" href="04-hrms.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-users"/></svg><span>HRMS</span></a>
+  </nav>
+</div>
+</div>
+</div>
+</body>
+</html>
