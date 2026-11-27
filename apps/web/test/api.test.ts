@@ -1,0 +1,59 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ApiError, getState } from '../src/api/client.js'
+import { reduceDraft, saveDraft } from '../src/api/draft.js'
+import type { Command } from '@tc/contracts'
+
+const ownerState = {
+  matchId: 'match1', contentVersion: 'v1', round: 1, phase: 'PREPARE', phaseDeadline: 1_800_000_000_000, version: 2,
+  company: {
+    id: 'player', name: 'Player', profile: 'PLAYER', cash: 1000, regionId: 'R1', categoryId: 'C1', partnerOutletIds: [], warehouseCapacityUnits: 0,
+    policies: { prices: [], deliveryLimits: [], replenishment: [] }, workforce: [],
+  },
+  competitors: [], inventoryLots: [], purchaseOrders: [], gtOrders: [], receivables: [], payables: [],
+  ledgerBalances: { companyId: 'player', balances: Object.fromEntries(['cash', 'inventory', 'receivable', 'payable', 'equity', 'revenue', 'cogs', 'wages', 'logistics', 'rent', 'spoilage', 'hiring', 'severance'].map(account => [account, 0])) },
+}
+const response = (payload: unknown, status = 200) => new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json', date: new Date(1_800_000_000_000).toUTCString() } })
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('web API', () => {
+  it('parses a valid state response', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ state: ownerState })))
+    await expect(getState('match1')).resolves.toEqual({ state: ownerState })
+    expect(fetch).toHaveBeenCalledWith('/api/matches/match1/state', expect.objectContaining({ credentials: 'include' }))
+  })
+
+  it('throws ApiError with the contract error code', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ error: { code: 'NOT_FOUND', message: 'Missing' } }, 404)))
+    await expect(getState('match1')).rejects.toMatchObject({ name: 'ApiError', status: 404, code: 'NOT_FOUND' })
+  })
+
+  it('replaces a command with the same type and target', () => {
+    const first: Command = { type: 'SET_GT_DELIVERY_LIMIT', clusterId: 'CL1', skuId: 'SKU1', maxPacksPerDay: 2 }
+    const last: Command = { ...first, maxPacksPerDay: 5 }
+    const result = reduceDraft({ commands: [], history: [] }, { type: 'add', command: first })
+    const replaced = reduceDraft(result, { type: 'add', command: last })
+    expect(replaced.commands).toEqual([last])
+  })
+
+  it('undo restores the previous command list', () => {
+    const first: Command = { type: 'SET_PRICE', skuId: 'SKU1', priceVnd: 10 }
+    const second: Command = { type: 'SET_PRICE', skuId: 'SKU1', priceVnd: 20 }
+    let draft = reduceDraft({ commands: [], history: [] }, { type: 'add', command: first })
+    draft = reduceDraft(draft, { type: 'replace', targetKey: 'SKU1', command: second })
+    expect(reduceDraft(draft, { type: 'undo' }).commands).toEqual([first])
+  })
+
+  it('sets conflict status on a 409 save', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ error: { code: 'VERSION_CONFLICT', message: 'Changed' } }, 409)))
+    const status = vi.fn()
+    await saveDraft('match1', 1, 2, [], status)
+    expect(status).toHaveBeenLastCalledWith('conflict')
+    expect(fetch).toHaveBeenCalledWith('/api/matches/match1/rounds/1/draft', expect.objectContaining({ method: 'PUT' }))
+  })
+
+  it('rejects schema-mismatched successful responses', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ state: {} })))
+    await expect(getState('match1')).rejects.toBeInstanceOf(ApiError)
+  })
+})
