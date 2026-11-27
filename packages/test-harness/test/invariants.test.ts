@@ -36,7 +36,7 @@ describe('invariant checker rejects corrupted results', () => {
     ['inventory', result => { result.states[1].inventoryLots.push({ ...result.states[0].inventoryLots[0], id: 'created', qty: 1 }) }],
     ['inventory', result => { result.reports[0].clusterSku[0].shelfSold += 1 }],
     ['inventory', result => { result.states[1].inventoryLots.push({ ...result.states[0].inventoryLots[1], id: 'npc_created', qty: 1 }) }],
-    ['market-share', result => { for (const signal of result.states[1].publicSignals) { signal.categoryId = 'C07'; signal.marketShareBps = 6000 } }],
+    ['market-share', result => { for (const signal of result.states[1].publicSignals) { signal.categoryId = 'C07'; signal.regionId = 'industrial'; signal.marketShareBps = 6000 } }],
     ['replay', result => { result.stateHashes[0] = 'changed' }],
     ['history', result => { result.states.pop() }],
   ]
