@@ -8,6 +8,25 @@ const regionPoints: Record<string, string> = {
   suburban: '60,475 380,455 620,462 930,472 930,596 60,596',
 }
 
+export function levelLabel(level: 'LOW' | 'MID' | 'HIGH' | undefined, compact = false): string {
+  return level === 'LOW' ? 'Thấp' : level === 'MID' ? (compact ? 'TB' : 'Trung bình') : level === 'HIGH' ? 'Cao' : '—'
+}
+
+export function sharePercent(shareBps: number): string {
+  return `${(shareBps / 100).toLocaleString('vi-VN', { maximumFractionDigits: 2 })}%`
+}
+
+export function wholesaleMargin(content: PublicContent, categoryId: string): number | undefined {
+  const skus = content.skus.filter(sku => sku.categoryId === categoryId)
+  const margins = skus.flatMap(sku => {
+    const costs = content.suppliers.flatMap(supplier => supplier.offers.filter(offer => offer.skuId === sku.id).map(offer => offer.unitCostVnd))
+    return costs.length ? [(sku.wholesalePriceVnd - Math.min(...costs)) / sku.wholesalePriceVnd * 100] : []
+  }).sort((a, b) => a - b)
+  if (!margins.length || margins.length !== skus.length) return undefined
+  const middle = Math.floor(margins.length / 2)
+  return margins.length % 2 ? margins[middle] : (margins[middle - 1] + margins[middle]) / 2
+}
+
 export function getOpenRegions(content: PublicContent) {
   return content.regions.filter(region => region.open)
 }

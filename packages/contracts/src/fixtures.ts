@@ -7,14 +7,21 @@ import type { MarketNews } from './report.ts'
 export const fixtureContentMini: Content = {
   contentVersion: 'contracts-0.1-mini',
   map: { id: 'an_phu', name: 'An Phú', version: 1, width: 1000, height: 800 },
-  regions: [{ id: 'industrial', name: 'Khu Công Nghiệp', open: true, households: 40, outletCount: 3, weeklyRentVnd: 1_000_000 }],
+  regions: [{
+    id: 'industrial', name: 'Khu Công Nghiệp', open: true, households: 40, outletCount: 3, weeklyRentVnd: 1_000_000,
+    publicProfile: {
+      purchasingPower: 'MID', warehouseName: 'Kho công nghiệp', deliveryNote: 'Giao theo ca',
+      customerGroups: [{ name: 'Công nhân', shareBps: 7000 }, { name: 'Hộ gia đình', shareBps: 3000 }],
+      traits: { shiftBuying: 80, priceSensitivity: 60, outletDensity: 50, localSupply: 40 },
+    },
+  }],
   clusters: [{ id: 'factory_gate', regionId: 'industrial', name: 'Cổng nhà máy' }],
   outlets: [
     { id: 'gt_factory_01', clusterId: 'factory_gate', position: { x: 100, y: 200 }, shelfCapacityPacks: 1000, storage: 'ambient', creditLimitVnd: 10_000_000, receivableDays: 14 },
     { id: 'gt_factory_02', clusterId: 'factory_gate', position: { x: 140, y: 210 }, shelfCapacityPacks: 1000, storage: 'ambient', creditLimitVnd: 10_000_000, receivableDays: 14 },
     { id: 'gt_factory_03', clusterId: 'factory_gate', position: { x: 180, y: 220 }, shelfCapacityPacks: 1000, storage: 'ambient', creditLimitVnd: 10_000_000, receivableDays: 14 },
   ],
-  categories: [{ id: 'C07', name: 'Mì ly', standardUnit: 'suất ăn', storage: 'ambient' }],
+  categories: [{ id: 'C07', name: 'Mì ly', standardUnit: 'suất ăn', storage: 'ambient', publicProfile: { buyingPattern: 'Mua theo ca, đều', regionFit: { industrial: 'HIGH' } } }],
   skus: [{ id: 'noodle_cup', categoryId: 'C07', name: 'Mì ly 65g', wholesalePriceVnd: 10_000, shelfPriceVnd: 12_000, pack: { label: 'ly 65g', standardUnits: 1, capacityUnits: 1 }, expiryDays: 180 }],
   suppliers: [{ id: 'noodle_supplier', name: 'Nguồn mì thử nghiệm', offers: [{ skuId: 'noodle_cup', leadTimeDays: 2, unitCostVnd: 7000, moq: 10 }] }],
   cohorts: [{ id: 'factory_households', regionId: 'industrial', clusterId: 'factory_gate', count: 40, weeklyEnvelopeVnd: { C07: 12_000 }, weeklyDemandUnits: { C07: 1 }, priceSensitivityBps: 10_000 }],

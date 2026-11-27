@@ -1,7 +1,52 @@
 import { describe, expect, it } from 'vitest'
-import { fixtureContentMini } from '@tc/contracts'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { fixtureContentMini, fixtureInventoryCase } from '@tc/contracts'
+import SetupScreen from '../src/screens/setup/index.tsx'
 import type { PublicContent } from '../src/screens/types.ts'
-import { canStartMatch, getClusterPins, getOpenRegions, getWarehouseMarker, isReadyShortcut } from '../src/screens/setup/selectors.ts'
+import { canStartMatch, getClusterPins, getOpenRegions, getWarehouseMarker, isReadyShortcut, levelLabel, sharePercent, wholesaleMargin } from '../src/screens/setup/selectors.ts'
+
+describe('setup public facts', () => {
+  it('renders public profiles and falls back for old content', () => {
+    const { companies, publicSignals, ledgerBalances, ...snapshot } = fixtureInventoryCase.state
+    const state = { ...snapshot, company: { ...companies[0], regionId: 'industrial', categoryId: 'C07' }, competitors: publicSignals, ledgerBalances: ledgerBalances[0] }
+    const render = (content: PublicContent) => renderToStaticMarkup(createElement(SetupScreen, {
+      view: { state }, content, companyId: state.company.id, report: null, focusClusterId: null,
+      draft: { commands: [], status: 'idle', add() {}, undo() {}, clear() {} }, navigate() {}, refresh: async () => {},
+    }))
+    const content: PublicContent = {
+      ...fixtureContentMini,
+      regions: [{ ...fixtureContentMini.regions[0], publicProfile: { purchasingPower: 'HIGH', warehouseName: 'Kho thử', deliveryNote: 'Giao theo ca', customerGroups: [{ name: 'Công nhân', shareBps: 10000 }], traits: { shiftBuying: 0, priceSensitivity: 55, outletDensity: 80, localSupply: 100 } } }],
+      categories: [{ ...fixtureContentMini.categories[0], publicProfile: { buyingPattern: 'Mua đều', regionFit: { industrial: 'MID' } } }],
+    }
+    const html = render(content)
+    for (const text of ['Kho thử', 'Giao theo ca', 'Công nhân: 100%', 'Mua theo ca: 0/100', 'Nhạy giá: 55/100', 'Nhịp mua: Mua đều', 'biên sỉ: 30%', 'Độ phù hợp: TB', 'tc-badge--warn']) expect(html).toContain(text)
+    const legacy = render({ ...content, regions: [{ ...content.regions[0], publicProfile: undefined }], categories: [{ ...content.categories[0], publicProfile: undefined }] })
+    for (const text of ['Nhịp mua: —', 'Độ phù hợp: —', 'Chưa có dữ liệu']) expect(legacy).toContain(text)
+  })
+
+  it('translates levels and preserves fractional shares', () => {
+    expect(['LOW', 'MID', 'HIGH', undefined].map(level => levelLabel(level as 'LOW' | 'MID' | 'HIGH' | undefined))).toEqual(['Thấp', 'Trung bình', 'Cao', '—'])
+    expect(levelLabel('MID', true)).toBe('TB')
+    expect(sharePercent(6255)).toBe('62,55%')
+    expect(sharePercent(0)).toBe('0%')
+  })
+
+  it('uses the cheapest offer per SKU and the median, including even and missing cases', () => {
+    const sku = fixtureContentMini.skus[0]
+    const offer = fixtureContentMini.suppliers[0].offers[0]
+    const content = {
+      ...fixtureContentMini,
+      skus: [sku, { ...sku, id: 'two' }, { ...sku, id: 'three' }],
+      suppliers: [{ ...fixtureContentMini.suppliers[0], offers: [offer, { ...offer, skuId: sku.id, unitCostVnd: 9000 }, { ...offer, skuId: 'two', unitCostVnd: 5000 }, { ...offer, skuId: 'three', unitCostVnd: 9000 }] }],
+    }
+    expect(wholesaleMargin(content, sku.categoryId)).toBe(30)
+    expect(wholesaleMargin({ ...content, skus: content.skus.slice(0, 2) }, sku.categoryId)).toBe(40)
+    expect(wholesaleMargin(content, 'missing')).toBeUndefined()
+    expect(wholesaleMargin({ ...content, suppliers: [] }, sku.categoryId)).toBeUndefined()
+    expect(wholesaleMargin({ ...content, suppliers: [{ ...content.suppliers[0], offers: [offer] }] }, sku.categoryId)).toBeUndefined()
+  })
+})
 
 describe('setup selectors', () => {
   it('filters out locked regions', () => {

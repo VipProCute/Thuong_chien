@@ -5,9 +5,18 @@ import { BpsSchema, MoneyVndSchema, QtySchema } from './money.ts'
 export const ContentVersionSchema = z.string().min(1).max(80).regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)
 export const StorageSchema = z.enum(['ambient', 'chilled'])
 export const PointSchema = z.strictObject({ x: z.number().int().min(0).max(100_000), y: z.number().int().min(0).max(100_000) })
+const PublicLevelSchema = z.enum(['LOW', 'MID', 'HIGH'])
+const TraitLevelSchema = z.number().int().min(0).max(100)
 export const RegionSchema = z.strictObject({
   id: RegionIdSchema, name: z.string().min(1).max(120), open: z.boolean(),
   households: QtySchema, outletCount: QtySchema, weeklyRentVnd: MoneyVndSchema,
+  publicProfile: z.strictObject({
+    purchasingPower: PublicLevelSchema,
+    warehouseName: z.string().min(1).max(80), deliveryNote: z.string().min(1).max(160),
+    customerGroups: z.array(z.strictObject({ name: z.string().min(1).max(60), shareBps: BpsSchema })).min(1).max(5)
+      .refine(groups => groups.reduce((sum, group) => sum + group.shareBps, 0) === 10_000, { message: 'Customer group shares must sum to 10000' }),
+    traits: z.strictObject({ shiftBuying: TraitLevelSchema, priceSensitivity: TraitLevelSchema, outletDensity: TraitLevelSchema, localSupply: TraitLevelSchema }),
+  }).optional(),
 })
 export const ClusterSchema = z.strictObject({
   id: ClusterIdSchema, regionId: RegionIdSchema, name: z.string().min(1).max(120),
@@ -19,6 +28,7 @@ export const OutletSchema = z.strictObject({
 })
 export const CategorySchema = z.strictObject({
   id: CategoryIdSchema, name: z.string().min(1).max(120), standardUnit: z.string().min(1).max(40), storage: StorageSchema,
+  publicProfile: z.strictObject({ buyingPattern: z.string().min(1).max(60), regionFit: z.record(RegionIdSchema, PublicLevelSchema) }).optional(),
 })
 export const SkuSchema = z.strictObject({
   id: SkuIdSchema, categoryId: CategoryIdSchema, name: z.string().min(1).max(120),
@@ -136,6 +146,9 @@ export const ContentSchema = z.strictObject({
       for (const regionId of item.scope.regionIds ?? []) if (!regions.has(regionId)) fail(`Unknown ${key} region`)
       for (const categoryId of item.scope.categoryIds ?? []) if (!categories.has(categoryId)) fail(`Unknown ${key} category`)
     }
+  }
+  for (const category of content.categories) {
+    for (const regionId of Object.keys(category.publicProfile?.regionFit ?? {})) if (!regions.has(regionId)) fail('Unknown category region fit')
   }
   for (const cluster of content.clusters) if (!regions.has(cluster.regionId)) fail('Unknown cluster region')
   for (const outlet of content.outlets) {
