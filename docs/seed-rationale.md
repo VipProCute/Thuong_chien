@@ -497,3 +497,87 @@ Với từng cụm × ngành trong vùng mở, đặt `D = sum(cohort.count × c
 | `market.localSupply[res_central_avenue,C06].dailyPacksPerSku` | `571` | assumption — T56; PLAN-MARKET §5.3 | D = 10.000 × 6 = 60.000 đơn vị chuẩn/tuần; P ≈ 5.142,86 gói/ngày; round(P/9) = 571 gói/SKU/ngày. |
 | `market.localSupply[res_central_avenue,C16].priceBps` | `10_000` | assumption — T56 | 100% giá kệ tham chiếu mỗi SKU; giữ giá trung tính để tách ảnh hưởng sức chứa. |
 | `market.localSupply[res_central_avenue,C16].dailyPacksPerSku` | `97` | assumption — T56; PLAN-MARKET §5.3 | D = 10.000 × 18 = 180.000 đơn vị chuẩn/tuần; P ≈ 874,29 gói/ngày; round(P/9) = 97 gói/SKU/ngày. |
+
+## T61 seasons and events
+
+All numbers below are **game assumptions**, not observations or G3 acceptance evidence. Sources: `docs/PLAN-MARKET.md` §3.2/3.3/5 and T61. Only `scenarioStarts`, `seasons`, `events`, `eventRules` and `modifierClampBps` are added to An Phú; every pre-existing number, including the T78 calibration, is preserved. Effects use integer bps: `10000` is neutral; omitted targets stay neutral. The old calendar/event arrays were absent (no effects, effectively `10000`), not previously calibrated drivers.
+
+### Starts, rules and clamp — old → new
+
+| Field | Old → new | Assumption / why |
+|---|---|---|
+| `scenarioStarts` | absent (`[]`) → `[44, 1, 14, 30]` | Four seeded, equally eligible starts, in this exact order. The 12-week stories span weeks 44–3 (approach Tết and year wrap), 1–12 (Tết to post-Tết dip), 14–25 (hot season), and 30–41 (last hot week then rainy-season transition). No separate rainy-season baseline effect is invented. |
+| `eventRules.firstWeek` | absent (no event schedule) → `4` | Match round, not week of year: no event starts in rounds 1–3. |
+| `eventRules.gapWeeks` | absent → `{ min: 3, max: 5 }` | Seeded inclusive 3–5-round gaps between starts, not gaps after an event ends. |
+| `eventRules.warningAccuracyBps` | absent → `7000` | Retain the engine's 70% warning parameter; actual warnings/false alarms follow its existing seeded implementation, not a promise of exact 70% precision in a small sample. |
+| `modifierClampBps` | absent (engine/schema fallback `{ min: 5000, max: 20000 }`) → explicit `{ min: 5000, max: 20000 }` | Same 50–200% bounds per metric, after multiplying all applicable season/event effects and rounding. No change to the fallback. |
+
+### Public calendar — old absent / neutral `10000` → new
+
+Windows are inclusive **weeks of year**, repeated every 52 weeks. `47 → 3` wraps through week 52; `fromWeek === toWeek` is one week. An omitted region/category scope means all regions/categories; locked regions have no active cohorts. Budget and demand are separate rows at year-end so the budget rise applies to all categories without boosting all their demand.
+
+| Season ID(s) | Window(s) | Scope | Old → new effect | Assumption / why |
+|---|---|---|---|---|
+| `year_end_budget` | 47–3, wrapping | All regions, all categories (`scope: {}`) | budget `10000 → 11000` (+10%) | Modest year-end bonus / holiday spending envelope. A fixed game calendar approximates Tết, not a real lunar-date conversion. |
+| `tet_run_up` | 47–3, wrapping | All regions; C01, C07, C16 | demand `10000 → 11500` (+15%) | Additional drinks, convenient meals and laundry/household preparation. C16 is laundry care, not pharmacy or medical disinfectant. |
+| `post_tet_dip` | 4–6 (3 weeks) | All regions, all categories | demand `10000 → 8500` (−15%) | Short normalization after holiday purchasing; no extra budget penalty. |
+| `hot_season` | 14–30 (17 weeks) | All regions; C01, C06 | demand `10000 → 11500` (+15%) | Moderate baseline increase in drinks and chilled yogurt, distinct from an acute heat wave. |
+| `industrial_pre_pay_03`, `_07`, `_11`, `_15`, `_19`, `_23`, `_27`, `_31`, `_35`, `_39`, `_43`, `_47`, `_51` (same full prefix) | 3, 7, 11, 15, 19, 23, 27, 31, 35, 39, 43, 47, 51; each a one-week row | `industrial`; all categories | budget `10000 → 9500` (−5%) | Small pre-pay squeeze, not a demand change. |
+| `industrial_pay_04`, `_08`, `_12`, `_16`, `_20`, `_24`, `_28`, `_32`, `_36`, `_40`, `_44`, `_48`, `_52` (same full prefix) | 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52; each a one-week row | `industrial`; all categories | budget `10000 → 11000` (+10%) | Simplified four-week pay cycle: 13 explicit short windows, not a claim about actual payroll dates. |
+
+There are **30 season rows**: four broad windows and 26 pay-cycle windows. Overlaps multiply, not add: industrial week 47 budget is `11000 × 9500 / 10000 = 10450`; industrial week 48 budget is `12100`. Industrial week 4 simultaneously has demand `8500` and pay-week budget `11000`. All other unlisted metrics remain `10000`.
+
+### Hidden first event set — exact IDs and shapes
+
+Eight stories require **nine independently weighted definitions**. Every definition is newly added with `weight: 1` (old: absent); weight is relative to eligible definitions, not an occurrence probability or a duration. With all nine eligible the cold-rain story has two tickets, while each other story has one. Do not interpret this as eight equally likely stories.
+
+Unless stated industrial-only below, `scope.regionIds` is exactly `['industrial', 'residential']`. The existing scheduler chooses **one** eligible region for each occurrence; it does not apply the event to both simultaneously. All companies in that selected region receive the same regional/category modifiers. Category order below matches content. Every listed effect changes from neutral `10000`; every other target is unchanged. Durations are match weeks and can be truncated at round 12.
+
+| Event ID | Category scope | Phase duration(s), old `10000` → new effects | Assumption / economic expectation (not a measured sell-out guarantee) |
+|---|---|---|---|
+| `heat_wave` | `['C01']` | 2 weeks: demand → `14000` (+40%) | Acute water demand rise in one region; larger than the +15% seasonal baseline without reaching the clamp alone. |
+| `cold_rain_water` | `['C01']` | 2 weeks: demand → `8000` (−20%) | Moderate reduction in bottled-water buying during a cold rainy spell. |
+| `cold_rain_noodles` | `['C07']` | 2 weeks: demand → `12000` (+20%) | Moderate shift toward convenient hot meals during a cold rainy spell. |
+| `epidemic_wave` | `['C16', 'C07']` | 2 weeks: demand → `13000` (+30%), budget → `9500` (−5%), deliveryCapacity → `9000` (−10%) | Household laundry and at-home meal purchases increase, but spending and delivery availability tighten. Capacity is the existing scoped delivery-capacity proxy, not a new staff-sickness simulation; it affects these categories only. Opposing demand/budget effects mean public direction is `MIXED`, even though the intended target-demand direction is up. |
+| `factory_cuts` | All categories (category scope omitted); **industrial only** | 2 weeks: demand → `8500` (−15%), budget → `5000` (−50%), sensitivity → `11500` (+15%) | Half the shift work is cut: fewer shift-time purchases (demand) as well as lower take-home spending and more price awareness. Coordinator, 2026-11-28: demand −15% added because budget alone did not bind cheap water (C01 moved down on 7/16 seeds); assumption. |
+| `factory_overtime` | `['C01', 'C07']`; **industrial only** | 2 weeks: demand → `12500` (+25%) | More shift-time drinks and quick meals; no artificial wage or budget bonus. |
+| `food_safety_scare` | `['C06']` | 2 weeks: demand → `7000` (−30%) | Temporary avoidance of chilled yogurt/fermented milk; no spoilage or recall mechanics added. |
+| `storm` | `['C01', 'C07']` | Phase 1, 1 week: demand → `13500` (+35%); phase 2, 1 week: deliveryCapacity → `7000` (−30%), budget → `8500` (−15%) | One stockpiling week, then one disrupted week. Capacity/budget are neutral in phase 1; demand returns to neutral in phase 2, before other calendar/event effects. Evaluate opposite phase expectations separately, not one claimed direction for the whole event. |
+| `supplier_price_rise` | `['C07']` | 3 weeks: supplierCost → `13000` (+30%), leadTime → `20000` (×2), logistics → `13000` (+30%) | Local noodle supply squeeze: cost/margin pressure and slower replenishment. Supply-only, so G3.c does not test its sell-out direction (coordinator, 2026-11-28); the cost effects are covered by the sim-core events-wiring tests (PO cost, reserved cash, logistics). |
+
+All definitions have Vietnamese `name` and `newsText`; the latter describes the actual scoped effects and durations without claiming a forecast is certain. The existing one-text-per-event contract means storm news describes both phases; current-phase effects, not this shared prose, establish the active direction.
+
+**Cold-rain schema limit:** one `MarketEvent.scope` applies to every phase/effect. It cannot express C01 down and C07 up within the same occurrence: two demand multipliers on a shared scope would multiply onto both categories. `cold_rain_water` and `cold_rain_noodles` are therefore alternative, independently scheduled definitions of the same story. They are **not synchronized** and may occur in different regions/rounds. A genuinely coupled weather occurrence needs a coordinator-approved per-effect scope or linked-event capability; neither schema nor engine is changed here.
+
+**Stockpiling shortcut:** the storm shape represents a surge followed by budget/delivery disruption, not household pantry stock or conservation of purchases across weeks. Upgrade only with the later pantry model in PLAN-MARKET §3.2 / GDD §4.2.
+
+### T61 validation and ownership
+
+Existing consumers remain `ContentSchema` / `loadContent`, the public projection (calendar/starts visible, event definitions hidden), seeded start selection, `eventSchedule`, `modifiersFor`, `newsFor`, and the runner's existing supply effects. The new `g3-events` experiment is discovered by the existing CLI; its only new exports are local experiment/test helpers. No shared API, schema, engine, fixture or golden hash is changed.
+
+### G3 measurement definitions
+
+`g3-events` uses seeds 1–50, `logit-v2`, price 100 and cover 14 in all eight open seats. The shared experiment-arm API has no events flag: CSV/manifest arms are events-off G2 controls; `summary` explicitly runs the paired events-on and neutralized variants. The CLI's printed elapsed time measures CSV collection, not the additional summary simulations. As in G2, exit 0 means measurement completed, not that every printed gate passed.
+
+- Determinism compares seeded schedules, all weeks' generated news, and an events-on full-match state-hash/news replay per seed. Neutralization replaces every effect of only the selected event ID with `10000`, retaining IDs, weights, scopes, durations, warnings, calendar and all other event effects; the schedule must remain identical apart from effect values.
+- Events-off hashes are compared in every seat and seed with the same G2 policy on content stripped of all five new fields. CSV player packs/profit must also match the G2 control.
+- Sell-out is **total consumer packs, including all companies and local supply**, traced through the unchanged registered model, summed over the occurrence's region/category and active phase weeks. Each target category and each storm phase is judged separately, using the matching player seat and same seed in both arms. Repeated occurrences of the same event/phase/category are summed within a seed; the denominator is firing seeds with that phase actually present (round-12 truncation does not invent a second storm phase). A tie is not a move. Every defined expectation must have observations and at least 90% strictly correct signs. Phase-specific comparisons retain earlier phases' inventory/cash consequences; these are whole-event ablations, not resets at phase boundaries.
+- The clamp check includes every returned cohort and supply metric in every match week. Quiet-start and report-news checks include false warnings and validate region/category scope against the seeded schedule; reported events may be current or upcoming in round + 1, never later.
+- Events-on balance reports the cross-seed median player profit separately for every week 6–12 and seat; a seat qualifies only if all seven medians are positive. The target is at least six seats; this diagnostic is not asserted.
+
+Supplier-only effects do not logically guarantee lower short-run sell-out; neither budget-only pressure nor opposing demand/budget/capacity effects guarantees the intended realized direction. Failed gates remain failures to report and investigate, not reasons to add dishonest demand effects.
+
+### T61 acceptance measurements
+
+Required events-off control (`npm run experiment -w packages/test-harness -- g2-balance --seeds 20`, 1385054 ms): summary matches the recorded T78 20-seed baseline exactly.
+
+```text
+G2 seeds=1..20 (20)
+PASS G2.1 minimum capacity/reachable=1.868 (>=1.2)
+PASS G2.2 fill range=63.14..89.24% (60–90%)
+PASS G2.3 positive W6–12; late seats=0 (<=1, W8 latest)
+PASS G2.4 maximum median net margin=24.98% (<=25%)
+PASS G2.5 optima industrial-C01=105; industrial-C07=100; industrial-C06=105; industrial-C16=100; residential-C01=100; residential-C07=105; residential-C06=105; residential-C16=100 (100 or 105)
+PASS G2.6 COST_LEADER=0.00% (<=40%), COVERAGE_BUILDER=0.00% (<=40%), DIGITAL_OPTIMIZER=0.00% (<=40%)
+PASS negative seat elasticities: -2.357, -2.768, -1.181, -4.293, -6.384, -1.381, -4.167, -3.946
+```
