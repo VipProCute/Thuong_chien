@@ -3,11 +3,14 @@ import {
   type Command,
   CommandSchema,
   type Content,
+  type MatchConfig,
   type MatchState,
   MAX_COMMAND_QTY,
   type Rng,
 } from '@tc/contracts'
 import { availableCash } from './../validate.ts'
+import { newsBelief } from './news.ts'
+import { NPC_PARAMS } from './utility-v1.ts'
 
 /**
  * Choose starting region and category for an NPC company during SETUP.
@@ -76,11 +79,13 @@ export function decideNpcCommands(
   companyId: string,
   content: Content,
   rng: Rng,
+  config?: MatchConfig,
 ): Command[] {
   const company = state.companies.find(c => c.id === companyId)
   if (!company || company.profile === 'PLAYER' || !company.regionId || !company.categoryId) return []
 
   const profile = company.profile
+  const news = newsBelief(state, company, content, NPC_PARAMS[profile], config)
   const primarySku = content.skus.find(s => s.categoryId === company.categoryId)
   if (!primarySku) return []
 
@@ -141,8 +146,8 @@ export function decideNpcCommands(
     const pending = ownPos.filter(po => po.skuId === sku.id).reduce((sum, po) => sum + po.qty, 0)
     const lastWeek = state.recentSales.filter(s => s.supplierCompanyId === companyId && s.skuId === sku.id).reduce((sum, s) => sum + s.qty, 0)
       + state.gtOrders.filter(o => o.companyId === companyId && o.skuId === sku.id).reduce((sum, o) => sum + o.remainingQty, 0)
-    const weekly = Math.max(state.round > 1 ? lastWeek : stock, outletCount * MIN_PACKS_PER_OUTLET_WEEK)
-    const needed = Math.ceil(weekly * coverDays / 7) - stock - pending
+    const weekly = Math.max(state.round > 1 ? lastWeek : stock, outletCount * MIN_PACKS_PER_OUTLET_WEEK) * news.demandMultiplier
+    const needed = Math.ceil(weekly * (coverDays + news.extraCoverDays) / 7) - stock - pending
     const supplier = content.suppliers.find(s => s.offers.some(o => o.skuId === sku.id))
     const offer = supplier?.offers.find(o => o.skuId === sku.id)
     if (needed <= 0 || !supplier || !offer) continue

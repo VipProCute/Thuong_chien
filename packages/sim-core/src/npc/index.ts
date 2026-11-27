@@ -1,3 +1,4 @@
+import type { Command, Content, MatchConfig, MatchState, Rng } from '@tc/contracts'
 import { decideNpcCommands as decideRules, pickNpcSetup as pickRules } from './rules-v1.ts'
 import { utilityV1 } from './utility-v1.ts'
 
@@ -17,9 +18,9 @@ export function pickNpcSetup(...args: [...Parameters<typeof pickRules>, model?: 
   return modelFor(model).pickSetup(state, companyId, content, rng)
 }
 
-export function decideNpcCommands(...args: [...Parameters<typeof decideRules>, model?: string]): ReturnType<typeof decideRules> {
-  const [state, companyId, content, rng, model] = args
-  return modelFor(model).decide(state, companyId, content, rng)
+export function decideNpcCommands(state: MatchState, companyId: string, content: Content, rng: Rng,
+  model?: string, config?: MatchConfig): Command[] {
+  return modelFor(model).decide(state, companyId, content, rng, config)
 }
 
 export { COVER_DAYS } from './rules-v1.ts'

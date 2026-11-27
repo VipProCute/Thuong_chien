@@ -15,5 +15,5 @@ export function roundCommands(state: MatchState, config: MatchConfig, content: C
   const companies = [...state.companies.filter(company => company.profile === 'PLAYER'), ...state.companies.filter(company => company.profile !== 'PLAYER')]
   return companies.flatMap(company => validateCommands(state, company.id,
     company.profile === 'PLAYER' ? playerCommands
-      : decideNpcCommands(state, company.id, content, createRng(seedFor(config.seed, `npc:${company.id}`, state.round)), config.npcModel), content).accepted)
+      : decideNpcCommands(state, company.id, content, createRng(seedFor(config.seed, `npc:${company.id}`, state.round)), config.npcModel, config), content).accepted)
 }

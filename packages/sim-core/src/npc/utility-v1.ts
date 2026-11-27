@@ -1,13 +1,14 @@
-import { CommandSchema, MAX_COMMAND_QTY, mulDivFloor, type Command, type Content, type MatchState, type Rng } from '@tc/contracts'
+import { CommandSchema, MAX_COMMAND_QTY, mulDivFloor, type Command, type Content, type MatchConfig, type MatchState, type Rng } from '@tc/contracts'
 import { availableCash } from '../validate.ts'
+import { newsBelief } from './news.ts'
 
 export const NPC_PARAMS = {
   COST_LEADER: { priorElasticity: -2.5, shareWeight: 100, marginWeight: 0, lowPriceWeight: 500_000, cashPenaltyWeight: 2, carryingWeight: 0.05, tau: 400_000, safetyWeeks: 2, paybackWeeks: 4,
-    setupOutletWeight: 100, setupMarginWeight: 0, setupCreditWeight: 0, setupRentWeight: 1, setupNoise: 0 },
+    setupOutletWeight: 100, setupMarginWeight: 0, setupCreditWeight: 0, setupRentWeight: 1, setupNoise: 0, newsTrust: 0.2, warningCoverDays: 3 },
   COVERAGE_BUILDER: { priorElasticity: -2, shareWeight: 500, marginWeight: 0, lowPriceWeight: 0, cashPenaltyWeight: 2, carryingWeight: 0.05, tau: 500_000, safetyWeeks: 2, paybackWeeks: 4,
-    setupOutletWeight: 100, setupMarginWeight: 0, setupCreditWeight: 0, setupRentWeight: 1, setupNoise: 0 },
+    setupOutletWeight: 100, setupMarginWeight: 0, setupCreditWeight: 0, setupRentWeight: 1, setupNoise: 0, newsTrust: 0.25, warningCoverDays: 2 },
   DIGITAL_OPTIMIZER: { priorElasticity: -1.5, shareWeight: 0, marginWeight: 300, lowPriceWeight: 0, cashPenaltyWeight: 3, carryingWeight: 0.1, tau: 250_000, safetyWeeks: 3, paybackWeeks: 3,
-    setupOutletWeight: 100, setupMarginWeight: 300, setupCreditWeight: 0, setupRentWeight: 1, setupNoise: 0 },
+    setupOutletWeight: 100, setupMarginWeight: 300, setupCreditWeight: 0, setupRentWeight: 1, setupNoise: 0, newsTrust: 0.15, warningCoverDays: 1 },
 } as const
 
 type History = { priceIndexBps: number; packsSold: number; stockoutDays: number }[]
@@ -50,10 +51,11 @@ function pickSetup(state: MatchState, companyId: string, content: Content, rng: 
   return { regionId: chosen.regionId, categoryId: chosen.categoryId }
 }
 
-function decide(state: MatchState, companyId: string, content: Content, rng: Rng): Command[] {
+function decide(state: MatchState, companyId: string, content: Content, rng: Rng, config?: MatchConfig): Command[] {
   const company = state.companies.find(company => company.id === companyId)
   if (!company || company.profile === 'PLAYER' || !company.regionId || !company.categoryId) return []
   const params = NPC_PARAMS[company.profile]
+  const news = newsBelief(state, company, content, params, config)
   const skus = content.skus.filter(sku => sku.categoryId === company.categoryId)
   if (!skus.length) return []
   const outlets = content.outlets.filter(outlet => company.partnerOutletIds.includes(outlet.id))
@@ -86,8 +88,9 @@ function decide(state: MatchState, companyId: string, content: Content, rng: Rng
   const totalBaseline = items.reduce((sum, item) => sum + item.baseline, 0)
   const history = state.companyHistory && Object.hasOwn(state.companyHistory, companyId) ? state.companyHistory[companyId]! : []
   const belief = estimateDemand(history, params.priorElasticity, totalBaseline)
-  const candidates = [9500, 9750, 10000, 10250, 10500, 10750, 11000].flatMap(indexBps => [7, 10, 14, 21].map(cover => {
-    const weekly = Math.min(MAX_COMMAND_QTY, belief.q0 * (indexBps / 10000) ** belief.elasticity)
+  const candidates = [9500, 9750, 10000, 10250, 10500, 10750, 11000].flatMap(indexBps => [7, 10, 14, 21].map(baseCover => {
+    const cover = baseCover + news.extraCoverDays
+    const weekly = Math.min(MAX_COMMAND_QTY, belief.q0 * (indexBps / 10000) ** belief.elasticity * news.demandMultiplier)
     let remaining = cash, room = space, utility = 0
     const purchases: Command[] = []
     let soldPacks = 0, weightedMargin = 0
