@@ -1,7 +1,7 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-11-27, session 1 (after T15, T24, T25, T26, T27 and the visual review).
+Last update: 2026-11-27, session 1 (after T28, T29, T30, T31, T33, T40, T41, T42).
 
 ## Where we are
 Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless (scope: `docs/PLAN-M1.md`).
@@ -25,16 +25,17 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless (sc
 ## In flight (uncommitted in the working tree; check `git status` and `logs/<task>.log`)
 | Task | Worker | State |
 |---|---|---|
-| T28 shell chrome per phase (no Ready/sub-bar in SETUP/REPORT, "Tuần 1/12 · Chọn khu", 1/2/3 first press) | gpt-6-luna | running (Gemini run stopped on quota) |
-| T31 report: negative profit red, real "cách đọc số liệu" numbers | gpt-6.1-terra | running |
-| T32 content balance: credit/terms, opening stock for every SKU (fix #1, #6 of the economy review) | gpt-6.1-sol | running |
-| T33 alerts + stock-out days (fix #3) — touches `round.ts` | gpt-6.1-sol | running |
-| 1000-seed sweep | — | running → `logs/sweep-1000.log` |
-If a worker process is gone but its log has no final report, rerun it with the same brief.
+| T32 content balance (credit/terms, opening stock for every SKU) | claude-sonnet (GPT attempt stopped on quota) | running |
+| T34 market flow: stale GT orders, empty offers, 7-day sales history (contracts 0.3.0) — touches `round.ts` | claude-sonnet | running |
+| T37 harness scripted player orders sensibly | glm-4.7-flash | running |
+| T43 server P0/P1 fixes from the review (commands validated on the LOCKED state ⇒ all dropped; create response leaks hidden demand; late drafts; error masking; bricked match on resolve error; /next round guard) | claude-sonnet | running |
+| T45 Stepper hint spacing + vi-VN decimals, Card className/flush | claude-haiku | running |
+GPT 5-hour window ran out at ~10:00 (reset ~3.5 h later). Gemini is off.
 
 ## Next steps (in order)
-1. Review + merge T28, T31, T32, T33 (re-check each screen in the browser; HRMS not yet visually checked). T29 and T30 are merged.
-   - Then T38: public content fields the setup screen shows as "—" (region traits, customer groups, warehouse, delivery conditions, category buying pattern and wholesale margin, fit/risk tags) — contracts + content + setup; start after T32 merges (same content file).
+1. Review + merge T32, T34, T37, T43, T45.
+   - Then T38: public content fields the setup screen shows as "—" (region traits, customer groups, warehouse, delivery conditions, category buying pattern and wholesale margin, fit/risk tags) — contracts + content + setup; after T32 (same content file).
+   - Then T44: sim-core P1s from `docs/reviews/architecture-qa-m1.md` (cash reservation ignores open POs/payables/wages; unpaid wages and payables forgiven) — after T34 (same `round.ts`/`validate.ts`). Then the P2/P3 list of that review as small tasks.
 2. Economy fixes from `docs/reviews/economy-m1.md`, **one at a time because they all touch `packages/sim-core/src/round.ts`** (start each after the previous merges):
    - T34 market flow: expire stale GT orders after 1–2 days, no offers for SKUs with no stock and no incoming PO, persist 7-day sales history across weeks (contracts change → bump to 0.3.0) (fix #2)
    - T35 market share per category × region instead of across all categories (fix #4)
