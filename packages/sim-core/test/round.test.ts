@@ -226,4 +226,56 @@ describe('weekly round with the real market', () => {
     expect(decideNpcCommands(fixtureInventoryCase.state, fixtureInventoryCase.companyId, fixtureContentMini, createRng(1))).toEqual([])
     expect(pickNpcSetup(fixtureInventoryCase.state, 'npc', fixtureContentMini, createRng(1))).toEqual({ regionId: 'industrial', categoryId: 'C07' })
   })
+
+  it(`ERROR reconciles revenue, new receivables, collections and ledger AR every week ${context}`, () => {
+    const week1Input = closedOrdersState()
+    const week1 = resolveWeek(week1Input, [], fixtureInventoryCase.config, fixtureContentMini)
+    const week1LedgerRevenue = week1.ledger.filter(e => e.companyId === fixtureInventoryCase.companyId)
+      .flatMap(e => e.lines).filter(l => l.account === 'revenue').reduce((s, l) => s + l.credit - l.debit, 0)
+    const week1CreatedReceivables = week1.state.receivables.filter(r => r.companyId === fixtureInventoryCase.companyId)
+      .reduce((s, r) => s + r.amountVnd, 0)
+    expect(week1.report.revenue).toBe(week1LedgerRevenue)
+    expect(week1CreatedReceivables).toBe(week1.report.revenue)
+    expect(week1.report.receivablesOpen).toBe(week1.state.ledgerBalances[0].balances.receivable)
+    expect(week1.report.receivablesOpen + week1.report.cashCollected).toBe(week1.report.revenue)
+
+    const week2Input = { ...week1.state, round: 2, phase: 'PREPARE' as const, phaseDeadline: week1Input.phaseDeadline }
+    const outlet = fixtureContentMini.outlets[0]
+    week2Input.gtOrders = [{
+      id: 'w2_order', companyId: fixtureInventoryCase.companyId, outletId: outlet.id, clusterId: outlet.clusterId,
+      skuId: 'noodle_cup', qty: 10, remainingQty: 10, wholesalePriceVnd: 10_000, shelfPriceVnd: 12_000,
+      orderedDay: 7, deliveryDay: 8, receivableDays: 14,
+    }]
+    const prevOpen = week1.report.receivablesOpen
+    const prevIds = new Set(week1.state.receivables.map(r => r.id))
+    const week2 = resolveWeek(week2Input, [], fixtureInventoryCase.config, fixtureContentMini)
+    const week2LedgerRevenue = week2.ledger.filter(e => e.companyId === fixtureInventoryCase.companyId)
+      .flatMap(e => e.lines).filter(l => l.account === 'revenue').reduce((s, l) => s + l.credit - l.debit, 0)
+    const week2CreatedReceivables = week2.state.receivables
+      .filter(r => r.companyId === fixtureInventoryCase.companyId && !prevIds.has(r.id))
+      .reduce((s, r) => s + r.amountVnd, 0)
+    expect(week2.report.revenue).toBe(100_000)
+    expect(week2.report.revenue).toBe(week2LedgerRevenue)
+    expect(week2CreatedReceivables).toBe(week2.report.revenue)
+    expect(week2.report.cashCollected).toBe(0)
+    expect(week2.report.receivablesOpen).toBe(700_000)
+    expect(week2.report.receivablesOpen).toBe(week2.state.ledgerBalances[0].balances.receivable)
+    expect(week2.report.receivablesOpen - prevOpen + week2.report.cashCollected).toBe(week2.report.revenue)
+
+    const week3Input = { ...week2.state, round: 3, phase: 'PREPARE' as const, phaseDeadline: week1Input.phaseDeadline }
+    const week2Ids = new Set(week2.state.receivables.map(r => r.id))
+    const week3 = resolveWeek(week3Input, [], fixtureInventoryCase.config, fixtureContentMini)
+    const week3LedgerRevenue = week3.ledger.filter(e => e.companyId === fixtureInventoryCase.companyId)
+      .flatMap(e => e.lines).filter(l => l.account === 'revenue').reduce((s, l) => s + l.credit - l.debit, 0)
+    const week3CreatedReceivables = week3.state.receivables
+      .filter(r => r.companyId === fixtureInventoryCase.companyId && !week2Ids.has(r.id))
+      .reduce((s, r) => s + r.amountVnd, 0)
+    expect(week3.report.revenue).toBe(0)
+    expect(week3.report.revenue).toBe(week3LedgerRevenue)
+    expect(week3CreatedReceivables).toBe(0)
+    expect(week3.report.cashCollected).toBe(600_000)
+    expect(week3.report.receivablesOpen).toBe(100_000)
+    expect(week3.report.receivablesOpen).toBe(week3.state.ledgerBalances[0].balances.receivable)
+    expect(week3.report.receivablesOpen - week2.report.receivablesOpen + week3.report.cashCollected).toBe(week3.report.revenue)
+  })
 })

@@ -123,4 +123,52 @@ describe('game API', () => {
       expect((await h.app.inject({ method: 'POST', url: '/api/matches', payload: { nope: true } })).statusCode).toBe(400)
     } finally { await h.app.close() }
   })
+  it('preserves PREPARE phaseDeadline across drafts, rejects null PREPARE deadlines on write, and ends week 12 in FINISHED', async () => {
+    const h = harness(), { app } = h
+    try {
+      const { id, cookie, version } = await createStart(h)
+      const initialRead = await app.inject({ method: 'GET', url: `/api/matches/${id}/state`, headers: { cookie } })
+      const deadline = initialRead.json().state.phaseDeadline
+      expect(deadline).toBe(1_800_000_030_000)
+
+      const firstDraft = await app.inject({ method: 'PUT', url: `/api/matches/${id}/rounds/1/draft`, headers: { cookie }, payload: draftBody(version, 'd1') })
+      expect(firstDraft.statusCode).toBe(200)
+      const secondDraft = await app.inject({ method: 'PUT', url: `/api/matches/${id}/rounds/1/draft`, headers: { cookie }, payload: draftBody(firstDraft.json().version, 'd2') })
+      expect(secondDraft.statusCode).toBe(200)
+      const afterDrafts = await app.inject({ method: 'GET', url: `/api/matches/${id}/state`, headers: { cookie } })
+      expect(afterDrafts.json().state).toMatchObject({ phase: 'PREPARE', phaseDeadline: deadline, version: secondDraft.json().version })
+
+      const db = new DatabaseSync(h.dbPath)
+      const row = db.prepare('SELECT state_json FROM matches WHERE id=?').get(id) as { state_json: string }
+      const week12 = { ...JSON.parse(row.state_json), round: 12, phase: 'PREPARE', phaseDeadline: deadline }
+      db.prepare('UPDATE matches SET state_json=?,round=?,phase=?,deadline=? WHERE id=?').run(JSON.stringify(week12), 12, 'PREPARE', deadline, id)
+      db.close()
+
+      const finalReady = await app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/12/ready`, headers: { cookie }, payload: { expectedVersion: week12.version, idempotencyKey: 'ready-12' } })
+      expect(finalReady.statusCode).toBe(200)
+      expect(finalReady.json().state).toMatchObject({ round: 12, phase: 'FINISHED', phaseDeadline: null })
+    } finally { await h.app.close() }
+  })
+  it('rejects storing PREPARE with a null deadline', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tc-server-')); dirs.push(dir)
+    const initial = structuredClone(fixtureInventoryCase.state)
+    const app = buildServer({
+      engine: {
+        createInitialState: (config: any) => ({ ...structuredClone(initial), matchId: config.matchId, contentVersion: config.contentVersion, round: 0, phase: 'SETUP' as const, phaseDeadline: null, version: 0 }),
+        startMatch: (state: MatchState) => ({ ...state, phase: 'PREPARE' as const, round: 1, phaseDeadline: null, version: state.version + 1 }),
+        validateCommands: (_s: MatchState, _id: string, commands: any[]) => ({ accepted: commands.map(command => ({ companyId: 'company_player', command })), rejected: [] }),
+        resolveWeek: () => { throw new Error('unused') },
+      },
+      loadContent: () => fixtureContentMini, dbPath: join(dir, 'bad.sqlite'), now: () => 1_800_000_000_000,
+    })
+    try {
+      const created = await app.inject({ method: 'POST', url: '/api/matches', payload: { contentVersion: fixtureContentMini.contentVersion } })
+      const cookie = String(created.headers['set-cookie']).split(';')[0]!
+      const id = created.json().state.matchId
+      const started = await app.inject({ method: 'POST', url: `/api/matches/${id}/start`, headers: { cookie }, payload: { regionId: 'industrial', categoryId: 'C07' } })
+      expect(started.statusCode).toBe(400)
+      const stateAfter = await app.inject({ method: 'GET', url: `/api/matches/${id}/state`, headers: { cookie } })
+      expect(stateAfter.json().state).toMatchObject({ phase: 'SETUP', phaseDeadline: null })
+    } finally { await app.close() }
+  })
 })
