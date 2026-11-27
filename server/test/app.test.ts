@@ -1,0 +1,85 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fixtureContentMini, fixtureInventoryCase } from '@tc/contracts'
+import type { MatchState, WeeklyReport } from '@tc/contracts'
+import { buildServer } from '../src/app.js'
+
+const dirs: string[] = []
+afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+function harness() {
+  const dir = mkdtempSync(join(tmpdir(), 'tc-server-')); dirs.push(dir)
+  let now = 1_800_000_000_000, resolves = 0
+  const initial = structuredClone(fixtureInventoryCase.state)
+  const engine = {
+    createInitialState: (config: any) => ({ ...structuredClone(initial), matchId: config.matchId, contentVersion: config.contentVersion, round: 0, phase: 'SETUP' as const, phaseDeadline: null, version: 0 }),
+    startMatch: (state: MatchState, _picks: any[], _content: any, deadline: number) => ({ ...state, phase: 'PREPARE' as const, round: 1, phaseDeadline: deadline, version: state.version + 1 }),
+    validateCommands: (_s: MatchState, _id: string, commands: any[]) => ({ accepted: commands.map(command => ({ companyId: 'company_player', command })), rejected: [] }),
+    resolveWeek: (state: MatchState): any => {
+      resolves++
+      const next = { ...state, phase: 'RESOLVING' as const, phaseDeadline: null }
+      const report: WeeklyReport = { matchId: state.matchId, companyId: state.companies[0]!.id, round: state.round as 1,
+        kpi: { cash: 500_000_000, profitLastWeek: 0, marketShareBps: null }, alerts: [], clusterSku: [], revenue: 0,
+        shelfValueSold: 0, cashCollected: 0, receivablesOpen: 0, wages: 0, competitors: [] }
+      return { state: next, report, ledger: [], stateHash: 'hash' }
+    },
+  }
+  const app = buildServer({ engine, loadContent: () => fixtureContentMini, dbPath: join(dir, 'test.sqlite'), now: () => now })
+  return { app, engine, now: (v: number) => now = v, resolves: () => resolves }
+}
+async function createStart(h: ReturnType<typeof harness>) {
+  const created = await h.app.inject({ method: 'POST', url: '/api/matches', payload: { contentVersion: fixtureContentMini.contentVersion } })
+  const setCookie = created.headers['set-cookie']!
+  const cookie = (Array.isArray(setCookie) ? setCookie[0]! : setCookie).split(';')[0]!
+  const id = created.json().state.matchId
+  const started = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/start`, headers: { cookie }, payload: { regionId: 'industrial', categoryId: 'C07' } })
+  return { id, cookie, version: started.json().state.version }
+}
+const draftBody = (version: number, idempotencyKey = 'draft-one') => ({ round: 1, expectedVersion: version, idempotencyKey, commands: [{ type: 'SET_PRICE', skuId: 'noodle_cup', priceVnd: 9000 }] })
+
+describe('game API', () => {
+  it('creates, starts, drafts, locks and returns the immutable report', async () => {
+    const h = harness(), { app } = h
+    try {
+      const { id, cookie, version } = await createStart(h)
+      const d = await app.inject({ method: 'PUT', url: `/api/matches/${id}/rounds/1/draft`, headers: { cookie }, payload: draftBody(version) })
+      expect(d.statusCode).toBe(200)
+      const r = await app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/1/ready`, headers: { cookie }, payload: { expectedVersion: d.json().version, idempotencyKey: 'ready-one' } })
+      expect(r.statusCode).toBe(200); expect(r.json().report.round).toBe(1)
+      const report = await app.inject({ method: 'GET', url: `/api/matches/${id}/rounds/1/report`, headers: { cookie } })
+      expect(report.json().report).toEqual(r.json().report)
+    } finally { await app.close() }
+  })
+  it('rejects stale drafts and replays the same idempotency response', async () => {
+    const h = harness(); try {
+      const { id, cookie, version } = await createStart(h), url = `/api/matches/${id}/rounds/1/draft`
+      const payload = draftBody(version)
+      const first = await h.app.inject({ method: 'PUT', url, headers: { cookie }, payload })
+      const replay = await h.app.inject({ method: 'PUT', url, headers: { cookie }, payload: { ...payload, commands: [] } })
+      expect(replay.json()).toEqual(first.json())
+      const stale = await h.app.inject({ method: 'PUT', url, headers: { cookie }, payload: draftBody(version, 'other') })
+      expect(stale.statusCode).toBe(409)
+    } finally { await h.app.close() }
+  })
+  it('ready twice resolves once and another owner cannot read the match', async () => {
+    const h = harness(); try {
+      const { id, cookie, version } = await createStart(h)
+      const ready = { expectedVersion: version, idempotencyKey: 'ready' }
+      const first = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/1/ready`, headers: { cookie }, payload: ready })
+      const second = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/1/ready`, headers: { cookie }, payload: ready })
+      expect(first.json()).toEqual(second.json()); expect(h.resolves()).toBe(1)
+      expect((await h.app.inject({ method: 'GET', url: `/api/matches/${id}/state`, headers: { cookie: 'owner=not-the-owner' } })).statusCode).toBe(404)
+    } finally { await h.app.close() }
+  })
+  it('finalizes an expired prepare round once on state read and validates bad bodies', async () => {
+    const h = harness(); try {
+      const { id, cookie } = await createStart(h)
+      h.now(1_800_000_031_000)
+      const read1 = await h.app.inject({ method: 'GET', url: `/api/matches/${id}/state`, headers: { cookie } })
+      const read2 = await h.app.inject({ method: 'GET', url: `/api/matches/${id}/state`, headers: { cookie } })
+      expect(read1.json().state.phase).toBe('REPORT'); expect(read2.json()).toEqual(read1.json()); expect(h.resolves()).toBe(1)
+      expect((await h.app.inject({ method: 'POST', url: '/api/matches', payload: { nope: true } })).statusCode).toBe(400)
+    } finally { await h.app.close() }
+  })
+})
