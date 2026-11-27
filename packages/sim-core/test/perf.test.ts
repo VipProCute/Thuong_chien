@@ -6,7 +6,7 @@ import { createRng, makeResolveWeek, marketModels } from '../src/index.ts'
 import { shelvesSnapshot, valueVnd } from '../src/market/allocation.ts'
 
 const content = loadContent('an-phu-m1')
-const goldenV2 = ['3cdb3cd5', '6cbd5a37', '2aaec407', 'b3432c3e', '535be158', 'd1e565e7', 'f849a265', '5bdaddef', 'e29ba258', '6fdd2fd0', '7b188fbd', '5e51a28a']
+const goldenV2 = ['a13653f5', 'a9ba5d5b', 'b60b0db9', '5e59f496', '6441a554', 'bb789571', 'c26ba0ee', '3773b839', '87482ee9', '2f1be111', '410aecc2', '77654b5c']
 const noTrade = { ...marketModels['logit-v1'], sellOutDay: () => ({ sales: [], unmet: [], carry: {} }), outletReorderDay: () => [] }
 
 describe('resolveWeek performance and indexed paths', () => {

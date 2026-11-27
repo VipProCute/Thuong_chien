@@ -23,3 +23,6 @@ T57 content passes G2.1–4 and G2.6 on 50 seeds. G2.5 (cover 14: the price with
 - `npm run sweep -w packages/test-harness` — 0 violations
 
 If G2.5 cannot pass, stop at the best version and report which seats fail and by how much. Do not commit. Final report in the AGENTS.md shape.
+
+## Resume note (coordinator)
+A previous run of this task stopped on a GPT usage limit (429). Its partial edits are still in the working tree: read `git status` and `git diff` of your owner paths first, then continue from there, without starting over or reverting unless the partial work is wrong.

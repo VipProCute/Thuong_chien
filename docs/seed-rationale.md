@@ -327,6 +327,126 @@ The final grid has boundary optima in both yogurt seats and residential water. R
 
 Both proposed economic levers are **untested hypotheses**, not guaranteed fixes. Rerun fill, profitability, margin, all eight optima and G1 together. Do not add category-name branches or silently change contracts; model/content owners must review the seams. No engine change is made here, and the tested candidates do not prove content-only success impossible.
 
+## T78 — interior price optimum with T77 content levers
+
+All parameters below are **assumptions**, not estimates of a real market. Measurements use `logit-v2`, events off, unchanged NPC defaults, paired seeds and the T57 G2 definitions above. Industrial C07, all shared operating costs/capacities and every existing SKU price/cost remain unchanged.
+
+### T78 numeric assumptions
+
+| Field | Old → new | Basis / why |
+|---|---|---|
+| `cohort_ind_gate.priceSensitivityByCategoryBps.C06` | absent (100000 cohort fallback) → 90000 | assumption — a small industrial-yogurt β reduction moves its near-tied cover-14 optimum to 105; increasing β instead worsened the boundary advantage. |
+| `cohort_ind_dorm.priceSensitivityByCategoryBps.C06` | absent (100000 cohort fallback) → 90000 | assumption — same industrial-yogurt coefficient in the other catchment; C07 remains at its original β10. |
+| `cohort_res_market.priceSensitivityByCategoryBps.C01` | absent (100000 cohort fallback) → 80000 | assumption — retain T57's residential-water β8 hypothesis together with the local-price correction below; β8 alone is insufficient. |
+| `cohort_res_avenue.priceSensitivityByCategoryBps.C01` | absent (100000 cohort fallback) → 80000 | assumption — same residential-water coefficient in the other catchment; all other residential category sensitivities remain unchanged. |
+| `market.localSupply[res_market_square,C01].priceBps` | 8000 → 8500 | assumption — a modestly smaller local-water discount avoids the low-price boundary against the coverage-builder NPC without changing company wholesale prices or costs. |
+| `market.localSupply[res_central_avenue,C01].priceBps` | 8000 → 8500 | assumption — same local-water discount in the other residential catchment. |
+| `market.localSupply[res_market_square,C06].priceBps` | 8000 → 8700 | assumption — reduce the local-yogurt discount enough to move the 105/110 profit crossover while retaining the legacy company outlet markup and local capacity. |
+| `market.localSupply[res_central_avenue,C06].priceBps` | 8000 → 8700 | assumption — same local-yogurt price in the other residential catchment. |
+
+### T78 exploration (not acceptance evidence)
+
+All targeted plan probes use seeds 1–20, cover 14 and `logit-v2`. The plan CLI reports nearest-rank medians, not the G2 experiment's average of the two middle observations; the full grid remains authoritative.
+
+| Probe | Observation / disposition |
+|---|---|
+| Resumed T57 hypotheses: C06 markup 2500, residential C01 β80000 | Full 20-seed grid: PASS G2.1/3/4/6, FAIL G2.2 (fill 52.58–89.19%) and G2.5 (same three boundary optima). Industrial/residential yogurt 110 beats 105 by 7,528,700 / 16,133,500 VND; water 95 beats 100 by 5,390,400 VND. Reject the markup override. |
+| Legacy markup, industrial C06 β110000 and residential C06 β130000; residential water β60000 | Targeted yogurt 105/110 plan medians 59,970,400/63,667,600 (industrial), 111,627,400/122,933,400 (residential). Water 95/100 = 57,449,900/42,558,600. Reject stronger yogurt sensitivities and further water sensitivity reduction. |
+| Legacy markup, C06 β200000; residential water β30000 | Yogurt remains at 110: industrial 105/110 = 54,524,600/61,911,900; residential = 107,078,200/125,731,800. Water's 95/100/105/110 = 45,163,000/31,727,500/45,236,400/53,155,300. Reject range-end probes. |
+| C06 markup2500 with β50000; residential water β50000 | Yogurt still prefers 110: industrial 105/110 = 42,020,300/49,807,100; residential = 82,203,800/94,367,300. Water 95/100/105 = 57,608,300/37,811,800/43,828,000. Reject. |
+| C06 markup1000 at β100000; residential water β75000 | Industrial yogurt 105/110 = 59,135,000/76,464,700; residential = 131,920,200/138,144,100. Water 95/100 = 57,855,800/47,830,800. Reject smaller markup. |
+| Legacy markup, industrial C06 β90000 | Industrial yogurt 105/110 = 62,188,600/60,400,000. Retain for full-grid measurement. Residential C06 β90000 and β60000 still prefer 110; restore residential C06 to the unchanged β100000. |
+| Residential C01 β80000 + local water price8500 | Water 95/100/105/110 = 57,948,500/81,854,300/51,766,600/43,034,600. Retain for full-grid measurement. |
+| Residential local-yogurt price7900 / 8500 / 8700, unchanged β100000 | Yogurt 105/110 = 113,041,400/121,569,900 at 7900; 118,085,000/118,957,000 at 8500; 119,307,400/116,515,800 at 8700 (95 gives 86,243,800). Retain 8700 for full-grid measurement, not an empirical estimate. |
+
+### T78 before/after
+
+The historical 50-seed T57 baseline above passes G2.1–4 and G2.6 but fails G2.5 in three seats. Industrial C06: 110 beats 105 by 1,014,100 VND; residential C06: 110 beats 105 by 6,753,000 VND; residential C01: 95 beats 100 by 8,214,450 VND.
+
+Final-candidate exploration (`npm run experiment -w packages/test-harness -- g2-balance --seeds 20`, 1337081 ms):
+
+```text
+G2 seeds=1..20 (20)
+PASS G2.1 minimum capacity/reachable=1.868 (>=1.2)
+PASS G2.2 fill range=63.14..89.24% (60–90%)
+PASS G2.3 positive W6–12; late seats=0 (<=1, W8 latest)
+PASS G2.4 maximum median net margin=24.98% (<=25%)
+PASS G2.5 optima industrial-C01=105; industrial-C07=100; industrial-C06=105; industrial-C16=100; residential-C01=100; residential-C07=105; residential-C06=105; residential-C16=100 (100 or 105)
+PASS G2.6 COST_LEADER=0.00% (<=40%), COVERAGE_BUILDER=0.00% (<=40%), DIGITAL_OPTIMIZER=0.00% (<=40%)
+PASS negative seat elasticities: -2.357, -2.768, -1.181, -4.293, -6.384, -1.381, -4.167, -3.946
+```
+
+Final 50-seed confirmation (`npm run experiment -w packages/test-harness -- g2-balance`, 3123171 ms):
+
+```text
+G2 seeds=1..50 (50)
+PASS G2.1 minimum capacity/reachable=1.868 (>=1.2)
+PASS G2.2 fill range=63.14..89.44% (60–90%)
+PASS G2.3 positive W6–12; late seats=0 (<=1, W8 latest)
+PASS G2.4 maximum median net margin=24.98% (<=25%)
+PASS G2.5 optima industrial-C01=105; industrial-C07=100; industrial-C06=105; industrial-C16=100; residential-C01=100; residential-C07=105; residential-C06=105; residential-C16=100 (100 or 105)
+PASS G2.6 COST_LEADER=1.75% (<=40%), COVERAGE_BUILDER=0.00% (<=40%), DIGITAL_OPTIMIZER=0.00% (<=40%)
+PASS negative seat elasticities: -2.357, -2.787, -1.181, -4.289, -6.406, -1.379, -4.167, -3.949
+Seat | capacity/demand | profit | revenue | gross margin VND | payroll+rent+logistics | packs | W12 share | demand-served | best net margin | best price | elasticity
+industrial-C01 | 4.471 | 74802150 | 511166000 | 153349800 | 78547650 | 100470 | 54.37% | 69.70% | 18.94% | 105 | -2.357
+  W6–12 profit: 7650000, 7650000, 6093500, 6899250, 5725550, 5707400, 5709050; cover14 profit@95/100/105/110: 55084850, 74802150, 82928100, 80176250; W12 local value share=45.61%
+industrial-C07 | 3.887 | 191315850 | 970853600 | 268983650 | 77501700 | 94462 | 63.41% | 89.44% | 23.24% | 100 | -2.787
+  W6–12 profit: 15471150, 19315650, 21481050, 22714950, 22238400, 24567150, 22825650; cover14 profit@95/100/105/110: 151904700, 191315850, 179497950, 134162500; W12 local value share=28.38%
+industrial-C06 | 1.905 | 51625400 | 410157000 | 123047100 | 71422450 | 39262 | 57.66% | 63.14% | 16.77% | 105 | -1.181
+  W6–12 profit: 5123750, 2231900, 5458500, 2879300, 3463300, 5027700, 5839800; cover14 profit@95/100/105/110: 34725800, 51625400, 62188600, 60400000; W12 local value share=42.34%
+industrial-C16 | 2.188 | 44306150 | 475004000 | 112237500 | 67931400 | 11356 | 68.38% | 64.29% | 10.54% | 100 | -4.289
+  W6–12 profit: 3182800, 3227500, 3209700, 3209700, 3182800, 3182800, 3227500; cover14 profit@95/100/105/110: 42550100, 44306150, 39735450, 33187450; W12 local value share=31.60%
+residential-C01 | 4.274 | 82465250 | 531342000 | 159402600 | 76929850 | 112890 | 52.67% | 86.87% | 16.04% | 100 | -6.406
+  W6–12 profit: 7825000, 7825000, 7825000, 7825000, 7825000, 7825000, 7825000; cover14 profit@95/100/105/110: 57948500, 82465250, 51260400, 43162550; W12 local value share=43.06%
+residential-C07 | 3.799 | 169088700 | 873011000 | 242916050 | 73826750 | 79396 | 69.32% | 89.07% | 24.98% | 105 | -1.379
+  W6–12 profit: 25025650, 15605350, 14480800, 14794000, 14794000, 14794000, 14794000; cover14 profit@95/100/105/110: 154193200, 169088700, 176704600, 128844200; W12 local value share=30.68%
+residential-C06 | 1.868 | 97835550 | 569140000 | 170742000 | 72909700 | 71109 | 49.31% | 73.52% | 22.77% | 105 | -4.167
+  W6–12 profit: 8862500, 11149000, 6565800, 6511400, 6511400, 6511400, 6511400; cover14 profit@95/100/105/110: 86252900, 97835550, 119307400, 116513250; W12 local value share=50.69%
+residential-C16 | 2.359 | 98774900 | 699556000 | 165217500 | 66442500 | 16479 | 68.94% | 64.10% | 18.17% | 100 | -3.949
+  W6–12 profit: 10140500, 7912700, 7942200, 7912700, 7942200, 7912700, 7942200; cover14 profit@95/100/105/110: 91803700, 98774900, 94153500, 90902650; W12 local value share=31.06%
+```
+
+| Previously failing seat | T57 boundary advantage | T78 interior advantage (50 seeds) |
+|---|---|---|
+| industrial C06 | 110 over 105: 1,014,100 VND | 105 over 110: 1,788,600 VND |
+| residential C01 | 95 over 100: 8,214,450 VND | 100 over 95: 24,516,750 VND |
+| residential C06 | 110 over 105: 6,753,000 VND | 105 over 110: 2,794,150 VND |
+
+All six G2 checks pass. The formerly skipped integration test is now `it('G2 balance', ...)`, with the same 20-seed grid, assertions and timeout.
+
+### T78 acceptance
+
+Frozen-candidate G1 (`npm run experiment -w packages/test-harness -- price-response --seeds 8`, 211775 ms):
+
+```text
+v2-base-95 | 100873 | 148767000 | 61.85
+v2-base-100 | 94266.5 | 167964700 | 63.41
+v2-base-105 | 80559.5 | 153778950 | 52.46
+v2-base-110 | 66050.5 | 127746850 | 41.35
+v2-base | -2.8511
+```
+
+PASS G1: median player packs fall strictly at every step and elasticity −2.8511 is within [−3.5, −0.7]. Other seat elasticities are diagnostic, not subject to that G1 interval.
+
+`npm run sweep -w packages/test-harness` on the same frozen candidate exited 0 with `OK seeds=1000 weeks=12`; no `ERROR` lines, zero invariant violations. An earlier exploratory sweep was stopped when its content candidate was rejected; it is not acceptance evidence.
+
+Final package suites (after the long experiment/sweep jobs finished):
+
+| Command | Actual summary / outcome |
+|---|---|
+| `npm test -w packages/content` | `Test Files 1 passed (1)`; `Tests 9 passed (9)`. |
+| `npm test -w server` | `Test Files 8 passed (8)`; `Tests 47 passed (47)`. |
+| `npm test -w packages/sim-core` | Final rerun: `Test Files 2 failed \| 21 passed (23)`; `Tests 2 failed \| 574 passed (576)`. `perf.test.ts`: 2813.2833 ms versus <1500 ms, before reaching the stale-hash assertion; logit-v1 default-equivalence test: 5000 ms timeout. The preceding run had `Tests 1 failed \| 575 passed (576)` (only perf timing, 2086.9136 ms). No timing threshold, fixture logic or hash was changed by T78. |
+| `npm test -w packages/test-harness` | `Test Files 2 failed \| 10 passed (12)`; `Tests 12 failed \| 250 passed \| 21 skipped (283)`. The enabled G2 balance integration passes; failures are ten old-content hash assertions, plan-determinism's 5000 ms timeout and plan-speed's 70643.4913 ms versus <40000 ms. |
+
+**Disposition:** G2, G1 and the 1000-seed invariant sweep pass, but full package acceptance is **not green**. Besides the explicitly expected stale hashes, the timing failures above remain unresolved. Request the harness/sim-core owners to investigate timing/test scheduling and rerun unchanged semantic assertions; coordinator regenerates conformance/performance goldens after accepting the frozen content. These fixes are outside T78's number-only content / un-skip-only test ownership.
+
+Known calibration limits remain: these are tuning assumptions on the fixed seeds, not real-market estimates or out-of-sample validation. Maximum margin has only 0.02 percentage points of headroom; W12 local value share is 28.38–50.69%, not proof of one-third local pack sales. Low NPC win rates satisfy the one-sided gate, not opponent-strength calibration. G1's elasticity interval applies to the industrial/C07 control, not every seat.
+
+### T78 fixture ownership
+
+Initially, the T77 `packages/sim-core/test/market/content-params.test.ts` default-equivalence tests cloned the **tuned scenario**, forced every category markup/sensitivity to the legacy/cohort fallback, then asserted unchanged hashes and states. The sim-core/T60 owner repaired that fixture during this run: explicit defaults now retain existing effective overrides. T78 did not edit that test or any expected-number assertion. The repaired equivalence tests pass in the subsequent sim-core run. Golden hashes remain for coordinator regeneration as instructed; performance checks must also be rerun without concurrent experiment/sweep CPU load.
+
 ## T56 — Tham số thị trường tạm thời cho logit-v2
 
 Các giá trị dưới đây đều là **assumption (giả định)**, chưa phải số liệu hiệu chỉnh hay kết quả đo. `noBuyWeightBps = 2_500` tương ứng trọng số không mua `w0 = 0,25` so với tổng trọng số chào bán ở giá tham chiếu: tỷ lệ không mua lý thuyết `w0 / (1 + w0) = 20%`, còn `80%` nhu cầu để phân bổ. `supplierBetaBps / 10_000` là β chia đơn hàng giữa nhà cung cấp, không phải β của cohort. Mọi giá local đều bằng `100%` giá kệ tham chiếu của từng SKU để tách ảnh hưởng sức chứa trước khi hiệu chỉnh.

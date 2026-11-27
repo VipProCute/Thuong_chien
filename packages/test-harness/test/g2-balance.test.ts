@@ -41,7 +41,7 @@ it('ERROR G2-policy seed=1 week=1..2: every arm sets price once and uses its cov
   }
 })
 
-it.skip('G2 balance (enable when T57 passes)', () => {
+it('G2 balance', () => {
   const seeds = Array.from({ length: 20 }, (_, index) => index + 1)
   const { rows } = runExperiment({ ...experiment, seeds }, content)
   const result = evaluate(rows, content, seeds)
