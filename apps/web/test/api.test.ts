@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, getContent, getState } from '../src/api/client.ts'
+import { ApiError, getContent, getState, nextWeek } from '../src/api/client.ts'
 import { reduceDraft, saveDraft } from '../src/api/draft.ts'
 import { fixtureContentMini } from '@tc/contracts'
 import type { Command } from '@tc/contracts'
@@ -22,6 +22,13 @@ describe('web API', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ state: ownerState })))
     await expect(getState('match1')).resolves.toEqual({ state: ownerState })
     expect(fetch).toHaveBeenCalledWith('/api/matches/match1/state', expect.objectContaining({ credentials: 'include' }))
+  })
+
+  it('starts the next week and validates the response', async () => {
+    const state = { ...ownerState, round: 2, phaseDeadline: 1_800_000_030_000 }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ state })))
+    await expect(nextWeek('match1')).resolves.toEqual({ state })
+    expect(fetch).toHaveBeenCalledWith('/api/matches/match1/next', expect.objectContaining({ method: 'POST', credentials: 'include' }))
   })
 
   it('fetches and validates public match content', async () => {

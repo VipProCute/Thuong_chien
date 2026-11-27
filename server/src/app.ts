@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { randomBytes } from 'node:crypto'
 import {
   CreateMatchRequestSchema, CreateMatchResponseSchema, GetReportResponseSchema, GetStateResponseSchema,
-  MatchParamsSchema, OwnerMatchStateSchema, PutDraftRequestSchema, PutDraftResponseSchema,
+  MatchParamsSchema, NextWeekResponseSchema, OwnerMatchStateSchema, PutDraftRequestSchema, PutDraftResponseSchema,
   ReadyRequestSchema, ReadyResponseSchema, RoundParamsSchema, StartMatchRequestSchema,
   StartMatchResponseSchema,
 } from '@tc/contracts'
@@ -172,6 +172,19 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         return ReadyResponseSchema.parse({ state: projection(finalized.state), report: finalized.report })
       } catch (e) { db.exec('ROLLBACK'); throw e }
     } catch (e) { return bad(reply, 500, 'RESOLVE_FAILED', String(e)) }
+  })
+  app.post('/api/matches/:id/next', async (req, reply) => {
+    const p = MatchParamsSchema.safeParse(req.params); if (!p.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
+    if (!owned(req, reply, p.data.id)) return
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      const row = get(p.data.id), state = parseState(row)
+      if (state.phase !== 'REPORT' || state.round >= 12) { db.exec('ROLLBACK'); return bad(reply, 409, 'WRONG_PHASE', 'Match is not ready to start another week') }
+      const next = { ...state, round: state.round + 1, phase: 'PREPARE' as const, phaseDeadline: deps.now() + 30_000, version: state.version + 1 }
+      updateState(next)
+      db.exec('COMMIT')
+      return NextWeekResponseSchema.parse({ state: projection(next) })
+    } catch (e) { db.exec('ROLLBACK'); return bad(reply, 500, 'NEXT_WEEK_FAILED', String(e)) }
   })
   app.get('/api/matches/:id/rounds/:n/report', async (req, reply) => {
     const p = RoundParamsSchema.safeParse(req.params); if (!p.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
