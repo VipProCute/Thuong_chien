@@ -23,7 +23,7 @@ export default function ReportScreen({ view, content, report, navigate, refresh 
     setError(null)
     try {
       if (!advanced) {
-        await nextWeek(view.state.matchId)
+        await nextWeek(view.state.matchId, view.state.round)
         setAdvanced(true)
       }
       await refresh()

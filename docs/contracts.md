@@ -74,15 +74,7 @@ idempotency, whole-round persistence and immutable reports; web renders authorit
 To request a change: send the coordinator the field, reason, affected callers/tests/fixtures and
 version/replay impact. Approve together, update contracts/tests/docs first, then all consumers.
 
-## 0.2.0
-Adds SET_PRICE_INDEX { indexBps: integer 9500–11000 } and Company.policies.priceIndexBps (default 10000).
-M1 uses only dms.basic, erp.manual, hrms.manual; generic wholesale prices floor to 100đ, SKU overrides are inactive.
-
-## 0.3.0
-Adds MatchState.recentSales (default []): { day, outletId, skuId, supplierCompanyId, qty } for the last 7 simulated days, so outlet reorder history survives week boundaries.
-GT orders still undelivered 2 days after deliveryDay expire (no ledger effect); offers exist only for SKUs with warehouse stock or a PO due within 3 days.
-
-## 0.2.x API notes
-- Create (`POST /api/matches`) returns public content in `content` with no cohorts.
-- `POST /api/matches/:id/next?round=N` is idempotent: if the match already moved past round N, it returns the current state with 200.
-- Drafts saved after the phase deadline get 409.
+## Changes
+- 0.2.0: SET_PRICE_INDEX { indexBps 9500–11000 } and Company.policies.priceIndexBps (default 10000). M1 = free features only (dms.basic, erp.manual, hrms.manual); wholesale floors to 100đ, per-SKU prices inactive.
+- 0.3.0: MatchState.recentSales (default []) = { day, outletId, skuId, supplierCompanyId, qty } for the last 7 days, so reorder history survives weeks. GT orders undelivered 2 days after deliveryDay expire (no ledger effect); offers only for SKUs with stock or a PO due within 3 days.
+- API: create returns public content (no cohorts); `POST /api/matches/:id/next?round=N` is idempotent (already past N → current state, 200); drafts after the deadline get 409.

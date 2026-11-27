@@ -27,8 +27,8 @@ describe('web API', () => {
   it('starts the next week and validates the response', async () => {
     const state = { ...ownerState, round: 2, phaseDeadline: 1_800_000_030_000 }
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ state })))
-    await expect(nextWeek('match1')).resolves.toEqual({ state })
-    expect(fetch).toHaveBeenCalledWith('/api/matches/match1/next', expect.objectContaining({ method: 'POST', credentials: 'include' }))
+    await expect(nextWeek('match1', 3)).resolves.toEqual({ state })
+    expect(fetch).toHaveBeenCalledWith('/api/matches/match1/next?round=3', expect.objectContaining({ method: 'POST', credentials: 'include' }))
   })
 
   it('fetches and validates public match content', async () => {
