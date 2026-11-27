@@ -18,7 +18,8 @@ Read the sections your task names; do not read the whole GDD unless told to.
 
 ## Tests
 - Every economy invariant and every command has a test. Run tests for your package before reporting: `npm test -w <package>`.
-- Test output at most 5 lines; errors as `ERROR <name> seed=<n> week=<w>`.
+- Run test commands exactly as the task gives them: no pipes, redirects, `/tmp` files or `node -e` (they are blocked). Vitest output is short enough as is.
+- Test failures in your own tests print as `ERROR <name> seed=<n> week=<w>` where a seed/week applies.
 
 ## Final report (always, in this shape)
 Task · Files changed · Tests run and result (paste the summary line) · Known limits · Requests to other owners.
