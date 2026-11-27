@@ -19,7 +19,7 @@ cd "$ROOT" || exit 1
 env $UNSET ANTHROPIC_BASE_URL="$BASE" ANTHROPIC_AUTH_TOKEN="$CLIPROXY_KEY" CLAUDE_CONFIG_DIR="$CFG" \
   claude -p "Read the file $TASK and do the task it describes. Follow AGENTS.md. End with the final report it requires." \
   --model "$MODEL" --permission-mode acceptEdits \
-  --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "Bash(npm test*)" "Bash(npm run typecheck*)" "Bash(npx vitest *)" "Bash(npx tsc *)" "Bash(node --test *)" "Bash(mkdir *)" "Bash(ls *)" "Bash(git status*)" "Bash(git diff*)" \
+  --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "Bash(npm test*)" "Bash(npm run typecheck*)" "Bash(npx vitest *)" "Bash(npx tsc *)" "Bash(node --test *)" "Bash(node packages/*)" "Bash(mkdir *)" "Bash(ls *)" "Bash(git status*)" "Bash(git diff*)" \
   --disallowedTools "WebFetch" "WebSearch" "PowerShell" \
   --output-format stream-json --verbose --max-turns 120 > "$LOG.jsonl" 2>&1
 CODE=$?
