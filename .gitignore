@@ -7,3 +7,4 @@ logs
 *.log
 logs/
 *.blend1
+server/data/
