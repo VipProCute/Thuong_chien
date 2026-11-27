@@ -2,9 +2,12 @@ import { CommandSchema, MAX_COMMAND_QTY, mulDivFloor, type Command, type Content
 import { availableCash } from '../validate.ts'
 
 export const NPC_PARAMS = {
-  COST_LEADER: { priorElasticity: -2.5, shareWeight: 100, marginWeight: 0, lowPriceWeight: 500_000, cashPenaltyWeight: 2, carryingWeight: 0.05, tau: 400_000, safetyWeeks: 2, paybackWeeks: 4 },
-  COVERAGE_BUILDER: { priorElasticity: -2, shareWeight: 500, marginWeight: 0, lowPriceWeight: 0, cashPenaltyWeight: 2, carryingWeight: 0.05, tau: 500_000, safetyWeeks: 2, paybackWeeks: 4 },
-  DIGITAL_OPTIMIZER: { priorElasticity: -1.5, shareWeight: 0, marginWeight: 300, lowPriceWeight: 0, cashPenaltyWeight: 3, carryingWeight: 0.1, tau: 250_000, safetyWeeks: 3, paybackWeeks: 3 },
+  COST_LEADER: { priorElasticity: -2.5, shareWeight: 100, marginWeight: 0, lowPriceWeight: 500_000, cashPenaltyWeight: 2, carryingWeight: 0.05, tau: 400_000, safetyWeeks: 2, paybackWeeks: 4,
+    setupOutletWeight: 100, setupMarginWeight: 0, setupCreditWeight: 0, setupRentWeight: 1, setupNoise: 0 },
+  COVERAGE_BUILDER: { priorElasticity: -2, shareWeight: 500, marginWeight: 0, lowPriceWeight: 0, cashPenaltyWeight: 2, carryingWeight: 0.05, tau: 500_000, safetyWeeks: 2, paybackWeeks: 4,
+    setupOutletWeight: 100, setupMarginWeight: 0, setupCreditWeight: 0, setupRentWeight: 1, setupNoise: 0 },
+  DIGITAL_OPTIMIZER: { priorElasticity: -1.5, shareWeight: 0, marginWeight: 300, lowPriceWeight: 0, cashPenaltyWeight: 3, carryingWeight: 0.1, tau: 250_000, safetyWeeks: 3, paybackWeeks: 3,
+    setupOutletWeight: 100, setupMarginWeight: 300, setupCreditWeight: 0, setupRentWeight: 1, setupNoise: 0 },
 } as const
 
 type History = { priceIndexBps: number; packsSold: number; stockoutDays: number }[]
@@ -34,8 +37,10 @@ function pickSetup(state: MatchState, companyId: string, content: Content, rng: 
     const margin = margins.length ? Math.max(...margins) : 0
     const observedShare = state.publicSignals.filter(signal => signal.regionId === region.id && signal.categoryId === category.id)
       .reduce((sum, signal) => sum + (signal.marketShareBps ?? 0), 0) / 10000
-    const score = outlets.length * (Math.max(0, margin) + params.shareWeight) * 100 / (1 + observedShare)
-      + params.marginWeight * margin - region.weeklyRentVnd
+    const credit = outlets.reduce((sum, outlet) => sum + outlet.creditLimitVnd, 0)
+    const score = outlets.length * (Math.max(0, margin) + params.shareWeight) * params.setupOutletWeight / (1 + observedShare)
+      + params.setupMarginWeight * margin + params.setupCreditWeight * credit - params.setupRentWeight * region.weeklyRentVnd
+      + (params.setupNoise > 0 ? (rng.nextU32() / 0x1_0000_0000 - 0.5) * params.setupNoise : 0)
     return { regionId: region.id, categoryId: category.id, score }
   }))
   if (!candidates.length) throw new Error('No open NPC setup')

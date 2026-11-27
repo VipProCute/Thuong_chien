@@ -1,8 +1,8 @@
 import { z } from 'zod'
-import { QtySchema, RoundSchema, SeedSchema, SignedMoneyVndSchema, type Content } from '@tc/contracts'
+import { IdSchema, QtySchema, RoundSchema, SeedSchema, SignedMoneyVndSchema, type Content } from '@tc/contracts'
 import { DEFAULT_MARKET_MODEL, runMatch, type PlayerOptions } from './match.ts'
 
-export type Arm = { id: string; content?: (base: Content) => Content; player?: PlayerOptions; model?: string }
+export type Arm = { id: string; content?: (base: Content) => Content; player?: PlayerOptions; model?: string; npc?: string }
 export type Experiment = { name: string; seeds: number[]; weeks: number; arms: Arm[]; summary?: (rows: Row[]) => string }
 export type Row = {
   arm: string; seed: number; week: number; companyId: string; profile: string
@@ -17,7 +17,7 @@ export type Manifest = {
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)
 const definition = z.object({
   name: id, seeds: z.array(SeedSchema).min(1), weeks: RoundSchema,
-  arms: z.array(z.object({ id })).min(1),
+  arms: z.array(z.object({ id, npc: IdSchema.optional() })).min(1),
 }).superRefine((value, ctx) => {
   if (new Set(value.seeds).size !== value.seeds.length || new Set(value.arms.map(arm => arm.id)).size !== value.arms.length) {
     ctx.addIssue({ code: 'custom', message: 'Seeds and arm ids must be unique' })
@@ -35,7 +35,7 @@ export function runExperiment(experiment: Experiment, base: Content,
     // A content transform must not change the baseline seen by another arm.
     const content = arm.content ? arm.content(structuredClone(base)) : base
     for (const seed of experiment.seeds) {
-      const match = runMatch({ seed, weeks: experiment.weeks, content, player: arm.player, model: arm.model })
+      const match = runMatch({ seed, weeks: experiment.weeks, content, player: arm.player, model: arm.model, npc: arm.npc })
       match.reports.forEach((report, index) => {
         const week = index + 1, state = match.states[week]
         for (const company of state.companies) {
