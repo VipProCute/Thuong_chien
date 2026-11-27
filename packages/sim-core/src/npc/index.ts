@@ -7,6 +7,7 @@ import {
   MAX_COMMAND_QTY,
   type Rng,
 } from '@tc/contracts'
+import { availableCash } from './../validate.ts'
 
 /**
  * Choose starting region and category for an NPC company during SETUP.
@@ -128,22 +129,22 @@ export function decideNpcCommands(
     .filter(po => po.companyId === companyId && po.skuId === primarySku.id)
     .reduce((sum, po) => sum + po.qty, 0)
   const stockThreshold = profile === 'COST_LEADER' ? 100 : profile === 'COVERAGE_BUILDER' ? 50 : 25
-  let cashRemaining = company.cash
+  let cashRemaining = availableCash(state, company)
 
   if (warehouseStock + openPoStock < stockThreshold && supplier && offer) {
     const desiredQty = profile === 'COST_LEADER' ? Math.max(moq * 3, 150)
       : profile === 'COVERAGE_BUILDER' ? Math.max(moq, 60) : Math.max(moq, 30)
-    const maxAffordable = unitCostVnd === 0 ? MAX_COMMAND_QTY : Number(BigInt(cashRemaining) / BigInt(unitCostVnd))
+    const maxAffordable = unitCostVnd === 0 ? MAX_COMMAND_QTY : Number(cashRemaining > 0n ? cashRemaining / BigInt(unitCostVnd) : 0n)
     const poQty = Math.min(desiredQty, maxAffordable, MAX_COMMAND_QTY)
     if (poQty >= moq && poQty > 0) {
       commands.push({ type: 'PLACE_PO', supplierId: supplier.id, skuId: primarySku.id, qty: poQty })
-      cashRemaining -= poQty * unitCostVnd
+      cashRemaining -= BigInt(poQty) * BigInt(unitCostVnd)
     }
   }
 
   if (profile === 'COVERAGE_BUILDER') {
     const salesCount = company.workforce.filter(w => w.role === 'sales').reduce((sum, w) => sum + w.headcount, 0)
-    if (salesCount < 4 && cashRemaining >= 10_000_000) {
+    if (salesCount < 4 && cashRemaining >= 10_000_000n) {
       commands.push({ type: 'HIRE', role: 'sales', count: 1 })
     }
   }

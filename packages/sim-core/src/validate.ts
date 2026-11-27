@@ -1,13 +1,23 @@
-import { CommandSchema, type ValidateCommands } from '@tc/contracts'
+import { CommandSchema, type Company, type MatchState, type ValidateCommands } from '@tc/contracts'
 
 // GDD §3.1–3.3
 const FREE_FEATURES: readonly string[] = ['dms.basic', 'erp.manual', 'hrms.manual']
+
+// Cash a draft may spend = cash minus what this round already owes: due payables, POs arriving, wages (GDD §2.1, §4.4).
+export const availableCash = (state: MatchState, company: Company): bigint => {
+  const lastDay = state.round * 7
+  return [
+    ...state.payables.filter(p => p.companyId === company.id && p.dueDay <= lastDay).map(p => BigInt(p.outstandingVnd)),
+    ...state.purchaseOrders.filter(p => p.companyId === company.id && p.etaDay <= lastDay).map(p => BigInt(p.qty) * BigInt(p.unitCostVnd)),
+    ...company.workforce.filter(g => g.effectiveDay <= lastDay).map(g => BigInt(g.headcount) * BigInt(g.weeklyWageVnd)),
+  ].reduce((cash, owed) => cash - owed, BigInt(company.cash))
+}
 
 export const validateCommands: ValidateCommands = (state, companyId, commands, content) => {
   const accepted: ReturnType<ValidateCommands>['accepted'] = []
   const rejected: ReturnType<ValidateCommands>['rejected'] = []
   const company = state.companies.find(item => item.id === companyId)
-  let cash = BigInt(company?.cash ?? 0)
+  let cash = company ? availableCash(state, company) : 0n
   const workforce = new Map<string, number>()
   for (const group of company?.workforce ?? []) workforce.set(group.role, (workforce.get(group.role) ?? 0) + group.headcount)
 
@@ -46,7 +56,8 @@ export const validateCommands: ValidateCommands = (state, companyId, commands, c
         else if (command.qty < offer.moq) reason = 'Chưa đạt số lượng tối thiểu'
         else {
           const cost = BigInt(command.qty) * BigInt(offer.unitCostVnd)
-          if (cost > BigInt(Number.MAX_SAFE_INTEGER) || cost > cash) reason = 'Không đủ tiền hoặc giá trị quá lớn'
+          if (cost > BigInt(Number.MAX_SAFE_INTEGER)) reason = 'Giá trị đơn hàng quá lớn'
+          else if (cost > cash) reason = `Không đủ tiền: thiếu ${cost - (cash > 0n ? cash : 0n)} VND sau khi giữ lại lương, công nợ đến hạn và đơn đã đặt`
           else cash -= cost
         }
       }

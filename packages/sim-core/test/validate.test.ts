@@ -9,12 +9,25 @@ const validate = (commands: Command[]) => validateCommands(state, companyId, com
 describe('validateCommands', () => {
   test('reserves PO spend in draft order without mutating state', () => {
     const input = structuredClone(state)
-    input.companies[0]!.cash = 70_000
+    input.companies[0]!.cash = 70_000 + input.companies[0]!.workforce.reduce((s, g) => s + g.headcount * g.weeklyWageVnd, 0)
     const snapshot = structuredClone(input)
     const result = validateCommands(input, companyId, [po, po], fixtureContentMini)
     expect(result.accepted.map(row => row.command)).toEqual([po])
     expect(result.rejected.map(row => row.command)).toEqual([po])
     expect(input).toEqual(snapshot)
+  })
+
+  test('reserves wages, due payables and open POs before accepting a PO', () => {
+    const cost = 70_000, wages = state.companies[0]!.workforce.reduce((s, g) => s + g.headcount * g.weeklyWageVnd, 0)
+    const input = structuredClone(state)
+    input.companies[0]!.cash = wages + cost - 1
+    const rejected = validateCommands(input, companyId, [po], fixtureContentMini).rejected
+    expect(rejected).toHaveLength(1)
+    expect(rejected[0]!.reason).toContain('thiếu 1 VND')
+    input.companies[0]!.cash = wages + cost
+    expect(validateCommands(input, companyId, [po, po], fixtureContentMini).accepted).toHaveLength(1)
+    input.payables = [{ id: 'ap', companyId, supplierId: 'noodle_supplier', purchaseOrderId: 'x', amountVnd: 1, outstandingVnd: 1, dueDay: 1 }]
+    expect(validateCommands(input, companyId, [po], fixtureContentMini).rejected).toHaveLength(1)
   })
 
   test('rejects wrong phase and unknown company', () => {

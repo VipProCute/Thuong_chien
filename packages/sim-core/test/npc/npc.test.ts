@@ -9,9 +9,16 @@ import {
 } from '@tc/contracts'
 import { decideNpcCommands, pickNpcSetup } from '../../src/npc/index.ts'
 import { createRng } from '../../src/rng/index.ts'
-import { validateCommands } from '../../src/validate.ts'
+import { availableCash, validateCommands } from '../../src/validate.ts'
+import { createInitialState, startMatch } from '../../src/setup.ts'
+import { resolveWeek } from '../../src/round.ts'
+import { seedFor } from '../../src/rng/index.ts'
+import { anPhuM1 } from '@tc/content'
 
 const profiles = ['npc_cost', 'npc_coverage', 'npc_digital'] as const
+
+// cash is set so that this much is spendable after wages and payables are reserved
+const setSpendable = (state: MatchState, company: MatchState['companies'][number], cash: number) => { company.cash = cash - Number(availableCash(state, { ...company, cash: 0 })) }
 
 function buildTestState(overrides?: Partial<MatchState>): MatchState {
   return {
@@ -299,7 +306,7 @@ describe('decideNpcCommands', () => {
 
   it.each([0, 69_999, 70_000])('ERROR cash=%i respects affordability and MOQ seed=1 week=1', cash => {
     const state = buildTestState()
-    for (const company of state.companies) company.cash = cash
+    for (const company of state.companies) setSpendable(state, company, cash)
     for (const companyId of profiles) {
       const commands = decideNpcCommands(state, companyId, fixtureContentMini, createRng(1))
       const po = commands.find(c => c.type === 'PLACE_PO')
@@ -338,9 +345,9 @@ describe('decideNpcCommands', () => {
   it('ERROR coverage reserves PO spend before hiring and respects existing sales count seed=1 week=1', () => {
     const state = buildTestState()
     const company = state.companies.find(c => c.id === 'npc_coverage')!
-    company.cash = 10_000_000
+    setSpendable(state, company, 10_000_000)
     expect(decideNpcCommands(state, company.id, fixtureContentMini, createRng(1)).some(c => c.type === 'HIRE')).toBe(false)
-    company.cash = 10_420_000
+    setSpendable(state, company, 10_420_000)
     expect(decideNpcCommands(state, company.id, fixtureContentMini, createRng(1))).toContainEqual({ type: 'HIRE', role: 'sales', count: 1 })
     company.workforce.push({ role: 'sales', headcount: 2, weeklyWageVnd: 1_500_000, effectiveDay: 0 })
     expect(decideNpcCommands(state, company.id, fixtureContentMini, createRng(1)).some(c => c.type === 'HIRE')).toBe(false)
@@ -367,5 +374,29 @@ describe('decideNpcCommands', () => {
     state.companies[0].categoryId = 'C07'
     state.companies[0].regionId = null
     expect(decideNpcCommands(state, 'npc_cost', fixtureContentMini, createRng(1))).toEqual([])
+  })
+
+  it('ERROR every NPC command passes validateCommands on An Phú content, 50 seeds x 3 weeks', () => {
+    const content = anPhuM1
+    const rejected: string[] = []
+    for (let seed = 1; seed <= 50; seed++) {
+      const config = { matchId: 'npc', seed, contentVersion: content.contentVersion, weeks: 12 as const, prepareSeconds: 30 as const, mode: 'STANDARD_PVE' as const }
+      let state = createInitialState(config, content, [
+        { id: 'player', name: 'P', profile: 'PLAYER' }, { id: 'cost_leader', name: 'C', profile: 'COST_LEADER' },
+        { id: 'coverage_builder', name: 'V', profile: 'COVERAGE_BUILDER' }, { id: 'digital_optimizer', name: 'D', profile: 'DIGITAL_OPTIMIZER' },
+      ])
+      state = startMatch(state, state.companies.map(c => ({ companyId: c.id,
+        ...(c.profile === 'PLAYER' ? { regionId: 'industrial', categoryId: 'C07' } : pickNpcSetup(state, c.id, content, createRng(seedFor(seed, `npc-setup:${c.id}`, 0)))) })), content, 30_000)
+      for (let week = 1; week <= 3; week++) {
+        state = { ...state, round: week, phase: 'PREPARE', phaseDeadline: week * 30_000 }
+        const accepted = state.companies.filter(c => c.profile !== 'PLAYER').flatMap(c => {
+          const result = validateCommands(state, c.id, decideNpcCommands(state, c.id, content, createRng(seedFor(seed, `npc:${c.id}`, week))), content)
+          rejected.push(...result.rejected.map(r => `ERROR ${c.id} seed=${seed} week=${week} ${r.reason}`))
+          return result.accepted
+        })
+        state = resolveWeek(state, accepted, config, content).state
+      }
+    }
+    expect(rejected).toEqual([])
   })
 })
