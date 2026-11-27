@@ -1,0 +1,6 @@
+T81 One round orchestration for server and harness (review #13, #20)
+Scope: packages/sim-core/src/run-round.ts (new), src/index.ts, test/run-round.test.ts; packages/test-harness/src/match.ts, test/run-round.test.ts; server/src/app.ts, server/test/{app,run-round}.test.ts; docs/tasks/T81-shared-run-round.md
+What: sim-core setupPicks (player pick + pickNpcSetup with the npc-setup seed stream and config.npcModel) and roundCommands (player first, then NPCs with the npc:<id>:round stream, validated on PREPARE). Harness runMatch and the server both use them. Server behaviour change: NPCs now choose their own seat (GDD §4.5) instead of copying the player's pick. The optional decideNpcCommands/createRng/seedFor engine hooks, which silently disabled NPCs, are gone; test fakes pass the new functions.
+Tests: server 37 (new 3-week server/harness state_hash parity with rules-v1 and utility-v1); run-round tests 14 (72 weekly hashes identical to the old loop on seeds 1-3, both market models); server typecheck clean. Conformance had the same 10 failures before and after (T78's in-progress content), so no hash changed.
+Limits: E12 fallback still resolves with no commands at all (NPCs included), as before.
+Worker: gpt-6.1-sol (second run; the first stopped on the usage limit) · Reviewer: Claude Opus

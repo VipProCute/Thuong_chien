@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest'
+import { fixtureContentMini as content, fixtureMatchConfig, type Command } from '@tc/contracts'
+import { createInitialState, createRng, decideNpcCommands, npcModels, pickNpcSetup, roundCommands, seedFor, setupPicks, startMatch, validateCommands } from '../src/index.ts'
+
+const seats = [
+  { id: 'player', name: 'Player', profile: 'PLAYER' as const },
+  { id: 'cost', name: 'Cost', profile: 'COST_LEADER' as const },
+  { id: 'coverage', name: 'Coverage', profile: 'COVERAGE_BUILDER' as const },
+  { id: 'digital', name: 'Digital', profile: 'DIGITAL_OPTIMIZER' as const },
+]
+const playerPick = { regionId: 'industrial', categoryId: 'C07' }
+const playerCommands: Command[] = [{ type: 'HIRE', role: 'sales', count: 1 }, { type: 'SET_PRICE', skuId: 'noodle_cup', priceVnd: 9000 }]
+
+for (const npcModel of [undefined, 'rules-v1', 'utility-v1']) {
+  describe(`shared orchestration ${npcModel ?? 'default'}`, () => {
+    const config = { ...fixtureMatchConfig, seed: 27, ...(npcModel === undefined ? {} : { npcModel }) }
+    it('ERROR setup-picks seed=27 week=0: preserves the player pick and matches the NPC setup stream', () => {
+      const state = createInitialState(config, content, seats)
+      const before = structuredClone(state)
+      const expected = state.companies.map(company => ({ companyId: company.id,
+        ...(company.profile === 'PLAYER' ? playerPick
+          : pickNpcSetup(state, company.id, content, createRng(seedFor(config.seed, `npc-setup:${company.id}`, 0)), config.npcModel)),
+      }))
+      expect(setupPicks(state, config, content, playerPick)).toEqual(expected)
+      expect(setupPicks(state, config, content, playerPick)).toEqual(expected)
+      expect(state).toEqual(before)
+    })
+    it('ERROR round-commands seed=27 week=3: deterministic, pure and identical to direct NPC decisions', () => {
+      const initial = createInitialState(config, content, seats)
+      const state = { ...startMatch(initial, setupPicks(initial, config, content, playerPick), content, 30_000), round: 3 }
+      const before = structuredClone(state)
+      const expected = state.companies.flatMap(company => validateCommands(state, company.id,
+        company.profile === 'PLAYER' ? playerCommands
+          : decideNpcCommands(state, company.id, content, createRng(seedFor(config.seed, `npc:${company.id}`, state.round)), config.npcModel), content).accepted)
+      const commands = roundCommands(state, config, content, playerCommands)
+      expect(commands).toEqual(expected)
+      expect(roundCommands(state, config, content, playerCommands)).toEqual(commands)
+      expect(commands[0]).toEqual({ companyId: 'player', command: playerCommands[0] })
+      expect(commands.some(item => item.companyId !== 'player')).toBe(true)
+      expect(commands.some(item => item.command.type === 'SET_PRICE')).toBe(false)
+      expect(state).toEqual(before)
+      expect(roundCommands({ ...state, phase: 'LOCKED' }, config, content, playerCommands)).toEqual([])
+    })
+  })
+}
+
+it('ERROR command-order seed=27 week=1: player first, then NPCs in company order even with reordered seats', () => {
+  const config = { ...fixtureMatchConfig, seed: 27 }
+  const initial = createInitialState(config, content, [seats[2]!, seats[0]!, seats[3]!, seats[1]!])
+  const state = startMatch(initial, setupPicks(initial, config, content, playerPick), content, 30_000)
+  const ids = [...new Set(roundCommands(state, config, content, playerCommands).map(item => item.companyId))]
+  expect(ids).toEqual(['player', 'coverage', 'digital', 'cost'])
+})
+
+it('ERROR rng-streams seed=27 week=3: uses each company-specific setup and weekly stream with the selected model', () => {
+  const config = { ...fixtureMatchConfig, seed: 27, npcModel: 'round-test' }
+  const draws: number[] = []
+  npcModels[config.npcModel] = {
+    id: config.npcModel,
+    pickSetup: (_state, _id, _content, rng) => { draws.push(rng.nextU32()); return playerPick },
+    decide: (_state, _id, _content, rng) => [{ type: 'SET_PRICE_INDEX', indexBps: 9500 + rng.nextInt(1501) }],
+  }
+  try {
+    const initial = createInitialState(config, content, seats)
+    const state = { ...startMatch(initial, setupPicks(initial, config, content, playerPick), content, 30_000), round: 3 }
+    expect(draws).toEqual(seats.slice(1).map(company => createRng(seedFor(config.seed, `npc-setup:${company.id}`, 0)).nextU32()))
+    expect(roundCommands(state, config, content, [])).toEqual(seats.slice(1).map(company => ({ companyId: company.id,
+      command: { type: 'SET_PRICE_INDEX', indexBps: 9500 + createRng(seedFor(config.seed, `npc:${company.id}`, 3)).nextInt(1501) },
+    })))
+  } finally { delete npcModels[config.npcModel] }
+})

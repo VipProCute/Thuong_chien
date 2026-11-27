@@ -3,7 +3,7 @@ import {
   type Command, type Content, type LedgerEntry, type MatchConfig, type MatchState,
   type ValidatedCommand, type WeeklyReport,
 } from '@tc/contracts'
-import { createInitialState, startMatch, pickNpcSetup, decideNpcCommands, createRng, seedFor, validateCommands, makeResolveWeek, marketModels, type MarketModel } from '@tc/sim-core'
+import { createInitialState, startMatch, setupPicks, roundCommands, makeResolveWeek, marketModels, type MarketModel } from '@tc/sim-core'
 
 export type MatchResult = {
   seed: number
@@ -83,16 +83,13 @@ export function runMatch(input: { seed: number; weeks: number; content: Content;
     { id: 'coverage_builder', name: 'Coverage builder', profile: 'COVERAGE_BUILDER' },
     { id: 'digital_optimizer', name: 'Digital optimizer', profile: 'DIGITAL_OPTIMIZER' },
   ])
-  state = startMatch(state, state.companies.map(company => ({ companyId: company.id,
-    ...(company.profile === 'PLAYER' ? { regionId: input.player?.regionId ?? 'industrial', categoryId: input.player?.categoryId ?? 'C07' }
-      : pickNpcSetup(state, company.id, content, createRng(seedFor(seed, `npc-setup:${company.id}`, 0)), config.npcModel)),
-  })), content, 30_000)
+  state = startMatch(state, setupPicks(state, config, content, {
+    regionId: input.player?.regionId ?? 'industrial', categoryId: input.player?.categoryId ?? 'C07',
+  }), content, 30_000)
   const result: MatchResult = { seed, content, ...(input.model === undefined ? {} : { model: input.model }), ...(config.npcModel === undefined ? {} : { npc: config.npcModel }), ...(input.models === undefined ? {} : { models: input.models }), states: [state], reports: [], ledger: [], stateHashes: [], commands: [], rerun: () => runMatch(input) }
   for (let week = 1; week <= weeks; week++) {
     state = { ...state, round: week, phase: 'PREPARE', phaseDeadline: week * 30_000 }
-    const commands = state.companies.flatMap(company => validateCommands(state, company.id,
-      company.profile === 'PLAYER' ? (input.player?.policy ?? playerCommands)(state, content, result.reports.at(-1))
-        : decideNpcCommands(state, company.id, content, createRng(seedFor(seed, `npc:${company.id}`, week)), config.npcModel), content).accepted)
+    const commands = roundCommands(state, config, content, (input.player?.policy ?? playerCommands)(state, content, result.reports.at(-1)))
     try {
       const resolved = resolveWeek(state, commands, config, content)
       result.commands.push(commands)

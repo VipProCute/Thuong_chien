@@ -17,6 +17,9 @@ function harness(over: Record<string, unknown> = {}, throwOnCommands = false) {
     createInitialState: (config: any) => ({ ...structuredClone(initial), matchId: config.matchId, contentVersion: config.contentVersion, round: 0, phase: 'SETUP' as const, phaseDeadline: null, version: 0 }),
     startMatch: (state: MatchState, _picks: any[], _content: any, deadline: number) => ({ ...state, phase: 'PREPARE' as const, round: 1, phaseDeadline: deadline, version: state.version + 1 }),
     validateCommands: (_s: MatchState, _id: string, commands: any[]) => ({ accepted: commands.map(command => ({ companyId: 'company_player', command })), rejected: [] }),
+    // These API lifecycle tests deliberately use a no-NPC engine.
+    setupPicks: () => [],
+    roundCommands: (_s: MatchState, _config: unknown, _content: unknown, commands: any[]) => commands.map(command => ({ companyId: 'company_player', command })),
     resolveWeek: (state: MatchState, commands: unknown[]): any => {
       if (throwOnCommands && commands.length) throw new Error('boom')
       resolves++
@@ -196,6 +199,11 @@ describe('game API', () => {
       expect(ready.statusCode).toBe(200); expect(ready.json().report.commandsDropped).toBe(true)
       const report = await h.app.inject({ method: 'GET', url: `/api/matches/${id}/rounds/1/report`, headers: { cookie } })
       expect(report.statusCode).toBe(200); expect(report.json().report).toEqual(ready.json().report)
+      const db = new DatabaseSync(h.dbPath)
+      try {
+        const saved = db.prepare('SELECT commands_json FROM round_results WHERE match_id=? AND round=1').get(id) as { commands_json: string }
+        expect(JSON.parse(saved.commands_json)).toEqual([])
+      } finally { db.close() }
     } finally { await h.app.close() }
   })
   it('next with a stale round returns the current state and does not skip a week', async () => {
@@ -215,6 +223,8 @@ describe('game API', () => {
         createInitialState: (config: any) => ({ ...structuredClone(initial), matchId: config.matchId, contentVersion: config.contentVersion, round: 0, phase: 'SETUP' as const, phaseDeadline: null, version: 0 }),
         startMatch: (state: MatchState) => ({ ...state, phase: 'PREPARE' as const, round: 1, phaseDeadline: null, version: state.version + 1 }),
         validateCommands: (_s: MatchState, _id: string, commands: any[]) => ({ accepted: commands.map(command => ({ companyId: 'company_player', command })), rejected: [] }),
+        setupPicks: () => [],
+        roundCommands: () => [],
         resolveWeek: () => { throw new Error('unused') },
       },
       loadContent: () => fixtureContentMini, dbPath: join(dir, 'bad.sqlite'), now: () => 1_800_000_000_000,
