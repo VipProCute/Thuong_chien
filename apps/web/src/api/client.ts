@@ -1,12 +1,13 @@
 import {
   ApiErrorSchema,
-  ContentSchema,
   CreateMatchRequestSchema,
   CreateMatchResponseSchema,
   GetReportResponseSchema,
   GetStateResponseSchema,
+  NextWeekQuerySchema,
   NextWeekResponseSchema,
   MatchParamsSchema,
+  PublicContentSchema,
   PutDraftRequestSchema,
   PutDraftResponseSchema,
   ReadyRequestSchema,
@@ -30,10 +31,6 @@ import type {
 } from '@tc/contracts'
 import { z } from 'zod'
 import type { PublicContent } from '../screens/types.ts'
-
-// ContentSchema is refined, so build the public validator from its inner shape instead of omitting the refined schema.
-const { cohorts: _cohorts, ...publicContentShape } = ContentSchema.shape
-const PublicContentSchema = z.strictObject(publicContentShape)
 
 export class ApiError extends Error {
   readonly status: number
@@ -92,9 +89,10 @@ export async function ready(matchId: string, round: number, body: ReadyRequest):
   const params = RoundParamsSchema.parse({ id: matchId, n: String(round) })
   return (await request(`/matches/${encodeURIComponent(params.id)}/rounds/${params.n}/ready`, 'POST', ReadyRequestSchema.parse(body), ReadyResponseSchema)).data
 }
-export async function nextWeek(matchId: string): Promise<NextWeekResponse> {
+export async function nextWeek(matchId: string, round: number): Promise<NextWeekResponse> {
   const params = MatchParamsSchema.parse({ id: matchId })
-  return (await request(`/matches/${encodeURIComponent(params.id)}/next`, 'POST', undefined, NextWeekResponseSchema)).data
+  const query = NextWeekQuerySchema.parse({ round: String(round) })
+  return (await request(`/matches/${encodeURIComponent(params.id)}/next?round=${query.round}`, 'POST', undefined, NextWeekResponseSchema)).data
 }
 export async function getReport(matchId: string, round: number): Promise<GetReportResponse> {
   const params = RoundParamsSchema.parse({ id: matchId, n: String(round) })
