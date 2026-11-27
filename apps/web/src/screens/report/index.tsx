@@ -1,0 +1,70 @@
+import { useState } from 'react'
+import type { ClusterSkuReport } from '@tc/contracts'
+import { AlertCard, Button, Card, DataTable, EmptyState, ErrorState, Money, type DataColumn } from '@tc/ui'
+import { nextWeek } from '../../api/client.ts'
+import type { ScreenProps } from '../types.ts'
+import { opportunities, reportTotals } from './selectors.ts'
+
+const number = (value: number) => value.toLocaleString('vi-VN')
+const share = (value: number | null) => value === null ? '—' : `${(value / 100).toLocaleString('vi-VN', { maximumFractionDigits: 2 })}%`
+
+type TableRow = ClusterSkuReport & { rowId: string; total?: boolean }
+
+export default function ReportScreen({ view, content, report, navigate, refresh }: ScreenProps) {
+  const [pending, setPending] = useState(false)
+  const [advanced, setAdvanced] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const clusterName = (id: string) => content.clusters.find(cluster => cluster.id === id)?.name ?? id
+  const skuName = (id: string) => content.skus.find(sku => sku.id === id)?.name ?? id
+  const advance = async () => {
+    if (pending) return
+    setPending(true)
+    setError(null)
+    try {
+      if (!advanced) {
+        await nextWeek(view.state.matchId)
+        setAdvanced(true)
+      }
+      await refresh()
+    } catch (cause) { setError(cause) } finally { setPending(false) }
+  }
+
+  if (!report) return <div className="tc-page"><EmptyState title="Chưa có báo cáo tuần" text="Báo cáo sẽ xuất hiện sau khi tuần được chốt." /></div>
+  const rows: TableRow[] = [...report.clusterSku.map((row, index) => ({ ...row, rowId: `row-${index}` })), { clusterId: '', skuId: '', ...reportTotals(report.clusterSku), stockoutDays: 0, total: true, rowId: 'total' }]
+  const rowKey = (row: TableRow) => row.rowId
+  const columns: DataColumn<TableRow>[] = [
+    { key: 'clusterId', header: 'Cụm', render: (row: TableRow) => row.total ? <strong>Tổng</strong> : clusterName(row.clusterId) },
+    { key: 'skuId', header: 'SKU', render: (row: TableRow) => row.total ? '—' : skuName(row.skuId) },
+    { key: 'delivered', header: 'Giao', align: 'right' as const, render: (row: TableRow) => number(row.delivered) },
+    { key: 'shelfSold', header: 'Bán tại quầy', align: 'right' as const, render: (row: TableRow) => number(row.shelfSold) },
+    { key: 'warehouseStock', header: 'Tồn kho DN', align: 'right' as const, render: (row: TableRow) => number(row.warehouseStock) },
+    { key: 'shelfStock', header: 'Tồn tại quầy', align: 'right' as const, render: (row: TableRow) => number(row.shelfStock) },
+    { key: 'stockoutDays', header: 'Ngày hết hàng', align: 'right' as const, render: (row: TableRow) => row.total ? '—' : number(row.stockoutDays) },
+  ]
+  const chances = opportunities(report.clusterSku)
+  const finished = view.state.phase === 'FINISHED'
+  return <div className="tc-page">
+    <div className="tc-page__head"><div><h1 className="tc-page__title">{finished ? 'Tổng kết trận đấu' : `Báo cáo tuần ${report.round}`}</h1><p className="tc-page__sub">{finished ? '12 tuần đã kết thúc. Đây là kết quả tuần cuối đã chốt.' : '7 ngày đã chạy xong. Số liệu dưới đây là kết quả đã chốt, không thể sửa.'}</p></div><span className="tc-badge tc-badge--ok">Đã chốt · không đổi khi tải lại</span></div>
+    <div className="tc-grid tc-grid--3">
+      <div className="tc-kpi tc-kpi--lg"><span className="tc-kpi__label">Tiền mặt cuối tuần</span><span className="tc-kpi__value"><Money value={report.kpi.cash} /></span></div>
+      <div className="tc-kpi tc-kpi--lg tc-kpi--profit"><span className="tc-kpi__label">Lợi nhuận tuần</span><span className="tc-kpi__value"><Money value={report.kpi.profitLastWeek} signed /></span></div>
+      <div className="tc-kpi tc-kpi--lg"><span className="tc-kpi__label">Thị phần</span><span className="tc-kpi__value">{share(report.kpi.marketShareBps)}</span></div>
+    </div>
+    <div className="tc-grid tc-grid--2">
+      <section id="van-de" aria-labelledby="issues-title" className="tc-stack"><h2 className="tc-card__title" id="issues-title">{report.alerts.length} vấn đề cần xử lý</h2>
+        {report.alerts.length ? report.alerts.slice(0, 3).map((alert, i) => <AlertCard key={`${alert.clusterId}-${alert.skuId}-${i}`} priority={(i + 1) as 1 | 2 | 3} title={alert.message} body={`${clusterName(alert.clusterId)} · ${skuName(alert.skuId)}`} action="Xem cụm ở DMS" clusterId={alert.clusterId} onOpen={clusterId => navigate('dms', { clusterId })} />) : <EmptyState title="Không có vấn đề ưu tiên" />}
+      </section>
+      <section aria-labelledby="opp-title" className="tc-stack"><h2 className="tc-card__title" id="opp-title">{chances.length} cơ hội</h2>
+        {chances.length ? chances.map(row => <article className="tc-card tc-card--primary" key={`${row.clusterId}-${row.skuId}`}><div className="tc-card__body tc-stack tc-stack--sm"><div className="tc-row tc-row--between"><h3 className="tc-card__title">Xem giao {skuName(row.skuId)} ở {clusterName(row.clusterId)}</h3><span className="tc-badge tc-badge--info">Còn hàng trong kho</span></div><p className="tc-muted">Hết hàng {row.stockoutDays} ngày; kho DN còn {number(row.warehouseStock)} gói. Kiểm tra khả năng giao tại DMS.</p><div><Button size="sm" onClick={() => navigate('dms', { clusterId: row.clusterId })}>Xem cụm ở DMS</Button></div></div></article>) : <EmptyState title="Chưa có cơ hội từ dữ liệu tuần này" />}
+      </section>
+    </div>
+    <div className="tc-layout"><div className="tc-layout__main"><section className="tc-card" aria-labelledby="stock-title"><header className="tc-card__head"><div><h2 className="tc-card__title" id="stock-title">Giao hàng, bán tại quầy và tồn theo vị trí</h2><p className="tc-card__sub">Kho là kho của bạn, được lặp lại theo SKU ở mỗi cụm và chỉ tính một lần trong tổng. Quầy là kệ các tạp hóa đối tác. Đơn vị: gói.</p></div></header><div className="tc-card__body tc-card__body--flush">
+      <div className="tc-hide-phone"><DataTable columns={columns} rows={rows} rowKey={rowKey} caption="Giao, bán và tồn theo cụm và SKU" /></div>
+      <div className="tc-show-phone" style={{ display: 'flex', flexDirection: 'column' }}><DataTable variant="cards" columns={columns} rows={rows} rowKey={rowKey} caption="Giao, bán và tồn theo cụm và SKU" /></div>
+      <div className="tc-card__body tc-stack"><h3 className="tc-field__label">Cách đọc số liệu (ví dụ minh họa)</h3><div className="tc-flow" role="img" aria-label="Kho 100 gói, giao 60, quầy bán 40, còn kho 40 và quầy 20"><div className="tc-flow__node"><span className="tc-flow__label">Kho đầu tuần</span><span className="tc-flow__value">100</span></div><div className="tc-flow__arrow">giao 60</div><div className="tc-flow__node"><span className="tc-flow__label">Quầy nhận</span><span className="tc-flow__value">60</span></div><div className="tc-flow__arrow">bán 40</div><div className="tc-flow__node tc-flow__node--result"><span className="tc-flow__label">Cuối tuần: kho · quầy</span><span className="tc-flow__value">40 · 20</span></div></div><p className="tc-card__sub">Doanh thu của bạn tính trên 60 gói giao theo giá sỉ. Thị phần tính trên 40 gói bán tại quầy theo giá kệ.</p></div>
+    </div></section></div><aside className="tc-layout__rail" aria-label="Doanh thu và thị phần"><Card title="Doanh thu và tiền đã thu"><div className="tc-stack tc-stack--sm"><div className="tc-row tc-row--between"><span>Doanh thu (giá sỉ)</span><strong><Money value={report.revenue} /></strong></div><div className="tc-row tc-row--between"><span>Giá trị bán tại kệ</span><strong><Money value={report.shelfValueSold} /></strong></div><div className="tc-row tc-row--between"><span>Tiền đã thu</span><strong><Money value={report.cashCollected} /></strong></div><div className="tc-row tc-row--between"><span>Phải thu còn mở</span><strong><Money value={report.receivablesOpen} /></strong></div><p className="tc-card__sub">Doanh thu tính theo hàng giao giá sỉ; thị phần tính theo hàng bán tại quầy giá kệ. Phải thu còn mở chưa phải tiền mặt.</p></div></Card>
+      <Card title="Đối thủ · tín hiệu công khai"><ul className="tc-stack">{report.competitors.map(rival => <li className="tc-rival" key={rival.companyId}><span className="tc-badge">{rival.name}</span><span>{number(rival.activeOutletCount)} điểm bán</span><span className="tc-rival__share">{share(rival.marketShareBps)}</span></li>)}</ul>{!report.competitors.length && <p className="tc-muted">Chưa có tín hiệu đối thủ.</p>}</Card></aside></div>
+    {view.state.phase === 'REPORT' && view.state.round < 12 && <div><Button variant="primary" loading={pending} onClick={() => { void advance() }}>{pending ? 'Đang chuyển tuần…' : advanced ? 'Tải lại trạng thái' : 'Tuần tiếp'}</Button></div>}
+    {Boolean(error) && <ErrorState title={advanced ? 'Không thể tải trạng thái mới' : 'Không thể chuyển tuần'} text={error instanceof Error ? error.message : 'Vui lòng thử lại.'} onRetry={() => { void advance() }} />}
+  </div>
+}
