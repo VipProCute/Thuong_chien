@@ -3,6 +3,7 @@ import { Badge, MapPin, formatVnd } from '@tc/ui'
 import { startMatch, ApiError } from '../../api/client.ts'
 import type { ScreenProps } from '../types.ts'
 import { canStartMatch, getClusterPins, getOpenRegions, getRegionPoints, getWarehouseMarker, isReadyShortcut } from './selectors.ts'
+import { effectPhrase, seasonBands } from './seasons.ts'
 import './styles.css'
 
 const lockedDescriptions: Record<string, string> = {
@@ -48,6 +49,7 @@ export default function SetupScreen(props: ScreenProps) {
   })
 
   const warehouse = selectedRegion && getWarehouseMarker(selectedRegion.id)
+  const bands = seasonBands(props.content.seasons ?? [], props.view.state.startWeekOfYear)
   return <>
     <div className="tc-subbar tc-subbar--keep">
       <h1 className="tc-subbar__title">Chọn khu và ngành</h1>
@@ -104,6 +106,20 @@ export default function SetupScreen(props: ScreenProps) {
           </ul></div>
         </div>
       </section>
+      {bands.length > 0 && <section className="tc-card tc-season" aria-labelledby="season-title">
+        <header className="tc-card__head"><div><h2 className="tc-card__title" id="season-title">Mùa vụ trong trận</h2><p className="tc-card__sub">12 tuần kinh doanh</p></div></header>
+        <div className="tc-card__body tc-season__body">
+          <div className="tc-season__weeks" aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <span key={i}>T{i + 1}</span>)}</div>
+          {bands.map(({ season, start, end }) => {
+            const categories = (season.scope.categoryIds ?? []).map(id => props.content.categories.find(category => category.id === id)?.name ?? id)
+            const effects = season.effects.map(effect => effectPhrase(effect, categories)).join(' · ')
+            return <div className="tc-season__row" key={`${season.id}-${start}`}>
+              <div className="tc-season__band" style={{ gridColumn: `${start} / ${end + 1}` }} aria-label={`${season.name}, tuần ${start} đến ${end}: ${effects}`} title={effects}><span>{season.name}</span></div>
+              <p className="tc-season__details">{season.name} · T{start}{end !== start && `–T${end}`} · {effects}</p>
+            </div>
+          })}
+        </div>
+      </section>}
       <section aria-labelledby="cat-title">
         <div className="tc-row tc-row--between"><h2 className="tc-card__title" id="cat-title">Chọn ngành</h2><span className="tc-card__sub">{props.content.categories.length} ngành của bản chơi thử 12 tuần</span></div>
         <div className="tc-category-list" role="radiogroup" aria-labelledby="cat-title">

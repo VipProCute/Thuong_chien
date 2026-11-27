@@ -4,6 +4,7 @@ import { AlertCard, Badge, Button, Card, CardList, Drawer, EmptyState, Icon, Loc
 import type { DataColumn } from '@tc/ui'
 import type { ScreenProps } from '../types.ts'
 import { clusterPins, clusterRows, draftPriceIndex, orderedAlerts, priceIndexExample, regionalCompetitors } from './selectors.ts'
+import { MarketEventAlert, NewsPanel } from './news.tsx'
 import './styles.css'
 
 type Cluster = ReturnType<typeof clusterRows>[number]
@@ -83,9 +84,10 @@ export default function DmsScreen({ view: { state }, content, draft, report, foc
     <div className="tc-page__head"><div><h1 className="tc-page__title">DMS · Điều hành kinh doanh</h1><p className="tc-page__sub">{category?.name ?? 'Chưa chọn ngành'} · {region?.name ?? 'Chưa chọn khu'} · {number(state.company.partnerOutletIds.length)} tạp hóa trong {clusters.length} cụm</p></div><Button className="tc-show-phone" onClick={() => setDrawer('map')}><Icon name="map" />Bản đồ</Button></div>
     <section id="alerts" aria-labelledby="dms-alerts-title">
       <div className="tc-row tc-row--between"><h2 className="tc-card__title" id="dms-alerts-title">Bản tin ngành · {alerts.length} việc cần xem</h2>{alerts.length > 1 && <Button variant="plain" size="sm" className="tc-show-phone" aria-expanded={showAllAlerts} onClick={() => setShowAllAlerts(value => !value)}>{showAllAlerts ? 'Thu gọn' : `Xem ${alerts.length - 1} việc khác`}<Icon name="chevron" size="sm" /></Button>}</div>
-      {alerts.length ? <div className={`tc-alert-list${showAllAlerts ? ' tc-dms-alerts--expanded' : ''}`}>{alerts.map((alert, index) => <AlertCard key={`${alert.clusterId}:${alert.skuId}:${alert.kind}`} priority={(index + 1) as 1 | 2 | 3} title={alert.message} body={`${content.clusters.find(cluster => cluster.id === alert.clusterId)?.name ?? alert.clusterId} · ${content.skus.find(sku => sku.id === alert.skuId)?.name ?? alert.skuId}`} action={`Mở ${content.clusters.find(cluster => cluster.id === alert.clusterId)?.name ?? alert.clusterId}`} clusterId={alert.clusterId} active={selected === alert.clusterId} onOpen={openCluster} />)}</div>
+      {alerts.length ? <div className={`tc-alert-list${showAllAlerts ? ' tc-dms-alerts--expanded' : ''}`}>{alerts.map((alert, index) => alert.kind === 'MARKET_EVENT' ? <MarketEventAlert key={`${alert.clusterId}:${alert.skuId}:${alert.kind}`} priority={index + 1} message={alert.message} targetId="dms-market-news" hasNews={editable && Boolean(state.marketNews?.length)} /> : <AlertCard key={`${alert.clusterId}:${alert.skuId}:${alert.kind}`} priority={(index + 1) as 1 | 2 | 3} title={alert.message} body={`${content.clusters.find(cluster => cluster.id === alert.clusterId)?.name ?? alert.clusterId} · ${content.skus.find(sku => sku.id === alert.skuId)?.name ?? alert.skuId}`} action={`Mở ${content.clusters.find(cluster => cluster.id === alert.clusterId)?.name ?? alert.clusterId}`} clusterId={alert.clusterId} active={selected === alert.clusterId} onOpen={openCluster} />)}</div>
         : <EmptyState title={report ? 'Không có cảnh báo ưu tiên' : 'Chưa có báo cáo tuần trước'} text="Xem đơn chờ và điều chỉnh giới hạn giao cho các cụm bên dưới." />}
     </section>
+    {editable && <NewsPanel id="dms-market-news" title="Tin thị trường" news={state.marketNews} content={content} />}
     <div className="tc-layout tc-dms-layout">
       <div className="tc-layout__main">
         <Card title="Cụm tạp hóa × SKU" subtitle="Giới hạn giao tối đa theo số tạp hóa đề nghị mua (đơn chờ ÷ 7 ngày, làm tròn lên). Ô viền vàng là thay đổi chưa chốt.">

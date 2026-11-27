@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { PlanRequestSchema, type PlanStat, type PlanWeek } from '@tc/contracts'
 import { bpsToPercent, chartGeometry, formatBps, percentToBps, planLabel } from '../src/tester/plan.ts'
+import { toRequest } from '../src/tester/TesterPanel.tsx'
 
 const stat = (median: number, p10 = median, p90 = median): PlanStat => ({ p10, median, p90 })
 const week = (n: number, profit: PlanStat): PlanWeek => ({ week: n, profit, cash: stat(0), revenue: stat(0), shareBps: stat(0), alerts: stat(0), stockoutDays: stat(0), npcShareBps: {} })
 
 describe('tester plan helpers', () => {
+  it('sends calendar and event flags, omitting the override when events are off', () => {
+    const form = { regionId: 'industrial', categoryId: 'C07', percent: 100, coverDays: 10, limited: false, limit: 100, sales: 0, warehouse: 0, admin: 0, seeds: '50', weeks: 12, events: false, startWeekOfYear: 52, forceEventId: ' rain ' }
+    expect(PlanRequestSchema.parse(toRequest(form))).toMatchObject({ events: 'off', startWeekOfYear: 52 })
+    expect(toRequest(form).forceEventId).toBeUndefined()
+    expect(toRequest({ ...form, events: true })).toMatchObject({ events: 'on', forceEventId: 'rain' })
+  })
   it('converts percent and bps both ways within the schema bounds', () => {
     expect(percentToBps(95)).toBe(9500)
     expect(percentToBps(110)).toBe(11000)

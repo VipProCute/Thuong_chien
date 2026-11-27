@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest'
+import type { Season, Effect } from '@tc/contracts'
+import { effectPhrase, seasonBands } from '../src/screens/setup/seasons.ts'
+
+const season: Season = { id: 'rain', name: 'Mùa mưa', fromWeek: 50, toWeek: 3, scope: {}, effects: [{ target: 'demand', bps: 11000 }] }
+
+describe('season strip', () => {
+  it('maps inclusive seasons across the new year and hides non-overlaps', () => {
+    expect(seasonBands([season], 48)).toEqual([{ season, start: 3, end: 8 }])
+    expect(seasonBands([{ ...season, fromWeek: 2, toWeek: 4 }], 51)[0]).toMatchObject({ start: 4, end: 6 })
+    expect(seasonBands([season], 10)).toEqual([])
+    expect(seasonBands([season])).toEqual([])
+    expect(seasonBands([{ ...season, fromWeek: 10, toWeek: 8 }], 5).map(({ start, end }) => [start, end])).toEqual([[1, 4], [6, 12]])
+  })
+  it('describes each effect direction without numbers', () => {
+    const targets: Effect['target'][] = ['demand', 'budget', 'sensitivity', 'supplierCost', 'leadTime', 'deliveryCapacity', 'logistics']
+    for (const target of targets) {
+      expect(effectPhrase({ target, bps: 11000 })).toMatch(/ tăng$/)
+      expect(effectPhrase({ target, bps: 9000 })).toMatch(/ giảm$/)
+      expect(effectPhrase({ target, bps: 10000 })).toMatch(/ không đổi$/)
+    }
+    expect(effectPhrase({ target: 'demand', bps: 11000 }, ['nước'])).toBe('Nhu cầu nước tăng')
+    expect(effectPhrase({ target: 'budget', bps: 9000 })).toBe('Ngân sách hộ giảm')
+  })
+})

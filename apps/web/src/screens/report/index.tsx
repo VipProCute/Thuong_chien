@@ -5,6 +5,7 @@ import { nextWeek } from '../../api/client.ts'
 import type { ScreenProps } from '../types.ts'
 import { deliveryExample, moneyTone, opportunities, reportTotals } from './selectors.ts'
 import MatchSummary from './summary.tsx'
+import { MarketEventAlert, NewsPanel } from '../dms/news.tsx'
 import './styles.css'
 
 const number = (value: number) => value.toLocaleString('vi-VN')
@@ -56,12 +57,13 @@ export default function ReportScreen({ view, content, report, navigate, refresh 
     </div>
     <div className="tc-grid tc-grid--2">
       <section id="van-de" aria-labelledby="issues-title" className="tc-stack"><h2 className="tc-card__title" id="issues-title">{report.alerts.length} vấn đề cần xử lý</h2>
-        {report.alerts.length ? report.alerts.slice(0, 3).map((alert, i) => <AlertCard key={`${alert.clusterId}-${alert.skuId}-${i}`} priority={(i + 1) as 1 | 2 | 3} title={alert.message} body={`${clusterName(alert.clusterId)} · ${skuName(alert.skuId)}`} action="Xem cụm ở DMS" clusterId={alert.clusterId} onOpen={clusterId => navigate('dms', { clusterId })} />) : <EmptyState title="Không có vấn đề ưu tiên" />}
+        {report.alerts.length ? report.alerts.slice(0, 3).map((alert, i) => alert.kind === 'MARKET_EVENT' ? <MarketEventAlert key={`${alert.clusterId}-${alert.skuId}-${i}`} priority={i + 1} message={alert.message} targetId="report-market-news" hasNews={Boolean(report.marketNews?.length)} /> : <AlertCard key={`${alert.clusterId}-${alert.skuId}-${i}`} priority={(i + 1) as 1 | 2 | 3} title={alert.message} body={`${clusterName(alert.clusterId)} · ${skuName(alert.skuId)}`} action="Xem cụm ở DMS" clusterId={alert.clusterId} onOpen={clusterId => navigate('dms', { clusterId })} />) : <EmptyState title="Không có vấn đề ưu tiên" />}
       </section>
       <section aria-labelledby="opp-title" className="tc-stack"><h2 className="tc-card__title" id="opp-title">{chances.length} cơ hội</h2>
         {chances.length ? chances.map(row => <article className="tc-card tc-card--primary" key={`${row.clusterId}-${row.skuId}`}><div className="tc-card__body tc-stack tc-stack--sm"><div className="tc-row tc-row--between"><h3 className="tc-card__title">Xem giao {skuName(row.skuId)} ở {clusterName(row.clusterId)}</h3><span className="tc-badge tc-badge--info">Còn hàng trong kho</span></div><p className="tc-muted">Hết hàng {row.stockoutDays} ngày; kho DN còn {number(row.warehouseStock)} gói. Kiểm tra khả năng giao tại DMS.</p><div><Button size="sm" onClick={() => navigate('dms', { clusterId: row.clusterId })}>Xem cụm ở DMS</Button></div></div></article>) : <EmptyState title="Chưa có cơ hội từ dữ liệu tuần này" />}
       </section>
     </div>
+    <NewsPanel id="report-market-news" title="Tin thị trường tuần tới" news={report.marketNews} content={content} />
     <div className="tc-layout"><div className="tc-layout__main"><section className="tc-card" aria-labelledby="stock-title"><header className="tc-card__head"><div><h2 className="tc-card__title" id="stock-title">Giao hàng, bán tại quầy và tồn theo vị trí</h2><p className="tc-card__sub">Kho là kho của bạn, được lặp lại theo SKU ở mỗi cụm và chỉ tính một lần trong tổng. Quầy là kệ các tạp hóa đối tác. Đơn vị: gói.</p></div></header><div className="tc-card__body tc-card__body--flush">
       <div className="tc-hide-phone"><DataTable columns={columns} rows={rows} rowKey={rowKey} caption="Giao, bán và tồn theo cụm và SKU" /></div>
       <div className="tc-show-phone" style={{ display: 'flex', flexDirection: 'column' }}><DataTable variant="cards" columns={columns} rows={rows} rowKey={rowKey} caption="Giao, bán và tồn theo cụm và SKU" /></div>
