@@ -10,6 +10,7 @@ Read the sections your task names; do not read the whole GDD unless told to.
 - Runtime validation with zod at every trust boundary (API input, content files). Never trust client-side economics.
 - Cyber events are abstract game mechanics only, never real network actions.
 - Read `packages/contracts` first. Contract changes go through the coordinator; never change a schema silently.
+- Market behaviour (buyer choice, outlet ordering) is a swappable model: read `docs/ENGINE-INTEGRATION.md` before touching `packages/sim-core/src/market/**`. Seasons and events are content data; no `if (category === …)` or event names in engine code.
 
 ## Ownership
 - Touch only the folders your task owns. If you need a change elsewhere, write it under "Requests" in your final report.
