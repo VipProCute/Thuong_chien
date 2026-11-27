@@ -99,7 +99,7 @@ describe('real M1 API flow', () => {
       const ready = await app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/1/ready`, headers: { cookie }, payload: { expectedVersion: draft.json().version, idempotencyKey: 'r' } })
       expect(ready.statusCode).toBe(200)
       const own = ready.json().state
-      expect(own.payables.some((x: any) => x.purchaseOrderId === 'po_1_1' && x.amountVnd === 60 * 7000)).toBe(true) // PO placed, received and invoiced in week 1
+      expect(own.payables.some((x: any) => x.purchaseOrderId === 'po_1_1' && x.amountVnd === 60 * 7200)).toBe(true) // PO placed, received and invoiced in week 1
       expect(own.company.workforce.some((g: any) => g.role === 'sales' && g.headcount === 3)).toBe(true)
       const db = new DatabaseSync(dbPath)
       const full = JSON.parse((db.prepare('SELECT state_json FROM matches WHERE id=?').get(id) as any).state_json)

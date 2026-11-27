@@ -103,6 +103,230 @@ price index 95% + PO to 14 days cover: median_weekly_profit=235100 mean_profit=9
 ```
 Trung vị lãi tuần 6–12 (đo riêng): current -0,42 tr; 100%+7d -0,12 tr; 95%+14d +1,06 tr (p90 +11,9 tr trên doanh thu 69 tr ⇒ biên ròng tối đa ≈17% < 30%). Cập nhật T36: sim đã ghi sổ `rent` (4,2 tr/tuần KCN) và `logistics` (hằng `LOGISTICS_PER_PACK_VND = 300`đ/gói trong `round.ts`, giả định vì GDD §2.2 không nêu số); trung vị lãi tuần 1–12 (50 seed) còn -12,95 tr / -12,07 tr / -11,54 tr cho ba chính sách trên.
 
+## T57 — G2 measurement definitions (events off)
+
+`g2-balance` uses `logit-v2`, seeds 1–20 for iteration and 1–50 for the final run, all eight open region × category seats. Prices are 95/100/105/110%, cover is 7/14/21 days; the default is 100%, 14 days. Only the week-one price command differs from `playerCommands(state, content, previous, cover)`.
+
+1. **Static channel capacity:** reachable weekly standard units = Σ regional cohort count × category weekly demand × `10000/(10000 + noBuyWeightBps)`, divided by the category's arithmetic mean `pack.standardUnits`. Allocate each outlet's once-weekly shelf turnover **and shared credit** by that category's share of regional reachable packs. Sum `min(allocated shelf packs, allocated credit / arithmetic mean wholesale price × 7 / receivableDays)`; chilled categories can use chilled outlets only. Add regional category local supply `dailyPacksPerSku × SKU count × 7`. Require capacity/reachable ≥1.2 in every seat. This is the specified aggregate static approximation, not a throughput guarantee for heterogeneous packs or a single company's warehouse.
+2. **Fill:** within each seed, weeks 4–12, weight the player's non-null `clusterSku.demandServedBps` by `shelfSold` packs; then take the median across seeds. Require 60–90% in every seat. This field measures **all sellers' consumer demand served in the player's reported cluster/SKU rows**, not player order fulfillment; no-demand rows are excluded, zero sold packs gives zero fill.
+3. **Weekly profit:** default plan, median across seeds separately for each week 6–12 must be positive in every seat. At most one seat may instead be positive for every week 8–12.
+4. **Net margin:** within each seed/plan, 12-week ledger profit divided by 12-week wholesale revenue; median across seeds, then maximum across the 12 plans. Require ≤25% in every seat. Zero revenue is a failure, not a dropped observation.
+5. **Interior optimum:** at cover 14, the unique highest median 12-week profit among the four prices must be at 100 or 105 in every seat (ties do not establish an interior optimum).
+6. **NPC wins:** default plan, highest 12-week profit across all four companies, using revenue minus cogs/wages/rent/logistics/spoilage/hiring/severance from the ledger. Tied winners split one win equally. Denominator is all seed × seat matches; each NPC profile must win ≤40%.
+
+Diagnostics report median default-plan total profit/revenue/gross margin VND/payroll+rent+logistics/packs sold, W12 value share, weeks 4–12 fill, maximum plan net margin, cover-14 optimum and midpoint packs elasticity 95→110 (negative required to preserve price response). Gross margin is revenue minus cogs, before operating costs. The shared experiment CSV lacks fill, NPC profit and cost breakdown; the summary therefore runs an extra default-plan match per seed/seat to obtain these directly, without changing the shared experiment API. CSV/manifest still record all 96 paired arms.
+
+### T57 numeric assumptions (supersede earlier seed rows where changed)
+
+| Field(s) | Old → new | Basis / why |
+|---|---|---|
+| Industrial / residential weekly rent | 4,200,000 → 1,050,000 / 3,500,000 → 875,000 | assumption — smaller shared depot, consistent with a smaller active catchment. Locked regions unchanged. |
+| Sales / warehouse / admin weekly wage | 4,000,000 → 1,000,000 / 3,200,000 → 800,000 / 3,600,000 → 900,000 | assumption — weekly instead of approximately monthly-scale wage; unchanged five-person starting workforce costs 4.5M/week rather than 18M. |
+| Warehouse daily capacity | 1000 → 1250 | assumption — 17,500 packs/week with two staff; remove the staff ceiling without adding headcount. |
+| `logisticsPerPackVnd` | absent (300 fallback) → 100 explicitly | assumption — consolidated short local delivery route; not a contract/default change. |
+| Industrial / residential households | 18,400 → 4600 / 20,000 → 5000 | assumption — active catchment of six outlets, not the whole district; divide cohort counts by four consistently. |
+| Cohort counts: ind_gate / ind_dorm / res_market / res_avenue | 10,000 → 2500 / 8400 → 2100 / 10,000 → 2500 / 10,000 → 2500 | assumption — preserve regional composition and exact household sum. Demand units and household envelopes unchanged. |
+| Industrial cohort price sensitivity (both) | 25,000 → 100,000 | assumption — retain β10 after price-response probes; this utility coefficient is not an estimated quantity elasticity. |
+| Residential cohort price sensitivity (both) | 18,000 → 100,000 | assumption — same retained absolute-price utility coefficient; not empirical calibration. |
+| Shelf capacity: ind_gate_01, ind_dorm_02, res_mkt_01, res_mkt_02 | 1200 → 9600 | assumption — shelf/credit throughput provision, ×8 from the old undersized channel. |
+| Shelf capacity: ind_gate_02, ind_gate_03, ind_dorm_01, res_mkt_03, res_ave_03 | 1000 → 8000 | assumption — same ×8 capacity provision. |
+| Shelf capacity: ind_dorm_03 | 800 → 6400 | assumption — same ×8 provision. |
+| Shelf capacity: res_ave_01, res_ave_02 | 1500 → 12,000 | assumption — same ×8 provision. |
+| Credit: ind_gate_01, res_mkt_01, res_mkt_02 | 30M → 240M | assumption — same ×8 revolving-credit headroom; not starting company cash. |
+| Credit: ind_gate_02, ind_dorm_02, res_ave_03 | 24M → 192M | assumption — same ×8 headroom. |
+| Credit: ind_gate_03, ind_dorm_01, res_mkt_03 | 20M → 160M | assumption — same ×8 headroom. |
+| Credit: ind_dorm_03 | 16M → 128M | assumption — same ×8 headroom. |
+| Credit: res_ave_01, res_ave_02 | 40M → 320M | assumption — same ×8 headroom. |
+| Supplier and opening-lot unit cost: c01_water_500ml | 3200 → 2800 | assumption — 30% wholesale margin; reference sale prices unchanged. |
+| Supplier and opening-lot unit cost: c01_water_1500ml | 6400 → 5600 | assumption — same 30% margin. |
+| Supplier and opening-lot unit cost: c01_water_pack6 | 17,500 → 15,400 | assumption — same 30% margin. |
+| Supplier and opening-lot unit cost: c06_yogurt_single | 4500 → 4200 | assumption — same 30% margin. |
+| Supplier and opening-lot unit cost: c06_yogurt_pack4 | 16,500 → 15,400 | assumption — same 30% margin. |
+| Supplier and opening-lot unit cost: c06_probiotic_drink | 5200 → 4900 | assumption — same 30% margin. |
+| Hưng Phú offer and opening-lot unit cost: c07_noodle_cup | 7000 → 7200 | assumption — keep the best plan's net margin below 25%, without changing the reference sale price. |
+| Bình Minh offer unit cost: c07_noodle_cup | 7200 → 7400 | assumption — retain its 200 VND speed premium. |
+| Both supplier offers and opening-lot unit cost: c07_noodle_pack | 2600 → 2700 | assumption — constrain the high-volume noodle plan's net margin. |
+| Hưng Phú offer and opening-lot unit cost: c07_noodle_box | 70,000 → 72,000 | assumption — same margin constraint. |
+| Bình Minh offer unit cost: c07_noodle_box | 72,000 → 74,000 | assumption — retain its 2000 VND speed premium. |
+| C01 no-buy weight | 2500 → 12,000 | assumption — reference no-buy 54.55%, rather than 20%; reduce the water supply plateau and improve the price decision. |
+| C06 no-buy weight | 2500 → 10,000 | assumption — reference no-buy 50%; reduce chilled demand relative to the two chilled outlets. |
+| C07 supplier β | 20,000 → 10,000 | assumption — β1 instead of β2, avoid over-rewarding the permanently discounted cost leader. |
+| Every local-supply row `priceBps` | 10,000 → 8000 | assumption — cheaper unbranded local alternatives, to test absolute-price competition rather than subsidy to companies. |
+| Local capacity: ind_factory_gate C01 / C07 / C06 / C16 | 508 → 89 / 516 → 90 / 381 → 67 / 76 → 13 | assumption — old heuristic ×1/4 catchment ×0.7 finite stock, rounded; actual local share must be measured, not inferred from this capacity. |
+| Local capacity: ind_worker_dorm C01 / C07 / C06 / C16 | 427 → 75 / 506 → 89 / 240 → 42 / 54 → 10 | assumption — same catchment/finite-stock factor (rounding the quarter-size probe). |
+| Local capacity: res_market_square C01 / C07 / C06 / C16 | 508 → 89 / 344 → 50 / 476 → 83 / 97 → 17 | assumption — same catchment/finite-stock factor; further trim C07 from the 60-pack probe so its near-90% fill has headroom. |
+| Local capacity: res_central_avenue C01 / C07 / C06 / C16 | 508 → 89 / 344 → 50 / 571 → 100 / 97 → 17 | assumption — same catchment/finite-stock factor and C07 headroom. |
+
+SKU reference wholesale/shelf prices, pack sizes, demand units/envelopes, opening quantities, opening expiry, initial cash, initial workforce, 12k warehouse and receivable days are unchanged. Laundry supplier/opening costs are restored to the original values; no-buy and supplier β not listed above remain unchanged. Earlier T32/T56 rows remain the historical baseline, not the current calibration.
+
+### T57 exploration log (not acceptance evidence)
+
+Single-seed probes are only quick diagnostics; decisions require the paired 20-seed grid and final 50-seed run. All figures below are assumptions, not real-market calibration.
+
+| Probe | Changes tested | G2 result / reason not retained unchanged |
+|---|---|---|
+| Cost + unrestricted channel | Wages/rent ÷4, logistics 100, warehouse/staff ×5, outlet shelf/credit ×32 | Seed 1: capacity 1.372× minimum, all W6–12 profitable, NPC maximum 25%; fill 86.19–95.96%, maximum margin 33.77%, all eight optima 110. Large shops alone do not make price meaningful. |
+| Smaller catchment + β6 | Households/cohorts/local capacity ÷4, outlet shelf/credit ×8, warehouse 15k, warehouse capacity 1250/day, local price 90%, consumer β6 | Seed 1: capacity 1.372×, fill 81.70–96.84%, maximum margin 29.25%, all eight optima still 110. Costs alone do not solve the optimum; local finite supply and pack mix matter. |
+| β10 + contribution margins | 12k warehouse; local price 80%, local capacity 70% of quarter-catchment heuristic; 30% supplier margin for water/yogurt/laundry | Seed 1: capacity 1.222×, fill 62.76–90.37%, maximum margin 26.65%, only residential C07 has interior optimum. All seat elasticities negative. |
+| Category outside choice / cost refinement | Water/yogurt no-buy weight 10k; C07 supplier β1; noodle costs +100/+200/+2000; restore original laundry costs | Seed 1: capacity 1.826×, fill 63.31–90.43%, maximum margin 24.79%, all W6–12 profitable, NPC wins zero; four of six G2 checks pass, but five seat optima remain outside. Sent to the full 20-seed grid rather than treating one seed as proof. |
+| Paired 20-seed candidate | Same refinement, 12k warehouse, consumer β10, local price 80%, residential C07 local capacity 60 | PASS checks 1/3/4/6: minimum capacity 1.826×, all W6–12 profitable, maximum margin 24.80%, NPC wins zero. FAIL fill: 63.31–90.07% (0.07 percentage points over); FAIL optimum: industrial water and both yogurt seats prefer 110. Industrial water profit@105/110 = 87,046,500 / 87,743,750; industrial yogurt = 61,175,800 / 62,168,150; residential yogurt = 114,138,400 / 120,898,500. All eight seat elasticities negative. 753426 ms under concurrent load. |
+| Larger warehouse / stronger local competition | Warehouse 24k, warehouse staff capacity 2500/day; local price 80% or 70%; β8–10 | Some single-seed price optima move inside, but eight-seed G1 becomes too elastic: −3.869 at 80% local, −4.578 at 70%, and −4.012 with β8. Lowering industrial β to 6 restores G1 but a probe has water fill 94.73% and water/laundry optima 110. These global changes are not retained. |
+| Frozen final candidate | Relative to the paired 20-seed candidate: C01 no-buy 10k → 12k; both residential C07 local capacities 60 → 50 | Try to move the near-tied industrial water optimum and add noodle fill headroom without expanding the warehouse or breaking G1. Yogurt no-buy remains 10k: a 15k probe weakened fill without moving its optimum inside. Final acceptance uses all 50 paired seeds, not the single-seed probes. |
+
+### T57 before/after
+
+Before G2 (`npm run experiment -w packages/test-harness -- g2-balance --seeds 20`, original content; 498304 ms):
+
+```text
+G2 seeds=1..20 (20)
+FAIL G2.1 minimum capacity/reachable=0.423 (>=1.2)
+FAIL G2.2 fill 60–90% (each seat below)
+FAIL G2.3 positive W6–12; late seats=8 (<=1, W8 latest)
+PASS G2.4 maximum median net margin <=25% (each seat below)
+FAIL G2.5 unique profit-maximising price=100 or 105 (each seat below)
+PASS G2.6 COST_LEADER=28.75% (<=40%), COVERAGE_BUILDER=0.00% (<=40%), DIGITAL_OPTIMIZER=21.25% (<=40%)
+Seat | capacity/demand | profit | revenue | gross margin VND | payroll+rent+logistics | packs | W12 share | demand-served | best net margin | best price | elasticity
+industrial-C01 | 0.636 | -201244500 | 500520000 | 100200000 | 301444500 | 116815 | 15.06% | 29.38% | -26.27% | 110 | 0.000
+  W6–12 profit: -17022500, -16548000, -17072000, -16548000, -17087000, -16548000, -17092000; cover14 profit@95/100/105/110: -226270500, -201244500, -176218500, -151192500
+industrial-C07 | 2.455 | -125554200 | 532919200 | 157919000 | 283489500 | 56965 | 17.87% | 39.23% | -15.31% | 110 | -3.589
+  W6–12 profit: -8795250, -8610100, -8519950, -9164550, -7564950, -8125200, -8411500; cover14 profit@95/100/105/110: -132605550, -125554200, -111930000, -84652650
+industrial-C06 | 0.528 | -196108300 | 415170000 | 106534450 | 283567650 | 57226 | 19.48% | 47.60% | -39.89% | 110 | -0.888
+  W6–12 profit: -22857000, -21026250, -14169750, -17745000, -12424500, -13862250, -13528500; cover14 profit@95/100/105/110: -218439800, -196108300, -185449350, -167489950
+industrial-C16 | 0.423 | -205191600 | 268888000 | 63804000 | 268995600 | 8646 | 9.65% | 40.93% | -64.37% | 110 | -1.842
+  W6–12 profit: -18248400, -20774550, -18899850, -17302200, -19698900, -20035500, -19232550; cover14 profit@95/100/105/110: -217983300, -205191600, -200635300, -193356000
+residential-C01 | 0.630 | -194960000 | 481248000 | 96345600 | 291044850 | 110150 | 15.03% | 30.69% | -31.92% | 110 | -1.234
+  W6–12 profit: -15901500, -16260000, -16065000, -16143750, -16078500, -16112000, -16071000; cover14 profit@95/100/105/110: -218337000, -194960000, -173242650, -155222700
+residential-C07 | 2.458 | -42614350 | 806351000 | 240888500 | 283502850 | 85010 | 30.00% | 41.85% | 4.20% | 110 | -0.314
+  W6–12 profit: -1063700, -1061000, -3736700, -693800, -921550, -1540250, -3029300; cover14 profit@95/100/105/110: -78312950, -42614350, -18332100, 30908300
+residential-C06 | 0.527 | -197365000 | 419575000 | 107496800 | 275283300 | 57611 | 10.20% | 40.10% | -36.84% | 110 | -1.087
+  W6–12 profit: -14835900, -18414500, -23348000, -13990400, -13753250, -13029500, -14639000; cover14 profit@95/100/105/110: -213771500, -197365000, -183521100, -163164650
+residential-C16 | 0.425 | -111431700 | 643406000 | 153139500 | 264571200 | 21833 | 22.08% | 47.23% | -5.62% | 110 | -2.612
+  W6–12 profit: -5869550, -6313250, -8456750, -10508150, -7755950, -8874800, -9439850; cover14 profit@95/100/105/110: -107876600, -111431700, -84297000, -62015250
+```
+
+Before, industrial · C07 · price 100 · cover 14 · seeds 1–50 (`npm run plan -w packages/test-harness -- --region industrial --category C07 --price 100 --cover 14 --seeds 50`):
+
+```text
+Tuần | Lãi (trung vị) | Tiền mặt (trung vị) | Thị phần % | Cảnh báo | Ngày hết hàng | Thị phần đối thủ %
+T01 | -16.712.000 | 469.168.000 | 8.6 | 3 | 25 | cost_leader 10.8, coverage_builder 6.1, digital_optimizer 4.6
+T02 | -16.971.600 | 436.815.000 | 7.4 | 3 | 12 | cost_leader 13.7, coverage_builder 5.9, digital_optimizer 5.0
+T03 | -15.676.500 | 409.567.300 | 9.0 | 3 | 16 | cost_leader 10.3, coverage_builder 7.6, digital_optimizer 4.1
+T04 | -10.645.600 | 390.694.200 | 17.2 | 3 | 31 | cost_leader 12.2, coverage_builder 10.9, digital_optimizer 4.6
+T05 | -11.247.200 | 376.124.800 | 16.7 | 3 | 26 | cost_leader 8.1, coverage_builder 15.0, digital_optimizer 5.2
+T06 | -9.874.600 | 358.818.200 | 17.3 | 3 | 25 | cost_leader 7.6, coverage_builder 15.3, digital_optimizer 5.4
+T07 | -8.844.100 | 346.241.100 | 17.9 | 3 | 24 | cost_leader 5.2, coverage_builder 14.3, digital_optimizer 6.6
+T08 | -8.956.300 | 331.699.600 | 17.5 | 3 | 20 | cost_leader 5.0, coverage_builder 13.8, digital_optimizer 5.4
+T09 | -8.702.700 | 318.997.500 | 17.4 | 3 | 18 | cost_leader 4.9, coverage_builder 13.6, digital_optimizer 6.2
+T10 | -8.383.400 | 310.642.100 | 18.4 | 3 | 20 | cost_leader 4.8, coverage_builder 13.5, digital_optimizer 7.5
+T11 | -8.500.800 | 304.693.000 | 17.9 | 3 | 18 | cost_leader 4.8, coverage_builder 13.9, digital_optimizer 7.4
+T12 | -8.420.400 | 298.662.200 | 17.9 | 3 | 18 | cost_leader 4.8, coverage_builder 14.0, digital_optimizer 7.1
+Tổng lãi: p10 -189.471.800 / trung vị -128.393.000 / p90 -106.616.600
+Tiền mặt cuối: p10 266.719.400 / trung vị 298.662.200 / p90 311.623.400 · seed thiếu tiền trả lương: 0/50 · vi phạm bất biến: 0
+Seed tốt nhất: 24 · tệ nhất: 25 · thời gian: 20902 ms
+```
+
+After G2 (`npm run experiment -w packages/test-harness -- g2-balance`, final frozen content, seeds 1–50; 2174845 ms):
+
+```text
+G2 seeds=1..50 (50)
+PASS G2.1 minimum capacity/reachable=1.868 (>=1.2)
+PASS G2.2 fill range=63.31..89.40% (60–90%)
+PASS G2.3 positive W6–12; late seats=0 (<=1, W8 latest)
+PASS G2.4 maximum median net margin=24.98% (<=25%)
+FAIL G2.5 optima industrial-C01=105; industrial-C07=100; industrial-C06=110; industrial-C16=100; residential-C01=95; residential-C07=105; residential-C06=110; residential-C16=100 (100 or 105)
+PASS G2.6 COST_LEADER=2.00% (<=40%), COVERAGE_BUILDER=0.25% (<=40%), DIGITAL_OPTIMIZER=0.00% (<=40%)
+PASS negative seat elasticities: -2.357, -2.797, -1.222, -4.296, -7.360, -1.377, -3.450, -3.954
+Seat | capacity/demand | profit | revenue | gross margin VND | payroll+rent+logistics | packs | W12 share | demand-served | best net margin | best price | elasticity
+industrial-C01 | 4.471 | 74806550 | 511182000 | 153354600 | 78548050 | 100475 | 54.38% | 69.70% | 18.93% | 105 | -2.357
+  W6–12 profit: 7650000, 7650000, 6107250, 6884950, 5725000, 5705750, 5701350; cover14 profit@95/100/105/110: 55057850, 74806550, 82909250, 80177000; W12 local value share=45.62%
+industrial-C07 | 3.887 | 191767200 | 972513800 | 269450450 | 77537150 | 95095 | 63.41% | 89.40% | 23.31% | 100 | -2.797
+  W6–12 profit: 15467400, 20649450, 21450000, 23573550, 22480050, 24135150, 23232000; cover14 profit@95/100/105/110: 151843500, 191767200, 177147600, 134026700; W12 local value share=28.38%
+industrial-C06 | 1.905 | 42210400 | 376762000 | 113028600 | 70818200 | 35724 | 52.63% | 63.31% | 17.03% | 110 | -1.222
+  W6–12 profit: 5728300, 2132900, 4182100, 2046900, 2046900, 2436900, 2046900; cover14 profit@95/100/105/110: 35532200, 42210400, 61175800, 62189900; W12 local value share=47.37%
+industrial-C16 | 2.188 | 44303050 | 474989000 | 112234500 | 67931400 | 11356 | 68.39% | 64.29% | 10.53% | 100 | -4.296
+  W6–12 profit: 3182800, 3255750, 3209700, 3227500, 3227500, 3182800, 3242400; cover14 profit@95/100/105/110: 42558100, 44303050, 39740850, 33068050; W12 local value share=31.60%
+residential-C01 | 4.274 | 49734050 | 411988000 | 123596400 | 73839250 | 82261 | 31.76% | 74.75% | 14.75% | 95 | -7.360
+  W6–12 profit: 7701800, 5757000, 4813750, 2318400, 1785450, 1672150, 1772800; cover14 profit@95/100/105/110: 57948500, 49734050, 40647350, 28151700; W12 local value share=42.62%
+residential-C07 | 3.799 | 169329900 | 873889600 | 243163300 | 73831450 | 79443 | 69.27% | 89.13% | 24.98% | 105 | -1.377
+  W6–12 profit: 25078300, 15436600, 14486200, 14794000, 14794000, 14794000, 14794000; cover14 profit@95/100/105/110: 154198700, 169329900, 176645800, 128579400; W12 local value share=30.68%
+residential-C06 | 1.868 | 103398350 | 580575000 | 174172500 | 70774150 | 54036 | 53.10% | 63.94% | 23.07% | 110 | -3.450
+  W6–12 profit: 7452100, 8652000, 11012250, 10724050, 7644800, 7613350, 7644800; cover14 profit@95/100/105/110: 76086200, 103398350, 114137600, 120890600; W12 local value share=46.90%
+residential-C16 | 2.359 | 98779350 | 699575500 | 165222000 | 66442600 | 16480 | 68.94% | 64.10% | 18.17% | 100 | -3.954
+  W6–12 profit: 10144950, 7912700, 7942200, 7912700, 7942200, 7912700, 7942200; cover14 profit@95/100/105/110: 91897000, 98779350, 93991350, 90891750; W12 local value share=31.06%
+```
+
+**Disposition:** retain this five-check candidate, not a G2 pass. Check 5 fails in three seats: industrial C06's 110% beats the best interior price 105% by **1,014,100 VND**; residential C06's 110% beats 105% by **6,753,000 VND**; residential C01's 95% beats the best interior price 100% by **8,214,450 VND**. The other five seats have unique interior optima. All seat elasticities remain negative; only the separate industrial/C07 G1 control is required to be within [−3.5, −0.7]. The six-check integration test stays `it.skip('G2 balance (enable when T57 passes)', ...)`. The experiment CLI exits 0 when measurement completes even when a printed gate fails; its exit code does not mean G2 passed.
+
+W12 local value shares are **28.38–47.37%** across the default seats: noodles/laundry are near one third, water/yogurt are 42.62–47.37%. This does not establish the requested approximate one-third pack-sales calibration; it remains a known limitation, not another claimed pass.
+
+After, industrial · C07 · price 100 · cover 14 · seeds 1–50 (same plan command; final frozen candidate):
+
+```text
+Tuần | Lãi (trung vị) | Tiền mặt (trung vị) | Thị phần % | Cảnh báo | Ngày hết hàng | Thị phần đối thủ %
+T01 | -2.000 | 486.104.000 | 18.4 | 3 | 22 | cost_leader 25.9, coverage_builder 28.3, digital_optimizer 22.4
+T02 | 5.648.000 | 469.864.000 | 23.9 | 3 | 19 | cost_leader 30.6, coverage_builder 27.9, digital_optimizer 24.7
+T03 | 8.251.500 | 449.928.700 | 29.6 | 3 | 20 | cost_leader 32.8, coverage_builder 29.6, digital_optimizer 24.7
+T04 | 10.133.500 | 457.141.800 | 39.7 | 3 | 28 | cost_leader 28.6, coverage_builder 33.0, digital_optimizer 19.1
+T05 | 13.996.800 | 457.562.900 | 43.3 | 3 | 28 | cost_leader 29.9, coverage_builder 35.6, digital_optimizer 21.3
+T06 | 15.456.600 | 467.729.500 | 48.0 | 3 | 28 | cost_leader 19.7, coverage_builder 36.1, digital_optimizer 23.9
+T07 | 18.666.300 | 476.820.100 | 53.4 | 3 | 21 | cost_leader 16.9, coverage_builder 38.3, digital_optimizer 24.4
+T08 | 21.450.000 | 491.703.100 | 60.3 | 3 | 21 | cost_leader 10.9, coverage_builder 47.6, digital_optimizer 23.6
+T09 | 23.569.500 | 503.658.300 | 63.4 | 3 | 14 | cost_leader 10.2, coverage_builder 50.0, digital_optimizer 24.7
+T10 | 22.370.700 | 526.307.000 | 63.4 | 3 | 14 | cost_leader 8.2, coverage_builder 53.1, digital_optimizer 27.8
+T11 | 24.131.100 | 550.732.500 | 63.4 | 3 | 14 | cost_leader 8.2, coverage_builder 52.1, digital_optimizer 29.5
+T12 | 23.191.500 | 574.607.000 | 63.4 | 3 | 14 | cost_leader 8.2, coverage_builder 51.3, digital_optimizer 29.5
+Tổng lãi: p10 80.731.300 / trung vị 184.495.000 / p90 221.611.700
+Tiền mặt cuối: p10 509.622.700 / trung vị 574.607.000 / p90 612.510.500 · seed thiếu tiền trả lương: 0/50 · vi phạm bất biến: 0
+Seed tốt nhất: 39 · tệ nhất: 25 · thời gian: 25862 ms
+```
+
+Both runs use `logit-v2`, the week-one price command and the same replenishment policy. The plan CLI uses nearest-rank percentiles (lower middle at 50 seeds), whereas the experiment averages the two middle observations; their displayed medians can therefore differ. The separate requested plan output is recorded verbatim, not substituted for G2's paired default-arm measurements.
+
+Final G1 (`npm run experiment -w packages/test-harness -- price-response --seeds 8`, 107523 ms):
+
+```text
+v2-base-95 | 100587 | 151267100 | 61.85
+v2-base-100 | 93509.5 | 167990550 | 63.41
+v2-base-105 | 80833 | 152028650 | 54.97
+v2-base-110 | 67252.5 | 125332750 | 44.13
+v2-base | -2.7143
+```
+
+PASS G1: median packs decrease strictly at every price step; midpoint arc elasticity −2.7143 is inside [−3.5, −0.7].
+
+### T57 acceptance tests and fixture ownership
+
+Frozen-candidate runs (not the earlier exploratory runs):
+
+| Command | Actual summary / outcome |
+|---|---|
+| `npm run experiment -w packages/test-harness -- g2-balance` | 50 seeds: PASS G2.1/2/3/4/6; FAIL G2.5 in three seats, quantified above. CLI exit 0 is measurement completion, not gate success. |
+| `npm run experiment -w packages/test-harness -- price-response --seeds 8` | `v2-base \| -2.7143`; strict packs decrease at every step — PASS G1. |
+| `npm run sweep -w packages/test-harness` | `OK seeds=1000 weeks=12` — exit 0, zero invariant violations. |
+| `npm run typecheck -w packages/test-harness` | `tsc -p . --noEmit` — exit 0. |
+| `npm test -w packages/content` | `Test Files 1 passed (1)`; `Tests 9 passed (9)`. |
+| `npm test -w packages/test-harness` | `Test Files 1 failed \| 7 passed (8)`; `Tests 10 failed \| 208 passed \| 21 skipped (239)`. The new static-capacity/policy tests and G1 pass; the G2 integration test remains skipped because the final grid fails check 5. |
+| `npm test -w server` | `Test Files 6 passed (6)`; `Tests 34 passed (34)`. |
+| `npm test -w packages/sim-core` | `Test Files 2 failed \| 13 passed (15)`; `Tests 2 failed \| 418 passed (420)`. |
+
+The ten harness failures pin old-content state hashes: nine default/v1/v2 seed goldens and the injected-default assertion reusing a golden. Example: week-one v2 seed 1 expected `d5148065`, now `3cdb3cd5`. The two sim-core failures are its performance test's old-content hash and the T56 provisional-content test, which requires every no-buy weight to equal 2500 and local capacities to follow the old heuristic. Determinism and invariant checks are not replaced by accepting these old fixtures. Ask the harness/sim-core owners to refresh the hashes and revise the obsolete content heuristic **after** the candidate is accepted; T57 permits only direct changed-content-number expectation edits, not golden regeneration or test-logic changes. The final harness run has no speed-test failure (an earlier overloaded exploratory run did).
+
+**Coordinator, at merge (2026-11-27):** the ten conformance hashes and the perf hash were regenerated from this content (v2 seed 1 week 1 = `3cdb3cd5`), and the T56 provisional-content test now checks structure only (a market row per category, a positive local-supply row per open cluster × category); after that, sim-core 420/420 and harness 218 passed (21 skipped).
+
+The only existing test edited is `server/test/e2e.test.ts`: invoice expectation `60 * 7000` → `60 * 7200`, matching the retained Hưng Phú noodle-cup offer. No assertion was removed or loosened.
+
+### T57 calibration limits and requested owner experiments
+
+These are game-balance assumptions, not market estimates: quarter-size catchments, eightfold outlet shelf/credit, β10, cheaper local products and lower weekly costs are substantial changes. Static capacity is an aggregate approximation: dividing by mean pack units is not equivalent to SKU-wise conversion, and warehouse/replenishment can still bind. W12 local **value** share is a diagnostic, not proof of one-third category **pack sales** over the match; that PLAN-MARKET calibration still needs owner acceptance. An NPC win rate of zero satisfies the one-sided gate but does not establish a challenging opponent mix.
+
+The final grid has boundary optima in both yogurt seats and residential water. Requested owner experiments (not implemented):
+
+- **Market/model owner — yogurt retail/reference seam:** company retail uses fixed 15% markup for yogurt, while its content shelf references imply 25–28.6%; local retail uses the reference directly. Probe a content/model seam deriving retail from existing SKU shelf/wholesale ratios, starting with **25% rather than 15% for yogurt**, retaining other categories, especially C07's 9%, as controls. At price 100, the single yogurt SKU would be at its reference rather than 92% of it, reducing the artificially cheap range over which supply can dominate price. Target the 1.0141M / 6.753M VND advantage of price 110 in the two yogurt seats. Do not apply an across-the-board water markup increase: residential water already prefers the low boundary.
+- **Coordinator/contracts/model owners — per-cohort/category consumer sensitivity:** probe **residential C01 β8 (`80000`) instead of β10 (`100000`)**, retaining industrial C01 and all C07 at β10. Residential water has elasticity −7.360 and loses 8.21445M VND by moving 95 → 100; lowering only its sensitivity targets that overshoot without changing the passing noodle G1 control. The existing single cohort coefficient cannot express that category-specific probe. Any schema addition requires coordinator approval.
+- **Harness/sim-core owners — fixtures:** refresh the ten conformance hash assertions and performance hash for the accepted content; replace the obsolete T56 all-categories-2500/local-formula assertion with an explicitly versioned content expectation. Do not weaken the actual market or determinism assertions.
+
+Both proposed economic levers are **untested hypotheses**, not guaranteed fixes. Rerun fill, profitability, margin, all eight optima and G1 together. Do not add category-name branches or silently change contracts; model/content owners must review the seams. No engine change is made here, and the tested candidates do not prove content-only success impossible.
+
 ## T56 — Tham số thị trường tạm thời cho logit-v2
 
 Các giá trị dưới đây đều là **assumption (giả định)**, chưa phải số liệu hiệu chỉnh hay kết quả đo. `noBuyWeightBps = 2_500` tương ứng trọng số không mua `w0 = 0,25` so với tổng trọng số chào bán ở giá tham chiếu: tỷ lệ không mua lý thuyết `w0 / (1 + w0) = 20%`, còn `80%` nhu cầu để phân bổ. `supplierBetaBps / 10_000` là β chia đơn hàng giữa nhà cung cấp, không phải β của cohort. Mọi giá local đều bằng `100%` giá kệ tham chiếu của từng SKU để tách ảnh hưởng sức chứa trước khi hiệu chỉnh.

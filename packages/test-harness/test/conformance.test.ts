@@ -172,14 +172,14 @@ for (const [id, model] of Object.entries(marketModels)) {
 }
 
 const goldenV2 = [
-  ['d5148065', 'a6a8f8e7', 'a41caeea', '0fab88fa', 'e3ec5382', '4a44864b', '9ea1172a', '6e22fa28', '7ed93cc1', 'c5da8d3c', '32f97837', '385b1fb6'],
-  ['4a278834', '4784f339', '7858e5d4', 'a710d69d', '3fc8f7db', '495819f6', 'd02d78d1', '2fec9a57', '53ea330a', '78a1a1c7', 'aca5e15b', '8d2398f6'],
-  ['87bcc184', 'ca608cc6', '4a7bca7d', '14d577ff', '0a209c1f', '89a27e53', 'a51bb71f', 'f85add24', '6a07348a', '87d91887', 'bfb3bad2', '936b9593'],
+  ['3cdb3cd5', '6cbd5a37', '2aaec407', 'b3432c3e', '535be158', 'd1e565e7', 'f849a265', '5bdaddef', 'e29ba258', '6fdd2fd0', '7b188fbd', '5e51a28a'],
+  ['5801788e', '8c08e568', '8f36f522', '48ea5ae5', '6deef9bd', '1792036e', 'fe0c074c', '6d17a208', '00ba5493', 'dd203fdf', '716b2e80', '25f7c26c'],
+  ['4d3db7d8', '81b20585', '60dba864', '3f6c1cd1', 'ca426b5d', '89e5c8eb', '52f4e11c', 'bc89fa5a', 'b2963aa5', '58b979b1', '235ffeeb', 'dd57c857'],
 ]
 const goldenHashes = [
-  ['0874aead', '2a1d0fd8', '211f3b52', 'bdf91766', '41a174bd', '8fff7c70', '51d14fdb', '064acd5d', '63ece308', '38386e6a', '985246f8', '71bfef1c'],
-  ['2d70fe03', '490cc6d4', 'd7f77e64', '10d8cd1b', '3e9605df', '3dace162', '7ccc425b', 'f057fdc4', '15aa92f9', '79155f03', '9c30de33', '402714fd'],
-  ['3a061192', 'cb91f3a5', 'a00ade71', '21d169df', '48600e6f', '53cf1686', 'e0d40c85', '2390b825', '37c8648a', '128ef7f7', 'd448aed0', '93b9760c'],
+  ['1f0527f5', 'ba5c1d06', '7b9d3b11', 'c0b20074', '38ff9ba5', '8db53cd9', '8a4c0419', 'c9c72237', 'c25fd01c', '7a6ba4e8', 'e98cca2f', '37267719'],
+  ['05b5caa2', 'a60f59a3', 'e5a4571f', '1fb0fec9', '920001da', 'ff1437a5', '69bd181e', 'a2224541', '3545c6ba', 'a5381d00', '58957ac9', '99e83bbd'],
+  ['2bf952da', 'c73b51ac', '0634d73c', '504f16d3', '6d051bd7', 'fce35c87', '0953efcd', '7a83f477', '7b5154e3', '3809e55a', 'd7272beb', 'f99acf51'],
 ]
 
 describe('market model selection and compatibility', () => {
