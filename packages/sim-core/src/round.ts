@@ -1,0 +1,186 @@
+import { mulDivFloor } from '@tc/contracts'
+import type { Company, InventoryLot, LedgerEntry, MatchState, ResolveWeek, WeeklyReport } from '@tc/contracts'
+import { sellOutDay, outletReorderDay } from './market/index.js'
+import type { MarketCarry, ShelfSale, ShelfStock } from './market/types.js'
+import { createRng, seedFor } from './rng/index.js'
+import { applyEntries, collect, costOfSale, entry, paySupplier, payWages, receiveGoods, saleOnCredit } from './ledger/index.js'
+import { consume, expire, moveToShelf, pickFefo, receive } from './inventory/index.js'
+
+const checked = (n: number) => {
+  if (!Number.isSafeInteger(n) || n < 0) throw new RangeError('Simulation arithmetic overflow')
+  return n
+}
+const product = (a: number, b: number) => mulDivFloor(a, b, 1)
+const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
+const stable = (value: unknown): string => {
+  if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`
+  if (value !== null && typeof value === 'object') return `{${Object.entries(value).sort(([a], [b]) => compare(a, b)).map(([k, v]) => `${JSON.stringify(k)}:${stable(v)}`).join(',')}}`
+  return JSON.stringify(value)
+}
+const hash = (value: unknown) => {
+  let h = 2166136261
+  for (const ch of stable(value)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619)
+  return (h >>> 0).toString(16).padStart(8, '0')
+}
+
+export const resolveWeek: ResolveWeek = (input, commands, config, content) => {
+  const state: MatchState = structuredClone(input)
+  if (state.round < 1 || state.round > config.weeks || state.matchId !== config.matchId || state.contentVersion !== config.contentVersion || content.contentVersion !== config.contentVersion) throw new Error('Invalid round configuration')
+  const player = state.companies.find(c => c.profile === 'PLAYER')
+  if (!player) throw new Error('Missing player company')
+  const firstDay = (state.round - 1) * 7 + 1
+  const ledger: LedgerEntry[] = []
+  let serial = 0
+  const id = (prefix: string) => `${prefix}_${state.round}_${++serial}`
+  const post = (day: number, posting: Parameters<typeof entry>[4], cause: string) => {
+    if (!posting.lines.some(line => line.debit || line.credit)) return
+    const item = entry(id('tx'), state.round, day, cause, posting)
+    state.ledgerBalances = applyEntries(state.ledgerBalances, [item], e => e.companyId)
+    ledger.push(item)
+  }
+  const placePo = (company: Company, supplierId: string, skuId: string, qty: number, day: number) => {
+    const offer = content.suppliers.find(s => s.id === supplierId)?.offers.find(o => o.skuId === skuId)
+    if (!offer) throw new Error('Unknown supplier offer')
+    const poId = id('po')
+    state.purchaseOrders.push({ id: poId, companyId: company.id, supplierId, skuId, qty, unitCostVnd: offer.unitCostVnd, placedDay: day, etaDay: day + offer.leadTimeDays, payableId: null })
+  }
+  for (const { companyId, command } of commands) {
+    const company = state.companies.find(c => c.id === companyId)
+    if (!company) throw new Error('Unknown command company')
+    switch (command.type) {
+      case 'SET_PRICE': company.policies.prices = [...company.policies.prices.filter(p => p.skuId !== command.skuId), { skuId: command.skuId, priceVnd: command.priceVnd }]; break
+      case 'SET_GT_DELIVERY_LIMIT': company.policies.deliveryLimits = [...company.policies.deliveryLimits.filter(p => p.skuId !== command.skuId || p.clusterId !== command.clusterId), { clusterId: command.clusterId, skuId: command.skuId, maxPacksPerDay: command.maxPacksPerDay }]; break
+      case 'SET_REPLENISHMENT': company.policies.replenishment = [...company.policies.replenishment.filter(p => p.skuId !== command.skuId), { skuId: command.skuId, minQty: command.minQty, targetQty: command.targetQty, maxSpendVnd: command.maxSpendVnd }]; break
+      case 'PLACE_PO': placePo(company, command.supplierId, command.skuId, command.qty, firstDay); break
+      case 'HIRE': company.workforce.push({ role: command.role, headcount: command.count, weeklyWageVnd: content.roles.find(r => r.role === command.role)!.baseWeeklyWageVnd, effectiveDay: firstDay + 7 }); break
+      case 'LAYOFF': { let remaining = command.count; for (const group of company.workforce.filter(g => g.role === command.role)) { const n = Math.min(group.headcount, remaining); group.headcount -= n; remaining -= n } if (remaining) throw new Error('Insufficient workforce'); break }
+      case 'SET_WAGE': for (const group of company.workforce.filter(g => g.role === command.role)) group.weeklyWageVnd = command.weeklyVnd; break
+      case 'EXPAND_OUTLETS': throw new Error('Outlet expansion pricing is not defined in content')
+    }
+  }
+  const totals = new Map<string, { delivered: number; sold: number; value: number; stockout: number }>()
+  const row = (companyId: string, clusterId: string, skuId: string) => {
+    const key = `${companyId}|${clusterId}|${skuId}`
+    let value = totals.get(key); if (!value) { value = { delivered: 0, sold: 0, value: 0, stockout: 0 }; totals.set(key, value) } return value
+  }
+  const knownShelves = new Map<string, ShelfStock>()
+  const lotShelfPrices = new Map<string, number>()
+  for (const lot of state.inventoryLots) if (lot.location.kind === 'SHELF' && lot.supplierCompanyId) {
+    // shortcut: persisted lots lack retail prices; use the SKU reference until contracts add a shelf-price field.
+    const shelfPriceVnd = content.skus.find(s => s.id === lot.skuId)!.shelfPriceVnd
+    knownShelves.set(`${lot.location.outletId}|${lot.skuId}|${lot.supplierCompanyId}`, { outletId: lot.location.outletId, skuId: lot.skuId, supplierCompanyId: lot.supplierCompanyId, qty: 0, shelfPriceVnd })
+    lotShelfPrices.set(lot.id, shelfPriceVnd)
+  }
+  const shelves = (): ShelfStock[] => [...knownShelves.values()].map(shelf => {
+    const matches = (lot: InventoryLot) => lot.location.kind === 'SHELF' && lot.location.outletId === shelf.outletId && lot.skuId === shelf.skuId && lot.supplierCompanyId === shelf.supplierCompanyId
+    const qty = state.inventoryLots.filter(matches).reduce((sum, lot) => checked(sum + lot.qty), 0)
+    const first = pickFefo(state.inventoryLots, matches, 1).picks[0]
+    return { ...shelf, qty, shelfPriceVnd: first ? lotShelfPrices.get(first.lotId)! : shelf.shelfPriceVnd }
+  })
+  const rng = createRng(seedFor(config.seed, 'market', state.round))
+  let carry: MarketCarry = {}
+  // shortcut: history starts this week; persist dated sales in MatchState for cross-week rolling windows.
+  const salesByDay: ShelfSale[][] = []
+  let revenue = 0, cashCollected = 0, wages = 0, totalShelfValue = 0, wageShortfall = 0
+  for (let day = firstDay; day < firstDay + 7; day++) {
+    const weekday = day - firstDay + 1
+    const expired = expire(state.inventoryLots, day)
+    state.inventoryLots = expired.lots
+    for (const lot of expired.expired) if (lot.owner.kind === 'COMPANY') {
+      const amount = checked(product(lot.qty, lot.unitCostVnd) + lot.costRemainderVnd)
+      post(weekday, { companyId: lot.owner.companyId, lines: [{ account: 'spoilage', debit: amount, credit: 0 }, { account: 'inventory', debit: 0, credit: amount }] }, 'Hàng hết hạn')
+    }
+    for (const po of state.purchaseOrders.filter(p => p.etaDay <= day)) {
+      const company = state.companies.find(c => c.id === po.companyId)!, sku = content.skus.find(s => s.id === po.skuId)!
+      if (!company.regionId) throw new Error('Company has no region')
+      const used = state.inventoryLots.filter(l => l.location.kind === 'WAREHOUSE' && l.location.companyId === company.id).reduce((s, l) => checked(s + product(l.qty, content.skus.find(x => x.id === l.skuId)!.pack.capacityUnits)), 0)
+      if (checked(used + product(po.qty, sku.pack.capacityUnits)) > company.warehouseCapacityUnits) continue
+      const amount = product(po.qty, po.unitCostVnd), payableId = id('payable')
+      state.inventoryLots = receive(state.inventoryLots, { id: id('lot'), skuId: po.skuId, owner: { kind: 'COMPANY', companyId: company.id }, location: { kind: 'WAREHOUSE', companyId: company.id, regionId: company.regionId }, supplierCompanyId: null, qty: po.qty, unitCostVnd: po.unitCostVnd, costRemainderVnd: 0, receivedDay: day, expiryDay: day + sku.expiryDays })
+      state.payables.push({ id: payableId, companyId: company.id, supplierId: po.supplierId, purchaseOrderId: po.id, amountVnd: amount, outstandingVnd: amount, dueDay: day })
+      post(weekday, receiveGoods(company.id, amount), 'Nhận hàng nhà cung cấp')
+      state.purchaseOrders = state.purchaseOrders.filter(p => p !== po)
+    }
+    const usedLimits = new Map<string, number>(), warehouseUsed = new Map<string, number>(), salesUsed = new Map<string, Set<string>>()
+    for (const order of state.gtOrders.filter(o => o.deliveryDay <= day && o.remainingQty > 0)) {
+      const company = state.companies.find(c => c.id === order.companyId)!, outlet = content.outlets.find(o => o.id === order.outletId)!
+      const limitKey = `${company.id}|${order.clusterId}|${order.skuId}`
+      const limit = company.policies.deliveryLimits.find(p => p.clusterId === order.clusterId && p.skuId === order.skuId)?.maxPacksPerDay ?? Number.MAX_SAFE_INTEGER
+      const capacity = (role: 'sales' | 'warehouse') => product(company.workforce.filter(g => g.role === role && g.effectiveDay <= day).reduce((s, g) => checked(s + g.headcount), 0), content.roles.find(r => r.role === role)!.dailyCapacity)
+      const outlets = salesUsed.get(company.id) ?? new Set<string>()
+      if (!outlets.has(outlet.id) && outlets.size >= capacity('sales')) continue
+      const shelfUsed = state.inventoryLots.filter(l => l.location.kind === 'SHELF' && l.location.outletId === outlet.id).reduce((s, l) => checked(s + l.qty), 0)
+      const creditUsed = state.receivables.filter(r => r.outletId === outlet.id).reduce((s, r) => checked(s + r.outstandingVnd), 0)
+      const creditQty = order.wholesalePriceVnd ? Math.floor(Math.max(0, outlet.creditLimitVnd - creditUsed) / order.wholesalePriceVnd) : Number.MAX_SAFE_INTEGER
+      const allowed = Math.max(0, Math.min(order.remainingQty, limit - (usedLimits.get(limitKey) ?? 0), capacity('warehouse') - (warehouseUsed.get(company.id) ?? 0), outlet.shelfCapacityPacks - shelfUsed, creditQty))
+      const { picks } = pickFefo(state.inventoryLots, l => l.owner.kind === 'COMPANY' && l.owner.companyId === company.id && l.location.kind === 'WAREHOUSE' && l.location.companyId === company.id && l.skuId === order.skuId && l.receivedDay <= day && l.expiryDay >= day, allowed)
+      const qty = picks.reduce((s, p) => checked(s + p.qty), 0), cost = picks.reduce((s, p) => checked(s + p.costVnd), 0)
+      if (!qty) continue
+      outlets.add(outlet.id); salesUsed.set(company.id, outlets); usedLimits.set(limitKey, checked((usedLimits.get(limitKey) ?? 0) + qty)); warehouseUsed.set(company.id, checked((warehouseUsed.get(company.id) ?? 0) + qty))
+      state.inventoryLots = moveToShelf(state.inventoryLots, company.id, outlet.id, order.skuId, qty, day, () => {
+        const lotId = id('lot'); lotShelfPrices.set(lotId, order.shelfPriceVnd); return lotId
+      })
+      knownShelves.set(`${outlet.id}|${order.skuId}|${company.id}`, { outletId: outlet.id, skuId: order.skuId, supplierCompanyId: company.id, qty: 0, shelfPriceVnd: order.shelfPriceVnd })
+      order.remainingQty -= qty
+      const amount = product(qty, order.wholesalePriceVnd), invoiceId = id('invoice')
+      state.receivables.push({ id: id('ar'), companyId: company.id, outletId: outlet.id, invoiceId, amountVnd: amount, outstandingVnd: amount, dueDay: day + order.receivableDays })
+      post(weekday, saleOnCredit(company.id, amount), 'Giao hàng GT'); post(weekday, costOfSale(company.id, cost), 'Giá vốn hàng GT')
+      row(company.id, order.clusterId, order.skuId).delivered += qty
+      if (company.id === player.id) revenue = checked(revenue + amount)
+    }
+    state.gtOrders = state.gtOrders.filter(o => o.remainingQty > 0)
+    const result = sellOutDay({ day, content, shelves: shelves(), carry, rng }); carry = result.carry
+    for (const sale of result.sales) {
+      const consumed = consume(state.inventoryLots, l => l.location.kind === 'SHELF' && l.location.outletId === sale.outletId && l.skuId === sale.skuId && l.supplierCompanyId === sale.supplierCompanyId, sale.qty)
+      if (consumed.shortBy) throw new Error('Market sold more than shelf stock')
+      state.inventoryLots = consumed.lots
+      const r = row(sale.supplierCompanyId, sale.clusterId, sale.skuId); r.sold = checked(r.sold + sale.qty); r.value = checked(r.value + sale.shelfValueVnd)
+      totalShelfValue = checked(totalShelfValue + sale.shelfValueVnd)
+    }
+    salesByDay.push(result.sales)
+    const offers = state.companies.flatMap(c => c.partnerOutletIds.flatMap(outletId => content.skus.filter(s => s.categoryId === c.categoryId).map(s => ({ companyId: c.id, outletId, skuId: s.id, wholesalePriceVnd: c.policies.prices.find(p => p.skuId === s.id)?.priceVnd ?? s.wholesalePriceVnd }))))
+    const reorderContent = { ...content, outlets: content.outlets.map(outlet => ({ ...outlet, creditLimitVnd: Math.max(0, outlet.creditLimitVnd - state.receivables.filter(ar => ar.outletId === outlet.id).reduce((sum, ar) => checked(sum + ar.outstandingVnd), 0)) })) }
+    for (const request of outletReorderDay({ day, content: reorderContent, shelves: shelves(), recentSales: salesByDay.slice(-7).flat(), openOrders: state.gtOrders, offers, rng })) {
+      const outlet = content.outlets.find(o => o.id === request.outletId)!
+      state.gtOrders.push({ ...request, id: id('gt'), remainingQty: request.qty, orderedDay: day, deliveryDay: day + 1, receivableDays: outlet.receivableDays })
+    }
+    for (const ar of state.receivables.filter(r => r.dueDay <= day && r.outstandingVnd)) {
+      const company = state.companies.find(c => c.id === ar.companyId)!, amount = ar.outstandingVnd
+      company.cash = checked(company.cash + amount); ar.outstandingVnd = 0; post(weekday, collect(company.id, amount), 'Thu công nợ GT')
+      if (company.id === player.id) cashCollected = checked(cashCollected + amount)
+    }
+    for (const ap of state.payables.filter(p => p.dueDay <= day && p.outstandingVnd)) {
+      const company = state.companies.find(c => c.id === ap.companyId)!, amount = Math.min(company.cash, ap.outstandingVnd)
+      company.cash -= amount; ap.outstandingVnd -= amount; post(weekday, paySupplier(company.id, amount), 'Trả nhà cung cấp')
+    }
+  }
+  for (const company of state.companies) {
+    const due = company.workforce.filter(g => g.effectiveDay <= firstDay + 6).reduce((s, g) => checked(s + product(g.headcount, g.weeklyWageVnd)), 0)
+    const paid = Math.min(company.cash, due); company.cash -= paid
+    post(7, payWages(company.id, paid), 'Trả lương tuần')
+    if (company.id === player.id) { wages = paid; wageShortfall = due - paid }
+    for (const policy of company.policies.replenishment) {
+      const stock = state.inventoryLots.filter(l => l.location.kind === 'WAREHOUSE' && l.location.companyId === company.id && l.skuId === policy.skuId).reduce((s, l) => checked(s + l.qty), 0)
+      const pending = state.purchaseOrders.filter(p => p.companyId === company.id && p.skuId === policy.skuId).reduce((s, p) => checked(s + p.qty), 0)
+      if (stock + pending >= policy.minQty || !policy.maxSpendVnd) continue
+      const supplier = content.suppliers.find(s => s.offers.some(o => o.skuId === policy.skuId))
+      const offer = supplier?.offers.find(o => o.skuId === policy.skuId)
+      if (!supplier || !offer) continue
+      const qty = Math.min(policy.targetQty - stock - pending, offer.unitCostVnd ? Math.floor(Math.min(policy.maxSpendVnd, company.cash) / offer.unitCostVnd) : policy.targetQty)
+      if (qty >= offer.moq) placePo(company, supplier.id, policy.skuId, qty, firstDay + 6)
+    }
+  }
+  state.inventoryLots = state.inventoryLots.filter(l => l.qty > 0)
+  const share = (id: string) => totalShelfValue ? mulDivFloor([...totals.entries()].filter(([k]) => k.startsWith(`${id}|`)).reduce((s, [, v]) => checked(s + v.value), 0), 10000, totalShelfValue) : null
+  state.publicSignals = state.companies.map(c => ({ companyId: c.id, name: c.name, regionId: c.regionId, categoryId: c.categoryId, observedPrices: structuredClone(c.policies.prices), marketShareBps: share(c.id), activeOutletCount: c.partnerOutletIds.length }))
+  const clusterSku = [...totals.entries()].filter(([key]) => key.startsWith(`${player.id}|`)).map(([key, t]) => {
+    const [, clusterId, skuId] = key.split('|')
+    return { clusterId, skuId, delivered: t.delivered, shelfSold: t.sold, warehouseStock: state.inventoryLots.filter(l => l.location.kind === 'WAREHOUSE' && l.location.companyId === player.id && l.skuId === skuId).reduce((s, l) => checked(s + l.qty), 0), shelfStock: state.inventoryLots.filter(l => l.location.kind === 'SHELF' && l.supplierCompanyId === player.id && l.skuId === skuId && content.outlets.some(o => o.id === (l.location.kind === 'SHELF' ? l.location.outletId : '') && o.clusterId === clusterId)).reduce((s, l) => checked(s + l.qty), 0), stockoutDays: t.stockout }
+  })
+  const playerEntries = ledger.filter(e => e.companyId === player.id)
+  const profit = playerEntries.flatMap(e => e.lines).reduce((s, l) => ['revenue', 'cogs', 'wages', 'logistics', 'rent', 'spoilage', 'hiring', 'severance'].includes(l.account) ? s + l.credit - l.debit : s, 0)
+  if (!Number.isSafeInteger(profit)) throw new RangeError('Profit overflow')
+  const report: WeeklyReport = { matchId: state.matchId, companyId: player.id, round: state.round, kpi: { cash: player.cash, profitLastWeek: profit, marketShareBps: share(player.id) }, alerts: wageShortfall ? [{ clusterId: clusterSku[0]?.clusterId ?? content.clusters[0].id, skuId: clusterSku[0]?.skuId ?? content.skus[0].id, kind: 'CASH_SHORTFALL', message: `Thiếu ${wageShortfall} VND tiền lương` }] : [], clusterSku, revenue, shelfValueSold: [...totals.entries()].filter(([k]) => k.startsWith(`${player.id}|`)).reduce((s, [, v]) => checked(s + v.value), 0), cashCollected, receivablesOpen: state.receivables.filter(r => r.companyId === player.id).reduce((s, r) => checked(s + r.outstandingVnd), 0), wages, competitors: state.publicSignals.filter(s => s.companyId !== player.id) }
+  state.version = checked(state.version + 1); state.phase = state.round === config.weeks ? 'FINISHED' : 'REPORT'; state.phaseDeadline = null
+  return { state, report, ledger, stateHash: hash(state) }
+}

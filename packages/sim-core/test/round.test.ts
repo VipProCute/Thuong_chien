@@ -1,0 +1,186 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fixtureContentMini, fixtureInventoryCase, isBalanced, MatchStateSchema, WeeklyReportSchema } from '@tc/contracts'
+import { resolveWeek, decideNpcCommands, pickNpcSetup } from '../src/index.js'
+import { sellOutDay, outletReorderDay } from '../src/market/index.js'
+import { createRng, seedFor } from '../src/rng/index.js'
+
+vi.mock('../src/market/index.js', { spy: true })
+beforeEach(() => vi.resetAllMocks())
+
+// The acceptance case has only its existing GT commitment, not autonomous follow-up orders.
+const closedOrdersState = () => {
+  const state = structuredClone(fixtureInventoryCase.state)
+  state.companies[0].partnerOutletIds = []
+  return state
+}
+const run = (limit = 60) => {
+  const state = closedOrdersState()
+  state.companies[0].policies.deliveryLimits[0].maxPacksPerDay = limit
+  return resolveWeek(state, [], fixtureInventoryCase.config, fixtureContentMini)
+}
+const context = 'seed=1 week=1'
+
+describe('weekly round with the real market', () => {
+  it(`ERROR keeps sell-in, sell-out, receivables and inventory distinct ${context}`, () => {
+    const result = run(), expected = fixtureInventoryCase.expected
+    expect(result.report.clusterSku[0]).toMatchObject({ delivered: expected.delivered, shelfSold: expected.shelfSold, warehouseStock: expected.warehouseStock, shelfStock: expected.shelfStock })
+    expect(result.report).toMatchObject({ revenue: 60 * expected.wholesalePriceVnd, shelfValueSold: 40 * expected.shelfPriceVnd, cashCollected: 0, receivablesOpen: expected.receivablesOpen })
+    expect(result.ledger.every(isBalanced)).toBe(true)
+    expect(result.state.companies[0].cash).toBeGreaterThanOrEqual(0)
+    expect(MatchStateSchema.safeParse(result.state).success).toBe(true)
+    expect(WeeklyReportSchema.safeParse(result.report).success).toBe(true)
+    expect(result.state.inventoryLots.reduce((n, l) => n + l.qty, 0) + expected.shelfSold).toBe(100)
+    expect(result.state.ledgerBalances[0].balances).toMatchObject({ inventory: expected.warehouseInventoryValueVnd, cogs: expected.cogs, receivable: expected.receivablesOpen, revenue: -expected.revenue })
+  })
+
+  it(`ERROR replays deterministically without mutating inputs ${context}`, () => {
+    const input = structuredClone(fixtureInventoryCase.state)
+    const commands = fixtureInventoryCase.commands.map(command => ({ companyId: fixtureInventoryCase.companyId, command }))
+    const before = structuredClone({ input, commands, config: fixtureInventoryCase.config, content: fixtureContentMini })
+    const first = resolveWeek(input, commands, fixtureInventoryCase.config, fixtureContentMini)
+    const second = resolveWeek(input, commands, fixtureInventoryCase.config, fixtureContentMini)
+    expect(first.stateHash).toBe(second.stateHash)
+    expect(first).toEqual(second)
+    expect({ input, commands, config: fixtureInventoryCase.config, content: fixtureContentMini }).toEqual(before)
+  })
+
+  it(`ERROR rejects expansion when acquisition pricing is unavailable ${context}`, () => {
+    expect(() => resolveWeek(fixtureInventoryCase.state, [{ companyId: fixtureInventoryCase.companyId, command: { type: 'EXPAND_OUTLETS', regionId: 'industrial', budgetVnd: 1000 } }], fixtureInventoryCase.config, fixtureContentMini)).toThrow('pricing')
+  })
+
+  it(`ERROR applies the cluster limit independently each day ${context}`, () => {
+    const input = closedOrdersState()
+    input.gtOrders[0].deliveryDay = 7
+    const execute = (maxPacksPerDay: number) => {
+      const state = structuredClone(input)
+      state.companies[0].policies.deliveryLimits[0].maxPacksPerDay = maxPacksPerDay
+      return resolveWeek(state, [], fixtureInventoryCase.config, fixtureContentMini)
+    }
+    expect(execute(60).report.clusterSku[0].delivered - execute(30).report.clusterSku[0].delivered).toBe(30)
+    expect(run(30).report.clusterSku[0].delivered).toBe(60)
+  })
+
+  it(`ERROR retains zero-quantity known offers after their last lot is consumed ${context}`, () => {
+    const input = closedOrdersState()
+    input.gtOrders[0].qty = input.gtOrders[0].remainingQty = 5
+    resolveWeek(input, [], fixtureInventoryCase.config, fixtureContentMini)
+    expect(vi.mocked(sellOutDay).mock.calls[0][0].shelves[0].qty).toBe(5)
+    for (const [call] of vi.mocked(sellOutDay).mock.calls.slice(1)) {
+      expect(call.shelves).toEqual([{ outletId: 'gt_factory_01', skuId: 'noodle_cup', supplierCompanyId: 'company_player', qty: 0, shelfPriceVnd: 12_000 }])
+    }
+  })
+
+  it(`ERROR uses delivered order prices after the order closes ${context}`, () => {
+    const input = closedOrdersState()
+    input.gtOrders[0].shelfPriceVnd = 9000
+    const result = resolveWeek(input, [], fixtureInventoryCase.config, fixtureContentMini)
+    expect(result.report.shelfValueSold).toBe(40 * 9000)
+    expect(result.report.revenue).toBe(60 * 10_000)
+    for (const [call] of vi.mocked(sellOutDay).mock.calls) expect(call.shelves[0].shelfPriceVnd).toBe(9000)
+  })
+
+  it(`ERROR deducts outstanding invoices before reorder reserves pending credit ${context}`, () => {
+    const input = structuredClone(fixtureInventoryCase.state)
+    input.gtOrders = []
+    input.companies[0].partnerOutletIds = ['gt_factory_01']
+    input.receivables = [{ id: 'existing_ar', companyId: 'company_player', outletId: 'gt_factory_01', invoiceId: 'existing_invoice', amountVnd: 9_990_000, outstandingVnd: 9_990_000, dueDay: 14 }]
+    input.ledgerBalances[0].balances.receivable = 9_990_000
+    input.ledgerBalances[0].balances.equity -= 9_990_000
+    const result = resolveWeek(input, [], fixtureInventoryCase.config, fixtureContentMini)
+    const calls = vi.mocked(outletReorderDay).mock.calls
+    expect(calls[0][0].content.outlets[0].creditLimitVnd).toBe(10_000)
+    expect(calls[1][0].content.outlets[0].creditLimitVnd).toBe(0)
+    expect(result.report.clusterSku[0].delivered).toBe(1)
+    expect(result.report.receivablesOpen).toBe(10_000_000)
+    expect(fixtureContentMini.outlets[0].creditLimitVnd).toBe(10_000_000)
+  })
+
+  it(`ERROR supplies daily sales history and one shared named RNG stream ${context}`, async () => {
+    run()
+    const sellCalls = vi.mocked(sellOutDay).mock.calls
+    const reorderCalls = vi.mocked(outletReorderDay).mock.calls
+    const sales = vi.mocked(sellOutDay).mock.results.map(result => result.value.sales)
+    expect(sellCalls).toHaveLength(7)
+    expect(reorderCalls).toHaveLength(7)
+    for (let i = 0; i < 7; i++) {
+      expect(reorderCalls[i][0].recentSales).toEqual(sales.slice(Math.max(0, i - 6), i + 1).flat())
+      expect(reorderCalls[i][0].rng).toBe(sellCalls[0][0].rng)
+      expect(sellCalls[i][0].rng).toBe(sellCalls[0][0].rng)
+    }
+    const { sellOutDay: actualSellOutDay } = await vi.importActual<typeof import('../src/market/index.js')>('../src/market/index.js')
+    vi.mocked(sellOutDay).mockImplementationOnce(input => {
+      expect(input.rng.nextU32()).toBe(createRng(seedFor(1, 'market', 1)).nextU32())
+      return actualSellOutDay(input)
+    })
+    run()
+  })
+
+  it(`ERROR makes PO receipts available before the same day's delivery ${context}`, () => {
+    const input = closedOrdersState()
+    input.inventoryLots = []
+    input.ledgerBalances[0].balances.inventory = 0
+    input.ledgerBalances[0].balances.equity = -input.companies[0].cash
+    input.purchaseOrders = [{ id: 'same_day_po', companyId: 'company_player', supplierId: 'noodle_supplier', skuId: 'noodle_cup', qty: 60, unitCostVnd: 7000, placedDay: 0, etaDay: 1, payableId: null }]
+    const result = resolveWeek(input, [], fixtureInventoryCase.config, fixtureContentMini)
+    expect(vi.mocked(sellOutDay).mock.calls[0][0].shelves[0].qty).toBe(60)
+    expect(result.report.clusterSku[0]).toMatchObject({ delivered: 60, shelfSold: 40, warehouseStock: 0, shelfStock: 20 })
+    expect(result.state.inventoryLots.reduce((sum, lot) => sum + lot.qty, 0) + result.report.clusterSku[0].shelfSold).toBe(60)
+    expect(result.ledger.every(isBalanced)).toBe(true)
+    expect(result.ledger.filter(item => item.lines.some(line => line.account === 'revenue'))[0].day).toBe(1)
+  })
+
+  it(`ERROR receives before delivery and conserves stock, expiry and fractional costs ${context}`, () => {
+    const input = closedOrdersState()
+    const opening = input.inventoryLots[0]
+    input.inventoryLots = [
+      { ...opening, id: 'expired_warehouse', qty: 10, expiryDay: 0 },
+      { ...opening, qty: 90, costRemainderVnd: 1 },
+      { ...opening, id: 'expired_shelf', qty: 3, expiryDay: 0, owner: { kind: 'OUTLET', outletId: 'gt_factory_01' }, location: { kind: 'SHELF', outletId: 'gt_factory_01' }, supplierCompanyId: 'company_player' },
+    ]
+    input.ledgerBalances[0].balances.inventory++
+    input.ledgerBalances[0].balances.equity--
+    input.purchaseOrders = [{ id: 'incoming', companyId: 'company_player', supplierId: 'noodle_supplier', skuId: 'noodle_cup', qty: 20, unitCostVnd: 7000, placedDay: 0, etaDay: 1, payableId: null }]
+    const result = resolveWeek(input, [], fixtureInventoryCase.config, fixtureContentMini)
+    const stock = result.state.inventoryLots.reduce((sum, lot) => sum + lot.qty, 0)
+    const expired = 10 + 3
+    expect(100 + 3 + 20).toBe(result.report.clusterSku[0].shelfSold + stock + expired)
+    expect(result.ledger.length).toBeGreaterThan(0)
+    expect(result.ledger.every(isBalanced)).toBe(true)
+    expect(result.state.purchaseOrders).toEqual([])
+    expect(result.state.payables[0].outstandingVnd).toBe(0)
+    const balances = result.state.ledgerBalances[0].balances
+    const warehouseValue = result.state.inventoryLots.filter(lot => lot.location.kind === 'WAREHOUSE').reduce((sum, lot) => sum + lot.qty * lot.unitCostVnd + lot.costRemainderVnd, 0)
+    expect(balances.inventory).toBe(warehouseValue)
+    expect(balances.spoilage).toBe(10 * 7000)
+    expect(balances.cash).toBe(result.state.companies[0].cash)
+    expect(Object.values(balances).reduce((sum, value) => sum + value, 0)).toBe(0)
+    expect(result.ledger.filter(item => item.lines.some(line => line.account === 'inventory' && line.debit > 0))).toHaveLength(1)
+    expect(MatchStateSchema.safeParse(result.state).success).toBe(true)
+  })
+
+  it(`ERROR collects after reorder and pays due suppliers and wages ${context}`, () => {
+    const input = structuredClone(fixtureInventoryCase.state)
+    input.gtOrders = []
+    input.companies[0].partnerOutletIds = ['gt_factory_01']
+    input.receivables = [{ id: 'due_ar', companyId: 'company_player', outletId: 'gt_factory_01', invoiceId: 'old_invoice', amountVnd: 10_000_000, outstandingVnd: 10_000_000, dueDay: 1 }]
+    input.payables = [{ id: 'due_ap', companyId: 'company_player', supplierId: 'noodle_supplier', purchaseOrderId: 'old_po', amountVnd: 70_000, outstandingVnd: 70_000, dueDay: 1 }]
+    input.ledgerBalances[0].balances.receivable = 10_000_000
+    input.ledgerBalances[0].balances.payable = -70_000
+    input.ledgerBalances[0].balances.equity -= 9_930_000
+    const result = resolveWeek(input, [], fixtureInventoryCase.config, fixtureContentMini)
+    expect(vi.mocked(outletReorderDay).mock.results[0].value).toEqual([])
+    expect(vi.mocked(outletReorderDay).mock.results[1].value[0].qty).toBe(1)
+    expect(result.report.cashCollected).toBe(10_000_000)
+    expect(result.report.wages).toBe(6_400_000)
+    expect(result.state.companies[0].cash).toBe(500_000_000 + 10_000_000 - 70_000 - 6_400_000)
+    expect(result.state.receivables[0].outstandingVnd).toBe(0)
+    expect(result.state.payables[0].outstandingVnd).toBe(0)
+    expect(result.ledger.every(isBalanced)).toBe(true)
+    expect(result.state.ledgerBalances[0].balances.cash).toBe(result.state.companies[0].cash)
+  })
+
+  it(`ERROR exports the NPC entry points ${context}`, () => {
+    expect(decideNpcCommands(fixtureInventoryCase.state, fixtureInventoryCase.companyId, fixtureContentMini, createRng(1))).toEqual([])
+    expect(pickNpcSetup(fixtureInventoryCase.state, 'npc', fixtureContentMini, createRng(1))).toEqual({ regionId: 'industrial', categoryId: 'C07' })
+  })
+})
