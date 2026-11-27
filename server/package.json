@@ -1,0 +1,20 @@
+{
+  "name": "@tc/server",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run --passWithNoTests",
+    "typecheck": "tsc -p . --noEmit",
+    "dev": "node --watch src/main.ts"
+  },
+  "dependencies": {
+    "@tc/content": "*",
+    "@tc/contracts": "*",
+    "@tc/sim-core": "*",
+    "fastify": "5.12.8"
+  }
+}
