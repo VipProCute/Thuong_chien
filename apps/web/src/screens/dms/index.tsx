@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { CommandSchema, MAX_COMMAND_QTY } from '@tc/contracts'
-import { AlertCard, Badge, Button, Card, CardList, DataTable, Drawer, EmptyState, Icon, Locked, MapPin, Minimap, Money, Segmented, Stepper } from '@tc/ui'
+import { AlertCard, Badge, Button, Card, CardList, Drawer, EmptyState, Icon, Locked, MapPin, Minimap, Money, Segmented, Stepper } from '@tc/ui'
 import type { DataColumn } from '@tc/ui'
 import type { ScreenProps } from '../types.ts'
 import { clusterPins, clusterRows, draftPriceIndex, orderedAlerts, priceIndexExample, regionalCompetitors } from './selectors.ts'
@@ -15,6 +15,7 @@ export default function DmsScreen({ view: { state }, content, draft, report, foc
   const [selected, setSelected] = useState<string | null>(focusClusterId)
   const [drawer, setDrawer] = useState<'map' | 'cluster' | null>(null)
   const [showAllAlerts, setShowAllAlerts] = useState(false)
+  const [sort, setSort] = useState<{ key: 'openPacks' | 'shelfStock'; dir: 'ascending' | 'descending' }>()
   const editable = state.phase === 'PREPARE'
   const clusters = clusterRows(state, content, draft.commands, report)
   const pins = clusterPins(state, content, report)
@@ -54,15 +55,7 @@ export default function DmsScreen({ view: { state }, content, draft, report, foc
   const limitControl = (row: Row) => <><Stepper label={`Giới hạn giao mỗi ngày, ${row.skuName}, ${row.clusterName}`} value={row.limit} min={0} max={Math.min(row.cap, MAX_COMMAND_QTY)} step={10} unit="/ngày" size="sm" changed={row.changed} disabled={!editable || row.cap === 0} onChange={value => setLimit(row, value)} />{row.configuredLimit > row.limit && <span className="tc-table__meta">Chính sách {number(row.configuredLimit)}/ngày; tuần này tối đa {number(row.limit)}/ngày</span>}</>
   const stockout = (row: Row) => row.stockoutDays === null ? <span className="tc-muted">Chưa có báo cáo</span>
     : <Badge tone={row.stockoutDays > 0 ? 'danger' : 'ok'}>{number(row.stockoutDays)} ngày</Badge>
-  const columns: DataColumn<Row>[] = [
-    { key: 'clusterName', header: 'Cụm tạp hóa', render: row => <><div className="tc-table__name">{row.clusterName}</div><div className="tc-table__meta">{clusters.find(cluster => cluster.id === row.clusterId)?.outletCount} tạp hóa</div></> },
-    { key: 'skuName', header: 'SKU' },
-    { key: 'openPacks', header: 'Đơn chờ', align: 'right', sortable: true, render: row => number(row.openPacks) },
-    { key: 'limit', header: 'Giới hạn giao / ngày', render: limitControl },
-    { key: 'shelfStock', header: 'Tồn tại quầy', align: 'right', sortable: true, render: row => number(row.shelfStock) },
-    { key: 'stockoutDays', header: <>Ngày hết hàng<span className="tc-table__meta">tuần trước</span></>, align: 'right', render: stockout },
-    { key: 'priceVnd', header: 'Giá sỉ (chỉ xem)', align: 'right', render: row => <Money value={row.priceVnd} /> },
-  ]
+  const sortHeader = (key: 'openPacks' | 'shelfStock', label: string) => <th scope="col" className="tc-num" aria-sort={sort?.key === key ? sort.dir : undefined}><button type="button" className="tc-table__sort" onClick={() => setSort({ key, dir: sort?.key === key && sort.dir === 'ascending' ? 'descending' : 'ascending' })}>{label}<Icon name="sort" /></button></th>
   const phoneColumns: DataColumn<Row>[] = [
     { key: 'skuName', header: 'SKU', render: row => <>{row.skuName} · <Money value={row.priceVnd} /></> },
     { key: 'openPacks', header: '', render: row => <>Đơn chờ {number(row.openPacks)} · quầy {number(row.shelfStock)} · {row.stockoutDays === null ? 'chưa có báo cáo' : `${row.stockoutDays} ngày hết hàng tuần trước`} · tối đa {number(row.cap)}/ngày</> },
@@ -97,9 +90,16 @@ export default function DmsScreen({ view: { state }, content, draft, report, foc
       <div className="tc-layout__main">
         <Card title="Cụm tạp hóa × SKU" subtitle="Giới hạn giao tối đa theo số tạp hóa đề nghị mua (đơn chờ ÷ 7 ngày, làm tròn lên). Ô viền vàng là thay đổi chưa chốt.">
           {clusters.length && skus.length ? <>
-            <div className="tc-hide-phone tc-dms-tables">{clusters.map(cluster => <section className={selected === cluster.id ? 'tc-table__group--focus' : undefined} data-dms-cluster={cluster.id} tabIndex={-1} key={cluster.id} aria-label={cluster.name}>
-              <DataTable caption={`Đơn chờ, giới hạn giao, tồn tại quầy, ngày hết hàng tuần trước và giá sỉ ${cluster.name}`} rows={cluster.rows} rowKey={row => `dms-table-${row.id}`} columns={columns} />
-            </section>)}</div>
+            <div className="tc-hide-phone tc-dms-tables"><div className="tc-table-wrap"><table className="tc-table">
+              <caption className="tc-sr-only">Đơn chờ, giới hạn giao, tồn tại quầy, ngày hết hàng tuần trước và giá sỉ theo cụm và SKU</caption>
+              <thead><tr><th scope="col">Cụm tạp hóa</th><th scope="col">SKU</th>{sortHeader('openPacks', 'Đơn chờ')}<th scope="col">Giới hạn giao / ngày</th>{sortHeader('shelfStock', 'Tồn tại quầy')}<th scope="col" className="tc-num">Ngày hết hàng<br />tuần trước</th><th scope="col" className="tc-num">Giá sỉ (chỉ xem)</th></tr></thead>
+              {clusters.map(cluster => <tbody className={`tc-table__group${selected === cluster.id ? ' tc-table__group--focus' : ''}`} data-dms-cluster={cluster.id} tabIndex={-1} key={cluster.id} aria-label={cluster.name}>
+                {(sort ? [...cluster.rows].sort((a, b) => (a[sort.key] - b[sort.key]) * (sort.dir === 'ascending' ? 1 : -1)) : cluster.rows).map((row, index) => <tr key={row.id}>
+                  {index === 0 && <td className="tc-table__cluster" rowSpan={cluster.rows.length}><div className="tc-table__name">{cluster.name}</div><div className="tc-table__meta">{cluster.outletCount} tạp hóa</div></td>}
+                  <td className="tc-table__sku">{row.skuName}</td><td className="tc-num">{number(row.openPacks)}</td><td>{limitControl(row)}</td><td className="tc-num">{number(row.shelfStock)}</td><td className="tc-num">{stockout(row)}</td><td className="tc-num"><Money value={row.priceVnd} /></td>
+                </tr>)}
+              </tbody>)}
+            </table></div></div>
             <div className="tc-dms-phone tc-stack tc-stack--sm">{clusters.map(cluster => <section className={`tc-cluster${selected === cluster.id ? ' tc-cluster--focus' : ''}`} data-dms-cluster={cluster.id} tabIndex={-1} key={cluster.id} aria-label={cluster.name}><header className="tc-cluster__head"><div><h3 className="tc-cluster__name">{cluster.name}</h3><p className="tc-cluster__meta">{cluster.outletCount} tạp hóa</p></div>{cluster.rows.some(row => (row.stockoutDays ?? 0) > 0) && <Badge tone="danger">Hết hàng tuần trước</Badge>}</header>{mobileRows(cluster, 'dms-phone')}</section>)}</div>
           </> : <EmptyState title="Chưa có cụm đối tác hoặc SKU" text="Chọn khu và ngành để bắt đầu điều hành." />}
         </Card>
