@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import { AccountSchema, InventoryLotSchema, LedgerEntrySchema, MoneyVndSchema, QtySchema, SignedMoneyVndSchema, fixtureInventoryCase, isBalanced, mulDivFloor } from '../src/index.js'
-import type { LedgerEntry } from '../src/index.js'
+import { AccountSchema, InventoryLotSchema, LedgerEntrySchema, MoneyVndSchema, QtySchema, SignedMoneyVndSchema, fixtureInventoryCase, isBalanced, mulDivFloor } from '../src/index.ts'
+import type { LedgerEntry } from '../src/index.ts'
 
 it('validates safe whole nonnegative VND and packs', () => {
   for (const schema of [MoneyVndSchema, QtySchema]) {

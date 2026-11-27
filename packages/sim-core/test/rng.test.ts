@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createRng, seedFor } from '../src/rng/index.js'
+import { createRng, seedFor } from '../src/rng/index.ts'
 
 describe('seeded RNG', () => {
   it('matches mulberry32 golden values', () => {

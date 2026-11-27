@@ -6,7 +6,7 @@ import {
   type MatchState,
   type Rng,
 } from '@tc/contracts'
-import { decideNpcCommands, pickNpcSetup } from '../../src/npc/index.js'
+import { decideNpcCommands, pickNpcSetup } from '../../src/npc/index.ts'
 
 function createTestRng(seed = 1): Rng {
   let s = seed >>> 0

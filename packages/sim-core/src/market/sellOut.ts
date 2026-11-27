@@ -1,6 +1,6 @@
 import type { Sku } from '@tc/contracts'
-import { allocate, compare, priceWeights, safe, shelvesSnapshot, sum, valueVnd } from './allocation.js'
-import type { MarketCarry, SellOutDay, ShelfSale, UnmetDemand } from './types.js'
+import { allocate, compare, priceWeights, safe, shelvesSnapshot, sum, valueVnd } from './allocation.ts'
+import type { MarketCarry, SellOutDay, ShelfSale, UnmetDemand } from './types.ts'
 
 const DAYS_PER_WEEK = 7 // GDD §4.3
 const BPS = 10_000 // GDD §4.2: β is supplied in fixed-point basis points.

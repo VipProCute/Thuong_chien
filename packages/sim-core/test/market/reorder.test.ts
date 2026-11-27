@@ -1,7 +1,7 @@
 import { ContentSchema } from '@tc/contracts'
 import { describe, expect, it } from 'vitest'
-import { outletReorderDay } from '../../src/market/index.js'
-import { lcg, order, reorderInput, sale, scenario, shelf } from './fixtures.js'
+import { outletReorderDay } from '../../src/market/index.ts'
+import { lcg, order, reorderInput, sale, scenario, shelf } from './fixtures.ts'
 
 const total = (rows: { qty: number }[]) => rows.reduce((sum, row) => sum + row.qty, 0)
 const cost = (rows: { qty: number; wholesalePriceVnd: number }[]) => rows.reduce((sum, row) => sum + row.qty * row.wholesalePriceVnd, 0)

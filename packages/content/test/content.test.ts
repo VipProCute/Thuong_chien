@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ContentSchema } from '@tc/contracts'
-import { anPhuM1, contentVersions, loadContent, publicContent } from '../src/index.js'
+import { anPhuM1, contentVersions, loadContent, publicContent } from '../src/index.ts'
 
 describe('An Phú M1 scenario content', () => {
   it('passes ContentSchema validation', () => {

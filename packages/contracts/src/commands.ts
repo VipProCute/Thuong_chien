@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { ClusterIdSchema, IdSchema, RegionIdSchema, RoleSchema, SkuIdSchema, SupplierIdSchema } from './ids.js'
-import { MoneyVndSchema, QtySchema } from './money.js'
+import { ClusterIdSchema, IdSchema, RegionIdSchema, RoleSchema, SkuIdSchema, SupplierIdSchema } from './ids.ts'
+import { MoneyVndSchema, QtySchema } from './money.ts'
 
 export const MAX_COMMAND_MONEY_VND = 1_000_000_000_000
 export const MAX_COMMAND_QTY = 1_000_000

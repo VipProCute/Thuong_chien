@@ -1,7 +1,7 @@
 import { InventoryLotSchema } from '@tc/contracts'
 import type { InventoryLot } from '@tc/contracts'
 import { describe, expect, it } from 'vitest'
-import { consume, expire, moveToShelf, pickFefo, receive } from '../src/inventory/index.js'
+import { consume, expire, moveToShelf, pickFefo, receive } from '../src/inventory/index.ts'
 
 const lot = (changes: Partial<InventoryLot> = {}): InventoryLot => InventoryLotSchema.parse({
   id: 'a', skuId: 'sku', owner: { kind: 'COMPANY', companyId: 'company' },

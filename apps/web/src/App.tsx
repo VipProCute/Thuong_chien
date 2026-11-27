@@ -2,12 +2,12 @@
 import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react'
 import type { WeeklyReport } from '@tc/contracts'
 import { AppTabs, BottomTabBar, EmptyState, ErrorState, Hud, LoadingState, ReadyButton, ToastRegion, useShortcuts, useToast } from '@tc/ui'
-import { ApiError, createMatch, getContent, getReport, ready } from './api/client.js'
-import { useDraft } from './api/draft.js'
-import { useMatch } from './api/useMatch.js'
-import type { PublicContent, Route, ScreenProps } from './screens/types.js'
-import { routeFor, type Tab } from './shell/routing.js'
-import { shortcutMap } from './shell/shortcuts.js'
+import { ApiError, createMatch, getContent, getReport, ready } from './api/client.ts'
+import { useDraft } from './api/draft.ts'
+import { useMatch } from './api/useMatch.ts'
+import type { PublicContent, Route, ScreenProps } from './screens/types.ts'
+import { routeFor, type Tab } from './shell/routing.ts'
+import { shortcutMap } from './shell/shortcuts.ts'
 
 const modules = import.meta.glob<Record<string, unknown>>('./screens/*/*.{tsx,ts}', { eager: true })
 const names: Record<Route, string> = { setup: 'Setup', dms: 'Dms', erp: 'Erp', hrms: 'Hrms', report: 'Report' }

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
-import { ApiErrorSchema, ContentSchema, DraftSchema, GtOrderSchema, IdSchema, M1ApiSchemas, MatchConfigSchema, MatchStateSchema, OwnerMatchStateSchema, PayableSchema, PurchaseOrderSchema, ReceivableSchema, RoundParamsSchema, WeeklyReportSchema, fixtureContentMini, fixtureInventoryCase, fixtureMatchConfig } from '../src/index.js'
-import type { Content, OwnerMatchState, WeeklyReport } from '../src/index.js'
+import { ApiErrorSchema, ContentSchema, DraftSchema, GtOrderSchema, IdSchema, M1ApiSchemas, MatchConfigSchema, MatchStateSchema, OwnerMatchStateSchema, PayableSchema, PurchaseOrderSchema, ReceivableSchema, RoundParamsSchema, WeeklyReportSchema, fixtureContentMini, fixtureInventoryCase, fixtureMatchConfig } from '../src/index.ts'
+import type { Content, OwnerMatchState, WeeklyReport } from '../src/index.ts'
 
 const initial = fixtureInventoryCase.state
 const ownerState: OwnerMatchState = {

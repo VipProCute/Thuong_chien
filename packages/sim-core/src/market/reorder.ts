@@ -1,6 +1,6 @@
 import { GtOrderSchema, MoneyVndSchema } from '@tc/contracts'
-import { allocate, compare, priceWeights, safe, shelvesSnapshot, sum, valueVnd } from './allocation.js'
-import type { GtOrderRequest, OutletReorderDay } from './types.js'
+import { allocate, compare, priceWeights, safe, shelvesSnapshot, sum, valueVnd } from './allocation.ts'
+import type { GtOrderRequest, OutletReorderDay } from './types.ts'
 
 const TARGET_COVER_DAYS = 14 // GDD §4.10: initial outlet inventory cover.
 const HISTORY_DAYS = 7 // GDD §4.3: seven daily substeps per week.

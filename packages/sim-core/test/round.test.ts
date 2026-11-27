@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fixtureContentMini, fixtureInventoryCase, isBalanced, MatchStateSchema, WeeklyReportSchema } from '@tc/contracts'
-import { resolveWeek, decideNpcCommands, pickNpcSetup } from '../src/index.js'
-import { sellOutDay, outletReorderDay } from '../src/market/index.js'
-import { createRng, seedFor } from '../src/rng/index.js'
+import { resolveWeek, decideNpcCommands, pickNpcSetup } from '../src/index.ts'
+import { sellOutDay, outletReorderDay } from '../src/market/index.ts'
+import { createRng, seedFor } from '../src/rng/index.ts'
 
-vi.mock('../src/market/index.js', { spy: true })
+vi.mock('../src/market/index.ts', { spy: true })
 beforeEach(() => vi.resetAllMocks())
 
 // The acceptance case has only its existing GT commitment, not autonomous follow-up orders.
@@ -107,7 +107,7 @@ describe('weekly round with the real market', () => {
       expect(reorderCalls[i][0].rng).toBe(sellCalls[0][0].rng)
       expect(sellCalls[i][0].rng).toBe(sellCalls[0][0].rng)
     }
-    const { sellOutDay: actualSellOutDay } = await vi.importActual<typeof import('../src/market/index.js')>('../src/market/index.js')
+    const { sellOutDay: actualSellOutDay } = await vi.importActual<typeof import('../src/market/index.ts')>('../src/market/index.ts')
     vi.mocked(sellOutDay).mockImplementationOnce(input => {
       expect(input.rng.nextU32()).toBe(createRng(seedFor(1, 'market', 1)).nextU32())
       return actualSellOutDay(input)

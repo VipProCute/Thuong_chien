@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Icon } from '../../icons.js'
+import { Icon } from '../../icons.tsx'
 
 export type Toast = { title: string; text?: string; tone?: 'ok' | 'warn' | 'danger'; action?: { label: string; onClick: () => void } }
 export type ToastEntry = Toast & { id: number }

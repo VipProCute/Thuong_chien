@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatVnd } from '../src/primitives/Money.js'
+import { formatVnd } from '../src/primitives/Money.tsx'
 
 describe('formatVnd', () => {
   it('formats design values and signs', () => {

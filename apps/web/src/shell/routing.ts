@@ -1,5 +1,5 @@
 import type { Phase } from '@tc/contracts'
-import type { Route } from '../screens/types.js'
+import type { Route } from '../screens/types.ts'
 
 export type Tab = 'dms' | 'erp' | 'hrms'
 

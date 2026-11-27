@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { CommandSchema, DraftSchema, MAX_COMMAND_HEADCOUNT, MAX_COMMAND_MONEY_VND, MAX_COMMAND_QTY } from '../src/index.js'
-import type { Command } from '../src/index.js'
+import { CommandSchema, DraftSchema, MAX_COMMAND_HEADCOUNT, MAX_COMMAND_MONEY_VND, MAX_COMMAND_QTY } from '../src/index.ts'
+import type { Command } from '../src/index.ts'
 
 const commands: Command[] = [
   { type: 'SET_PRICE', skuId: 'noodle_cup', priceVnd: 10_000 },

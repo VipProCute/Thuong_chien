@@ -1,9 +1,9 @@
-import type { Command } from './commands.js'
-import type { Content } from './content.js'
-import type { CompanyId } from './ids.js'
-import type { LedgerEntry } from './ledger.js'
-import type { WeeklyReport } from './report.js'
-import type { MatchConfig, MatchState } from './state.js'
+import type { Command } from './commands.ts'
+import type { Content } from './content.ts'
+import type { CompanyId } from './ids.ts'
+import type { LedgerEntry } from './ledger.ts'
+import type { WeeklyReport } from './report.ts'
+import type { MatchConfig, MatchState } from './state.ts'
 
 export type ValidatedCommand = { companyId: CompanyId; command: Command }
 export type RejectedCommand = { command: Command; reason: string }

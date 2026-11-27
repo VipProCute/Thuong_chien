@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, getContent, getState } from '../src/api/client.js'
-import { reduceDraft, saveDraft } from '../src/api/draft.js'
+import { ApiError, getContent, getState } from '../src/api/client.ts'
+import { reduceDraft, saveDraft } from '../src/api/draft.ts'
 import { fixtureContentMini } from '@tc/contracts'
 import type { Command } from '@tc/contracts'
 

@@ -1,5 +1,5 @@
 import type { KeyboardEvent } from 'react'
-import { Icon, type IconName } from '../../icons.js'
+import { Icon, type IconName } from '../../icons.tsx'
 
 export type AppTab = 'dms' | 'erp' | 'hrms'
 export type AppTabsProps = { active: AppTab; onChange: (tab: AppTab) => void; alerts?: Partial<Record<AppTab, boolean>> }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { fixtureContentMini, fixtureInventoryCase, type Command } from '@tc/contracts'
-import { validateCommands } from '../src/validate.js'
+import { validateCommands } from '../src/validate.ts'
 
 const { state, companyId } = fixtureInventoryCase
 const po: Command = { type: 'PLACE_PO', supplierId: 'noodle_supplier', skuId: 'noodle_cup', qty: 10 }

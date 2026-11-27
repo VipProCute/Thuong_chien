@@ -1,8 +1,8 @@
 import { ContentSchema, fixtureContentMini } from '@tc/contracts'
 import { describe, expect, it } from 'vitest'
-import { sellOutDay } from '../../src/market/index.js'
-import type { MarketCarry, ShelfStock } from '../../src/market/index.js'
-import { lcg, scenario, shelf } from './fixtures.js'
+import { sellOutDay } from '../../src/market/index.ts'
+import type { MarketCarry, ShelfStock } from '../../src/market/index.ts'
+import { lcg, scenario, shelf } from './fixtures.ts'
 
 const total = (rows: { qty: number }[]) => rows.reduce((sum, row) => sum + row.qty, 0)
 

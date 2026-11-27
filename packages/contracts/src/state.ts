@@ -1,9 +1,9 @@
 import { z } from 'zod'
-import { CategoryIdSchema, ClusterIdSchema, CompanyIdSchema, IdSchema, LotIdSchema, MatchIdSchema, OutletIdSchema, RegionIdSchema, RoleSchema, SkuIdSchema, SupplierIdSchema } from './ids.js'
-import { BpsSchema, MoneyVndSchema, QtySchema, SignedMoneyVndSchema } from './money.js'
-import { CommandSchema, MAX_COMMAND_MONEY_VND, MAX_COMMAND_QTY, VersionSchema } from './commands.js'
-import { ContentVersionSchema } from './content.js'
-import { AccountSchema } from './ledger.js'
+import { CategoryIdSchema, ClusterIdSchema, CompanyIdSchema, IdSchema, LotIdSchema, MatchIdSchema, OutletIdSchema, RegionIdSchema, RoleSchema, SkuIdSchema, SupplierIdSchema } from './ids.ts'
+import { BpsSchema, MoneyVndSchema, QtySchema, SignedMoneyVndSchema } from './money.ts'
+import { CommandSchema, MAX_COMMAND_MONEY_VND, MAX_COMMAND_QTY, VersionSchema } from './commands.ts'
+import { ContentVersionSchema } from './content.ts'
+import { AccountSchema } from './ledger.ts'
 
 export const SeedSchema = z.number().int().min(0).max(0xffff_ffff)
 export const MatchConfigSchema = z.strictObject({

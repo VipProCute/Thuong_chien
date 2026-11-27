@@ -1,8 +1,8 @@
 import { z } from 'zod'
-import { ClusterIdSchema, CompanyIdSchema, MatchIdSchema, SkuIdSchema } from './ids.js'
-import { BpsSchema, MoneyVndSchema, QtySchema, SignedMoneyVndSchema } from './money.js'
-import { RoundSchema } from './commands.js'
-import { PublicCompanySignalSchema } from './state.js'
+import { ClusterIdSchema, CompanyIdSchema, MatchIdSchema, SkuIdSchema } from './ids.ts'
+import { BpsSchema, MoneyVndSchema, QtySchema, SignedMoneyVndSchema } from './money.ts'
+import { RoundSchema } from './commands.ts'
+import { PublicCompanySignalSchema } from './state.ts'
 
 export const AlertKindSchema = z.enum(['STOCKOUT', 'LOW_STOCK', 'DELIVERY_LIMIT', 'RECEIVABLE_DUE', 'CASH_SHORTFALL', 'CAPACITY', 'EXPIRY'])
 export const AlertSchema = z.strictObject({

@@ -1,6 +1,6 @@
-import type { Content } from './content.js'
-import type { Command } from './commands.js'
-import type { MatchConfig, MatchState } from './state.js'
+import type { Content } from './content.ts'
+import type { Command } from './commands.ts'
+import type { MatchConfig, MatchState } from './state.ts'
 
 // Test-only economics; the content owner supplies the full, balanced two-region M1 scenario.
 export const fixtureContentMini: Content = {

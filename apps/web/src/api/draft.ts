@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { CommandSchema } from '@tc/contracts'
 import type { Command, PutDraftResponse } from '@tc/contracts'
-import { ApiError, putDraft } from './client.js'
+import { ApiError, putDraft } from './client.ts'
 
 export type DraftStatus = 'idle' | 'saving' | 'saved' | 'conflict' | 'error'
 type DraftAction = { type: 'add' | 'replace'; command: Command; targetKey?: string } | { type: 'undo' } | { type: 'clear' }

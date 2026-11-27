@@ -1,6 +1,6 @@
-import { Icon } from '../../icons.js'
-import { formatVnd } from '../../primitives/Money.js'
-import { TimerRing } from './TimerRing.js'
+import { Icon } from '../../icons.tsx'
+import { formatVnd } from '../../primitives/Money.tsx'
+import { TimerRing } from './TimerRing.tsx'
 
 type Delta = { text: string; tone: 'good' | 'bad' | 'flat'; direction: 'up' | 'down' | 'flat' }
 function HudDelta({ delta }: { delta?: Delta }) {

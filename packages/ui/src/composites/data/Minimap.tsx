@@ -1,5 +1,5 @@
-import { Card } from '../../primitives/Card.js'
-import { MapPin, type MapPinProps } from './MapPin.js'
+import { Card } from '../../primitives/Card.tsx'
+import { MapPin, type MapPinProps } from './MapPin.tsx'
 
 export type MinimapProps = { title: string; pins: Omit<MapPinProps, 'onSelect' | 'selected'>[]; focusClusterId?: string; onSelect: (id: string) => void; onOpenMap?: () => void }
 export function Minimap({ title, pins, focusClusterId, onSelect, onOpenMap }: MinimapProps) {

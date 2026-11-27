@@ -1,6 +1,6 @@
 import { ContentSchema, fixtureContentMini } from '@tc/contracts'
 import type { Content, GtOrder, Rng } from '@tc/contracts'
-import type { ReorderInput, ShelfSale, ShelfStock } from '../../src/market/index.js'
+import type { ReorderInput, ShelfSale, ShelfStock } from '../../src/market/index.ts'
 
 export function lcg(seed: number): Rng {
   const nextU32 = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0)

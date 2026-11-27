@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { routeFor } from '../src/shell/routing.js'
-import { shortcutMap } from '../src/shell/shortcuts.js'
+import { routeFor } from '../src/shell/routing.ts'
+import { shortcutMap } from '../src/shell/shortcuts.ts'
 
 describe('shell routing', () => {
   it('routes phases and preserves the chosen operational tab', () => {
