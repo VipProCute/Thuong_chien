@@ -28,8 +28,8 @@ Tài liệu này thuyết minh toàn bộ tham số định lượng được th
 | `outlets[res_mkt_*].position` | `(170,210)`, `(185,220)`, `(200,230)` | `01-setup-map.html` (dòng 69), T04 | Phía Tây, cụm Chợ Dân Sinh trong Khu Dân Cư. |
 | `outlets[res_ave_*].position` | `(270,175)`, `(285,185)`, `(300,195)` | `01-setup-map.html` (dòng 69), T04 | Phía Tây, trục Phố Trung Tâm trong Khu Dân Cư. |
 | `outlets[*].shelfCapacityPacks` | `800` – `1_500` | GDD §4.1 (dòng 191), Giả định | Dung lượng kệ thực tế của tạp hóa GT (mini fixture: 1000). |
-| `outlets[*].creditLimitVnd` | `8_000_000` – `20_000_000` | `02-dms-week.html` (dòng 73), Giả định | Hạn mức tín dụng mua hàng trả chậm cho từng tạp hóa đối tác. |
-| `outlets[*].receivableDays` | `14` | GDD §4.10 (dòng 337), §15 (dòng 1305) | Thời hạn thanh toán công nợ điển hình của kênh GT (14 ngày). |
+| `outlets[*].creditLimitVnd` | `16_000_000` – `40_000_000` (T32: ×2) | `02-dms-week.html` (dòng 73), Giả định | Hạn mức tín dụng mua hàng trả chậm cho từng tạp hóa đối tác. |
+| `outlets[*].receivableDays` | `7` (T32: từ 14) | GDD §4.10 (dòng 337), §15 (dòng 1305) | Rút ngắn còn 7 ngày để vòng quay công nợ không chặn doanh số sell-in (xem mục T32 bên dưới). |
 | `outlets[*].storage` | `ambient` / `chilled` | GDD §4.6 (dòng 262), Giả định | ~33% tạp hóa có tủ lạnh bảo quản (chilled) phục vụ sữa chua C06. |
 | `c01_water_500ml.wholesalePriceVnd` | `4_000` | GDD §4.6 (dòng 257), §4.13 (dòng 429) | Giá sỉ chai 500ml, biên sỉ 20% so với giá vốn 3.200đ. |
 | `c01_water_500ml.shelfPriceVnd` | `5_000` | GDD §4.13 (dòng 429) | Giá kệ tham chiếu, biên tạp hóa 20% (markup chuẩn ngành nước). |
@@ -73,11 +73,32 @@ Tài liệu này thuyết minh toàn bộ tham số định lượng được th
 | `roles.sales.baseWeeklyWageVnd` | `4_000_000` | `04-hrms.html` (dòng 79) | "Lương Sales mỗi tuần: 4,0 tr" (tương đương 16 tr/tháng). |
 | `roles.sales.dailyCapacity` | `8` | `04-hrms.html` (dòng 80) | 16 tạp hóa / 2 nhân sự = 8 tạp hóa/ngày/nhân sự. |
 | `roles.warehouse.baseWeeklyWageVnd`| `3_200_000` | `04-hrms.html` (dòng 86) | "Lương Kho mỗi tuần: 3,2 tr" (tương đương 12,8 tr/tháng). |
-| `roles.warehouse.dailyCapacity` | `450` | `04-hrms.html` (dòng 87) | 900 đơn vị xuất/ngày cho 2 người = 450 đơn vị/ngày/nhân sự. |
+| `roles.warehouse.dailyCapacity` | `1000` (T32: từ 450) | `04-hrms.html` (dòng 87), Giả định | 2.000 gói xuất/ngày cho 2 người; 450 chỉ cho 6.300 gói/tuần, thấp hơn mức tạp hóa có thể nhận. |
 | `roles.admin.baseWeeklyWageVnd` | `3_600_000` | `04-hrms.html` (dòng 93) | "Lương Admin mỗi tuần: 3,6 tr" (tương đương 14,4 tr/tháng). |
 | `roles.admin.dailyCapacity` | `120` | `04-hrms.html` (dòng 94) | 120 đơn xử lý/ngày cho 1 nhân sự admin. |
 | `startingCashVnd` | `500_000_000` | GDD §4.1 (dòng 191), §15 (dòng 1254), T04 | 500 triệu đồng tiền mặt đầu trận. |
 | `startingWarehouseCapacityUnits` | `12_000` | GDD §4.1 (dòng 191), §15 (dòng 1255) | 12.000 đơn vị sức chứa kho chuẩn. |
 | `startingOutletCount` | `6` | T04 (dòng 11), PLAN-M1 (dòng 7) | 12 tạp hóa của M1 slice phân bổ cho 2 vùng mở (6 tạp hóa/vùng). |
 | `startingWorkforce` | `sales: 2, warehouse: 2, admin: 1` | GDD §4.1 (dòng 191), §15 (dòng 1261-1264) | Đội ngũ nhân sự ban đầu 5 người, quỹ lương 18,0 tr/tuần. |
-| `startingInventory` | 100 gói/đơn vị mỗi ngành ở giá vốn nhà cung cấp | GDD §12.3 (dòng 1118), fixtureMini | 100 đơn vị hàng mở màn kiểm thử tối thiểu (mì ly, nước, sữa chua, bột giặt). |
+| `startingInventory` | 12 SKU, 6.011 đơn vị sức chứa (T32) | GDD §4.1, §12.3 | Mỗi SKU có tồn đầu kỳ ở giá vốn NCC rẻ nhất; xem công thức bên dưới. |
+
+## T32 — Cân bằng để người chơi hợp lý có lãi
+
+**Tín dụng và kỳ hạn.** Lương 18,0 tr/tuần (5 người), thuê KCN 4,2 tr, dân cư 3,5 tr. Công nợ tối đa quay vòng mỗi tuần = hạn mức × 7 / receivableDays. Trước: 14 ngày, KCN 67 tr → 33,5 tr/tuần (trần lãi gộp ≈10 tr < lương). Sau: 7 ngày, hạn mức ×2 → KCN 134 tr/tuần, dân cư 184 tr/tuần. Yêu cầu ≥ 3 × lương + thuê = 3×18 + 4,2 = 58,2 tr; KCN đạt 2,3 lần, dân cư 3,2 lần. Vẫn còn căng vốn: một tạp hóa chỉ nhận thêm hàng khi hóa đơn cũ được thu.
+
+**Tồn đầu kỳ.** Cầu kỳ vọng mỗi SKU/tuần = Σ(cohort.count × weeklyDemandUnits[cat]) / 4 người bán / 3 SKU cùng ngành / standardUnits của SKU. Tổng ≈159.000 đơn vị sức chứa, vượt xa kho 12.000 và năng lực xuất 14.000 gói/tuần, nên nhân hệ số s = 6.000/159.000 ≈ 0,038 (xấp xỉ một tuần hàng xuất được, nửa kho) rồi làm tròn: nước 960/320/160, mì ly/gói/thùng 620/620/20, sữa chua 550/140/550, bột giặt/nước giặt/nước xả 120/50/75. Tổng 6.011 đơn vị sức chứa, ≈28 tr giá vốn.
+
+**Nhân sự.** Giữ 2 sales / 2 kho / 1 admin (lương không đổi). Nâng dailyCapacity kho 450 → 1000: 2×1000×7 = 14.000 gói/tuần ≥ 6.011 tồn đầu.
+
+**Đo (50 seed, 12 tuần; `node packages/test-harness/src/experiments/economy.ts`).**
+Trước (docs/reviews/economy-m1.md §4):
+```text
+current script: median_weekly_profit=-17428500 mean=-17285075 median_rev=1905000 median_share=4153bps median_W12_cash=287303500
+```
+Sau (người chơi giả lập `match.ts` đang được agent khác sửa nên số chịu ảnh hưởng chung):
+```text
+current script: median_weekly_profit=-3460000 mean_profit=-3833062 range=[-17016000, 15009000] median_rev=49800000 median_share=9642bps median_W12_cash=388004600
+price index 100% + PO to 7 days cover: median_weekly_profit=-2006000 mean_profit=-2392615 range=[-13300000, 7792000] median_rev=54904000 median_share=9674bps median_W12_cash=408021200
+price index 95% + PO to 14 days cover: median_weekly_profit=235100 mean_profit=914502 range=[-10810000, 12000000] median_rev=69450000 median_share=9766bps median_W12_cash=417157500
+```
+Trung vị lãi tuần 6–12 (đo riêng): current -0,42 tr; 100%+7d -0,12 tr; 95%+14d +1,06 tr (p90 +11,9 tr trên doanh thu 69 tr ⇒ biên ròng tối đa ≈17% < 30%). Giới hạn: `rent`/`logistics` chưa được sim ghi sổ (review §1); khi ghi 4,2 tr/tuần thuê, trung vị sẽ giảm tương ứng.

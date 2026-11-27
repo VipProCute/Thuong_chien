@@ -81,8 +81,8 @@ export const anPhuM1: Content = {
       position: { x: 610, y: 155 },
       shelfCapacityPacks: 1200,
       storage: 'ambient',
-      creditLimitVnd: 15_000_000,
-      receivableDays: 14,
+      creditLimitVnd: 30_000_000,
+      receivableDays: 7,
     },
     {
       id: 'ind_gate_02',
@@ -90,8 +90,8 @@ export const anPhuM1: Content = {
       position: { x: 625, y: 160 },
       shelfCapacityPacks: 1000,
       storage: 'chilled',
-      creditLimitVnd: 12_000_000,
-      receivableDays: 14,
+      creditLimitVnd: 24_000_000,
+      receivableDays: 7,
     },
     {
       id: 'ind_gate_03',
@@ -99,8 +99,8 @@ export const anPhuM1: Content = {
       position: { x: 640, y: 165 },
       shelfCapacityPacks: 1000,
       storage: 'ambient',
-      creditLimitVnd: 10_000_000,
-      receivableDays: 14,
+      creditLimitVnd: 20_000_000,
+      receivableDays: 7,
     },
     // Industrial park (East): ind_worker_dorm (3 outlets)
     {
@@ -109,8 +109,8 @@ export const anPhuM1: Content = {
       position: { x: 730, y: 135 },
       shelfCapacityPacks: 1000,
       storage: 'ambient',
-      creditLimitVnd: 10_000_000,
-      receivableDays: 14,
+      creditLimitVnd: 20_000_000,
+      receivableDays: 7,
     },
     {
       id: 'ind_dorm_02',
@@ -118,8 +118,8 @@ export const anPhuM1: Content = {
       position: { x: 745, y: 140 },
       shelfCapacityPacks: 1200,
       storage: 'chilled',
-      creditLimitVnd: 12_000_000,
-      receivableDays: 14,
+      creditLimitVnd: 24_000_000,
+      receivableDays: 7,
     },
     {
       id: 'ind_dorm_03',
@@ -127,8 +127,8 @@ export const anPhuM1: Content = {
       position: { x: 760, y: 145 },
       shelfCapacityPacks: 800,
       storage: 'ambient',
-      creditLimitVnd: 8_000_000,
-      receivableDays: 14,
+      creditLimitVnd: 16_000_000,
+      receivableDays: 7,
     },
     // Residential area (West): res_market_square (3 outlets)
     {
@@ -137,8 +137,8 @@ export const anPhuM1: Content = {
       position: { x: 170, y: 210 },
       shelfCapacityPacks: 1200,
       storage: 'ambient',
-      creditLimitVnd: 15_000_000,
-      receivableDays: 14,
+      creditLimitVnd: 30_000_000,
+      receivableDays: 7,
     },
     {
       id: 'res_mkt_02',
@@ -146,8 +146,8 @@ export const anPhuM1: Content = {
       position: { x: 185, y: 220 },
       shelfCapacityPacks: 1200,
       storage: 'chilled',
-      creditLimitVnd: 15_000_000,
-      receivableDays: 14,
+      creditLimitVnd: 30_000_000,
+      receivableDays: 7,
     },
     {
       id: 'res_mkt_03',
@@ -155,8 +155,8 @@ export const anPhuM1: Content = {
       position: { x: 200, y: 230 },
       shelfCapacityPacks: 1000,
       storage: 'ambient',
-      creditLimitVnd: 10_000_000,
-      receivableDays: 14,
+      creditLimitVnd: 20_000_000,
+      receivableDays: 7,
     },
     // Residential area (West): res_central_avenue (3 outlets)
     {
@@ -165,8 +165,8 @@ export const anPhuM1: Content = {
       position: { x: 270, y: 175 },
       shelfCapacityPacks: 1500,
       storage: 'ambient',
-      creditLimitVnd: 20_000_000,
-      receivableDays: 14,
+      creditLimitVnd: 40_000_000,
+      receivableDays: 7,
     },
     {
       id: 'res_ave_02',
@@ -174,8 +174,8 @@ export const anPhuM1: Content = {
       position: { x: 285, y: 185 },
       shelfCapacityPacks: 1500,
       storage: 'chilled',
-      creditLimitVnd: 20_000_000,
-      receivableDays: 14,
+      creditLimitVnd: 40_000_000,
+      receivableDays: 7,
     },
     {
       id: 'res_ave_03',
@@ -183,8 +183,8 @@ export const anPhuM1: Content = {
       position: { x: 300, y: 195 },
       shelfCapacityPacks: 1000,
       storage: 'ambient',
-      creditLimitVnd: 12_000_000,
-      receivableDays: 14,
+      creditLimitVnd: 24_000_000,
+      receivableDays: 7,
     },
   ],
   categories: [
@@ -421,7 +421,7 @@ export const anPhuM1: Content = {
     {
       role: 'warehouse',
       baseWeeklyWageVnd: 3_200_000,
-      dailyCapacity: 450,
+      dailyCapacity: 1000,
     },
     {
       role: 'admin',
@@ -438,9 +438,17 @@ export const anPhuM1: Content = {
     admin: 1,
   },
   startingInventory: [
-    { skuId: 'c01_water_500ml', qty: 100, unitCostVnd: 3_200, expiryDay: 365 },
-    { skuId: 'c07_noodle_cup', qty: 100, unitCostVnd: 7_000, expiryDay: 180 },
-    { skuId: 'c06_yogurt_single', qty: 100, unitCostVnd: 4_500, expiryDay: 30 },
-    { skuId: 'c16_detergent_powder', qty: 100, unitCostVnd: 19_000, expiryDay: 730 },
+    { skuId: 'c01_water_500ml', qty: 960, unitCostVnd: 3_200, expiryDay: 365 },
+    { skuId: 'c01_water_1500ml', qty: 320, unitCostVnd: 6_400, expiryDay: 365 },
+    { skuId: 'c01_water_pack6', qty: 160, unitCostVnd: 17_500, expiryDay: 365 },
+    { skuId: 'c07_noodle_cup', qty: 620, unitCostVnd: 7_000, expiryDay: 180 },
+    { skuId: 'c07_noodle_pack', qty: 620, unitCostVnd: 2_600, expiryDay: 180 },
+    { skuId: 'c07_noodle_box', qty: 20, unitCostVnd: 70_000, expiryDay: 180 },
+    { skuId: 'c06_yogurt_single', qty: 550, unitCostVnd: 4_500, expiryDay: 30 },
+    { skuId: 'c06_yogurt_pack4', qty: 140, unitCostVnd: 16_500, expiryDay: 30 },
+    { skuId: 'c06_probiotic_drink', qty: 550, unitCostVnd: 5_200, expiryDay: 35 },
+    { skuId: 'c16_detergent_powder', qty: 120, unitCostVnd: 19_000, expiryDay: 730 },
+    { skuId: 'c16_liquid_pouch', qty: 50, unitCostVnd: 50_000, expiryDay: 730 },
+    { skuId: 'c16_softener_bottle', qty: 75, unitCostVnd: 29_000, expiryDay: 730 },
   ],
 } satisfies Content
