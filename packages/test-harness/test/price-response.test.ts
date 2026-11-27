@@ -16,7 +16,7 @@ describe('price-response experiment', () => {
       const variant = arm.content?.(structuredClone(content)) ?? content
       expect(ContentSchema.safeParse(variant).success, `ERROR content-${arm.id} seed=1 week=1`).toBe(true)
       expect(arm.player).toMatchObject({ regionId: 'industrial', categoryId: 'C07' })
-      expect(arm.model, `ERROR model-${arm.id} seed=1 week=1`).toBe(arm.id.startsWith('v2-') ? 'logit-v2' : undefined)
+      expect(arm.model, `ERROR model-${arm.id} seed=1 week=1`).toBe(arm.id.startsWith('v2-') ? 'logit-v2' : 'logit-v1')
       const indexBps = Number(arm.id.split('-').at(-1)) * 100
       expect(arm.player!.policy!(match.states[0], variant), `ERROR price-${arm.id} seed=1 week=1`)
         .toEqual([{ type: 'SET_PRICE_INDEX', indexBps }, ...playerCommands(match.states[0], variant, undefined, 14)])

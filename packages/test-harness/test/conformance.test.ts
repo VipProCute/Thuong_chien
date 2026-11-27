@@ -171,6 +171,11 @@ for (const [id, model] of Object.entries(marketModels)) {
   })
 }
 
+const goldenV2 = [
+  ['d5148065', 'a6a8f8e7', 'a41caeea', '0fab88fa', 'e3ec5382', '4a44864b', '9ea1172a', '6e22fa28', '7ed93cc1', 'c5da8d3c', '32f97837', '385b1fb6'],
+  ['4a278834', '4784f339', '7858e5d4', 'a710d69d', '3fc8f7db', '495819f6', 'd02d78d1', '2fec9a57', '53ea330a', '78a1a1c7', 'aca5e15b', '8d2398f6'],
+  ['87bcc184', 'ca608cc6', '4a7bca7d', '14d577ff', '0a209c1f', '89a27e53', 'a51bb71f', 'f85add24', '6a07348a', '87d91887', 'bfb3bad2', '936b9593'],
+]
 const goldenHashes = [
   ['0874aead', '2a1d0fd8', '211f3b52', 'bdf91766', '41a174bd', '8fff7c70', '51d14fdb', '064acd5d', '63ece308', '38386e6a', '985246f8', '71bfef1c'],
   ['2d70fe03', '490cc6d4', 'd7f77e64', '10d8cd1b', '3e9605df', '3dace162', '7ccc425b', 'f057fdc4', '15aa92f9', '79155f03', '9c30de33', '402714fd'],
@@ -178,11 +183,12 @@ const goldenHashes = [
 ]
 
 describe('market model selection and compatibility', () => {
-  for (const model of [undefined, 'logit-v1']) {
-    it.each([1, 2, 3])(`ERROR golden-${model ?? 'missing'} seed=%i week=12: pre-seam hashes`, seed => {
+  // No model = the default (logit-v2 since the G1 switch); logit-v1 stays pinned for old saves.
+  for (const [model, golden] of [[undefined, goldenV2], ['logit-v2', goldenV2], ['logit-v1', goldenHashes]] as const) {
+    it.each([1, 2, 3])(`ERROR golden-${model ?? 'default'} seed=%i week=12: pinned hashes`, seed => {
       const match = runMatch({ seed, weeks: 12, content, ...(model === undefined ? {} : { model }) })
       expect(match.stateHashes, `ERROR golden-length seed=${seed} week=12`).toHaveLength(12)
-      goldenHashes[seed - 1].forEach((hash, index) => {
+      golden[seed - 1].forEach((hash, index) => {
         expect(match.stateHashes[index], `ERROR golden-${model ?? 'missing'} seed=${seed} week=${index + 1}`).toBe(hash)
       })
     }, 60_000)
@@ -223,13 +229,13 @@ describe('market model selection and compatibility', () => {
 
   it('ERROR injected-default seed=1 week=1: supplied registry also resolves an omitted model', () => {
     let calls = 0
-    const model: MarketModel = { ...marketModels['logit-v1'], sellOutDay: input => {
+    const model: MarketModel = { ...marketModels['logit-v2'], sellOutDay: input => {
       calls++
-      return marketModels['logit-v1'].sellOutDay(input)
+      return marketModels['logit-v2'].sellOutDay(input)
     } }
-    const match = runMatch({ seed: 1, weeks: 1, content, models: { 'logit-v1': model } })
+    const match = runMatch({ seed: 1, weeks: 1, content, models: { 'logit-v2': model } })
     expect(calls).toBe(7)
-    expect(match.stateHashes).toEqual([goldenHashes[0][0]])
+    expect(match.stateHashes).toEqual([goldenV2[0][0]])
     expect(match.rerun().stateHashes).toEqual(match.stateHashes)
     expect(calls).toBe(14)
   })

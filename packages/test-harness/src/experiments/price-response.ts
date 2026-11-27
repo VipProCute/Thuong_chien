@@ -30,7 +30,7 @@ export function arcElasticity(lowPacks: number, highPacks: number): number {
 const experiment: Experiment = {
   name: 'price-response', seeds: [1, 2, 3, 4, 5, 6, 7, 8], weeks: 12,
   arms: variants.flatMap(variant => variant.prices.map(price => ({
-    id: `${variant.id}-${price}`, content: variant.content, model: variant.model,
+    id: `${variant.id}-${price}`, content: variant.content, model: variant.model ?? 'logit-v1',
     player: { regionId: 'industrial', categoryId: 'C07', policy: (state, content, previous) => [
       ...(state.round === 1 ? [{ type: 'SET_PRICE_INDEX' as const, indexBps: price * 100 }] : []),
       ...playerCommands(state, content, previous, 14),

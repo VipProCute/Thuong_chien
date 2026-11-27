@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { QtySchema, RoundSchema, SeedSchema, SignedMoneyVndSchema, type Content } from '@tc/contracts'
-import { runMatch, type PlayerOptions } from './match.ts'
+import { DEFAULT_MARKET_MODEL, runMatch, type PlayerOptions } from './match.ts'
 
 export type Arm = { id: string; content?: (base: Content) => Content; player?: PlayerOptions; model?: string }
 export type Experiment = { name: string; seeds: number[]; weeks: number; arms: Arm[]; summary?: (rows: Row[]) => string }
@@ -57,7 +57,7 @@ export function runExperiment(experiment: Experiment, base: Content,
   }
   return { rows, manifest: {
     name: experiment.name, ...metadata, contentVersion: base.contentVersion, seeds: [...experiment.seeds],
-    weeks: experiment.weeks, arms: experiment.arms.map(arm => arm.id), models: experiment.arms.map(arm => arm.model ?? 'logit-v1'),
+    weeks: experiment.weeks, arms: experiment.arms.map(arm => arm.id), models: experiment.arms.map(arm => arm.model ?? DEFAULT_MARKET_MODEL),
     elapsedMs: Math.round(performance.now() - started), node: process.version,
   } }
 }
