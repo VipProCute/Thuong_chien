@@ -72,8 +72,10 @@ describe('game API', () => {
       const { id, cookie, version } = await createStart(h), url = `/api/matches/${id}/rounds/1/draft`
       const payload = draftBody(version)
       const first = await h.app.inject({ method: 'PUT', url, headers: { cookie }, payload })
-      const replay = await h.app.inject({ method: 'PUT', url, headers: { cookie }, payload: { ...payload, commands: [] } })
+      const replay = await h.app.inject({ method: 'PUT', url, headers: { cookie }, payload })
       expect(replay.json()).toEqual(first.json())
+      const mismatch = await h.app.inject({ method: 'PUT', url, headers: { cookie }, payload: { ...payload, commands: [] } })
+      expect(mismatch.statusCode).toBe(409); expect(mismatch.json().error.code).toBe('IDEMPOTENCY_MISMATCH')
       const stale = await h.app.inject({ method: 'PUT', url, headers: { cookie }, payload: draftBody(version, 'other') })
       expect(stale.statusCode).toBe(409)
     } finally { await h.app.close() }
@@ -214,5 +216,44 @@ describe('game API', () => {
       const stateAfter = await app.inject({ method: 'GET', url: `/api/matches/${id}/state`, headers: { cookie } })
       expect(stateAfter.json().state).toMatchObject({ phase: 'SETUP', phaseDeadline: null })
     } finally { await app.close() }
+  })
+  it('sets a persistent owner cookie without Secure in non-production', async () => {
+    const previous = process.env.NODE_ENV
+    process.env.NODE_ENV = 'test'
+    const h = harness(); try {
+      const created = await h.app.inject({ method: 'POST', url: '/api/matches', payload: { contentVersion: fixtureContentMini.contentVersion } })
+      const cookie = String(created.headers['set-cookie'])
+      expect(cookie).toContain('Max-Age=31536000')
+      expect(cookie).not.toContain('Secure')
+    } finally { await h.app.close(); if (previous === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = previous }
+  })
+  it('caps an owner at 20 matches', async () => {
+    const h = harness(); try {
+      const created = await h.app.inject({ method: 'POST', url: '/api/matches', payload: { contentVersion: fixtureContentMini.contentVersion } })
+      const cookie = String(created.headers['set-cookie']).split(';')[0]!
+      for (let i = 1; i < 20; i++) {
+        const next = await h.app.inject({ method: 'POST', url: '/api/matches', headers: { cookie }, payload: { contentVersion: fixtureContentMini.contentVersion } })
+        expect(next.statusCode).toBe(200)
+      }
+      const capped = await h.app.inject({ method: 'POST', url: '/api/matches', headers: { cookie }, payload: { contentVersion: fixtureContentMini.contentVersion } })
+      expect(capped.statusCode).toBe(429); expect(capped.json().error.code).toBe('MATCH_LIMIT')
+    } finally { await h.app.close() }
+  })
+  it('does not return engine exception details', async () => {
+    const h = harness({ resolveWeek: () => { throw new Error('secret internals') } }); try {
+      const { id, cookie, version } = await createStart(h)
+      const ready = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/1/ready`, headers: { cookie }, payload: { expectedVersion: version, idempotencyKey: 'throw' } })
+      expect(ready.statusCode).toBe(500)
+      expect(ready.json().error.message).not.toContain('secret internals')
+    } finally { await h.app.close() }
+  })
+  it('replays a saved draft after Ready', async () => {
+    const h = harness(); try {
+      const { id, cookie, version } = await createStart(h), url = `/api/matches/${id}/rounds/1/draft`, payload = draftBody(version, 'ready-replay')
+      const saved = await h.app.inject({ method: 'PUT', url, headers: { cookie }, payload })
+      await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/1/ready`, headers: { cookie }, payload: { expectedVersion: saved.json().version, idempotencyKey: 'ready-replay' } })
+      const replay = await h.app.inject({ method: 'PUT', url, headers: { cookie }, payload })
+      expect(replay.statusCode).toBe(200); expect(replay.json()).toEqual(saved.json())
+    } finally { await h.app.close() }
   })
 })
