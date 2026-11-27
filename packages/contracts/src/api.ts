@@ -33,8 +33,8 @@ export type OwnerMatchState = z.infer<typeof OwnerMatchStateSchema>
 export const MatchParamsSchema = z.strictObject({ id: MatchIdSchema })
 export const RoundParamsSchema = z.strictObject({ id: MatchIdSchema, n: z.string().regex(/^(?:[1-9]|1[0-2])$/).transform(Number).pipe(RoundSchema) })
 export const CreateMatchRequestSchema = z.strictObject({ contentVersion: ContentVersionSchema, mode: z.literal('STANDARD_PVE').default('STANDARD_PVE') })
-// ContentSchema is refined, so build the public shape from its inner shape; cohorts are hidden demand (no oracle).
-const { cohorts: _hiddenDemand, ...publicContentShape } = ContentSchema.shape
+// ContentSchema is refined, so build the public shape from its inner shape; cohorts and market params are hidden demand (no oracle).
+const { cohorts: _hiddenDemand, market: _hiddenMarket, ...publicContentShape } = ContentSchema.shape
 export const PublicContentSchema = z.strictObject(publicContentShape)
 export const CreateMatchResponseSchema = z.strictObject({ state: OwnerMatchStateSchema, content: PublicContentSchema })
 // round = the report round the client is leaving; a retry after the match already moved on is a no-op.

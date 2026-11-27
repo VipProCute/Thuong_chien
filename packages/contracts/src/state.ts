@@ -9,6 +9,8 @@ export const SeedSchema = z.number().int().min(0).max(0xffff_ffff)
 export const MatchConfigSchema = z.strictObject({
   matchId: MatchIdSchema, seed: SeedSchema, contentVersion: ContentVersionSchema,
   weeks: z.literal(12).default(12), prepareSeconds: z.literal(30).default(30), mode: z.literal('STANDARD_PVE'),
+  // Missing = 'logit-v1' forever (old saves); new matches write the id explicitly when the default model changes.
+  marketModel: IdSchema.optional(),
 })
 export type MatchConfig = z.infer<typeof MatchConfigSchema>
 export const PhaseSchema = z.enum(['SETUP', 'PREPARE', 'LOCKED', 'RESOLVING', 'REPORT', 'FINISHED'])
@@ -51,6 +53,8 @@ export const InventoryLotSchema = z.strictObject({
   supplierCompanyId: CompanyIdSchema.nullable(),
   qty: QtySchema, unitCostVnd: MoneyVndSchema, costRemainderVnd: MoneyVndSchema,
   receivedDay: SimulationDaySchema, expiryDay: SimulationDaySchema,
+  /** Shelf lots only: price the outlet set when it received the lot; missing = SKU reference shelf price. */
+  shelfPriceVnd: MoneyVndSchema.optional(),
 }).superRefine((lot, ctx) => {
   if (lot.expiryDay < lot.receivedDay) ctx.addIssue({ code: 'custom', message: 'Lot expires before receipt' })
   if (lot.location.kind === 'WAREHOUSE' && (lot.owner.kind !== 'COMPANY' || lot.owner.companyId !== lot.location.companyId)) {
@@ -59,6 +63,7 @@ export const InventoryLotSchema = z.strictObject({
   if (lot.location.kind === 'SHELF' && (lot.owner.kind !== 'OUTLET' || lot.owner.outletId !== lot.location.outletId || lot.supplierCompanyId === null)) {
     ctx.addIssue({ code: 'custom', message: 'GT shelf lot must belong to outlet and retain supplier attribution' })
   }
+  if (lot.shelfPriceVnd !== undefined && lot.location.kind !== 'SHELF') ctx.addIssue({ code: 'custom', message: 'Only shelf lots carry a shelf price' })
   if (lot.qty === 0 && lot.costRemainderVnd !== 0) ctx.addIssue({ code: 'custom', message: 'Empty lot cannot retain cost' })
   if (BigInt(lot.qty) * BigInt(lot.unitCostVnd) + BigInt(lot.costRemainderVnd) > BigInt(Number.MAX_SAFE_INTEGER)) {
     ctx.addIssue({ code: 'custom', message: 'Lot value overflow' })
@@ -107,6 +112,8 @@ export const MatchStateSchema = z.strictObject({
   receivables: z.array(ReceivableSchema), payables: z.array(PayableSchema),
   ledgerBalances: z.array(LedgerBalancesSchema), publicSignals: z.array(PublicCompanySignalSchema),
   recentSales: z.array(RecentSaleSchema).default([]),
+  /** Market model memory across weeks (string key → safe integer). Engine-only, never in an owner projection. */
+  marketCarry: z.record(z.string().min(1).max(160), SignedMoneyVndSchema).optional(),
 }).superRefine((state, ctx) => {
   if ((state.phase === 'SETUP') !== (state.round === 0)) ctx.addIssue({ code: 'custom', message: 'Only SETUP uses round zero' })
   if ((state.phase === 'PREPARE') !== (state.phaseDeadline !== null)) ctx.addIssue({ code: 'custom', message: 'Only PREPARE has a server deadline' })

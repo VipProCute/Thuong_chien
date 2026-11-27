@@ -12,6 +12,8 @@ export const ClusterSkuReportSchema = z.strictObject({
   clusterId: ClusterIdSchema, skuId: SkuIdSchema,
   delivered: QtySchema, shelfSold: QtySchema, warehouseStock: QtySchema, shelfStock: QtySchema,
   stockoutDays: z.number().int().min(0).max(7),
+  /** Share of this cluster × SKU's consumer demand that any seller (incl. local supply) served; null = no demand. */
+  demandServedBps: BpsSchema.nullable().optional(),
 })
 export const WeeklyReportSchema = z.strictObject({
   matchId: MatchIdSchema, companyId: CompanyIdSchema, round: RoundSchema,
