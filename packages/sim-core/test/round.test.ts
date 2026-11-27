@@ -432,6 +432,8 @@ describe('weekly round with the real market', () => {
     expect(slow.report.clusterSku[0].delivered).toBeLessThan(60)
     expect(slowCost).toBe(slow.report.clusterSku[0].delivered * 300) // cost follows packs delivered
     expect(result.ledger.every(isBalanced)).toBe(true)
+    const priced = resolveWeek(closedOrdersState(), [], fixtureInventoryCase.config, { ...fixtureContentMini, logisticsPerPackVnd: 500 })
+    expect(priced.ledger.filter(e => e.companyId === 'company_player').flatMap(e => e.lines).filter(l => l.account === 'logistics').reduce((s, l) => s + l.debit, 0)).toBe(60 * 500) // content rate wins over the 300 default
     expect(result.report.kpi.profitLastWeek).toBe(60 * expected.wholesalePriceVnd - expected.cogs - result.report.wages - posted('rent') - posted('logistics'))
     expect(resolveWeek(closedOrdersState(), [], fixtureInventoryCase.config, fixtureContentMini).stateHash).toBe(run().stateHash)
   })
