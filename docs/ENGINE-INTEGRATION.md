@@ -7,10 +7,10 @@ For anyone who wants to change how the market behaves (buyer reaction, outlet or
 |---|---|
 | Whole-engine swap on the server (`buildServer({ engine })`, `server/src/main.ts`) | exists |
 | Engine contract `ResolveWeek`, `ValidateCommands` (`packages/contracts/src/engine.ts`) | exists |
-| Market seam types `SellOutDay`, `OutletReorderDay` (`packages/sim-core/src/market/types.ts`) | exists, but `round.ts` imports the built-in functions directly |
+| Market seam types `SellOutDay`, `OutletReorderDay` (`packages/sim-core/src/market/types.ts`) | exists (T54) |
 | Player strategy as a function (`runMatch({ player: { policy } })`, `packages/test-harness/src/match.ts`) | exists |
 | Invariant checker and replay (`checkInvariants`), 1000-seed sweep, plan simulator (`npm run plan`) | exists |
-| `MarketModel` registry, model id per match, conformance suite | planned — T53, T54 |
+| `MarketModel` registry, model id per match, conformance suite | exists (T54) |
 | Market memory across weeks, shelf price kept on lots, local supply as shelves | planned — T53, T55 |
 | Demand modifiers (seasons, events) passed to the model | planned — T58–T60 |
 | Experiment runner with CSV + manifest | planned — T52 |

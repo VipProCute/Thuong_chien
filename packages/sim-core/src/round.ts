@@ -1,7 +1,7 @@
 import { mulDivFloor } from '@tc/contracts'
 import type { Company, Content, InventoryLot, LedgerEntry, MatchState, ResolveWeek, WeeklyReport } from '@tc/contracts'
-import { sellOutDay, outletReorderDay } from './market/index.ts'
-import type { MarketCarry, ShelfSale, ShelfStock } from './market/types.ts'
+import { marketModels } from './market/index.ts'
+import type { MarketCarry, MarketModel, ShelfSale, ShelfStock } from './market/types.ts'
 import { createRng, seedFor } from './rng/index.ts'
 import { applyEntries, collect, costOfSale, entry, payLogistics, payRent, paySupplier, payWages, receiveGoods, saleOnCredit } from './ledger/index.ts'
 import { buildAlerts, type AlertActivity } from './alerts.ts'
@@ -27,7 +27,10 @@ const hash = (value: unknown) => {
   return (h >>> 0).toString(16).padStart(8, '0')
 }
 
-export const resolveWeek: ResolveWeek = (input, commands, config, content) => {
+export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWeek => (input, commands, config, content) => {
+  const modelId = config.marketModel ?? 'logit-v1'
+  const model = models[modelId]
+  if (!Object.hasOwn(models, modelId) || !model) throw new Error(`Unknown market model ${modelId}`)
   const state: MatchState = structuredClone(input)
   if (state.round < 1 || state.round > config.weeks || state.matchId !== config.matchId || state.contentVersion !== config.contentVersion || content.contentVersion !== config.contentVersion) throw new Error('Invalid round configuration')
   const player = state.companies.find(c => c.profile === 'PLAYER')
@@ -157,7 +160,7 @@ export const resolveWeek: ResolveWeek = (input, commands, config, content) => {
     // An order still open 2 days after its delivery day will never ship; nothing was invoiced, so dropping it has no ledger effect.
     state.gtOrders = state.gtOrders.filter(o => o.remainingQty > 0 && day < o.deliveryDay + 2)
     const dayShelves = shelves()
-    const result = sellOutDay({ day, content, shelves: dayShelves, carry, rng }); carry = result.carry
+    const result = model.sellOutDay({ day, content, shelves: dayShelves, carry, rng }); carry = result.carry
     const missedToday = new Set<string>() // unmet is split by branch; count each cluster x SKU once per day
     for (const miss of result.unmet) {
       const mine = dayShelves.filter(s => s.supplierCompanyId === player.id && s.skuId === miss.skuId && content.outlets.find(o => o.id === s.outletId)?.clusterId === miss.clusterId)
@@ -180,7 +183,7 @@ export const resolveWeek: ResolveWeek = (input, commands, config, content) => {
     // shortcut: persisted sales carry no shelf value; the reorder seam only validates it.
     const recentSales: ShelfSale[] = history.filter(s => s.day > day - 7).map(s => ({ ...s, clusterId: content.outlets.find(o => o.id === s.outletId)!.clusterId, shelfValueVnd: 0 }))
     const reorderContent = { ...content, outlets: content.outlets.map(outlet => ({ ...outlet, creditLimitVnd: Math.max(0, outlet.creditLimitVnd - state.receivables.filter(ar => ar.outletId === outlet.id).reduce((sum, ar) => checked(sum + ar.outstandingVnd), 0)) })) }
-    for (const request of outletReorderDay({ day, content: reorderContent, shelves: shelves(), recentSales, openOrders: state.gtOrders, offers, rng })) {
+    for (const request of model.outletReorderDay({ day, content: reorderContent, shelves: shelves(), recentSales, openOrders: state.gtOrders, offers, rng })) {
       const outlet = content.outlets.find(o => o.id === request.outletId)!
       state.gtOrders.push({ ...request, id: id('gt'), remainingQty: request.qty, orderedDay: day, deliveryDay: day + 1, receivableDays: outlet.receivableDays })
     }
@@ -225,3 +228,5 @@ export const resolveWeek: ResolveWeek = (input, commands, config, content) => {
   state.version = checked(state.version + 1); state.phase = state.round === config.weeks ? 'FINISHED' : 'REPORT'; state.phaseDeadline = null
   return { state, report, ledger, stateHash: hash(state) }
 }
+
+export const resolveWeek = makeResolveWeek(marketModels)
