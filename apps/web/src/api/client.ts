@@ -5,6 +5,7 @@ import {
   CreateMatchResponseSchema,
   GetReportResponseSchema,
   GetStateResponseSchema,
+  NextWeekResponseSchema,
   MatchParamsSchema,
   PutDraftRequestSchema,
   PutDraftResponseSchema,
@@ -19,6 +20,7 @@ import type {
   CreateMatchResponse,
   GetReportResponse,
   GetStateResponse,
+  NextWeekResponse,
   PutDraftRequest,
   PutDraftResponse,
   ReadyRequest,
@@ -89,6 +91,10 @@ export async function putDraft(matchId: string, round: number, body: PutDraftReq
 export async function ready(matchId: string, round: number, body: ReadyRequest): Promise<ReadyResponse> {
   const params = RoundParamsSchema.parse({ id: matchId, n: String(round) })
   return (await request(`/matches/${encodeURIComponent(params.id)}/rounds/${params.n}/ready`, 'POST', ReadyRequestSchema.parse(body), ReadyResponseSchema)).data
+}
+export async function nextWeek(matchId: string): Promise<NextWeekResponse> {
+  const params = MatchParamsSchema.parse({ id: matchId })
+  return (await request(`/matches/${encodeURIComponent(params.id)}/next`, 'POST', undefined, NextWeekResponseSchema)).data
 }
 export async function getReport(matchId: string, round: number): Promise<GetReportResponse> {
   const params = RoundParamsSchema.parse({ id: matchId, n: String(round) })

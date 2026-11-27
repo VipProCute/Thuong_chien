@@ -46,6 +46,7 @@ export const PutDraftResponseSchema = z.strictObject({
 })
 export const ReadyRequestSchema = z.strictObject({ expectedVersion: VersionSchema, idempotencyKey: IdSchema })
 export const ReadyResponseSchema = z.strictObject({ state: OwnerMatchStateSchema, report: WeeklyReportSchema.nullable() })
+export const NextWeekResponseSchema = z.strictObject({ state: OwnerMatchStateSchema })
 export const GetReportRequestSchema = RoundParamsSchema
 export const GetReportResponseSchema = z.strictObject({ report: WeeklyReportSchema })
 export const ApiErrorSchema = z.strictObject({ error: z.strictObject({ code: IdSchema, message: z.string().min(1).max(500) }) })
@@ -59,6 +60,7 @@ export type PutDraftRequest = z.infer<typeof PutDraftRequestSchema>
 export type PutDraftResponse = z.infer<typeof PutDraftResponseSchema>
 export type ReadyRequest = z.infer<typeof ReadyRequestSchema>
 export type ReadyResponse = z.infer<typeof ReadyResponseSchema>
+export type NextWeekResponse = z.infer<typeof NextWeekResponseSchema>
 export type GetReportResponse = z.infer<typeof GetReportResponseSchema>
 
 export const M1ApiSchemas = {
@@ -67,5 +69,6 @@ export const M1ApiSchemas = {
   getState: { method: 'GET', path: '/api/matches/:id/state', params: MatchParamsSchema, response: GetStateResponseSchema },
   putDraft: { method: 'PUT', path: '/api/matches/:id/rounds/:n/draft', params: RoundParamsSchema, request: PutDraftRequestSchema, response: PutDraftResponseSchema },
   ready: { method: 'POST', path: '/api/matches/:id/rounds/:n/ready', params: RoundParamsSchema, request: ReadyRequestSchema, response: ReadyResponseSchema },
+  nextWeek: { method: 'POST', path: '/api/matches/:id/next', params: MatchParamsSchema, response: NextWeekResponseSchema },
   getReport: { method: 'GET', path: '/api/matches/:id/rounds/:n/report', params: RoundParamsSchema, response: GetReportResponseSchema },
 } as const

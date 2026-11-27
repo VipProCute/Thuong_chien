@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -25,8 +26,9 @@ function harness() {
       return { state: next, report, ledger: [], stateHash: 'hash' }
     },
   }
-  const app = buildServer({ engine, loadContent: () => fixtureContentMini, dbPath: join(dir, 'test.sqlite'), now: () => now })
-  return { app, engine, now: (v: number) => now = v, resolves: () => resolves }
+  const dbPath = join(dir, 'test.sqlite')
+  const app = buildServer({ engine, loadContent: () => fixtureContentMini, dbPath, now: () => now })
+  return { app, engine, dbPath, now: (v: number) => now = v, resolves: () => resolves }
 }
 async function createStart(h: ReturnType<typeof harness>) {
   const created = await h.app.inject({ method: 'POST', url: '/api/matches', payload: { contentVersion: fixtureContentMini.contentVersion } })
@@ -82,6 +84,33 @@ describe('game API', () => {
       const second = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/1/ready`, headers: { cookie }, payload: ready })
       expect(first.json()).toEqual(second.json()); expect(h.resolves()).toBe(1)
       expect((await h.app.inject({ method: 'GET', url: `/api/matches/${id}/state`, headers: { cookie: 'owner=not-the-owner' } })).statusCode).toBe(404)
+    } finally { await h.app.close() }
+  })
+  it('starts exactly one next week from REPORT with an injected deadline', async () => {
+    const h = harness(); try {
+      const { id, cookie, version } = await createStart(h)
+      const ready = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/1/ready`, headers: { cookie }, payload: { expectedVersion: version, idempotencyKey: 'ready-next' } })
+      expect(ready.json().state.phase).toBe('REPORT')
+      h.now(1_800_000_123_000)
+      const next = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/next`, headers: { cookie } })
+      expect(next.statusCode).toBe(200)
+      expect(next.json().state).toMatchObject({ round: 2, phase: 'PREPARE', phaseDeadline: 1_800_000_153_000, version: ready.json().state.version + 1 })
+      const duplicate = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/next`, headers: { cookie } })
+      expect(duplicate.statusCode).toBe(409); expect(duplicate.json().error.code).toBe('WRONG_PHASE')
+    } finally { await h.app.close() }
+  })
+  it('hides next-week matches from foreign owners and rejects FINISHED', async () => {
+    const h = harness(); try {
+      const { id, cookie, version } = await createStart(h)
+      await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/1/ready`, headers: { cookie }, payload: { expectedVersion: version, idempotencyKey: 'ready-next-owner' } })
+      expect((await h.app.inject({ method: 'POST', url: `/api/matches/${id}/next`, headers: { cookie: 'owner=not-the-owner' } })).statusCode).toBe(404)
+      const db = new DatabaseSync(h.dbPath)
+      const row = db.prepare('SELECT state_json FROM matches WHERE id=?').get(id) as { state_json: string }
+      const state = { ...JSON.parse(row.state_json), phase: 'FINISHED' }
+      db.prepare('UPDATE matches SET state_json=?,phase=? WHERE id=?').run(JSON.stringify(state), 'FINISHED', id)
+      db.close()
+      const finished = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/next`, headers: { cookie } })
+      expect(finished.statusCode).toBe(409); expect(finished.json().error.code).toBe('WRONG_PHASE')
     } finally { await h.app.close() }
   })
   it('finalizes an expired prepare round once on state read and validates bad bodies', async () => {

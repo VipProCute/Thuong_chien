@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
-import { ApiErrorSchema, ContentSchema, DraftSchema, GtOrderSchema, IdSchema, M1ApiSchemas, MatchConfigSchema, MatchStateSchema, OwnerMatchStateSchema, PayableSchema, PurchaseOrderSchema, ReceivableSchema, RoundParamsSchema, WeeklyReportSchema, fixtureContentMini, fixtureInventoryCase, fixtureMatchConfig } from '../src/index.ts'
+import { ApiErrorSchema, CompanySchema, ContentSchema, DraftSchema, GtOrderSchema, IdSchema, M1ApiSchemas, MatchConfigSchema, MatchStateSchema, OwnerMatchStateSchema, PayableSchema, PurchaseOrderSchema, ReceivableSchema, RoundParamsSchema, WeeklyReportSchema, fixtureContentMini, fixtureInventoryCase, fixtureMatchConfig } from '../src/index.ts'
 import type { Content, OwnerMatchState, WeeklyReport } from '../src/index.ts'
 
 const initial = fixtureInventoryCase.state
@@ -29,6 +29,17 @@ it('parses all shared fixtures through their runtime schemas', () => {
   expect(MatchStateSchema.parse(initial)).toEqual(initial)
   expect(WeeklyReportSchema.parse(report)).toEqual(report)
   expect(OwnerMatchStateSchema.parse(ownerState)).toEqual(ownerState)
+})
+it('ERROR defaults and validates the company price index seed=1 week=1', () => {
+  const company = initial.companies[0]
+  const { priceIndexBps: _index, ...policies } = company.policies
+  expect(CompanySchema.parse({ ...company, policies }).policies.priceIndexBps).toBe(10000)
+  for (const priceIndexBps of [9500, 11000]) {
+    expect(CompanySchema.parse({ ...company, policies: { ...policies, priceIndexBps } }).policies.priceIndexBps).toBe(priceIndexBps)
+  }
+  for (const priceIndexBps of [0, 9499, 11001, 9999.5, null, '10000', Number.NaN, Number.POSITIVE_INFINITY]) {
+    expect(CompanySchema.safeParse({ ...company, policies: { ...policies, priceIndexBps } }).success).toBe(false)
+  }
 })
 it('supports the full two-region, four-category M1 content shape', () => {
   const full = structuredClone(fixtureContentMini)
@@ -120,7 +131,7 @@ it('bounds weekly reports and permits N/A share with no consumer sales', () => {
     { shelfValueSold: Number.MAX_SAFE_INTEGER + 1 },
   ]) expect(WeeklyReportSchema.safeParse({ ...report, ...patch }).success).toBe(false)
 })
-it('parses requests and responses for all six M1 endpoints', () => {
+it('parses requests and responses for all seven M1 endpoints', () => {
   const draft = { round: 1, expectedVersion: 0, idempotencyKey: 'draft_01', commands: fixtureInventoryCase.commands }
   const setup = { ...ownerState, phase: 'SETUP', round: 0, phaseDeadline: null }
   expect(M1ApiSchemas.createMatch.request.parse({ contentVersion: fixtureContentMini.contentVersion }).mode).toBe('STANDARD_PVE')
@@ -135,6 +146,8 @@ it('parses requests and responses for all six M1 endpoints', () => {
   expect(M1ApiSchemas.ready.response.safeParse({ state: { ...ownerState, phase: 'REPORT', phaseDeadline: null }, report }).success).toBe(true)
   expect(M1ApiSchemas.ready.response.safeParse({ state: { ...ownerState, phase: 'LOCKED', phaseDeadline: null }, report: null }).success).toBe(true)
   expect(M1ApiSchemas.getReport.response.safeParse({ report }).success).toBe(true)
+  expect(M1ApiSchemas.nextWeek.params.safeParse({ id: 'match_inventory' }).success).toBe(true)
+  expect(M1ApiSchemas.nextWeek.response.safeParse({ state: { ...ownerState, round: 2, phase: 'PREPARE', phaseDeadline: 1_800_000_030_000 } }).success).toBe(true)
   expect(ApiErrorSchema.safeParse({ error: { code: 'VERSION_CONFLICT', message: 'Reload state' } }).success).toBe(true)
   expect(Object.values(M1ApiSchemas).every(endpoint => endpoint.path.startsWith('/api/matches'))).toBe(true)
 })
