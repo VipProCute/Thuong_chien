@@ -108,4 +108,18 @@ describe('An Phú M1 scenario content', () => {
     const factoryGateOutlets = anPhuM1.outlets.filter(o => o.clusterId === 'ind_factory_gate')
     expect(factoryGateOutlets.length).toBe(3)
   })
+  it('lets a sensible player profit: credit ceiling, opening stock, delivery capacity (T32)', () => {
+    const payroll = anPhuM1.roles.reduce((sum, r) => sum + r.baseWeeklyWageVnd * anPhuM1.startingWorkforce[r.role], 0)
+    for (const region of anPhuM1.regions.filter(r => r.open)) {
+      const clusterIds = new Set(anPhuM1.clusters.filter(c => c.regionId === region.id).map(c => c.id))
+      const outlets = anPhuM1.outlets.filter(o => clusterIds.has(o.clusterId))
+      const weeklySellIn = outlets.reduce((sum, o) => sum + (o.creditLimitVnd * 7) / o.receivableDays, 0)
+      expect(weeklySellIn).toBeGreaterThanOrEqual(3 * payroll + region.weeklyRentVnd)
+    }
+    expect(anPhuM1.startingInventory.map(l => l.skuId).sort()).toEqual(anPhuM1.skus.map(s => s.id).sort())
+    const used = anPhuM1.startingInventory.reduce((sum, l) => sum + l.qty * anPhuM1.skus.find(s => s.id === l.skuId)!.pack.capacityUnits, 0)
+    const warehouse = anPhuM1.roles.find(r => r.role === 'warehouse')!
+    expect(used).toBeLessThanOrEqual(anPhuM1.startingWarehouseCapacityUnits)
+    expect(used).toBeLessThanOrEqual(warehouse.dailyCapacity * anPhuM1.startingWorkforce.warehouse * 7)
+  })
 })
