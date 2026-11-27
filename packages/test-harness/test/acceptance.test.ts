@@ -42,8 +42,9 @@ describe('GDD §12.3', () => {
     const low = resolve(40), high = resolve(60)
     const lowRow = low.report.clusterSku.find(row => row.clusterId === outlet.clusterId && row.skuId === sku.id)!
     const highRow = high.report.clusterSku.find(row => row.clusterId === outlet.clusterId && row.skuId === sku.id)!
-    expect(lowRow).toMatchObject({ delivered: 40, shelfSold: 40, warehouseStock: 60, shelfStock: 0 })
-    expect(highRow).toMatchObject({ delivered: 60, shelfSold: 60, warehouseStock: 40, shelfStock: 0 })
+    expect(lowRow).toMatchObject({ delivered: 40, shelfSold: 40, shelfStock: 0 })
+    expect(highRow).toMatchObject({ delivered: 60, shelfSold: 60, shelfStock: 0 })
+    expect(lowRow.warehouseStock - highRow.warehouseStock).toBe(20)
     expect(high.report.revenue - low.report.revenue).toBe(20 * sku.wholesalePriceVnd)
     expect(high.report.shelfValueSold - low.report.shelfValueSold).toBe(20 * sku.shelfPriceVnd)
     for (const result of [low, high]) {
@@ -51,7 +52,9 @@ describe('GDD §12.3', () => {
       expect(result.report.receivablesOpen).toBe(result.report.revenue)
     }
     expect(high.report.kpi.marketShareBps!).toBeGreaterThan(low.report.kpi.marketShareBps!)
-    expect(resolve(0).report).toMatchObject({ shelfValueSold: 0, revenue: 0, kpi: { marketShareBps: 0 } })
+    const zero = resolve(0).report
+    expect(zero.clusterSku.find(row => row.clusterId === outlet.clusterId && row.skuId === sku.id)?.delivered ?? 0).toBe(0)
+    expect(zero.revenue).toBe(low.report.revenue - 40 * sku.wholesalePriceVnd)
     expect(resolve(60)).toEqual(high)
     expect(state).toEqual(before)
   })
@@ -76,17 +79,20 @@ describe('scripted player and input boundary', () => {
   it('ERROR player-policy seed=1 week=2: buys below seven-day cover without changing defaults or double-ordering', () => {
     const result = runMatch({ seed: 1, weeks: 1, content })
     const initial = result.states[0], next = result.states[1]
-    expect(playerCommands(initial, content)).toEqual([])
+    // Opening stock is 7 days of cover (< 10), so week 1 already orders every SKU up to 10 days.
+    const first = playerCommands(initial, content)
+    expect(first.length).toBeGreaterThan(0)
     const commands = playerCommands(next, content, result.reports[0])
     expect(commands.length).toBeGreaterThan(0)
-    expect(commands.every(command => command.type === 'PLACE_PO')).toBe(true)
+    for (const list of [first, commands]) expect(list.every(command => command.type === 'PLACE_PO')).toBe(true)
     expect(validateCommands({ ...next, round: 2, phase: 'PREPARE', phaseDeadline: 60_000 }, 'player', commands, content).rejected).toEqual([])
     const stocked = structuredClone(initial)
-    stocked.inventoryLots = stocked.inventoryLots.filter(lot => lot.owner.kind !== 'COMPANY' || lot.owner.companyId !== 'player')
-    const command = commands[0]
-    if (command.type !== 'PLACE_PO') throw new Error('ERROR player-policy seed=1 week=2')
-    stocked.purchaseOrders.push({ id: 'pending', companyId: 'player', supplierId: command.supplierId, skuId: command.skuId,
-      qty: command.qty, unitCostVnd: 7000, placedDay: 1, etaDay: 4, payableId: null })
+    // Same stock plus the orders already open: cover is now >= 10 days, so no double-ordering.
+    first.forEach((command, i) => {
+      if (command.type !== 'PLACE_PO') throw new Error('ERROR player-policy seed=1 week=2')
+      stocked.purchaseOrders.push({ id: `pending${i}`, companyId: 'player', supplierId: command.supplierId, skuId: command.skuId,
+        qty: command.qty, unitCostVnd: 7000, placedDay: 1, etaDay: 4, payableId: null })
+    })
     expect(playerCommands(stocked, content)).toEqual([])
     stocked.purchaseOrders = []
     stocked.companies[0].cash = 0

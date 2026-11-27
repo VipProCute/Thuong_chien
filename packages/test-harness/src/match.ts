@@ -23,6 +23,7 @@ export function matchConfig(seed: number, content: Content): MatchConfig {
 export function playerCommands(state: MatchState, content: Content, previous?: WeeklyReport): Command[] {
   const player = state.companies.find(company => company.profile === 'PLAYER')!
   const commands: Command[] = []
+  const reserve = 2 * player.workforce.reduce((sum, group) => sum + group.headcount * group.weeklyWageVnd, 0)
   let cash = player.cash
   let capacity = player.warehouseCapacityUnits - state.inventoryLots.reduce((sum, lot) =>
     sum + (lot.location.kind === 'WAREHOUSE' && lot.location.companyId === player.id
@@ -35,13 +36,15 @@ export function playerCommands(state: MatchState, content: Content, previous?: W
     const stock = state.inventoryLots.filter(lot => lot.location.kind === 'WAREHOUSE' && lot.location.companyId === player.id && lot.skuId === sku.id).reduce((sum, lot) => sum + lot.qty, 0)
     const pending = state.purchaseOrders.filter(po => po.companyId === player.id && po.skuId === sku.id).reduce((sum, po) => sum + po.qty, 0)
     const opening = content.startingInventory.find(lot => lot.skuId === sku.id)?.qty ?? 0
-    const weeklyUse = Math.max(opening, previous?.clusterSku.filter(row => row.skuId === sku.id).reduce((sum, row) => sum + row.delivered, 0) ?? 0)
-    if (stock >= weeklyUse || stock + pending >= weeklyUse) continue
+    const lastWeekDelivered = previous?.clusterSku.filter(row => row.skuId === sku.id).reduce((sum, row) => sum + row.delivered, 0) ?? opening
+    const targetCover = opening === 0 ? sku.pack.standardUnits : Math.ceil(lastWeekDelivered / 7 * 10)
+    const target = Math.max(0, targetCover - stock - pending)
+    if (target === 0) continue
     const supplier = content.suppliers.find(supplier => supplier.offers.some(offer => offer.skuId === sku.id))
     const offer = supplier?.offers.find(offer => offer.skuId === sku.id)
     if (!supplier || !offer) continue
-    const qty = Math.min(MAX_COMMAND_QTY, Math.max(offer.moq, 2 * weeklyUse - stock - pending),
-      offer.unitCostVnd ? Math.floor(Math.max(0, cash) / offer.unitCostVnd) : MAX_COMMAND_QTY,
+    const qty = Math.min(MAX_COMMAND_QTY, Math.ceil(target / offer.moq) * offer.moq,
+      offer.unitCostVnd ? Math.floor(Math.max(0, cash - reserve) / offer.unitCostVnd) : MAX_COMMAND_QTY,
       Math.floor(Math.max(0, capacity) / sku.pack.capacityUnits))
     if (qty < offer.moq) continue
     commands.push({ type: 'PLACE_PO', supplierId: supplier.id, skuId: sku.id, qty })
