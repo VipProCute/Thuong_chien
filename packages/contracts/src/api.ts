@@ -1,0 +1,71 @@
+import { z } from 'zod'
+import { CategoryIdSchema, IdSchema, MatchIdSchema, RegionIdSchema } from './ids.js'
+import { CommandSchema, DraftSchema, RoundSchema, VersionSchema } from './commands.js'
+import { ContentSchema, ContentVersionSchema } from './content.js'
+import { CompanySchema, GtOrderSchema, InventoryLotSchema, LedgerBalancesSchema, MatchStateSchema, PayableSchema, PublicCompanySignalSchema, PurchaseOrderSchema, ReceivableSchema } from './state.js'
+import { WeeklyReportSchema } from './report.js'
+
+// This is an owner projection, never the engine's all-company snapshot or secret MatchConfig.
+export const OwnerMatchStateSchema = z.strictObject({
+  matchId: MatchStateSchema.shape.matchId, contentVersion: MatchStateSchema.shape.contentVersion,
+  round: MatchStateSchema.shape.round, phase: MatchStateSchema.shape.phase,
+  phaseDeadline: MatchStateSchema.shape.phaseDeadline, version: MatchStateSchema.shape.version,
+  company: CompanySchema, competitors: z.array(PublicCompanySignalSchema).max(3),
+  inventoryLots: z.array(InventoryLotSchema), purchaseOrders: z.array(PurchaseOrderSchema),
+  gtOrders: z.array(GtOrderSchema), receivables: z.array(ReceivableSchema), payables: z.array(PayableSchema),
+  ledgerBalances: LedgerBalancesSchema,
+}).superRefine((state, ctx) => {
+  const fail = (message: string) => ctx.addIssue({ code: 'custom', message })
+  const companyId = state.company.id
+  for (const key of ['purchaseOrders', 'gtOrders', 'receivables', 'payables'] as const) {
+    if (state[key].some(row => row.companyId !== companyId)) fail('Foreign company private records')
+  }
+  if (state.ledgerBalances.companyId !== companyId) fail('Foreign company balances')
+  for (const lot of state.inventoryLots) {
+    const own = lot.owner.kind === 'COMPANY' ? lot.owner.companyId === companyId : lot.supplierCompanyId === companyId
+    if (!own) fail('Foreign company inventory')
+  }
+  if (state.competitors.some(signal => signal.companyId === companyId)) fail('Owner cannot be a competitor')
+  if ((state.phase === 'SETUP') !== (state.round === 0)) fail('Only SETUP uses round zero')
+  if ((state.phase === 'PREPARE') !== (state.phaseDeadline !== null)) fail('Only PREPARE has a server deadline')
+})
+export type OwnerMatchState = z.infer<typeof OwnerMatchStateSchema>
+export const MatchParamsSchema = z.strictObject({ id: MatchIdSchema })
+export const RoundParamsSchema = z.strictObject({ id: MatchIdSchema, n: z.string().regex(/^(?:[1-9]|1[0-2])$/).transform(Number).pipe(RoundSchema) })
+export const CreateMatchRequestSchema = z.strictObject({ contentVersion: ContentVersionSchema, mode: z.literal('STANDARD_PVE').default('STANDARD_PVE') })
+export const CreateMatchResponseSchema = z.strictObject({ state: OwnerMatchStateSchema, content: ContentSchema })
+export const StartMatchRequestSchema = z.strictObject({ regionId: RegionIdSchema, categoryId: CategoryIdSchema })
+export const StartMatchResponseSchema = z.strictObject({ state: OwnerMatchStateSchema })
+export const GetStateRequestSchema = MatchParamsSchema
+export const GetStateResponseSchema = z.strictObject({ state: OwnerMatchStateSchema })
+export const PutDraftRequestSchema = DraftSchema
+export const RejectedCommandSchema = z.strictObject({ command: CommandSchema, reason: z.string().min(1).max(240) })
+export const PutDraftResponseSchema = z.strictObject({
+  draft: DraftSchema, version: VersionSchema,
+  accepted: z.array(CommandSchema).max(50), rejected: z.array(RejectedCommandSchema).max(50),
+})
+export const ReadyRequestSchema = z.strictObject({ expectedVersion: VersionSchema, idempotencyKey: IdSchema })
+export const ReadyResponseSchema = z.strictObject({ state: OwnerMatchStateSchema, report: WeeklyReportSchema.nullable() })
+export const GetReportRequestSchema = RoundParamsSchema
+export const GetReportResponseSchema = z.strictObject({ report: WeeklyReportSchema })
+export const ApiErrorSchema = z.strictObject({ error: z.strictObject({ code: IdSchema, message: z.string().min(1).max(500) }) })
+export type ApiError = z.infer<typeof ApiErrorSchema>
+export type CreateMatchRequest = z.infer<typeof CreateMatchRequestSchema>
+export type CreateMatchResponse = z.infer<typeof CreateMatchResponseSchema>
+export type StartMatchRequest = z.infer<typeof StartMatchRequestSchema>
+export type StartMatchResponse = z.infer<typeof StartMatchResponseSchema>
+export type GetStateResponse = z.infer<typeof GetStateResponseSchema>
+export type PutDraftRequest = z.infer<typeof PutDraftRequestSchema>
+export type PutDraftResponse = z.infer<typeof PutDraftResponseSchema>
+export type ReadyRequest = z.infer<typeof ReadyRequestSchema>
+export type ReadyResponse = z.infer<typeof ReadyResponseSchema>
+export type GetReportResponse = z.infer<typeof GetReportResponseSchema>
+
+export const M1ApiSchemas = {
+  createMatch: { method: 'POST', path: '/api/matches', request: CreateMatchRequestSchema, response: CreateMatchResponseSchema },
+  startMatch: { method: 'POST', path: '/api/matches/:id/start', params: MatchParamsSchema, request: StartMatchRequestSchema, response: StartMatchResponseSchema },
+  getState: { method: 'GET', path: '/api/matches/:id/state', params: MatchParamsSchema, response: GetStateResponseSchema },
+  putDraft: { method: 'PUT', path: '/api/matches/:id/rounds/:n/draft', params: RoundParamsSchema, request: PutDraftRequestSchema, response: PutDraftResponseSchema },
+  ready: { method: 'POST', path: '/api/matches/:id/rounds/:n/ready', params: RoundParamsSchema, request: ReadyRequestSchema, response: ReadyResponseSchema },
+  getReport: { method: 'GET', path: '/api/matches/:id/rounds/:n/report', params: RoundParamsSchema, response: GetReportResponseSchema },
+} as const

@@ -1,0 +1,33 @@
+import { z } from 'zod'
+import { ClusterIdSchema, IdSchema, RegionIdSchema, RoleSchema, SkuIdSchema, SupplierIdSchema } from './ids.js'
+import { MoneyVndSchema, QtySchema } from './money.js'
+
+export const MAX_COMMAND_MONEY_VND = 1_000_000_000_000
+export const MAX_COMMAND_QTY = 1_000_000
+export const MAX_COMMAND_HEADCOUNT = 10_000
+const CommandMoneySchema = MoneyVndSchema.max(MAX_COMMAND_MONEY_VND)
+const CommandQtySchema = QtySchema.max(MAX_COMMAND_QTY)
+const HeadcountSchema = QtySchema.max(MAX_COMMAND_HEADCOUNT).positive()
+
+export const CommandSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('SET_PRICE'), skuId: SkuIdSchema, priceVnd: CommandMoneySchema }),
+  z.strictObject({ type: z.literal('SET_GT_DELIVERY_LIMIT'), clusterId: ClusterIdSchema, skuId: SkuIdSchema, maxPacksPerDay: CommandQtySchema }),
+  z.strictObject({ type: z.literal('PLACE_PO'), supplierId: SupplierIdSchema, skuId: SkuIdSchema, qty: CommandQtySchema.positive() }),
+  z.strictObject({ type: z.literal('SET_REPLENISHMENT'), skuId: SkuIdSchema, minQty: CommandQtySchema, targetQty: CommandQtySchema, maxSpendVnd: CommandMoneySchema })
+    .refine(value => value.minQty <= value.targetQty, { message: 'minQty must not exceed targetQty', path: ['targetQty'] }),
+  z.strictObject({ type: z.literal('EXPAND_OUTLETS'), regionId: RegionIdSchema, budgetVnd: CommandMoneySchema }),
+  z.strictObject({ type: z.literal('HIRE'), role: RoleSchema, count: HeadcountSchema }),
+  z.strictObject({ type: z.literal('LAYOFF'), role: RoleSchema, count: HeadcountSchema }),
+  z.strictObject({ type: z.literal('SET_WAGE'), role: RoleSchema, weeklyVnd: CommandMoneySchema }),
+])
+
+export const RoundSchema = z.number().int().min(1).max(12)
+export const VersionSchema = QtySchema
+export const DraftSchema = z.strictObject({
+  round: RoundSchema,
+  expectedVersion: VersionSchema,
+  idempotencyKey: IdSchema,
+  commands: z.array(CommandSchema).max(50),
+})
+export type Command = z.infer<typeof CommandSchema>
+export type Draft = z.infer<typeof DraftSchema>

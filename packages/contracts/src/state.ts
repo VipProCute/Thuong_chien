@@ -1,0 +1,114 @@
+import { z } from 'zod'
+import { CategoryIdSchema, ClusterIdSchema, CompanyIdSchema, IdSchema, LotIdSchema, MatchIdSchema, OutletIdSchema, RegionIdSchema, RoleSchema, SkuIdSchema, SupplierIdSchema } from './ids.js'
+import { BpsSchema, MoneyVndSchema, QtySchema, SignedMoneyVndSchema } from './money.js'
+import { CommandSchema, MAX_COMMAND_MONEY_VND, MAX_COMMAND_QTY, VersionSchema } from './commands.js'
+import { ContentVersionSchema } from './content.js'
+import { AccountSchema } from './ledger.js'
+
+export const SeedSchema = z.number().int().min(0).max(0xffff_ffff)
+export const MatchConfigSchema = z.strictObject({
+  matchId: MatchIdSchema, seed: SeedSchema, contentVersion: ContentVersionSchema,
+  weeks: z.literal(12).default(12), prepareSeconds: z.literal(30).default(30), mode: z.literal('STANDARD_PVE'),
+})
+export type MatchConfig = z.infer<typeof MatchConfigSchema>
+export const PhaseSchema = z.enum(['SETUP', 'PREPARE', 'LOCKED', 'RESOLVING', 'REPORT', 'FINISHED'])
+export type Phase = z.infer<typeof PhaseSchema>
+export const EpochMsSchema = QtySchema
+export const SimulationDaySchema = z.number().int().min(0).max(10_000)
+
+export const PricePolicySchema = CommandSchema.options[0].omit({ type: true })
+export const DeliveryLimitSchema = CommandSchema.options[1].omit({ type: true })
+export const ReplenishmentPolicySchema = z.strictObject({
+  skuId: SkuIdSchema, minQty: QtySchema.max(MAX_COMMAND_QTY), targetQty: QtySchema.max(MAX_COMMAND_QTY),
+  maxSpendVnd: MoneyVndSchema.max(MAX_COMMAND_MONEY_VND),
+}).refine(value => value.minQty <= value.targetQty, { message: 'minQty must not exceed targetQty' })
+export const WorkforceGroupSchema = z.strictObject({
+  role: RoleSchema, headcount: QtySchema.max(10_000), weeklyWageVnd: MoneyVndSchema,
+  effectiveDay: SimulationDaySchema,
+})
+export const CompanySchema = z.strictObject({
+  id: CompanyIdSchema, name: z.string().min(1).max(120),
+  profile: z.enum(['PLAYER', 'COST_LEADER', 'COVERAGE_BUILDER', 'DIGITAL_OPTIMIZER']),
+  cash: MoneyVndSchema, regionId: RegionIdSchema.nullable(), categoryId: CategoryIdSchema.nullable(),
+  partnerOutletIds: z.array(OutletIdSchema), warehouseCapacityUnits: QtySchema,
+  policies: z.strictObject({
+    prices: z.array(PricePolicySchema), deliveryLimits: z.array(DeliveryLimitSchema), replenishment: z.array(ReplenishmentPolicySchema),
+  }),
+  workforce: z.array(WorkforceGroupSchema),
+})
+export type Company = z.infer<typeof CompanySchema>
+export const InventoryOwnerSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('COMPANY'), companyId: CompanyIdSchema }),
+  z.strictObject({ kind: z.literal('OUTLET'), outletId: OutletIdSchema }),
+])
+export const InventoryLocationSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('WAREHOUSE'), companyId: CompanyIdSchema, regionId: RegionIdSchema }),
+  z.strictObject({ kind: z.literal('SHELF'), outletId: OutletIdSchema }),
+])
+export const InventoryLotSchema = z.strictObject({
+  id: LotIdSchema, skuId: SkuIdSchema, owner: InventoryOwnerSchema, location: InventoryLocationSchema,
+  supplierCompanyId: CompanyIdSchema.nullable(),
+  qty: QtySchema, unitCostVnd: MoneyVndSchema, costRemainderVnd: MoneyVndSchema,
+  receivedDay: SimulationDaySchema, expiryDay: SimulationDaySchema,
+}).superRefine((lot, ctx) => {
+  if (lot.expiryDay < lot.receivedDay) ctx.addIssue({ code: 'custom', message: 'Lot expires before receipt' })
+  if (lot.location.kind === 'WAREHOUSE' && (lot.owner.kind !== 'COMPANY' || lot.owner.companyId !== lot.location.companyId)) {
+    ctx.addIssue({ code: 'custom', message: 'Warehouse lot must belong to warehouse company' })
+  }
+  if (lot.location.kind === 'SHELF' && (lot.owner.kind !== 'OUTLET' || lot.owner.outletId !== lot.location.outletId || lot.supplierCompanyId === null)) {
+    ctx.addIssue({ code: 'custom', message: 'GT shelf lot must belong to outlet and retain supplier attribution' })
+  }
+  if (lot.qty === 0 && lot.costRemainderVnd !== 0) ctx.addIssue({ code: 'custom', message: 'Empty lot cannot retain cost' })
+  if (BigInt(lot.qty) * BigInt(lot.unitCostVnd) + BigInt(lot.costRemainderVnd) > BigInt(Number.MAX_SAFE_INTEGER)) {
+    ctx.addIssue({ code: 'custom', message: 'Lot value overflow' })
+  }
+})
+export type InventoryLot = z.infer<typeof InventoryLotSchema>
+export const PurchaseOrderSchema = z.strictObject({
+  id: IdSchema, companyId: CompanyIdSchema, supplierId: SupplierIdSchema, skuId: SkuIdSchema,
+  qty: QtySchema.positive(), unitCostVnd: MoneyVndSchema, placedDay: SimulationDaySchema,
+  etaDay: SimulationDaySchema, payableId: IdSchema.nullable(),
+}).refine(po => po.etaDay >= po.placedDay && BigInt(po.qty) * BigInt(po.unitCostVnd) <= BigInt(Number.MAX_SAFE_INTEGER), { message: 'Invalid PO ETA or value overflow' })
+export const GtOrderSchema = z.strictObject({
+  id: IdSchema, companyId: CompanyIdSchema, outletId: OutletIdSchema, clusterId: ClusterIdSchema, skuId: SkuIdSchema,
+  qty: QtySchema.positive(), remainingQty: QtySchema, wholesalePriceVnd: MoneyVndSchema,
+  shelfPriceVnd: MoneyVndSchema, orderedDay: SimulationDaySchema, deliveryDay: SimulationDaySchema,
+  receivableDays: z.number().int().min(7).max(14),
+}).refine(order => order.remainingQty <= order.qty && order.deliveryDay >= order.orderedDay
+  && BigInt(order.qty) * BigInt(order.wholesalePriceVnd) <= BigInt(Number.MAX_SAFE_INTEGER), { message: 'Invalid GT order quantity, ETA or value' })
+export const ReceivableSchema = z.strictObject({
+  id: IdSchema, companyId: CompanyIdSchema, outletId: OutletIdSchema, invoiceId: IdSchema,
+  amountVnd: MoneyVndSchema, outstandingVnd: MoneyVndSchema, dueDay: SimulationDaySchema,
+}).refine(value => value.outstandingVnd <= value.amountVnd, { message: 'Outstanding exceeds invoice' })
+export const PayableSchema = z.strictObject({
+  id: IdSchema, companyId: CompanyIdSchema, supplierId: SupplierIdSchema, purchaseOrderId: IdSchema,
+  amountVnd: MoneyVndSchema, outstandingVnd: MoneyVndSchema, dueDay: SimulationDaySchema,
+}).refine(value => value.outstandingVnd <= value.amountVnd, { message: 'Outstanding exceeds invoice' })
+export const LedgerBalancesSchema = z.strictObject({
+  companyId: CompanyIdSchema,
+  balances: z.record(AccountSchema, SignedMoneyVndSchema),
+})
+export const PublicCompanySignalSchema = z.strictObject({
+  companyId: CompanyIdSchema, name: z.string().min(1).max(120),
+  regionId: RegionIdSchema.nullable(), categoryId: CategoryIdSchema.nullable(),
+  observedPrices: z.array(PricePolicySchema), marketShareBps: BpsSchema.nullable(), activeOutletCount: QtySchema,
+})
+export type PublicCompanySignal = z.infer<typeof PublicCompanySignalSchema>
+export const MatchStateSchema = z.strictObject({
+  matchId: MatchIdSchema, contentVersion: ContentVersionSchema,
+  round: z.number().int().min(0).max(12), phase: PhaseSchema,
+  phaseDeadline: EpochMsSchema.nullable(), version: VersionSchema,
+  companies: z.array(CompanySchema).min(1).max(4), inventoryLots: z.array(InventoryLotSchema),
+  purchaseOrders: z.array(PurchaseOrderSchema), gtOrders: z.array(GtOrderSchema),
+  receivables: z.array(ReceivableSchema), payables: z.array(PayableSchema),
+  ledgerBalances: z.array(LedgerBalancesSchema), publicSignals: z.array(PublicCompanySignalSchema),
+}).superRefine((state, ctx) => {
+  if ((state.phase === 'SETUP') !== (state.round === 0)) ctx.addIssue({ code: 'custom', message: 'Only SETUP uses round zero' })
+  if ((state.phase === 'PREPARE') !== (state.phaseDeadline !== null)) ctx.addIssue({ code: 'custom', message: 'Only PREPARE has a server deadline' })
+})
+export type MatchState = z.infer<typeof MatchStateSchema>
+export type WorkforceGroup = z.infer<typeof WorkforceGroupSchema>
+export type PurchaseOrder = z.infer<typeof PurchaseOrderSchema>
+export type GtOrder = z.infer<typeof GtOrderSchema>
+export type Receivable = z.infer<typeof ReceivableSchema>
+export type Payable = z.infer<typeof PayableSchema>

@@ -1,0 +1,159 @@
+import { readFileSync } from 'node:fs'
+import { expect, it } from 'vitest'
+import { ApiErrorSchema, ContentSchema, DraftSchema, GtOrderSchema, IdSchema, M1ApiSchemas, MatchConfigSchema, MatchStateSchema, OwnerMatchStateSchema, PayableSchema, PurchaseOrderSchema, ReceivableSchema, RoundParamsSchema, WeeklyReportSchema, fixtureContentMini, fixtureInventoryCase, fixtureMatchConfig } from '../src/index.js'
+import type { Content, OwnerMatchState, WeeklyReport } from '../src/index.js'
+
+const initial = fixtureInventoryCase.state
+const ownerState: OwnerMatchState = {
+  matchId: initial.matchId, contentVersion: initial.contentVersion, round: initial.round, phase: initial.phase,
+  phaseDeadline: initial.phaseDeadline, version: initial.version,
+  company: initial.companies[0], competitors: [], inventoryLots: initial.inventoryLots,
+  purchaseOrders: [], gtOrders: initial.gtOrders, receivables: [], payables: [], ledgerBalances: initial.ledgerBalances[0],
+}
+const expected = fixtureInventoryCase.expected
+const report: WeeklyReport = {
+  matchId: initial.matchId, companyId: initial.companies[0].id, round: 1,
+  kpi: { cash: 500_000_000, profitLastWeek: -1, marketShareBps: null }, alerts: [],
+  clusterSku: [{ clusterId: 'factory_gate', skuId: 'noodle_cup', delivered: 60, shelfSold: 40, warehouseStock: 40, shelfStock: 20, stockoutDays: 0 }],
+  revenue: expected.revenue, shelfValueSold: expected.shelfValueSold, cashCollected: 0, receivablesOpen: expected.receivablesOpen,
+  wages: 0, competitors: [],
+}
+
+it('keeps the contract guide within 80 lines', () => {
+  const guide = readFileSync(new URL('../../../docs/contracts.md', import.meta.url), 'utf8')
+  expect(guide.trimEnd().split('\n').length).toBeLessThanOrEqual(80)
+})
+it('parses all shared fixtures through their runtime schemas', () => {
+  expect(ContentSchema.parse(fixtureContentMini)).toEqual(fixtureContentMini)
+  expect(MatchConfigSchema.parse(fixtureMatchConfig)).toEqual(fixtureMatchConfig)
+  expect(MatchStateSchema.parse(initial)).toEqual(initial)
+  expect(WeeklyReportSchema.parse(report)).toEqual(report)
+  expect(OwnerMatchStateSchema.parse(ownerState)).toEqual(ownerState)
+})
+it('supports the full two-region, four-category M1 content shape', () => {
+  const full = structuredClone(fixtureContentMini)
+  full.regions.push({ ...full.regions[0], id: 'residential', name: 'Khu Dân Cư' })
+  full.clusters.push({ ...full.clusters[0], id: 'residential_gate', regionId: 'residential' })
+  full.outlets.push(...full.outlets.map(outlet => ({ ...outlet, id: `${outlet.id}_residential`, clusterId: 'residential_gate' })))
+  full.cohorts.push({ ...full.cohorts[0], id: 'residential_households', regionId: 'residential', clusterId: 'residential_gate' })
+  for (const id of ['C01', 'C06', 'C16']) {
+    full.categories.push({ ...full.categories[0], id })
+    full.skus.push({ ...full.skus[0], id: `sku_${id}`, categoryId: id })
+    for (const cohort of full.cohorts) {
+      cohort.weeklyEnvelopeVnd[id] = 12_000
+      cohort.weeklyDemandUnits[id] = 1
+    }
+  }
+  expect(ContentSchema.safeParse(full).success).toBe(true)
+})
+
+const invalidContent: [string, (content: Content) => void][] = [
+  ['duplicate IDs', c => { c.outlets.push(c.outlets[0]) }],
+  ['unknown region', c => { c.clusters[0].regionId = 'missing' }],
+  ['unknown cluster', c => { c.outlets[0].clusterId = 'missing' }],
+  ['outside map', c => { c.outlets[0].position.x = c.map.width + 1 }],
+  ['incorrect public outlet count', c => { c.regions[0].outletCount = 4 }],
+  ['incorrect household count', c => { c.regions[0].households = 41 }],
+  ['no open region', c => { c.regions[0].open = false }],
+  ['too few starting partners', c => { c.startingOutletCount = 4 }],
+  ['unknown SKU category', c => { c.skus[0].categoryId = 'missing' }],
+  ['unknown supplier SKU', c => { c.suppliers[0].offers[0].skuId = 'missing' }],
+  ['duplicate supplier offer', c => { c.suppliers[0].offers.push(c.suppliers[0].offers[0]) }],
+  ['unknown cohort region', c => { c.cohorts[0].regionId = 'missing' }],
+  ['unknown cohort catchment', c => { c.cohorts[0].clusterId = 'missing' }],
+  ['missing category envelope', c => { delete c.cohorts[0].weeklyEnvelopeVnd.C07 }],
+  ['foreign category envelope', c => { c.cohorts[0].weeklyEnvelopeVnd.missing = 1 }],
+  ['missing category demand', c => { delete c.cohorts[0].weeklyDemandUnits.C07 }],
+  ['unknown starting SKU', c => { c.startingInventory[0].skuId = 'missing' }],
+  ['duplicate role', c => { c.roles[1] = c.roles[0] }],
+  ['fractional wage', c => { c.roles[0].baseWeeklyWageVnd = 1.5 }],
+  ['negative cost', c => { c.suppliers[0].offers[0].unitCostVnd = -1 }],
+  ['unsafe cash', c => { c.startingCashVnd = Number.MAX_SAFE_INTEGER + 1 }],
+]
+for (const [name, mutate] of invalidContent) {
+  it(`rejects content with ${name}`, () => {
+    const content = structuredClone(fixtureContentMini)
+    mutate(content)
+    expect(ContentSchema.safeParse(content).success).toBe(false)
+  })
+}
+it('bounds IDs and supports map/category/UUID identifiers', () => {
+  for (const id of ['an_phu', 'C07', 'match-01', '123e4567-e89b-12d3-a456-426614174000']) expect(IdSchema.parse(id)).toBe(id)
+  for (const id of ['', '../file', 'has space', 'x'.repeat(81)]) expect(IdSchema.safeParse(id).success).toBe(false)
+})
+it('defaults and bounds M1 match configuration', () => {
+  const { weeks: _weeks, prepareSeconds: _seconds, ...minimal } = fixtureMatchConfig
+  expect(MatchConfigSchema.parse(minimal)).toEqual(fixtureMatchConfig)
+  for (const patch of [{ weeks: 52 }, { prepareSeconds: 60 }, { seed: -1 }, { seed: 2 ** 32 }, { seed: 0.5 }, { mode: 'PVP' }]) {
+    expect(MatchConfigSchema.safeParse({ ...fixtureMatchConfig, ...patch }).success).toBe(false)
+  }
+})
+it('bounds state rounds, versions and server deadlines', () => {
+  for (const patch of [{ round: 0 }, { round: 13 }, { round: 0.5 }, { version: -1 }, { phaseDeadline: -1 }, { phaseDeadline: 0.5 }, { phaseDeadline: null }]) {
+    expect(MatchStateSchema.safeParse({ ...initial, ...patch }).success).toBe(false)
+  }
+  expect(MatchStateSchema.safeParse({ ...initial, phase: 'SETUP', round: 0, phaseDeadline: null }).success).toBe(true)
+  for (const phase of ['LOCKED', 'RESOLVING', 'REPORT', 'FINISHED']) {
+    expect(MatchStateSchema.safeParse({ ...initial, phase, phaseDeadline: null }).success).toBe(true)
+    expect(MatchStateSchema.safeParse({ ...initial, phase }).success).toBe(false)
+  }
+})
+it('validates open order ETAs, invoice balances and safe PO totals', () => {
+  const po = { id: 'po_01', companyId: 'company_player', supplierId: 'noodle_supplier', skuId: 'noodle_cup', qty: 100, unitCostVnd: 7000, placedDay: 0, etaDay: 2, payableId: null }
+  expect(PurchaseOrderSchema.safeParse(po).success).toBe(true)
+  for (const patch of [{ placedDay: 3 }, { qty: 2, unitCostVnd: Number.MAX_SAFE_INTEGER }]) expect(PurchaseOrderSchema.safeParse({ ...po, ...patch }).success).toBe(false)
+  for (const patch of [{ remainingQty: 61 }, { deliveryDay: 0, orderedDay: 1 }, { wholesalePriceVnd: Number.MAX_SAFE_INTEGER }]) expect(GtOrderSchema.safeParse({ ...initial.gtOrders[0], ...patch }).success).toBe(false)
+  const receivable = { id: 'ar_01', companyId: 'company_player', outletId: 'gt_factory_01', invoiceId: 'invoice_01', amountVnd: 600_000, outstandingVnd: 600_000, dueDay: 15 }
+  const payable = { id: 'ap_01', companyId: 'company_player', supplierId: 'noodle_supplier', purchaseOrderId: 'po_01', amountVnd: 700_000, outstandingVnd: 700_000, dueDay: 15 }
+  expect(ReceivableSchema.safeParse(receivable).success).toBe(true)
+  expect(PayableSchema.safeParse(payable).success).toBe(true)
+  expect(ReceivableSchema.safeParse({ ...receivable, outstandingVnd: 600_001 }).success).toBe(false)
+  expect(PayableSchema.safeParse({ ...payable, outstandingVnd: 700_001 }).success).toBe(false)
+})
+it('bounds weekly reports and permits N/A share with no consumer sales', () => {
+  const alert = { clusterId: 'factory_gate', skuId: 'noodle_cup', kind: 'STOCKOUT', message: 'Thiếu mì ly' }
+  expect(WeeklyReportSchema.safeParse({ ...report, alerts: Array(3).fill(alert) }).success).toBe(true)
+  for (const patch of [
+    { alerts: Array(4).fill(alert) }, { alerts: [{ ...alert, clusterId: '' }] },
+    { kpi: { ...report.kpi, marketShareBps: 10_001 } }, { kpi: { ...report.kpi, marketShareBps: -1 } },
+    { clusterSku: [{ ...report.clusterSku[0], stockoutDays: 8 }] }, { clusterSku: [{ ...report.clusterSku[0], delivered: -1 }] },
+    { shelfValueSold: Number.MAX_SAFE_INTEGER + 1 },
+  ]) expect(WeeklyReportSchema.safeParse({ ...report, ...patch }).success).toBe(false)
+})
+it('parses requests and responses for all six M1 endpoints', () => {
+  const draft = { round: 1, expectedVersion: 0, idempotencyKey: 'draft_01', commands: fixtureInventoryCase.commands }
+  const setup = { ...ownerState, phase: 'SETUP', round: 0, phaseDeadline: null }
+  expect(M1ApiSchemas.createMatch.request.parse({ contentVersion: fixtureContentMini.contentVersion }).mode).toBe('STANDARD_PVE')
+  expect(M1ApiSchemas.createMatch.response.safeParse({ state: setup, content: fixtureContentMini }).success).toBe(true)
+  expect(M1ApiSchemas.startMatch.request.safeParse({ regionId: 'industrial', categoryId: 'C07' }).success).toBe(true)
+  expect(M1ApiSchemas.startMatch.response.safeParse({ state: ownerState }).success).toBe(true)
+  expect(M1ApiSchemas.getState.params.safeParse({ id: 'match_inventory' }).success).toBe(true)
+  expect(M1ApiSchemas.getState.response.safeParse({ state: ownerState }).success).toBe(true)
+  expect(M1ApiSchemas.putDraft.request.parse(draft)).toEqual(DraftSchema.parse(draft))
+  expect(M1ApiSchemas.putDraft.response.safeParse({ draft, version: 1, accepted: draft.commands, rejected: [] }).success).toBe(true)
+  expect(M1ApiSchemas.ready.request.safeParse({ expectedVersion: 0, idempotencyKey: 'ready_01' }).success).toBe(true)
+  expect(M1ApiSchemas.ready.response.safeParse({ state: { ...ownerState, phase: 'REPORT', phaseDeadline: null }, report }).success).toBe(true)
+  expect(M1ApiSchemas.ready.response.safeParse({ state: { ...ownerState, phase: 'LOCKED', phaseDeadline: null }, report: null }).success).toBe(true)
+  expect(M1ApiSchemas.getReport.response.safeParse({ report }).success).toBe(true)
+  expect(ApiErrorSchema.safeParse({ error: { code: 'VERSION_CONFLICT', message: 'Reload state' } }).success).toBe(true)
+  expect(Object.values(M1ApiSchemas).every(endpoint => endpoint.path.startsWith('/api/matches'))).toBe(true)
+})
+it('rejects client economic spoofing and malformed route params', () => {
+  expect(M1ApiSchemas.createMatch.request.safeParse({ contentVersion: fixtureContentMini.contentVersion, cash: 1 }).success).toBe(false)
+  expect(M1ApiSchemas.startMatch.request.safeParse({ regionId: 'industrial', categoryId: 'C07', phaseDeadline: 1 }).success).toBe(false)
+  expect(M1ApiSchemas.ready.request.safeParse({ expectedVersion: 0, idempotencyKey: 'ready_01', commands: [] }).success).toBe(false)
+  expect(RoundParamsSchema.parse({ id: 'match_inventory', n: '12' }).n).toBe(12)
+  for (const n of ['0', '13', '01', '1.5', '-1', '', '1junk']) expect(RoundParamsSchema.safeParse({ id: 'match_inventory', n }).success).toBe(false)
+})
+it('rejects engine snapshots, seed leaks and foreign private records in owner responses', () => {
+  expect(OwnerMatchStateSchema.safeParse(initial).success).toBe(false)
+  for (const patch of [
+    { seed: 1 }, { company: { ...ownerState.company, secret: 1 } },
+    { inventoryLots: [{ ...initial.inventoryLots[0], owner: { kind: 'COMPANY', companyId: 'npc' }, location: { kind: 'WAREHOUSE', companyId: 'npc', regionId: 'industrial' } }] },
+    { gtOrders: [{ ...initial.gtOrders[0], companyId: 'npc' }] },
+    { ledgerBalances: { ...ownerState.ledgerBalances, companyId: 'npc' } },
+    { competitors: [{ companyId: 'npc', name: 'NPC', regionId: 'industrial', categoryId: 'C07', observedPrices: [], marketShareBps: null, activeOutletCount: 3, cash: 100 }] },
+    { competitors: [{ companyId: ownerState.company.id, name: 'Self', regionId: 'industrial', categoryId: 'C07', observedPrices: [], marketShareBps: null, activeOutletCount: 3 }] },
+    { phase: 'SETUP' }, { phase: 'REPORT' },
+  ]) expect(OwnerMatchStateSchema.safeParse({ ...ownerState, ...patch }).success).toBe(false)
+})

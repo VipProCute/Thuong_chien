@@ -1,0 +1,17 @@
+import type { Command } from './commands.js'
+import type { Content } from './content.js'
+import type { CompanyId } from './ids.js'
+import type { LedgerEntry } from './ledger.js'
+import type { WeeklyReport } from './report.js'
+import type { MatchConfig, MatchState } from './state.js'
+
+export type ValidatedCommand = { companyId: CompanyId; command: Command }
+export type RejectedCommand = { command: Command; reason: string }
+export type CommandValidationResult = { accepted: ValidatedCommand[]; rejected: RejectedCommand[] }
+export type RoundResult = { state: MatchState; report: WeeklyReport; ledger: LedgerEntry[]; stateHash: string }
+export type ResolveWeek = (state: MatchState, commands: ValidatedCommand[], config: MatchConfig, content: Content) => RoundResult
+export type ValidateCommands = (state: MatchState, companyId: CompanyId, commands: Command[], content: Content) => CommandValidationResult
+export interface Rng { nextU32(): number; nextInt(maxExclusive: number): number }
+
+// sim-core owns the stable seedFor(matchSeed, stream, week) mixer; named streams isolate market, NPC and tie-break draws.
+export type SeedFor = (matchSeed: number, stream: string, week: number) => number

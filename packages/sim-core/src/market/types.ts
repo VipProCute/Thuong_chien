@@ -1,0 +1,48 @@
+// Internal seam between the market (T02, owns src/market/**) and the round runner (T03, owns everything else in sim-core).
+// Coordinator-owned: change only through the coordinator.
+import type { ClusterId, CompanyId, Content, GtOrder, OutletId, Rng, SkuId } from '@tc/contracts'
+
+/** One seller's goods on one outlet shelf, aggregated over lots. */
+export type ShelfStock = {
+  outletId: OutletId; skuId: SkuId; supplierCompanyId: CompanyId
+  qty: number; shelfPriceVnd: number
+}
+
+/** Consumer purchase from a shelf on one day. Lot picking (FEFO) is done by the round runner. */
+export type ShelfSale = {
+  outletId: OutletId; clusterId: ClusterId; skuId: SkuId; supplierCompanyId: CompanyId
+  qty: number; shelfValueVnd: number
+}
+
+/** Demand that found no stock, after the stock-out branches (substitute / other outlet / defer / lost). */
+export type UnmetDemand = {
+  clusterId: ClusterId; skuId: SkuId; qty: number
+  branch: 'DEFERRED' | 'LOST'
+}
+
+/** Market memory carried from one day to the next inside a week (pantry, deferred need). JSON-serialisable. */
+// shortcut: carry resets every week, persist it in MatchState once multi-week pantry effects matter (S2).
+export type MarketCarry = Record<string, number>
+
+export type SellOutInput = {
+  day: number; content: Content; shelves: ShelfStock[]; carry: MarketCarry; rng: Rng
+}
+export type SellOutResult = { sales: ShelfSale[]; unmet: UnmetDemand[]; carry: MarketCarry }
+
+/** Order an outlet wants to place with a company for delivery from the next day. */
+export type GtOrderRequest = Pick<GtOrder, 'companyId' | 'outletId' | 'clusterId' | 'skuId' | 'qty' | 'wholesalePriceVnd' | 'shelfPriceVnd'>
+
+export type ReorderInput = {
+  day: number; content: Content
+  shelves: ShelfStock[]
+  /** Sales of the last up-to-7 days, any order. */
+  recentSales: ShelfSale[]
+  /** Orders not yet fully delivered. */
+  openOrders: GtOrder[]
+  /** Who supplies which outlet at what wholesale price. */
+  offers: { companyId: CompanyId; outletId: OutletId; skuId: SkuId; wholesalePriceVnd: number }[]
+  rng: Rng
+}
+
+export type SellOutDay = (input: SellOutInput) => SellOutResult
+export type OutletReorderDay = (input: ReorderInput) => GtOrderRequest[]

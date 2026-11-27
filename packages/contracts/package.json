@@ -1,13 +1,13 @@
 {
   "name": "@tc/contracts",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
   },
   "scripts": {
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run --reporter=./test/reporter.ts",
     "typecheck": "tsc -p . --noEmit"
   },
   "dependencies": {
