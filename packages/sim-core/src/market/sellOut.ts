@@ -1,0 +1,153 @@
+import type { Sku } from '@tc/contracts'
+import { allocate, compare, priceWeights, safe, shelvesSnapshot, sum, valueVnd } from './allocation.js'
+import type { MarketCarry, SellOutDay, ShelfSale, UnmetDemand } from './types.js'
+
+const DAYS_PER_WEEK = 7 // GDD §4.3
+const BPS = 10_000 // GDD §4.2: β is supplied in fixed-point basis points.
+const STOCKOUT_SPLITS: Record<string, number[]> = { // GDD §4.13: same outlet / other outlet / defer / lost.
+  C01: [55, 30, 5, 10], C07: [45, 31, 15, 9], C06: [40, 30, 10, 20], C16: [40, 35, 20, 5],
+}
+const DEFAULT_STOCKOUT_SPLIT = STOCKOUT_SPLITS.C07
+
+type Demand = {
+  sku: Sku; qty: number; origin: number | undefined; retry: boolean
+  cohortId: string; clusterId: string; beta: number; wallet: { remaining: number }
+}
+
+export const sellOutDay: SellOutDay = ({ day, content, shelves, carry, rng }) => {
+  safe(day)
+  if (day === 0) throw new RangeError('Market day must be positive')
+  for (const amount of Object.values(carry)) safe(amount)
+  const stock = shelvesSnapshot(content, shelves)
+  const skus = new Map(content.skus.map(sku => [sku.id, sku]))
+  const outlets = new Map(content.outlets.map(outlet => [outlet.id, outlet]))
+  const nextCarry: MarketCarry = {}
+  const sales = new Map<string, ShelfSale>()
+  const unmet = new Map<string, UnmetDemand>()
+  const demands: Demand[] = []
+  const wallets: { key: string; remaining: number }[] = []
+  const week = Math.floor((day - 1) / DAYS_PER_WEEK)
+
+  const weightsFor = (indices: number[], beta: number) => priceWeights(
+    indices.map(i => stock[i].shelfPriceVnd), indices.map(i => skus.get(stock[i].skuId)!.shelfPriceVnd), beta,
+  )
+  const miss = (demand: Demand, qty: number, branch: UnmetDemand['branch']) => {
+    if (!qty) return
+    const key = `${demand.clusterId}:${demand.sku.id}:${branch}`
+    const previous = unmet.get(key)
+    unmet.set(key, { clusterId: demand.clusterId, skuId: demand.sku.id, qty: safe((previous?.qty ?? 0) + qty), branch })
+    if (branch === 'DEFERRED') {
+      const deferredKey = `deferred:${day + 1}:${demand.cohortId}:${demand.sku.id}`
+      nextCarry[deferredKey] = safe((nextCarry[deferredKey] ?? 0) + qty)
+    }
+  }
+  const buy = (index: number, qty: number, wallet: Demand['wallet']) => {
+    if (!qty) return
+    const shelf = stock[index]
+    const value = valueVnd(qty, shelf.shelfPriceVnd)
+    wallet.remaining -= value
+    shelf.qty -= qty
+    const key = `${shelf.outletId}:${shelf.skuId}:${shelf.supplierCompanyId}`
+    const previous = sales.get(key)
+    sales.set(key, {
+      outletId: shelf.outletId, clusterId: outlets.get(shelf.outletId)!.clusterId,
+      skuId: shelf.skuId, supplierCompanyId: shelf.supplierCompanyId,
+      qty: safe((previous?.qty ?? 0) + qty), shelfValueVnd: safe((previous?.shelfValueVnd ?? 0) + value),
+    })
+  }
+
+  for (const cohort of [...content.cohorts].sort((a, b) => compare(a.id, b.id))) {
+    for (const category of [...content.categories].sort((a, b) => compare(a.id, b.id))) {
+      const key = `${cohort.id}:${category.id}`
+      const remainderKey = `daily:${key}`
+      const weeklyUnits = valueVnd(cohort.count, cohort.weeklyDemandUnits[category.id])
+      const numerator = safe(weeklyUnits + (carry[remainderKey] ?? 0))
+      const units = Math.floor(numerator / DAYS_PER_WEEK)
+      nextCarry[remainderKey] = numerator % DAYS_PER_WEEK
+      const walletKey = `wallet:${week}:${key}`
+      const wallet = { key: walletKey, remaining: carry[walletKey] ?? valueVnd(cohort.count, cohort.weeklyEnvelopeVnd[category.id]) }
+      wallets.push(wallet)
+      const beta = cohort.priceSensitivityBps / BPS
+      const indices = stock.map((_, i) => i).filter(i => outlets.get(stock[i].outletId)!.clusterId === cohort.clusterId
+        && skus.get(stock[i].skuId)!.categoryId === category.id)
+      const categorySkus = content.skus.filter(sku => sku.categoryId === category.id).sort((a, b) => compare(a.id, b.id))
+      if (!categorySkus.length) {
+        if (units) throw new RangeError('Demand category has no SKU')
+        continue
+      }
+      const offered = new Set(indices.map(i => stock[i].skuId))
+      const choices = categorySkus.filter(sku => offered.has(sku.id)
+        || (carry[`units:${cohort.id}:${sku.id}`] ?? 0) > 0 || (carry[`deferred:${day}:${cohort.id}:${sku.id}`] ?? 0) > 0)
+      if (!choices.length) choices.push(categorySkus[0])
+      const weights = weightsFor(indices, beta)
+      const skuWeights = choices.map(sku => sum(indices.map((i, n) => stock[i].skuId === sku.id ? weights[n] : 0)))
+      if (!skuWeights.some(Boolean)) skuWeights.fill(1)
+      const allocation = allocate(units, skuWeights, rng)
+      for (let n = 0; n < choices.length; n++) {
+        const sku = choices[n]
+        const unitsKey = `units:${cohort.id}:${sku.id}`
+        const availableUnits = safe(allocation[n] + (carry[unitsKey] ?? 0))
+        const packs = Math.floor(availableUnits / sku.pack.standardUnits)
+        nextCarry[unitsKey] = availableUnits % sku.pack.standardUnits
+        const skuIndices = indices.filter(i => stock[i].skuId === sku.id)
+        const skuPrices = weightsFor(skuIndices, beta)
+        for (const [qty, retry] of [[packs, false], [carry[`deferred:${day}:${cohort.id}:${sku.id}`] ?? 0, true]] as const) {
+          if (!qty) continue
+          const shares = allocate(qty, skuPrices, rng)
+          const base = { sku, retry, cohortId: cohort.id, clusterId: cohort.clusterId, beta, wallet }
+          if (!skuIndices.length) demands.push({ ...base, qty, origin: undefined })
+          for (let i = 0; i < skuIndices.length; i++) if (shares[i]) demands.push({ ...base, qty: shares[i], origin: skuIndices[i] })
+        }
+      }
+    }
+  }
+
+  const shortages: Demand[] = []
+  for (const demand of demands) {
+    if (demand.origin === undefined) {
+      shortages.push(demand)
+      continue
+    }
+    const shelf = stock[demand.origin]
+    const affordable = shelf.shelfPriceVnd === 0 ? demand.qty : Math.min(demand.qty, Math.floor(demand.wallet.remaining / shelf.shelfPriceVnd))
+    const sold = Math.min(affordable, shelf.qty)
+    buy(demand.origin, sold, demand.wallet)
+    miss(demand, demand.qty - affordable, 'LOST')
+    if (sold < affordable) shortages.push({ ...demand, qty: affordable - sold })
+  }
+
+  for (const demand of shortages) {
+    const branches = allocate(demand.qty, STOCKOUT_SPLITS[demand.sku.categoryId] ?? DEFAULT_STOCKOUT_SPLIT, rng)
+    const origin = demand.origin === undefined ? undefined : stock[demand.origin]
+    for (const branch of [0, 1]) {
+      const indices = stock.map((_, i) => i).filter(i => stock[i].qty > 0
+        && skus.get(stock[i].skuId)!.categoryId === demand.sku.categoryId
+        && outlets.get(stock[i].outletId)!.clusterId === demand.clusterId
+        && (branch === 0 ? origin !== undefined && stock[i].outletId === origin.outletId && i !== demand.origin
+          : origin === undefined || stock[i].outletId !== origin.outletId))
+      const shares = allocate(branches[branch], weightsFor(indices, demand.beta), rng)
+      let fulfilled = 0
+      for (let n = 0; n < indices.length; n++) {
+        const index = indices[n]
+        const shelf = stock[index]
+        const targetUnits = skus.get(shelf.skuId)!.pack.standardUnits
+        let a = demand.sku.pack.standardUnits
+        let b = targetUnits
+        while (b) [a, b] = [b, a % b]
+        const sourceGroup = targetUnits / a
+        const targetGroup = demand.sku.pack.standardUnits / a
+        const affordable = shelf.shelfPriceVnd === 0 ? shelf.qty : Math.floor(demand.wallet.remaining / shelf.shelfPriceVnd)
+        const groups = Math.min(Math.floor(shares[n] / sourceGroup), Math.floor(shelf.qty / targetGroup), Math.floor(affordable / targetGroup))
+        const qty = groups * targetGroup
+        buy(index, qty, demand.wallet)
+        fulfilled = safe(fulfilled + groups * sourceGroup)
+      }
+      miss(demand, branches[branch] - fulfilled, 'LOST')
+    }
+    miss(demand, branches[2], demand.retry ? 'LOST' : 'DEFERRED')
+    miss(demand, branches[3], 'LOST')
+  }
+  for (const wallet of wallets) nextCarry[wallet.key] = wallet.remaining
+  return { sales: [...sales.entries()].sort(([a], [b]) => compare(a, b)).map(([, sale]) => sale),
+    unmet: [...unmet.entries()].sort(([a], [b]) => compare(a, b)).map(([, item]) => item), carry: nextCarry }
+}
