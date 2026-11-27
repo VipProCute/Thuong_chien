@@ -1,0 +1,6 @@
+T34 Market flow: 7-day sales history across weeks, stale GT orders expire, no empty offers (contracts 0.3.0)
+Scope: packages/contracts/src/{state,fixtures}.ts, packages/contracts/package.json, packages/contracts/test/schemas.test.ts, docs/contracts.md, packages/sim-core/src/round.ts, packages/sim-core/test/round.test.ts, packages/sim-core/test/npc/npc.test.ts
+What: MatchState.recentSales (last 7 days, default []) seeds the reorder window so outlets no longer fall back to a 1-pack trial every Monday; a GT order still undelivered 2 days after its delivery day is dropped so the outlet can order from another supplier; offers only for SKUs with warehouse stock or a PO due within 3 days. Coordinator added recentSales to the NPC test state.
+Tests: npx vitest run packages/sim-core -> 362 passed; contracts 141 passed; server 17 passed; sim-core typecheck clean (coordinator run). Economy experiment (with T32 content edits in the tree): median weekly profit -4.35M / -2.33M / -0.84M for the three policies (was about -17.4M)
+Limits: recentSales stores no shelf value (shortcut in round.ts); market README/types comment about the weekly reset are stale (docs follow-up)
+Worker: claude-sonnet - Reviewer: coordinator
