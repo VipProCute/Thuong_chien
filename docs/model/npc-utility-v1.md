@@ -135,3 +135,27 @@ Setup score = compatible outlets × (nonnegative public supplier margin + shareW
 - `npm test -w packages/test-harness`: `Tests  12 failed | 222 passed | 22 skipped (256)`. The new NPC tests passed, including bounded deterministic annealing, native-worker/serial/CSV-summary parity, setup fairness and weight response, tied wins, payroll bankruptcy and CLI validation. Strength remains intentionally skipped. Failures were ten pinned-hash assertions and two plan timing checks; no out-of-scope fixtures were rewritten.
 - `npm test -w packages/sim-core`: latest run `Tests  3 failed | 501 passed (504)`. T79 fairness passed; failures were the two tuned-content/default-equivalence tests and the 1.5-second match timing assertion (1.636 seconds). Other work added tests during this shared-worktree session.
 - Both package typechecks passed on final recheck. An intervening harness typecheck caught a transient concurrent out-of-scope `sim-core/src/validate.ts:61` error (`supply` possibly undefined); it was absent on repeat without a T80 edit there. Full annealing execution remains blocked by tool permission, not by a claimed successful run.
+
+## Frozen θ (coordinator, 2026-11-28)
+Run: `npm run tune-npc -w packages/test-harness -- --iterations 200`, stopped at iteration 90 because the best energy stayed at 0.032 from iteration 40 (seeds 1–10, T57 content). That θ is now in `NPC_PARAMS`; the news parameters are the T62 defaults.
+
+Check on 50 seeds with T78 content (`npm run experiment -w packages/test-harness -- npc-strength`, about 93 min, energy 0.158):
+
+| Measure | Untuned (T80) | Frozen θ | Target |
+|---|---|---|---|
+| Sensible player 100/14 wins | 95.75 % | **72.25 %** | 20–40 % |
+| Best G2-grid plan wins | 96.25 % | **77.25 %** | ≤ 60 % |
+| Cost leader / coverage builder / digital optimizer wins | 1.75 / 2.50 / 0 % | **10.25 / 4.25 / 13.25 %** | 15–40 % each |
+| NPC bankruptcy | 0 % | 0 % | ≤ 2 % |
+
+Per seat, the sensible player wins 46 % (residential C07, where most NPCs sit) to 96 % (industrial C07). NPCs pick C07 seats: the cost leader picks residential C07 64 % of the time, the coverage builder always picks residential C07, and the digital optimizer picks industrial C07 44 % of the time.
+
+**Gate not met.** The NPCs are much stronger than `rules-v1`, but not yet "harder" as the PO asked. The energy rises from 0.032 on 10 seeds to 0.158 on 50 seeds, which suggests the tuning overfits the 10 seeds it ran on.
+
+Next steps, in order:
+1. Tune on 20–30 seeds with more iterations, run overnight.
+2. Give the coverage builder setup noise, so the three NPCs do not crowd one seat.
+3. Let NPCs use the public `regionFit` labels from T38b in `pickSetup`.
+4. Revisit the 25 % margin cap, which the stronger NPCs push to 25.7 %.
+
+The strength gate test stays `it.skip`.
