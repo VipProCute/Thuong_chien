@@ -9,3 +9,6 @@
 .tc-season__band { min-width: 0; padding: var(--tc-space-1); border: 1px solid var(--tc-primary-soft-border); border-radius: var(--tc-radius-control); background: var(--tc-primary-soft); color: var(--tc-text); font-size: var(--tc-text-xs); font-weight: 600; overflow: hidden; }
 .tc-season__band span { white-space: nowrap; }
 .tc-season__details { grid-column: 1 / -1; margin: var(--tc-space-1) 0 0; color: var(--tc-text-muted); font-size: var(--tc-text-xs); }
+.tc-setup__left { overflow-y: auto; padding: 1px; } /* the season strip and category list may exceed the viewport */
+.tc-setup__left .tc-map-card { flex: 1 0 420px; }
+@container tc (max-width: 1023px) { .tc-setup__left { overflow: visible; } .tc-setup__left .tc-map-card { flex: 0 0 auto; } }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Season, Effect } from '@tc/contracts'
-import { effectPhrase, seasonBands } from '../src/screens/setup/seasons.ts'
+import { effectPhrase, seasonBands, seasonRows } from '../src/screens/setup/seasons.ts'
 
 const season: Season = { id: 'rain', name: 'Mùa mưa', fromWeek: 50, toWeek: 3, scope: {}, effects: [{ target: 'demand', bps: 11000 }] }
 
@@ -22,4 +22,10 @@ describe('season strip', () => {
     expect(effectPhrase({ target: 'demand', bps: 11000 }, ['nước'])).toBe('Nhu cầu nước tăng')
     expect(effectPhrase({ target: 'budget', bps: 9000 })).toBe('Ngân sách hộ giảm')
   })
+})
+
+it('ERROR season-rows seed=1 week=1: same-name windows share one row', () => {
+  const pay = (id: string, week: number): Season => ({ id, name: 'KCN: tuần nhận lương', fromWeek: week, toWeek: week, scope: {}, effects: [{ target: 'budget', bps: 11_000 }] })
+  const rows = seasonRows(seasonBands([pay('p4', 4), pay('p8', 8)], 1))
+  expect(rows.map(row => [row.name, row.bands.map(band => band.start)])).toEqual([['KCN: tuần nhận lương', [4, 8]]])
 })
