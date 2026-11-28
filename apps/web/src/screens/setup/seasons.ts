@@ -27,3 +27,10 @@ export function seasonBands(seasons: Season[], startWeekOfYear?: number) {
     return bands
   })
 }
+
+/** One strip row per season name: repeated windows (e.g. every pay week) share a row. */
+export function seasonRows(bands: ReturnType<typeof seasonBands>) {
+  const rows = new Map<string, typeof bands>()
+  for (const band of bands) rows.set(band.season.name, [...(rows.get(band.season.name) ?? []), band])
+  return [...rows].map(([name, group]) => ({ name, season: group[0]!.season, bands: group }))
+}

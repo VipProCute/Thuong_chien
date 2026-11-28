@@ -3,7 +3,7 @@ import { Badge, MapPin, formatVnd } from '@tc/ui'
 import { startMatch, ApiError } from '../../api/client.ts'
 import type { ScreenProps } from '../types.ts'
 import { canStartMatch, getClusterPins, getOpenRegions, getRegionPoints, getWarehouseMarker, isReadyShortcut, levelLabel, sharePercent, wholesaleMargin } from './selectors.ts'
-import { effectPhrase, seasonBands } from './seasons.ts'
+import { effectPhrase, seasonBands, seasonRows } from './seasons.ts'
 import './styles.css'
 
 const lockedDescriptions: Record<string, string> = {
@@ -110,12 +110,13 @@ export default function SetupScreen(props: ScreenProps) {
         <header className="tc-card__head"><div><h2 className="tc-card__title" id="season-title">Mùa vụ trong trận</h2><p className="tc-card__sub">12 tuần kinh doanh</p></div></header>
         <div className="tc-card__body tc-season__body">
           <div className="tc-season__weeks" aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <span key={i}>T{i + 1}</span>)}</div>
-          {bands.map(({ season, start, end }) => {
+          {seasonRows(bands).map(({ name, season, bands: group }) => {
             const categories = (season.scope.categoryIds ?? []).map(id => props.content.categories.find(category => category.id === id)?.name ?? id)
             const effects = season.effects.map(effect => effectPhrase(effect, categories)).join(' · ')
-            return <div className="tc-season__row" key={`${season.id}-${start}`}>
-              <div className="tc-season__band" style={{ gridColumn: `${start} / ${end + 1}` }} aria-label={`${season.name}, tuần ${start} đến ${end}: ${effects}`} title={effects}><span>{season.name}</span></div>
-              <p className="tc-season__details">{season.name} · T{start}{end !== start && `–T${end}`} · {effects}</p>
+            const weeks = group.map(({ start, end }) => `T${start}${end !== start ? `–T${end}` : ''}`).join(', ')
+            return <div className="tc-season__row" key={name}>
+              {group.map(({ start, end }) => <div className="tc-season__band" key={start} style={{ gridColumn: `${start} / ${end + 1}`, gridRow: 1 }} aria-label={`${name}, tuần ${start} đến ${end}: ${effects}`} title={effects}><span>{name}</span></div>)}
+              <p className="tc-season__details">{name} · {weeks} · {effects}</p>
             </div>
           })}
         </div>
