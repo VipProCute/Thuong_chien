@@ -38,7 +38,7 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
 - `npm run plan …`, `npm run sweep …`
 - web `?tester=1`
 
-**Tests** at the end of session 4: see "Session 4 results".
+**Tests** at the end of session 4 (final run, stopped before the sweep when the user shut down): contracts 236, content 10, server 47, web 63 all pass; **sim-core 2 failed / 574 passed and harness 4 failed / 263 passed / 21 skipped — not yet investigated.** These are probably timing tests (the run shared the CPU) or golden hashes. First job of the next session: re-run each failing suite alone and fix it.
 
 ## Gates (PLAN-MARKET)
 | Gate | Status | Numbers |
