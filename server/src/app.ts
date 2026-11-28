@@ -34,6 +34,8 @@ const MAX_PLAN_SEEDS = 200 // shortcut: fixed cap bounds CPU per request, raise 
 const MAX_MATCHES_PER_OWNER = 20 // shortcut: no time window; replace with real rate limiting when the server is public
 // New matches name their market model; saves without the field replay on logit-v1 (round.ts fallback). Switched after gate G1 (PLAN-MARKET).
 const DEFAULT_MARKET_MODEL = 'logit-v2'
+// New matches use the annealed utility NPCs (T80b, PO asked for harder NPCs); saves without npcModel keep rules-v1.
+const DEFAULT_NPC_MODEL = 'utility-v1'
 // On for new matches since gate G3 passed (T61, 2026-11-28); saves without the field stay off.
 const DEFAULT_EVENTS = 'on'
 
@@ -145,7 +147,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       const starts = content.scenarioStarts ?? []
       const config: MatchConfig = {
         matchId: id, seed, contentVersion: parsed.data.contentVersion, weeks: 12, prepareSeconds: 30,
-        mode: parsed.data.mode, marketModel: DEFAULT_MARKET_MODEL, events: DEFAULT_EVENTS,
+        mode: parsed.data.mode, marketModel: DEFAULT_MARKET_MODEL, npcModel: DEFAULT_NPC_MODEL, events: DEFAULT_EVENTS,
         ...(starts.length ? { startWeekOfYear: starts[createRng(seedFor(seed, 'start-week', 0)).nextInt(starts.length)] } : {}),
       }
       const state = deps.engine.createInitialState(config, content, [
