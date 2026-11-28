@@ -2,7 +2,16 @@
 
 Asked by the lead on 2026-11-27. Goal: the wholesale price a player sets must change sales and revenue, and demand must move with the calendar (year-end vs. start of year) and with seeded random events (weather, epidemic, downturn…).
 Second goal (same day): market behaviour must be a **swappable model** so the algorithm can be replaced later and the game can serve as a research tool. Rules and steps for that: `docs/ENGINE-INTEGRATION.md`.
-Status: **plan only, nothing implemented.** Coordinator turns each task below into a brief in `docs/tasks/` when its turn comes.
+Status (2026-11-28, end of session 4): **Days 1–4 done; gates G1, G2 and G3 pass.**
+
+| Gate | Result | Evidence |
+|---|---|---|
+| G1 price response | PASS | `price-response --seeds 8`: v2-base packs fall at every step, arc elasticity −2.85 (T78 content) |
+| G2 balance | PASS 6/6 | `g2-balance` 50 seeds (T78): capacity ≥ 1.87×, fill 63–89%, positive W6–12 in all 8 seats, max margin 24.98%, optima at 100/105 in every seat, NPC wins ≤ 1.75% |
+| G3 demand drivers | PASS 6/6 | `g3-events` 50 seeds (T61): determinism, events-off = G2 hashes, every demand-side event moves sell-out the stated way on ≥ 90% of firing seeds, clamp, quiet weeks 1–3, no future news |
+| G4 information has value | not started | T65 |
+
+Done: T52–T57, T58 (shipped as contracts **0.7.0**: 0.5.0 and 0.6.0 went to T77 markup/β and T79 NPC history), T59, T60, T61, T62, T63, T64; extra: T77 (outlet markup + per-category β in content), T78 (G2.5), T79/T80 (NPC `utility-v1` + simulated-annealing tuner), T81 (one `runRound` for server and harness), T83 (new server matches play with events on). Remaining: T65 research pack (G4), T66 per-category constants (markup table fallback still in `reorder.ts`).
 
 Scope note: `docs/PLAN-M1.md` lists hazards as LATER. This plan pulls the **demand side** of GDD §8.1 / §8.4 and the seasonal factor of GDD §4.2 step 1 forward as slice "M1.5". Tech shop, own stores, online channel, new categories stay LATER.
 

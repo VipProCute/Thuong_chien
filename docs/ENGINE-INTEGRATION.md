@@ -12,7 +12,9 @@ For anyone who wants to change how the market behaves (buyer reaction, outlet or
 | Invariant checker and replay (`checkInvariants`), 1000-seed sweep, plan simulator (`npm run plan`) | exists |
 | `MarketModel` registry, model id per match, conformance suite | exists (T54) |
 | Market memory across weeks, shelf price kept on lots, local supply as shelves of seller `local` | exists (T55) |
-| Demand modifiers (seasons, events) passed to the model | planned — T58–T60 |
+| Demand modifiers (seasons, events) passed to the model (`SellOutInput.modifiers`), supply modifiers applied by the runner | exists (T58–T60; G3 passes, T61) |
+| One round orchestration for server and harness (`setupPicks`, `roundCommands`, `sim-core/src/run-round.ts`) | exists (T81) |
+| NPC model registry (`npcModels`: `rules-v1`, `utility-v1`; `MatchConfig.npcModel`) | exists (T79, tuned in T80b) |
 | Experiment runner with CSV + manifest (`npm run experiment -w packages/test-harness -- <name>`) | exists (T52) |
 | Per-day market trace, model description | planned — T65 |
 
