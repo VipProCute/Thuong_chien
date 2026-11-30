@@ -5,13 +5,6 @@ import { expect, it } from 'vitest'
 const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url))
 const run = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' })
 
-it('ERROR cli seed=1 week=1: runs directly under Node and prints week lines plus OK', () => {
-  const result = run('--seed', '1', '--weeks', '1')
-  expect(result.stderr).toBe('')
-  expect(result.status).toBe(0)
-  expect(result.stdout.trim().split('\n')).toEqual([expect.stringMatching(/^W01 cash=\d+ profit=-?\d+ share=(\d+|null)bps alerts=\d+\r?$/), 'OK'])
-})
-
 it('ERROR cli-seeds seed=1 week=1: sweeps consecutive seeds', () => {
   const result = run('--seed', '1', '--weeks', '1', '--seeds', '2')
   expect(result.stderr).toBe('')

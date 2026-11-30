@@ -19,6 +19,55 @@ function row(overrides: Partial<Row> = {}): Row {
 }
 
 describe('experiment runner', () => {
+  it('preserves order and results across thread counts, including closures', () => {
+    const previous = process.env.TC_THREADS
+    try {
+      for (const experiment of [
+        { ...tiny, seeds: [2, 1], arms: [{ id: 'z' }, { id: 'a' }] },
+        { ...tiny, arms: [{ id: 'closure', playerForMatch: (seed: number) => ({ policy: () => seed ? [] : [] }) }] },
+      ]) {
+        process.env.TC_THREADS = '1'
+        const serial = runExperiment(experiment, content, metadata)
+        process.env.TC_THREADS = '4'
+        const parallel = runExperiment(experiment, content, metadata)
+        expect(parallel.rows, 'ERROR parallel-equivalence seed=1..2 week=1..2').toEqual(serial.rows)
+        expect({ ...parallel.manifest, elapsedMs: 0 }).toEqual({ ...serial.manifest, elapsedMs: 0 })
+      }
+    } finally {
+      if (previous === undefined) delete process.env.TC_THREADS
+      else process.env.TC_THREADS = previous
+    }
+  }, 30_000)
+
+  it('preserves the invocation order of stateful closures', () => {
+    const previous = process.env.TC_THREADS
+    try {
+      const run = (threads: string) => {
+        const calls: string[] = []
+        process.env.TC_THREADS = threads
+        const result = runExperiment({ ...tiny, seeds: [2, 1], arms: [{ id: 'closure',
+          playerForMatch: seed => { calls.push(`match-${seed}`); return { policy: state => { calls.push(`week-${state.round}`); return [] } } },
+        }] }, content, metadata)
+        return { calls, rows: result.rows }
+      }
+      expect(run('4'), 'ERROR closure-order seed=1..2 week=1..2').toEqual(run('1'))
+    } finally {
+      if (previous === undefined) delete process.env.TC_THREADS
+      else process.env.TC_THREADS = previous
+    }
+  }, 30_000)
+
+  it('propagates worker failures', () => {
+    const previous = process.env.TC_THREADS
+    try {
+      process.env.TC_THREADS = '4'
+      expect(() => runExperiment({ ...tiny, arms: [{ id: 'bad', model: 'missing-model' }] }, content)).toThrow()
+    } finally {
+      if (previous === undefined) delete process.env.TC_THREADS
+      else process.env.TC_THREADS = previous
+    }
+  }, 30_000)
+
   it('pairs seeds, reports every company/week and replays deterministically', () => {
     const first = runExperiment(tiny, content, metadata), second = runExperiment(tiny, content, metadata)
     expect(first.rows, 'ERROR row-count seed=1..2 week=1..2').toHaveLength(2 * 2 * 2 * 4)

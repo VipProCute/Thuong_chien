@@ -1,3 +1,5 @@
+import { availableParallelism } from 'node:os'
+import { MessageChannel, receiveMessageOnPort, Worker } from 'node:worker_threads'
 import { z } from 'zod'
 import { EventsModeSchema, IdSchema, QtySchema, RoundSchema, SeedSchema, SignedMoneyVndSchema, WeekOfYearSchema, type Content } from '@tc/contracts'
 import { DEFAULT_MARKET_MODEL, runMatch, type PlayerOptions } from './match.ts'
@@ -25,14 +27,92 @@ const definition = z.object({
   }
 })
 
+// The coordinator observes worker exits while the synchronous caller waits.
+const workerSource = `
+const { Worker, parentPort, workerData } = require('node:worker_threads');
+if (workerData.cell) {
+  const { registerHooks } = require('node:module');
+  registerHooks({ resolve(specifier, context, nextResolve) {
+    try { return nextResolve(specifier, context); }
+    catch (error) {
+      if (error.code === 'ERR_MODULE_NOT_FOUND' && specifier.startsWith('.') && specifier.endsWith('.js'))
+        return nextResolve(specifier.slice(0, -3) + '.ts', context);
+      throw error;
+    }
+  }});
+  process.env.TC_THREADS = '1';
+  import(workerData.url).then(({ runExperiment }) => {
+    parentPort.on('message', ({ index, experiment, base }) => {
+      try { parentPort.postMessage({ index, rows: runExperiment(experiment, base).rows }); }
+      catch (error) { parentPort.postMessage({ error: error instanceof Error ? error.message : String(error) }); }
+    });
+    parentPort.postMessage({ ready: true });
+  }).catch(error => { throw error; });
+} else {
+  const { port, signal, jobs, base, url, count } = workerData;
+  const workers = [], results = new Array(jobs.length);
+  let cursor = 0, completed = 0, done = false;
+  function finish(message) {
+    if (done) return;
+    done = true;
+    port.postMessage(message);
+    Atomics.store(signal, 0, 1); Atomics.notify(signal, 0);
+    for (const worker of workers) worker.terminate();
+    port.close();
+  }
+  process.on('uncaughtException', error => finish({ error: error.message }));
+  process.on('unhandledRejection', error => finish({ error: error instanceof Error ? error.message : String(error) }));
+  try {
+    for (let i = 0; i < count; i++) {
+      const worker = new Worker(${JSON.stringify('WORKER_SOURCE_PLACEHOLDER')}, { eval: true, workerData: { cell: true, url } });
+      workers.push(worker);
+      worker.on('error', error => finish({ error: error.message }));
+      worker.on('exit', code => { if (!done) finish({ error: 'Experiment worker exited ' + code }); });
+      worker.on('message', message => {
+        if (message.error !== undefined) return finish({ error: message.error });
+        if (!message.ready) {
+          results[message.index] = message.rows;
+          if (++completed === jobs.length) return finish({ results });
+        }
+        if (cursor < jobs.length) {
+          const index = cursor++;
+          worker.postMessage({ index, experiment: jobs[index], base });
+        }
+      });
+    }
+  } catch (error) { finish({ error: error instanceof Error ? error.message : String(error) }); }
+}`
+
+function parallelRows(experiment: Experiment, base: Content, count: number): Row[] {
+  const jobs = experiment.arms.flatMap(arm => experiment.seeds.map(seed => ({
+    name: experiment.name, seeds: [seed], weeks: experiment.weeks, arms: [arm],
+    events: experiment.events, startWeekOfYear: experiment.startWeekOfYear,
+  })))
+  const { port1, port2 } = new MessageChannel(), signal = new Int32Array(new SharedArrayBuffer(4))
+  const source = workerSource.replace(JSON.stringify('WORKER_SOURCE_PLACEHOLDER'), JSON.stringify(workerSource))
+  const worker = new Worker(source, { eval: true, workerData: { port: port2, signal, jobs, base,
+    url: import.meta.url, count: Math.min(count, jobs.length) }, transferList: [port2] })
+  try {
+    Atomics.wait(signal, 0, 0)
+    const message = receiveMessageOnPort(port1)?.message as { results?: Row[][]; error?: string } | undefined
+    if (!message || message.error !== undefined) throw new Error(message?.error ?? 'Experiment worker returned no result')
+    return message.results!.flat()
+  } finally { port1.close(); void worker.terminate() }
+}
+
 export function runExperiment(experiment: Experiment, base: Content,
   metadata: Pick<Manifest, 'gitCommit' | 'contractsVersion' | 'startedAt'> = {
     gitCommit: 'unknown', contractsVersion: 'unknown', startedAt: '1970-01-01T00:00:00.000Z',
   }): { rows: Row[]; manifest: Manifest } {
   definition.parse(experiment)
   const started = performance.now()
-  const rows: Row[] = []
-  for (const arm of experiment.arms) {
+  const requested = process.env.TC_THREADS === undefined ? Math.max(1, availableParallelism() - 1) : Number(process.env.TC_THREADS)
+  if (!Number.isSafeInteger(requested) || requested < 1) throw new Error('TC_THREADS must be a positive integer')
+  // Arbitrary closures can capture mutable state and cannot be cloned into workers.
+  const parallel = requested > 1 && experiment.arms.length * experiment.seeds.length > 1
+    && experiment.arms.every(arm => !arm.content && !arm.playerForMatch && !arm.player?.policy)
+  const rows: Row[] = parallel ? parallelRows(experiment, base, requested) : []
+  if (!parallel) for (const arm of experiment.arms) {
     // A content transform must not change the baseline seen by another arm.
     const content = arm.content ? arm.content(structuredClone(base)) : base
     const events = arm.events ?? experiment.events ?? 'off'
