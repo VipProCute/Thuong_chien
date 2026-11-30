@@ -101,6 +101,7 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
 - A gate in `docs/PLAN-MARKET.md` is not worked on while an earlier gate is red; balance (G2) is always judged with events off.
 - NPC strength targets (PO, 2026-11-27, "harder"): sensible player wins 20–40 %, best plan ≤ 60 %, each NPC profile 15–40 %, NPC bankruptcy ≤ 2 %. NPCs see only what a player sees (fairness test in sim-core).
 - **Seat crowding (user, 2026-11-30): NPCs prefer seats with fewer companies**, so a seat with a human gets a rival when possible (T87, `utility-v1` only; `rules-v1` picks stay fixed).
+- **Go-live storage and login (user, 2026-11-30):** PostgreSQL via the `pg` driver (no ORM; installed as `pg@8.23.1` + `@types/pg@8.23.1` in `server`), and **email magic-link login** (an email-sending service account is needed at deploy).
 - **PvP (S6, LATER) = N humans + (8 − N) NPCs filling the empty seats; a disconnected human is played by an NPC until they reconnect** (user, 2026-11-27).
   - NPCs keep the same-information rule, so a filled seat is fair.
   - Needed then: one owner per seat (the server now treats `companies[0]` as the only human), a Ready barrier (all humans or the 30 s deadline), `competitors` max 7, lobby and reconnect, and anti-teaming for attack cards.

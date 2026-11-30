@@ -16,6 +16,8 @@
     "@tc/contracts": "*",
     "@tc/sim-core": "*",
     "@tc/test-harness": "*",
-    "fastify": "5.12.8"
+    "@types/pg": "8.23.1",
+    "fastify": "5.12.8",
+    "pg": "8.23.1"
   }
 }
