@@ -19,7 +19,7 @@ function harness(over: Record<string, unknown> = {}, throwOnCommands = false) {
     validateCommands: (_s: MatchState, _id: string, commands: any[]) => ({ accepted: commands.map(command => ({ companyId: 'company_player', command })), rejected: [] }),
     // These API lifecycle tests deliberately use a no-NPC engine.
     setupPicks: () => [],
-    roundCommands: (_s: MatchState, _config: unknown, _content: unknown, commands: any) => commands.map(command => ({ companyId: 'company_player', command })),
+    roundCommands: (_s: MatchState, _config: unknown, _content: unknown, commands: any) => commands.map((command: unknown) => ({ companyId: 'company_player', command })),
     resolveWeek: (state: MatchState, commands: unknown[]): any => {
       if (throwOnCommands && commands.length) throw new Error('boom')
       resolves++
