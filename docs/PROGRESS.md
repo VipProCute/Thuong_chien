@@ -1,7 +1,7 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-11-28 morning, end of session 4 (overnight run). **PLAN-MARKET Days 1–4 are done. Gates G1, G2 and G3 pass. New server matches play with seasons and events and with the annealed `utility-v1` NPCs.** Session 4 worked on branch `claude/game-market-engine-improvement-7db7dd`; `main` was fast-forwarded to it at the end of the session (not pushed).
+Last update: 2026-11-30 midday, session 5 (worktree branch `claude/continue-project-653b14`, not yet fast-forwarded to `main`). **PvP slice mostly built:** contracts 0.9.2, lobby, per-seat setup/drafts/Ready barrier/private reports/report acks on the server, lobby + waiting UI on the web. T82 (week-1 orders) is still in flight. G4 measured: FAIL (G4.1 24 %).
 Also read before any market, content-balance or engine work: `docs/PLAN-MARKET.md` (status table, gates G1–G4) and `docs/ENGINE-INTEGRATION.md` (how market models plug in). For NPCs: `docs/model/npc-utility-v1.md`.
 
 ## Where we are
@@ -66,31 +66,22 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
 - Worktree note: a fresh worktree has no `node_modules`; create junctions `node_modules/@tc/*` → the worktree packages before trusting cross-package tests (PowerShell `New-Item -ItemType Junction`).
 
 ## In flight
-Nothing is running.
-- Parked, not merged: branch **`task/T82-week1-pending-orders`** (commit `be0ea2d`), GDD §12.3 step 2: day-1 GT orders for every company.
-  - The sweep passes and all 34 new tests pass.
-  - With orders of 3 shelf-days, G2 max margin rises to 25.40 %. With 1 day (the parked version), margin is 24.96 % but residential C06's optimum moves to 110 % (20 seeds).
-  - Before merging: nudge residential C06 (e.g. local supply price 87 % → 90 %), re-run G2 (50 seeds) and G1, regenerate golden hashes, and update the two old "no trade without reorders" tests (sim-core local-supply projection, harness `injected-model`).
+- **T82** week-1 pending GT orders (gpt-6.1-sol, resume note 2 in its brief: chilled-storage and shared-credit bugs from review R02, then G1/G2 and golden regeneration). Its files are uncommitted in the worktree: `setup.ts`, `reorder.ts`, `an-phu-m1.ts`, `seed-rationale.md`, `local-supply.test.ts`, `perf.test.ts` (also the 2.5 s perf budget), `conformance.test.ts`, both `opening-orders.test.ts`.
+- **T96c** PvP waiting/ack UI wired into the match app (sol). **T97** PvP end-to-end server test (terra). **T102** NPC strength re-measure after T87 (luna, data only).
 
 ## Next steps (in order)
-1. **User acceptance of PvE this week.** Play a 12-week match in the browser (events on, `utility-v1` NPCs). Note what feels wrong.
-2. **Merge T82** (week-1 pending orders) as described above.
-3. **NPC strength, round 2** (`docs/model/npc-utility-v1.md`, "Frozen θ"):
-   - tune on 20–30 seeds with more iterations (the 10-seed θ overfits: energy 0.032 → 0.158 on 50 seeds);
-   - setup noise for the coverage builder, so the three NPCs do not crowd residential C07;
-   - let NPCs read the public `regionFit` labels;
-   - then un-skip the strength gate.
-4. **Seat crowding / empty seats.** Since T81 NPCs pick their own seat, the player's seat may have no rival. The report lists rivals in other seats with 0 % share. Decide with the user: either one NPC per seat, or show rival shares only for the same seat.
-5. **T65 research pack → G4**, and T66 (move the remaining per-category constants, e.g. the outlet-markup fallback table in `reorder.ts`, into content).
-6. Review findings still open (`docs/reviews/architecture-qa-m1.md`): #14 shared outlet capacity is first-come by company order; #16 float `exp/log` in the hashed path; #17 32-bit hash; #21 settled AR/AP rows kept and a PO over capacity stuck. #9, #10, #11, #12, #13, #18 and #19 are done.
-7. **PvP** (S6) after acceptance: N humans + (8 − N) NPCs (see Decisions).
-8. **Go-live blockers** (target early January 2027; 2026-12-15 to 12-31 is testing only):
-   - auth (today it is a single owner cookie);
-   - deploy on **Render** (Singapore): static site + web service + PostgreSQL. Pin Node 25 via `NODE_VERSION`/`engines`, and serve web and API on one domain so the owner cookie works;
-   - SQLite → PostgreSQL;
-   - security review and load test;
-   - rights to the eight real vendor names (GDD §12.4);
-   - playtest with new players.
+1. **User acceptance of PvE** (still open): play a 12-week match in the browser. Then a **two-browser PvP smoke**: `?pvp=1` in two browser profiles.
+2. Finish and merge **T82** (week-1 orders), regenerate goldens, re-run G1/G2/G3, then re-run G4 and NPC strength on the final content.
+3. **G4 fails** (reads-news wins 24 %, target 55–70 %): decide with the user whether to make warnings stronger/more reliable in content or build a better news-reading player; do not tune before G2 is green again.
+4. **NPC strength round 2** (`docs/model/npc-utility-v1.md`) using T102's numbers.
+5. PvP remaining: T95-style polish of SETUP in PvP (hide rival picks, waiting state), R01 items still open (F07 re-check, F09 done, trustProxy at deploy), PvP load test with rounds.
+6. Review findings still open (`docs/reviews/architecture-qa-m1.md`): #14, #16, #17, #21.
+7. **Go-live blockers:** auth; PostgreSQL (needs a `pg` dependency — ask the user); Render deploy (blueprint ready: `render.yaml`, `docs/DEPLOY.md`; repo must be on GitHub first); security review of the final PvP; load test on the deployed instance; vendor-name rights; playtest.
+
+## Session 5 results (2026-11-30)
+- **Merged** (local PRs): T86 PvP plan; T88 PvP contracts 0.9.0; T98 Render blueprint; T95 lobby screen; T96a PvP waiting components; T94 web room API; T99 PvE load test (20×3, 0 errors); R01 server security review; R02 sim-core diff review; T96b lobby wiring; T92a Ready-barrier policy; T100 hide `eventRules` (0.9.1); T87 NPC seat spreading; T99b PvP lobby load (10 rooms × 8, 0 errors); T91 PvP lobby server + `/api/health`; T101/T103 server hardening (per-IP limits, Origin check, error envelope, `__Host-owner`, dev tools opt-in, plan deadline); T89 per-seat picks/commands + NPC takeover; T90 per-company reports (parity with HEAD proven); T104 stock days in the report/HUD (0.9.2); T93a PvP server rounds; T93b report acks; T65 G4 experiment (FAIL G4.1, PASS G4.2).
+- User decisions: NPCs spread over seats; burn GPT's weekly limit until 2026-12-01 (reset card).
+- Dev tools: the plan route now needs `TC_DEV_TOOLS=1` or `--dev-tools` (the local `npm run dev -w server` passes it).
 
 ## Session 4 results (2026-11-27 night → 11-28 morning)
 - **Merged** (local PRs, in order): T73 ledger + replay inputs; T74 harness default v2; T75 logistics rate in content; T00q LF line endings; T76 play-through UI fixes; T77 outlet markup + per-category β (0.5.0); T79 NPC `utility-v1` + `companyHistory` (0.6.0); T57 rebalance (G2 5/6); T58 seasons/events contracts (0.7.0); T64 web news + season strip; T59 events module (+ public `demandDirection`); T81 shared `runRound` (server NPCs pick their own seat); T63 server news projection; T80 NPC strength experiment + annealing tuner; T62 NPCs read news; T60 events wired into the runner; T38a public region/category facts (0.8.0); T78 G2 passes 6/6; T61 calendar + events, G3 passes; T83 events on for new server matches; T38b An Phú public profile; T80b frozen NPC θ; T84 server NPCs default to `utility-v1`; T85 setup map/season-strip layout fix.
@@ -109,6 +100,7 @@ Nothing is running.
   - Models are TypeScript added by reviewed PR (no runtime loading, no Python bridge).
 - A gate in `docs/PLAN-MARKET.md` is not worked on while an earlier gate is red; balance (G2) is always judged with events off.
 - NPC strength targets (PO, 2026-11-27, "harder"): sensible player wins 20–40 %, best plan ≤ 60 %, each NPC profile 15–40 %, NPC bankruptcy ≤ 2 %. NPCs see only what a player sees (fairness test in sim-core).
+- **Seat crowding (user, 2026-11-30): NPCs prefer seats with fewer companies**, so a seat with a human gets a rival when possible (T87, `utility-v1` only; `rules-v1` picks stay fixed).
 - **PvP (S6, LATER) = N humans + (8 − N) NPCs filling the empty seats; a disconnected human is played by an NPC until they reconnect** (user, 2026-11-27).
   - NPCs keep the same-information rule, so a filled seat is fair.
   - Needed then: one owner per seat (the server now treats `companies[0]` as the only human), a Ready barrier (all humans or the 30 s deadline), `competitors` max 7, lobby and reconnect, and anti-teaming for attack cards.
