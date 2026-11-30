@@ -45,7 +45,7 @@
 .tc-home__skeleton i { width: 88px; height: 36px; margin-left: auto; }
 @keyframes tc-home-pulse { to { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .tc-home__skeleton span, .tc-home__skeleton i { animation: none; } }
-@media (max-width: 767px) {
+@container tc (max-width: 767px) {
   .tc-home { min-height: 100%; justify-content: flex-start; gap: 28px; padding: 32px 16px 20px; }
   .tc-home__intro { align-items: flex-start; gap: 14px; }
   .tc-home__mark { width: 48px; height: 48px; border-radius: 14px; font-size: 17px; }

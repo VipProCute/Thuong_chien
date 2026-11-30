@@ -59,6 +59,15 @@ describe('PvP waiting components', () => {
     listener?.()
     expect(renderToStaticMarkup(renderHooks(() => TakeoverNotice({ seconds: 10 })))).toContain('Bạn đã rời tab — tuần này có thể đã do NPC chơi thay.')
   })
+  it('R07-17 uses status text instead of headings before the routed page heading', () => {
+    const waiting = renderToStaticMarkup(<ReadyWaitPanel seats={seats} phase="PREPARE" secondsLeft={30} />)
+    const acknowledgement = renderToStaticMarkup(<ReportAckBar seats={seats} acknowledged={false} secondsLeft={30} busy={false} onAck={() => {}} />)
+    expect(waiting).not.toContain('<h2')
+    expect(acknowledgement).not.toContain('<h2')
+    expect(waiting).toContain('<strong class="tc-card__title">')
+    expect(acknowledgement).toContain('<strong class="tc-card__title">')
+  })
+
   it('shows connected ready counts, self, disconnect takeover and the deadline', () => {
     const html = renderToStaticMarkup(<ReadyWaitPanel seats={seats} phase="PREPARE" secondsLeft={30} />)
     expect(html).toContain('1/2 người đang kết nối đã sẵn sàng')

@@ -26,6 +26,12 @@ describe('lobby screen', () => {
     expect(html).toContain('aria-live="polite"')
   })
 
+  it('R07-16 presents clipboard outcome in a polite status and visible guidance', () => {
+    const html = render({ room, copyStatus: 'Không sao chép được. Hãy chọn mã mời để sao chép thủ công.' })
+    expect(html).toContain('role="status" aria-live="polite" aria-atomic="true">Không sao chép được. Hãy chọn mã mời để sao chép thủ công.')
+    expect(html).toContain('<p class="tc-card__sub">Không sao chép được. Hãy chọn mã mời để sao chép thủ công.</p>')
+  })
+
   it('hides the code and start controls from guests', () => {
     const html = render({ room: { ...room, isHost: false, inviteCode: undefined, seats: room.seats.map((seat, i) => ({ ...seat, you: i === 1 })) } })
     expect(html).not.toContain('ABCD2345')

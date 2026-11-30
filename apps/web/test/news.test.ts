@@ -37,6 +37,7 @@ describe('market news', () => {
   it('shows current news in prepare with names, warning, duration and an alert link', () => {
     const html = renderToStaticMarkup(createElement(DmsScreen, { ...props, view: { state: { ...state, marketNews: news } } }))
     expect(html).toContain('Tin thị trường')
+    expect(html).toContain('role="status" aria-live="polite" aria-atomic="true">Tin thị trường mới: 3 tin. Cảnh báo mới; Sự kiện mới</p>')
     expect(html).toContain('Có thể xảy ra tuần tới')
     expect(html).toContain(content.regions[0].name)
     expect(html).toContain(content.categories[0].name)

@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import DmsScreen from '../src/screens/dms/index.tsx'
+import DmsScreen, { clearSharedDraft, restoreDrawerFocus } from '../src/screens/dms/index.tsx'
 import { CommandSchema, fixtureContentMini, fixtureInventoryCase } from '@tc/contracts'
 import type { Command, InventoryLot, OwnerMatchState, WeeklyReport } from '@tc/contracts'
 import { clusterPins, clusterRows, draftPriceIndex, openOrderPacks, orderedAlerts, perDayCap, priceIndexExample, regionalCompetitors } from '../src/screens/dms/selectors.ts'
@@ -27,6 +27,27 @@ function shelfLot(id: string, outletId: string, qty: number, supplierCompanyId =
 
 afterEach(({ task }) => {
   if (task.result?.state === 'fail') console.error(`ERROR ${task.name} seed=1 week=1`)
+})
+
+describe('DMS draft and drawer focus', () => {
+  it('R07-12 clears shared DMS, ERP and HRMS drafts only after scoped confirmation', () => {
+    const clear = vi.fn()
+    clearSharedDraft(() => false, clear)
+    expect(clear).not.toHaveBeenCalled()
+    clearSharedDraft(() => true, clear)
+    expect(clear).toHaveBeenCalledOnce()
+  })
+
+  it('R07-13 restores the invoking control or falls back when it is gone', () => {
+    const focus = vi.fn()
+    const opener = { isConnected: true, focus } as unknown as HTMLElement
+    const fallback = vi.fn()
+    restoreDrawerFocus(opener, fallback)
+    expect(focus).toHaveBeenCalledOnce()
+    expect(fallback).not.toHaveBeenCalled()
+    restoreDrawerFocus({ isConnected: false, focus } as unknown as HTMLElement, fallback)
+    expect(fallback).toHaveBeenCalledOnce()
+  })
 })
 
 describe('DMS table', () => {

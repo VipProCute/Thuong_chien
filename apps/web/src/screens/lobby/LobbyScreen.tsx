@@ -9,6 +9,7 @@ export interface LobbyScreenProps {
   onJoin(name: string, code: string): void
   onStart(): void
   onCopyCode(): void
+  copyStatus?: string
 }
 
 const messages: Record<string, string> = {
@@ -34,7 +35,7 @@ export function submitJoin(name: string, code: string, callback: LobbyScreenProp
   if (trimmed && invitePattern.test(invite)) callback(trimmed, invite)
 }
 
-export default function LobbyScreen({ room, busy, error, onCreate, onJoin, onStart, onCopyCode }: LobbyScreenProps) {
+export default function LobbyScreen({ room, busy, error, onCreate, onJoin, onStart, onCopyCode, copyStatus }: LobbyScreenProps) {
   const [createName, setCreateName] = useState('')
   const [joinName, setJoinName] = useState('')
   const [code, setCode] = useState('')
@@ -66,7 +67,7 @@ export default function LobbyScreen({ room, busy, error, onCreate, onJoin, onSta
         </form>
       </section>
     </div> : <div className="tc-stack tc-stack--lg">
-      {room.isHost && room.inviteCode && <section className="tc-card tc-card--primary"><header className="tc-card__head"><div><h2 className="tc-card__title">Mã mời</h2><p className="tc-card__sub">Chia sẻ mã này với bạn bè.</p></div></header><div className="tc-card__body tc-row tc-row--between tc-row--wrap"><strong style={{ ...codeStyle, fontSize: 'var(--tc-text-2xl)', overflowWrap: 'anywhere' }}>{room.inviteCode}</strong><button type="button" className="tc-btn" style={controlStyle} disabled={busy} onClick={onCopyCode}>Sao chép mã</button></div></section>}
+      {room.isHost && room.inviteCode && <section className="tc-card tc-card--primary"><header className="tc-card__head"><div><h2 className="tc-card__title">Mã mời</h2><p className="tc-card__sub">Chia sẻ mã này với bạn bè.</p></div></header><div className="tc-card__body tc-row tc-row--between tc-row--wrap"><strong style={{ ...codeStyle, fontSize: 'var(--tc-text-2xl)', overflowWrap: 'anywhere' }}>{room.inviteCode}</strong><button type="button" className="tc-btn" style={controlStyle} disabled={busy} onClick={onCopyCode}>Sao chép mã</button><span className="tc-sr-only" role="status" aria-live="polite" aria-atomic="true">{copyStatus}</span>{copyStatus && <p className="tc-card__sub">{copyStatus}</p>}</div></section>}
       <section className="tc-card"><header className="tc-card__head"><div><h2 className="tc-card__title">Người chơi</h2><p className="tc-card__sub">{room.seats.length}/8 ghế đã có người</p></div><span className="tc-badge tc-badge--primary">Phòng chờ</span></header>
         <ol className="tc-card__body tc-stack tc-stack--sm" aria-live="polite" aria-label="Danh sách ghế">{Array.from({ length: 8 }, (_, index) => {
           const seat = room.seats[index]

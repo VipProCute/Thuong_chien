@@ -7,6 +7,7 @@ export default function LobbyGate() {
   const [roomId, setRoomId] = useState(() => new URL(location.href).searchParams.get('room') || null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ code: string }>()
+  const [copyStatus, setCopyStatus] = useState('')
 
   const perform = useCallback(async (operation: () => Promise<string>) => {
     if (busy) return
@@ -35,13 +36,15 @@ export default function LobbyGate() {
     return <LobbyScreen busy={busy} error={error} onCreate={onCreate} onJoin={onJoin} onStart={() => {}} onCopyCode={onCopyCode} />
   }
 
-  return <RoomLobby roomId={roomId} busy={busy} error={error} onBusyChange={setBusy} onError={setError} />
+  return <RoomLobby roomId={roomId} busy={busy} error={error} copyStatus={copyStatus} onCopyStatus={setCopyStatus} onBusyChange={setBusy} onError={setError} />
 }
 
-function RoomLobby({ roomId, busy, error, onBusyChange, onError }: {
+function RoomLobby({ roomId, busy, error, copyStatus, onCopyStatus, onBusyChange, onError }: {
   roomId: string
   busy: boolean
   error?: { code: string }
+  copyStatus: string
+  onCopyStatus(value: string): void
   onBusyChange(value: boolean): void
   onError(value: { code: string } | undefined): void
 }) {
@@ -59,11 +62,17 @@ function RoomLobby({ roomId, busy, error, onBusyChange, onError }: {
     }).finally(() => onBusyChange(false))
   }
   const onCopyCode: LobbyScreenProps['onCopyCode'] = () => {
+    const code = room?.inviteCode
+    if (!code) return
     try {
-      const code = room?.inviteCode
-      if (code) void navigator.clipboard.writeText(code).catch(() => {})
-    } catch {}
+      void navigator.clipboard.writeText(code).then(
+        () => onCopyStatus('Đã sao chép mã mời.'),
+        () => onCopyStatus('Không sao chép được. Hãy chọn mã mời để sao chép thủ công.'),
+      )
+    } catch {
+      onCopyStatus('Không sao chép được. Hãy chọn mã mời để sao chép thủ công.')
+    }
   }
   const visibleError = error ?? (pollError instanceof ApiError ? { code: pollError.code } : pollError ? { code: 'NETWORK' } : undefined)
-  return <LobbyScreen room={room ?? undefined} busy={busy} error={visibleError} onCreate={() => {}} onJoin={() => {}} onStart={onStart} onCopyCode={onCopyCode} />
+  return <LobbyScreen room={room ?? undefined} busy={busy} error={visibleError} copyStatus={copyStatus} onCreate={() => {}} onJoin={() => {}} onStart={onStart} onCopyCode={onCopyCode} />
 }

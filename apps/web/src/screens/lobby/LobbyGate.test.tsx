@@ -73,6 +73,19 @@ describe('LobbyGate', () => {
     expect(render(location.href).room).toEqual(room)
   })
 
+  it('R07-16 announces clipboard success and explains manual selection on failure', async () => {
+    mocks.room = room
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const props = render('http://localhost/?room=match-123')
+    props.onCopyCode()
+    await vi.waitFor(() => expect(render('http://localhost/?room=match-123').copyStatus).toBe('Đã sao chép mã mời.'))
+    writeText.mockRejectedValueOnce(new Error('denied'))
+    render('http://localhost/?room=match-123').onCopyCode()
+    await vi.waitFor(() => expect(render('http://localhost/?room=match-123').copyStatus).toContain('Hãy chọn mã mời để sao chép thủ công.'))
+    expect(writeText).toHaveBeenCalledWith('ABCD2345')
+  })
+
   it('passes API error codes to LobbyScreen', async () => {
     const { ApiError } = await import('../../api/client.ts')
     mocks.joinRoom.mockRejectedValue(new ApiError(409, 'ROOM_FULL', 'full'))
