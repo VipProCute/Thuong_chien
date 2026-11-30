@@ -1,4 +1,5 @@
 import Fastify, { type FastifyInstance } from 'fastify'
+import { z } from 'zod'
 import { sqliteDb, type Db } from './db.ts'
 import { randomBytes } from 'node:crypto'
 import {
@@ -7,6 +8,7 @@ import {
   ReadyRequestSchema, ReadyResponseSchema, RoundParamsSchema, StartMatchRequestSchema,
   StartMatchResponseSchema, WeeklyReportSchema, PlanRequestSchema, PlanResultSchema,
   CreateRoomRequestSchema, JoinRoomRequestSchema, ReportAckRequestSchema,
+  AuthRequestSchema, MeResponseSchema, LoginResultSchema,
 } from '@tc/contracts'
 import type { Command, Company, Content, MatchConfig, MatchState, PlanRequest, PlanResult, RoundResult, ValidatedCommand, WeeklyReport } from '@tc/contracts'
 import type { ResolveWeek, ValidateCommands } from '@tc/contracts'
@@ -14,6 +16,8 @@ import { createRng, seedFor, eventSchedule, newsFor, type roundCommands, type se
 import { publicContent } from '@tc/content'
 import { inviteCode, inviteHash, roomView } from './rooms.ts'
 import { createLimiter } from './limits.ts'
+import { emailText, loginLink, type Mailer } from './auth.ts'
+import { consumeLoginToken, createLoginToken, createSession, deleteSession, ensureAuthTables, ownerForAccount, sessionFor } from './auth-store.ts'
 import { isConnected, lockedInputs, shouldAdvanceReport, shouldResolve, type SeatState } from './pvp-barrier.ts'
 
 export interface ServerEngine {
@@ -35,6 +39,8 @@ export interface ServerDeps {
   runPlan?: (request: PlanRequest, content: Content) => PlanResult | Promise<PlanResult>
   /** Browser origins allowed to mutate besides the API's own host (the web app behind a proxy or rewrite). */
   allowedOrigins?: string[]
+  mailer?: Mailer
+  publicUrl?: string
 }
 
 const MAX_PLAN_SEEDS = 200 // shortcut: fixed cap bounds CPU per request, raise only with a faster runPlan
@@ -65,6 +71,9 @@ const newId = () => randomBytes(16).toString('hex')
 export function buildServer(deps: ServerDeps): FastifyInstance {
   const production = process.env.NODE_ENV === 'production'
   const cookieName = production ? '__Host-owner' : 'owner'
+  const sessionCookieName = production ? '__Host-session' : 'session'
+  const parseSession = (header: unknown) => typeof header === 'string'
+    ? new RegExp(`(?:^|;\\s*)${sessionCookieName}=([A-Za-z0-9_-]{43})(?=;|$)`).exec(header)?.[1] : undefined
   const parseOwner = (header: unknown) => typeof header === 'string'
     ? new RegExp(`(?:^|;\\s*)${cookieName}=([0-9a-f]{32})(?=;|$)`).exec(header)?.[1] : undefined
   // shortcut: Render deployment needs trustProxy: 1; keep it off until deployed behind that proxy.
@@ -87,6 +96,8 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   const joinOwners = createLimiter({ windowMs: 60_000, max: 10, maxKeys: 10_000 })
   const joinIps = createLimiter({ windowMs: 60_000, max: 20, maxKeys: 10_000 })
   const joinGlobal = createLimiter({ windowMs: 60_000, max: 2_000, maxKeys: 1 })
+  const loginEmails = createLimiter({ windowMs: 15 * 60_000, max: 5, maxKeys: 10_000 })
+  const loginIps = createLimiter({ windowMs: 3_600_000, max: 20, maxKeys: 10_000 })
   const db = deps.db ?? sqliteDb(deps.dbPath)
   app.addHook('onReady', async () => {
     const postgres = db.dialect === 'postgres', integer = postgres ? 'BIGINT' : 'INTEGER'
@@ -114,6 +125,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     const mode = postgres ? "(config_json::json->>'mode')" : "json_extract(config_json, '$.mode')"
     await db.run(`UPDATE rooms SET report_deadline=? WHERE report_deadline IS NULL AND match_id IN (SELECT id FROM matches WHERE phase='REPORT' AND ${mode}='PVP')`, deps.now() + 30_000)
     await addColumns('round_results', ['commands_json TEXT', 'prepare_state_json TEXT'])
+    await ensureAuthTables(db)
   })
   const get = (db: Db, id: string) => db.get<any>('SELECT * FROM matches WHERE id=?', id)
   const result = (db: Db, id: string, round: number) => db.get<any>('SELECT * FROM round_results WHERE match_id=? AND round=?', id, round)
@@ -254,6 +266,56 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       marketModel: DEFAULT_MARKET_MODEL, npcModel: DEFAULT_NPC_MODEL, events: DEFAULT_EVENTS,
       ...(starts.length ? { startWeekOfYear: starts[createRng(seedFor(seed, 'start-week', 0)).nextInt(starts.length)] } : {}) }
   }
+
+  app.post('/api/auth/request', async (req, reply) => {
+    const body = AuthRequestSchema.safeParse(req.body)
+    if (!body.success) return bad(reply, 400, 'BAD_EMAIL', 'Invalid email')
+    const { email } = body.data, now = deps.now()
+    if (loginEmails.limited(email, now) || loginIps.limited(req.ip, now)) return bad(reply, 429, 'LOGIN_LIMIT', 'Login limit reached')
+    loginEmails.hit(email, now); loginIps.hit(req.ip, now)
+    const { token } = await createLoginToken(db, email, now)
+    const message = emailText(loginLink(deps.publicUrl ?? req.headers.origin ?? `${req.protocol}://${req.headers.host}`, token))
+    try {
+      if (!deps.mailer) throw new Error('MAIL_NOT_CONFIGURED')
+      await deps.mailer.send(email, message.subject, message.text)
+    } catch {
+      return bad(reply, 503, 'MAIL_FAILED', 'Could not send login email')
+    }
+    return reply.code(204).send()
+  })
+  app.get('/api/auth/verify', async (req, reply) => {
+    reply.header('cache-control', 'no-store')
+    const query = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).safeParse(req.query)
+    if (!query.success) return reply.redirect('/?login=invalid')
+    // Consumption and owner adoption share a lock so concurrent devices cannot split an account's seats.
+    const login = await db.tx(async t => {
+      const now = deps.now(), consumed = await consumeLoginToken(t, query.data.token, now)
+      if (consumed.result !== 'OK') return { result: consumed.result }
+      const account = await t.get<{ id: string }>('SELECT id FROM accounts WHERE email=?', consumed.email!)
+      if (!account) throw new Error('Account not found')
+      const owner = await ownerForAccount(t, account.id) ?? parseOwner(req.headers.cookie) ?? newId()
+      const { sessionToken } = await createSession(t, account.id, owner, now)
+      return { result: 'OK' as const, owner, sessionToken }
+    })
+    if (login.result === 'OK') {
+      setOwner(reply, login.owner)
+      reply.header('set-cookie', `${sessionCookieName}=${login.sessionToken}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000${production ? '; Secure' : ''}`)
+    }
+    return reply.redirect(`/?login=${LoginResultSchema.parse(login.result.toLowerCase())}`)
+  })
+  app.get('/api/auth/me', async (req, reply) => {
+    reply.header('cache-control', 'no-store')
+    const token = parseSession(req.headers.cookie)
+    const session = token ? await sessionFor(db, token, deps.now()) : null
+    if (!session) return bad(reply, 401, 'NOT_SIGNED_IN', 'Not signed in')
+    return MeResponseSchema.parse({ account: { email: session.email } })
+  })
+  app.post('/api/auth/logout', async (req, reply) => {
+    const token = parseSession(req.headers.cookie)
+    if (token) await deleteSession(db, token)
+    reply.header('set-cookie', `${sessionCookieName}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${production ? '; Secure' : ''}`)
+    return reply.code(204).send()
+  })
 
   app.get('/api/health', async () => ({ ok: true })) // Render health check (render.yaml)
   app.post('/api/matches', async (req, reply) => {

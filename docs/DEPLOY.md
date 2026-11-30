@@ -18,7 +18,6 @@ Local development stays on SQLite when `DATABASE_URL` is unset, using `TC_DB_PAT
 
 Create a Resend account, verify a sending domain (or use Resend's test sender for testing), and create an API key. In the Render dashboard for `tc-api`, set `RESEND_API_KEY` to that key, `MAIL_FROM` to an allowed sender address, and `TC_PUBLIC_URL` to the public web origin used to build login links. Put keys only in the Render dashboard, never in the repository. Production requires both the key and sender; without them the mailer refuses to start. Resend's test sender has recipient restrictions, so use a verified domain for real users.
 
-The mailer adapter still needs to be wired into the server's login flow before email login works.
 
 ## Dev tools
 The tester plan route (`?tester=1` in the web app) is off unless `TC_DEV_TOOLS=1` is set or the server is started with `--dev-tools` (the local `npm run dev -w server` script does this). Never set either on the Render service. In production the owner cookie is `__Host-owner` (Secure, HttpOnly, no Domain); Fastify needs `trustProxy: 1` behind Render so per-IP limits see real client IPs.
