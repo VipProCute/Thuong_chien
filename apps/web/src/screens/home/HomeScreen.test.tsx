@@ -54,6 +54,12 @@ describe('HomeScreen', () => {
     expect(html).not.toContain('<h2 class="tc-home__matches-title">Tiếp tục trận</h2>')
   })
 
+  it('R07-15 uses the tc container width rather than viewport width for the phone layout', () => {
+    const css = readFileSync(new URL('./home.css', import.meta.url), 'utf8')
+    expect(css).toContain('@container tc (max-width: 767px)')
+    expect(css).not.toMatch(/@media\s*\(max-width:\s*767px\)/)
+  })
+
   it('R07-02 allocates the full short viewport to a scrolling row even with five saved matches', () => {
     const css = readFileSync(new URL('./home.css', import.meta.url), 'utf8')
     const sharedCss = readFileSync(new URL('../../../../../packages/ui/src/styles/components.css', import.meta.url), 'utf8')

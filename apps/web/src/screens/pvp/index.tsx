@@ -53,7 +53,7 @@ export function ReadyWaitPanel({ seats, phase, secondsLeft }: { seats: RoomSeatV
   return <section className="tc-card tc-card--primary" aria-label="Trạng thái người chơi">
     <div className="tc-card__body tc-stack">
       <div className="tc-row tc-row--between tc-row--wrap">
-        <div><h2 className="tc-card__title">{phase === 'RESOLVING' ? 'Đang xử lý tuần…' : 'Đã sẵn sàng — chờ người chơi khác'}</h2>
+        <div><strong className="tc-card__title">{phase === 'RESOLVING' ? 'Đang xử lý tuần…' : 'Đã sẵn sàng — chờ người chơi khác'}</strong>
           <p className="tc-card__sub"><span aria-live="polite" aria-atomic="true">{countReady(seats)} người đang kết nối đã sẵn sàng</span>{phase === 'PREPARE' && <> · còn <span>{timeLeft(secondsLeft)}</span></>}</p>
           <span className="tc-sr-only" aria-live="polite" aria-atomic="true">{phase === 'PREPARE' ? deadlineNotice(secondsLeft) : ''}</span></div>
         {phase === 'RESOLVING' && <span className="tc-spinner" aria-hidden="true" />}
@@ -71,7 +71,7 @@ export function ReportAckBar({ seats, acknowledged, secondsLeft, busy, onAck }: 
   return <section className="tc-card tc-card--primary" aria-label="Xác nhận báo cáo">
     <div className="tc-card__body tc-row tc-row--between tc-row--wrap">
       <div className="tc-grow">
-        <h2 className="tc-card__title">{acknowledged ? 'Chờ người khác xem báo cáo…' : 'Báo cáo tuần đã sẵn sàng'}</h2>
+        <strong className="tc-card__title">{acknowledged ? 'Chờ người khác xem báo cáo…' : 'Báo cáo tuần đã sẵn sàng'}</strong>
         <p className="tc-card__sub"><span aria-live="polite" aria-atomic="true">{countReady(seats)} người đã xem</span> · tự sang tuần sau <span>{timeLeft(secondsLeft)}</span></p>
         <span className="tc-sr-only" aria-live="polite" aria-atomic="true">{deadlineNotice(secondsLeft)}</span>
       </div>

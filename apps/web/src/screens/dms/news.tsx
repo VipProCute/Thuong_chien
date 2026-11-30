@@ -12,6 +12,7 @@ export function NewsPanel({ news, content, title, id }: { news?: readonly Market
   if (!news?.length) return null
   return <section id={id} tabIndex={-1} className="tc-news tc-stack tc-stack--sm" aria-labelledby={`${id}-title`}>
     <h2 className="tc-card__title" id={`${id}-title`}>{title}</h2>
+    <p className="tc-sr-only" role="status" aria-live="polite" aria-atomic="true">Tin thị trường mới: {news.length} tin. {sortNews(news).slice(0, 2).map(item => item.name).join('; ')}</p>
     <ul className="tc-stack tc-stack--sm">{sortNews(news).map((item, index) => <li className="tc-card tc-news__item" key={`${item.kind}:${item.id}:${index}`}>
       <div className="tc-card__body tc-stack tc-stack--sm">
         <div className="tc-row tc-row--wrap"><Badge tone={item.kind === 'WARNING' ? 'warn' : item.kind === 'EVENT' ? 'info' : undefined}>{item.kind === 'WARNING' ? 'Cảnh báo' : item.kind === 'EVENT' ? 'Sự kiện' : 'Mùa vụ'}</Badge>{item.kind === 'WARNING' && <span className="tc-news__warning">Có thể xảy ra tuần tới</span>}</div>

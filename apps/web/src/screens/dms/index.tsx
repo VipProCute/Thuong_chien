@@ -9,10 +9,18 @@ import './styles.css'
 
 type Cluster = ReturnType<typeof clusterRows>[number]
 type Row = Cluster['rows'][number]
+export function restoreDrawerFocus(opener: HTMLElement | null, fallback: () => void) {
+  if (opener?.isConnected) opener.focus()
+  else fallback()
+}
+export function clearSharedDraft(confirm: () => boolean, clear: () => void) {
+  if (confirm()) clear()
+}
 const number = (value: number) => value.toLocaleString('vi-VN')
 
 export default function DmsScreen({ view: { state }, content, draft, report, focusClusterId }: ScreenProps) {
   const root = useRef<HTMLDivElement>(null)
+  const drawerOpener = useRef<HTMLElement | null>(null)
   const [selected, setSelected] = useState<string | null>(focusClusterId)
   const [drawer, setDrawer] = useState<'map' | 'cluster' | null>(null)
   const [showAllAlerts, setShowAllAlerts] = useState(false)
@@ -36,9 +44,16 @@ export default function DmsScreen({ view: { state }, content, draft, report, foc
     target?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
   }
   const openCluster = (id: string) => {
+    if (isPhone()) drawerOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setSelected(id)
     scrollCluster(id)
     if (isPhone()) setDrawer('cluster')
+  }
+  const closeDrawer = () => {
+    setDrawer(null)
+    const opener = drawerOpener.current
+    drawerOpener.current = null
+    restoreDrawerFocus(opener, () => { if (selected) scrollCluster(selected) })
   }
   useEffect(() => {
     if (!focusClusterId) return
@@ -114,7 +129,7 @@ export default function DmsScreen({ view: { state }, content, draft, report, foc
           <Locked feature="DMS" stars={1}><Button><Icon name="map" />Mở sang khu khác</Button></Locked>
           <p className="tc-card__sub">Bản 0★ chỉ mở cụm tại vùng khởi đầu. Chốt nháp để server kiểm tra; hiện chưa có chi phí mở điểm bán nên lệnh sẽ bị từ chối.</p>
         </div></Card>
-        <Card title={`Bản nháp · ${dmsCommands.length} thay đổi DMS`} actions={<Button variant="plain" size="sm" disabled={!editable || !draft.commands.length} onClick={draft.clear}><Icon name="undo" size="sm" />Hoàn tác hết</Button>} footer={<Button variant="plain" disabled={!editable || !draft.commands.length} onClick={draft.undo}><Icon name="undo" />Hoàn tác thay đổi cuối</Button>}>
+        <Card title={`Bản nháp · ${dmsCommands.length} thay đổi DMS`} actions={<Button variant="plain" size="sm" disabled={!editable || !draft.commands.length} onClick={() => clearSharedDraft(() => window.confirm('Hoàn tác toàn bộ nháp DMS, ERP và HRMS?'), draft.clear)}><Icon name="undo" size="sm" />Hoàn tác hết</Button>} footer={<Button variant="plain" disabled={!editable || !draft.commands.length} onClick={draft.undo}><Icon name="undo" />Hoàn tác thay đổi cuối</Button>}>
           <ul className="tc-draft">{dmsCommands.map((command, index) => <li className="tc-draft__item" key={index}>{command.type === 'SET_PRICE_INDEX' ? `Chỉ số giá chung → ${number(command.indexBps / 100)}%` : command.type === 'SET_GT_DELIVERY_LIMIT' ? <span>{content.skus.find(sku => sku.id === command.skuId)?.name} · {content.clusters.find(cluster => cluster.id === command.clusterId)?.name}<br /><span className="tc-draft__to">{number(command.maxPacksPerDay)} gói/ngày</span></span> : 'Mở thêm cụm trong khu · chờ server kiểm tra'}</li>)}</ul>
           {!dmsCommands.length && <p className="tc-card__sub">Chưa có thay đổi DMS. Các chính sách tuần trước được giữ nguyên.</p>}
           <p className="tc-card__sub">Hoàn tác dùng lịch sử nháp chung, gồm cả ERP và HRMS.</p>
@@ -123,7 +138,7 @@ export default function DmsScreen({ view: { state }, content, draft, report, foc
     </div>
     {/* Keep native Tab navigation from reaching the shared drawer's modal focus trap. */}
     <div className={drawer === 'map' ? 'tc-dms-map-drawer' : 'tc-dms-cluster-drawer'} onKeyDownCapture={event => { if (event.key === 'Tab') event.stopPropagation() }}>
-      <Drawer open={drawer !== null} title={drawer === 'map' ? `Bản đồ ${region?.name ?? ''}` : focused?.name ?? 'Cụm tạp hóa'} subtitle={drawer === 'map' ? 'Chạm cụm để xem kệ và giới hạn giao' : `${focused?.outletCount ?? 0} tạp hóa`} onClose={() => { setDrawer(null); if (selected) scrollCluster(selected) }} footer={<Button variant="primary" onClick={() => setDrawer(null)}>Xong</Button>}>
+      <Drawer open={drawer !== null} title={drawer === 'map' ? `Bản đồ ${region?.name ?? ''}` : focused?.name ?? 'Cụm tạp hóa'} subtitle={drawer === 'map' ? 'Chạm cụm để xem kệ và giới hạn giao' : `${focused?.outletCount ?? 0} tạp hóa`} onClose={closeDrawer} footer={<Button variant="primary" onClick={closeDrawer}>Xong</Button>}>
         <div className="tc-stack">
           {drawer === 'map' && <><svg className="tc-map tc-dms-map" viewBox="0 0 320 200" role="group" aria-label={`Các cụm đối tác tại ${region?.name ?? 'khu khởi đầu'}`}><rect className="tc-map__land" width="320" height="200" /><path className="tc-map__water" d="M0 188 L320 186 L320 200 L0 200z" /><g className="tc-map__region tc-map__region--selected"><polygon points="14,16 306,18 312,160 150,156 14,150" /></g><path className="tc-map__road-casing" d="M0 168 L320 172 M200 0 L200 200" /><path className="tc-map__road" d="M0 168 L320 172 M200 0 L200 200" />{pins.map(pin => <MapPin {...pin} key={pin.id} selected={pin.id === selected} onSelect={id => setSelected(id)} />)}</svg>
             <ul className="tc-legend" aria-label="Chú giải bản đồ"><li className="tc-legend__item"><span className="tc-legend__swatch tc-legend__swatch--stockout" />Hết hàng tuần trước (!)</li><li className="tc-legend__item"><span className="tc-legend__swatch tc-legend__swatch--selected" />Đang chọn (viền đậm)</li></ul>{competitorSignals}

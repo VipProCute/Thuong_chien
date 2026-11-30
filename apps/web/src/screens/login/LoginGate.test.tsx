@@ -61,7 +61,9 @@ describe('LoginGate', () => {
     render()
     mocks.props!.onSend('anh@gmail.com')
     await vi.waitFor(() => expect(mocks.requestLogin).toHaveBeenCalledWith('anh@gmail.com'))
-    expect(render()).toContain('sent|a**@gmail.com|60|')
+    const html = render()
+    expect(html).toContain('sent|a**@gmail.com|60|')
+    expect(html).toContain('role="status" aria-live="polite" aria-atomic="true">Đã gửi liên kết đăng nhập. Kiểm tra hộp thư và thư mục spam.')
     expect(mocks.props!.resendIn).toBe(60)
   })
 
