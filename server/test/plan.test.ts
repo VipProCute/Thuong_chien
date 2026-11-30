@@ -104,6 +104,7 @@ describe('POST /api/dev/plan', () => {
 
   it('leaves the matches table untouched', async () => {
     const { app, dbPath } = build(true)
+    await app.ready()
     const db = new DatabaseSync(dbPath)
     db.prepare('INSERT INTO matches VALUES(?,?,?,?,?,?,?,?)').run('m1', 'owner1', '{}', '{}', 0, 'SETUP', 0, null)
     const before = db.prepare('SELECT * FROM matches').all()
