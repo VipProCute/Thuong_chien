@@ -139,6 +139,15 @@ it('bounds weekly reports and permits N/A share with no consumer sales', () => {
     { shelfValueSold: Number.MAX_SAFE_INTEGER + 1 },
   ]) expect(WeeklyReportSchema.safeParse({ ...report, ...patch }).success).toBe(false)
 })
+it('ERROR stock-days KPI stays optional and accepts only null or integers from 0 to 999', () => {
+  expect(WeeklyReportSchema.parse(report).kpi).toEqual(report.kpi)
+  for (const stockDays of [null, 0, 14, 999]) {
+    expect(WeeklyReportSchema.parse({ ...report, kpi: { ...report.kpi, stockDays } }).kpi.stockDays).toBe(stockDays)
+  }
+  for (const stockDays of [-1, 1000, 1.5, '14', Number.NaN, Number.POSITIVE_INFINITY]) {
+    expect(WeeklyReportSchema.safeParse({ ...report, kpi: { ...report.kpi, stockDays } }).success).toBe(false)
+  }
+})
 it('parses requests and responses for all seven M1 endpoints', () => {
   const draft = { round: 1, expectedVersion: 0, idempotencyKey: 'draft_01', commands: fixtureInventoryCase.commands }
   const setup = { ...ownerState, phase: 'SETUP', round: 0, phaseDeadline: null }
