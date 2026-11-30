@@ -1,4 +1,4 @@
-import { GtOrderSchema, MoneyVndSchema } from '@tc/contracts'
+import { GtOrderSchema, MoneyVndSchema, type Content } from '@tc/contracts'
 import { allocate, compare, priceWeights, safe, shelvesSnapshot, sum, valueVnd } from './allocation.ts'
 import type { GtOrderRequest, OutletReorderDay } from './types.ts'
 
@@ -9,11 +9,14 @@ const OUTLET_MARKUP_BPS: Record<string, number> = {
   C01: 1500, C07: 900, C06: 1500, C16: 1800,
 }
 const DEFAULT_MARKUP_BPS = 1500
-const TRIAL_PACKS = 1
+export const TRIAL_PACKS = 1
 const PRICE_STEP_VND = 100
 const BPS = 10_000
 
-function shelfPrice(wholesalePriceVnd: number, categoryId: string, outletMarkupBps?: number): number {
+export const acceptsStorage = (outlet: Content['outlets'][number], category: Content['categories'][number]): boolean =>
+  category.storage !== 'chilled' || outlet.storage === 'chilled'
+
+export function shelfPrice(wholesalePriceVnd: number, categoryId: string, outletMarkupBps?: number): number {
   const numerator = BigInt(wholesalePriceVnd) * BigInt(BPS + (outletMarkupBps ?? OUTLET_MARKUP_BPS[categoryId] ?? DEFAULT_MARKUP_BPS))
   const denominator = BigInt(BPS * PRICE_STEP_VND)
   return safe(Number((numerator + denominator / 2n) / denominator * BigInt(PRICE_STEP_VND)))
@@ -83,7 +86,7 @@ export const makeOutletReorderDay = (options: { supplierBetaFromContent?: boolea
     let credit = Math.max(0, outlet.creditLimitVnd - sum(pending.map(order => valueVnd(order.remainingQty, order.wholesalePriceVnd))))
     for (const skuId of [...index.offersBySku.keys()].sort(compare)) {
       const sku = skus.get(skuId)!
-      if (categories.get(sku.categoryId)!.storage === 'chilled' && outlet.storage !== 'chilled') continue
+      if (!acceptsStorage(outlet, categories.get(sku.categoryId)!)) continue
       const suppliers = index.offersBySku.get(skuId)!
         .sort((a, b) => a.wholesalePriceVnd - b.wholesalePriceVnd || compare(a.companyId, b.companyId))
       const sold = sum(index.salesBySku.get(skuId) ?? [])
