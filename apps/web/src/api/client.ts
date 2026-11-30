@@ -103,6 +103,12 @@ export async function requestLogin(email: string): Promise<void> {
   const body = AuthRequestSchema.parse({ email })
   return requestNoContent('/auth/request', 'POST', body)
 }
+export async function inspectLogin(token: string): Promise<{ email: string }> {
+  return (await request(`/auth/confirm?token=${encodeURIComponent(token)}`, 'GET', undefined, z.strictObject({ email: z.string().min(1).max(254) }))).data
+}
+export async function confirmLogin(token: string): Promise<void> {
+  return requestNoContent('/auth/confirm', 'POST', { token })
+}
 export async function getMyMatches(): Promise<MyMatch[]> {
   return (await request('/my/matches', 'GET', undefined, MyMatchesResponseSchema)).data.matches
 }

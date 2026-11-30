@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError, getMe, readLoginResult, requestLogin } from '../../api/client.ts'
+import { ApiError, confirmLogin, getMe, inspectLogin, readLoginResult, requestLogin } from '../../api/client.ts'
 import LoginScreen, { type LoginScreenProps } from './LoginScreen.tsx'
 
 const initialResult = () => readLoginResult(location.search)
@@ -12,6 +12,22 @@ export default function LoginGate() {
   const [busy, setBusy] = useState(result === 'ok')
   const [error, setError] = useState<{ code: string } | undefined>(result === 'invalid' ? { code: 'INVALID_LINK' } : undefined)
   const [signedInEmail, setSignedInEmail] = useState<string>()
+  const [token] = useState(() => new URLSearchParams(location.search).get('confirm'))
+  const [confirmStage, setConfirmStage] = useState<'loading' | 'confirm' | 'confirming' | 'wrong-browser' | 'expired' | 'error' | null>(token !== null ? 'loading' : null)
+  const [maskedEmail, setMaskedEmail] = useState('')
+
+  const confirmError = (cause: unknown) => {
+    setConfirmStage(cause instanceof ApiError && cause.status === 403 ? 'wrong-browser' : cause instanceof ApiError && cause.status === 400 ? 'expired' : 'error')
+  }
+
+  useEffect(() => {
+    if (token === null) return
+    let active = true
+    inspectLogin(token).then(result => {
+      if (active) { setMaskedEmail(result.email); setConfirmStage('confirm') }
+    }).catch(cause => { if (active) confirmError(cause) })
+    return () => { active = false }
+  }, [token])
 
   useEffect(() => {
     if (result !== 'ok') return
@@ -50,8 +66,31 @@ export default function LoginGate() {
   const onResend = () => { if (email) void send(email) }
   const onChangeEmail = () => { setStage('start'); setResendIn(0); setError(undefined) }
 
+  const confirm = async () => {
+    if (token === null || confirmStage !== 'confirm') return
+    setConfirmStage('confirming')
+    try {
+      await confirmLogin(token)
+      const me = await getMe()
+      if (!me) throw new Error('Session not available')
+      setSignedInEmail(me.account.email)
+    } catch (cause) { confirmError(cause) }
+  }
+
   if (signedInEmail) return <main className="tc-page" style={{ width: '100%', maxWidth: 520, minHeight: '100%', justifyContent: 'center' }}>
     <section className="tc-card"><div className="tc-card__body tc-stack"><h1 className="tc-card__title">Đã đăng nhập: {signedInEmail}</h1><nav className="tc-row"><a className="tc-btn tc-btn--primary" href="/">Chơi với máy</a><a className="tc-btn tc-btn--secondary" href="/?pvp=1">Chơi nhiều người</a></nav></div></section>
+  </main>
+
+  if (confirmStage) return <main className="tc-page" style={{ width: '100%', maxWidth: 520, minHeight: '100%', justifyContent: 'center' }}>
+    <section className="tc-card tc-card--primary"><div className="tc-card__body tc-stack tc-stack--lg" aria-live="polite">
+      {(confirmStage === 'loading' || confirmStage === 'confirming') && <div role="status" aria-busy="true"><span className="tc-spinner" aria-hidden="true" /> {confirmStage === 'loading' ? 'Đang kiểm tra liên kết…' : 'Đang đăng nhập…'}</div>}
+      {confirmStage === 'confirm' && <><h1 className="tc-card__title">Đăng nhập Thương Chiến Online với {maskedEmail}?</h1><button type="button" className="tc-btn tc-btn--primary tc-btn--block" style={{ minHeight: 'var(--tc-touch)' }} onClick={() => { void confirm() }}>Xác nhận đăng nhập</button></>}
+      {confirmStage === 'wrong-browser' && <><h1 className="tc-card__title">Không thể đăng nhập</h1><p>Mở liên kết trên đúng trình duyệt đã yêu cầu đăng nhập</p></>}
+      {confirmStage === 'expired' && <><h1 className="tc-card__title">Liên kết không còn hiệu lực</h1><p>Liên kết không hợp lệ, đã hết hạn hoặc đã được sử dụng.</p></>}
+      {confirmStage === 'error' && <><h1 className="tc-card__title">Không thể kiểm tra liên kết</h1><p>Không thể kết nối. Vui lòng thử lại.</p><button type="button" className="tc-btn tc-btn--secondary tc-btn--block" onClick={() => location.reload()}>Thử lại</button></>}
+      {(confirmStage === 'wrong-browser' || confirmStage === 'expired') && <button type="button" className="tc-btn tc-btn--primary tc-btn--block" style={{ minHeight: 'var(--tc-touch)' }} onClick={() => { setConfirmStage(null); setStage('start'); setError(undefined) }}>Gửi liên kết mới</button>}
+      <a className="tc-btn tc-btn--ghost" href="/">Về trang chủ</a>
+    </div></section>
   </main>
 
   const tokenError = result === 'expired' ? 'TOKEN_EXPIRED' : result === 'used' ? 'TOKEN_USED' : undefined

@@ -78,7 +78,7 @@ it('rejects cross-host and malformed origins on mutations', async () => {
       const res = await h.app.inject({ method: 'POST', url: '/api/rooms', headers: { host: 'localhost', origin }, payload: room })
       expect(res.statusCode).toBe(403); expect(res.json().error.code).toBe('BAD_ORIGIN')
     }
-    for (const headers of [{ host: 'localhost', origin: 'http://localhost' }, { host: 'localhost' }]) {
+    for (const headers of [{ host: 'localhost', origin: 'http://localhost:5173' }, { host: 'localhost' }]) {
       expect((await h.app.inject({ method: 'POST', url: '/api/rooms', headers, payload: room })).statusCode).toBe(200)
     }
     expect((await h.app.inject({ method: 'PUT', url: '/api/no-route', headers: { host: 'localhost', origin: 'http://evil.example' } })).statusCode).toBe(403)

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { hashToken, TOKEN_TTL_MS } from '../src/auth.ts'
-import { consumeLoginToken, createLoginToken, createSession, deleteSession, ensureAuthTables, ownerForAccount, sessionFor } from '../src/auth-store.ts'
+import { adoptOwnerForAccount, checkMailLimit, consumeLoginToken, createLoginToken, createSession, deleteSession, deleteSessionsForAccount, ensureAuthTables, inspectLoginToken, ownerForAccount, sessionFor } from '../src/auth-store.ts'
 import { sqliteDb, type Db } from '../src/db.ts'
 
 const databases: { db: Db; dir: string }[] = []
@@ -23,33 +23,43 @@ async function database() {
   return db
 }
 
-it('ERROR login tokens are hashed, single-use, expiring and replaced per email', async () => {
+it('ERROR login tokens are hashed, nonce-bound, single-use, expiring and independent', async () => {
   const db = await database()
-  const { token } = await createLoginToken(db, ' Player@Example.com ', 100)
-  const row = await db.get<{ hash: string; email: string }>('SELECT hash, email FROM login_tokens')
-  expect(row).toEqual({ hash: hashToken(token), email: 'player@example.com' })
-  expect(row?.hash).not.toBe(token)
-  expect(await consumeLoginToken(db, 'wrong', 101)).toEqual({ result: 'INVALID' })
-  expect(await consumeLoginToken(db, token, 101)).toEqual({ result: 'OK', email: 'player@example.com' })
-  expect(await consumeLoginToken(db, token, 102)).toEqual({ result: 'USED' })
-  const expired = await createLoginToken(db, 'player@example.com', 200)
-  expect(await consumeLoginToken(db, expired.token, 200 + TOKEN_TTL_MS)).toEqual({ result: 'EXPIRED' })
-  const replaced = await createLoginToken(db, 'player@example.com', 300)
-  const current = await createLoginToken(db, 'player@example.com', 301)
-  expect(await consumeLoginToken(db, replaced.token, 302)).toEqual({ result: 'INVALID' })
-  expect(await consumeLoginToken(db, current.token, 302)).toEqual({ result: 'OK', email: 'player@example.com' })
+  const { token } = await createLoginToken(db, ' Player@Example.com ', 100, 'nonce')
+  const row = await db.get<{ hash: string; email: string; nonce_hash: string }>('SELECT hash, email, nonce_hash FROM login_tokens')
+  expect(row).toEqual({ hash: hashToken(token), email: 'player@example.com', nonce_hash: hashToken('nonce') })
+  expect(await consumeLoginToken(db, 'wrong', 101, 'nonce')).toEqual({ result: 'INVALID' })
+  expect(await inspectLoginToken(db, token, 'wrong', 101)).toEqual({ result: 'WRONG_BROWSER' })
+  expect(await consumeLoginToken(db, token, 101, 'wrong')).toEqual({ result: 'WRONG_BROWSER' })
+  expect(await inspectLoginToken(db, token, 'nonce', 101)).toEqual({ result: 'OK', email: 'player@example.com' })
+  expect(await consumeLoginToken(db, token, 101, 'nonce')).toEqual({ result: 'OK', email: 'player@example.com' })
+  expect(await consumeLoginToken(db, token, 102, 'nonce')).toEqual({ result: 'USED' })
+  const expired = await createLoginToken(db, 'player@example.com', 200, 'nonce')
+  expect(await consumeLoginToken(db, expired.token, 200 + TOKEN_TTL_MS, 'nonce')).toEqual({ result: 'EXPIRED' })
+  const first = await createLoginToken(db, 'player@example.com', 300, 'nonce')
+  const current = await createLoginToken(db, 'player@example.com', 301, 'nonce')
+  expect(await consumeLoginToken(db, first.token, 302, 'nonce')).toEqual({ result: 'OK', email: 'player@example.com' })
+  expect(await consumeLoginToken(db, current.token, 302, 'nonce')).toEqual({ result: 'OK', email: 'player@example.com' })
   await expect(createLoginToken(db, 'invalid', 0)).rejects.toThrow('Invalid email')
 })
 
 it('ERROR repeated and concurrent consumption creates one account and uses each token once', async () => {
   const db = await database()
-  const first = await createLoginToken(db, 'player@example.com', 0)
-  const results = await Promise.all([consumeLoginToken(db, first.token, 1), consumeLoginToken(db, first.token, 1)])
+  const first = await createLoginToken(db, 'player@example.com', 0, 'nonce')
+  const results = await Promise.all([consumeLoginToken(db, first.token, 1, 'nonce'), consumeLoginToken(db, first.token, 1, 'nonce')])
   expect(results.map(result => result.result).sort()).toEqual(['OK', 'USED'])
   const account = await db.get<{ id: string }>('SELECT id FROM accounts WHERE email=?', 'player@example.com')
-  const second = await createLoginToken(db, 'PLAYER@example.com', 2)
-  expect((await consumeLoginToken(db, second.token, 3)).result).toBe('OK')
+  const second = await createLoginToken(db, 'PLAYER@example.com', 2, 'nonce')
+  expect((await consumeLoginToken(db, second.token, 3, 'nonce')).result).toBe('OK')
   expect(await db.all('SELECT id FROM accounts')).toEqual([account])
+})
+
+it('ERROR mail limiter rejects new keys at capacity without evicting live counters', async () => {
+  const db = await database()
+  await db.exec(`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<10000)
+    INSERT INTO mail_limits(key,count,expires_at,last_at) SELECT 'existing:' || x, 1, 900000, 0 FROM n`)
+  expect(await checkMailLimit(db, '127.0.0.1', 'player@example.com', 1)).toBe('CAPACITY')
+  expect((await db.get<{ count: number }>('SELECT COUNT(*) AS count FROM mail_limits'))?.count).toBe(10000)
 })
 
 it('ERROR migration backfills the newest session once and preserves linked owners', async () => {
@@ -74,8 +84,8 @@ it('ERROR migration backfills the newest session once and preserves linked owner
 
 it('ERROR sessions retain the owner across devices, expire and can be deleted', async () => {
   const db = await database()
-  const login = await createLoginToken(db, 'player@example.com', 0)
-  await consumeLoginToken(db, login.token, 1)
+  const login = await createLoginToken(db, 'player@example.com', 0, 'nonce')
+  await consumeLoginToken(db, login.token, 1, 'nonce')
   const account = await db.get<{ id: string }>('SELECT id FROM accounts')
   expect(account).toBeDefined()
   const accountId = account!.id

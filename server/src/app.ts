@@ -2,13 +2,14 @@ import Fastify, { type FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { sqliteDb, type Db } from './db.ts'
 import { randomBytes } from 'node:crypto'
+import { stableJson, stateDigest, verifyStateDigest } from './state-digest.ts'
 import {
   CreateMatchRequestSchema, CreateMatchResponseSchema, GetReportResponseSchema, GetStateResponseSchema,
   MatchParamsSchema, NextWeekQuerySchema, NextWeekResponseSchema, OwnerMatchStateSchema, PutDraftRequestSchema, PutDraftResponseSchema,
   ReadyRequestSchema, ReadyResponseSchema, RoundParamsSchema, StartMatchRequestSchema,
   StartMatchResponseSchema, WeeklyReportSchema, PlanRequestSchema, PlanResultSchema,
   CreateRoomRequestSchema, JoinRoomRequestSchema, ReportAckRequestSchema,
-  AuthRequestSchema, MeResponseSchema, LoginResultSchema, MyMatchesResponseSchema,
+  AuthRequestSchema, AuthConfirmRequestSchema, MeResponseSchema, MyMatchesResponseSchema,
 } from '@tc/contracts'
 import type { Command, Company, Content, MatchConfig, MatchState, PlanRequest, PlanResult, RoundResult, ValidatedCommand, WeeklyReport } from '@tc/contracts'
 import type { ResolveWeek, ValidateCommands } from '@tc/contracts'
@@ -17,7 +18,7 @@ import { publicContent } from '@tc/content'
 import { inviteCode, inviteHash, roomView } from './rooms.ts'
 import { createLimiter } from './limits.ts'
 import { emailText, loginLink, type Mailer } from './auth.ts'
-import { consumeLoginToken, createLoginToken, createSession, deleteSession, ensureAuthTables, ownerForAccount, sessionFor } from './auth-store.ts'
+import { consumeLoginToken, inspectLoginToken, createLoginToken, createSession, deleteSession, deleteSessionsForAccount, ensureAuthTables, ownerForAccount, sessionFor, checkMailLimit } from './auth-store.ts'
 import { isConnected, lockedInputs, shouldAdvanceReport, shouldResolve, type SeatState } from './pvp-barrier.ts'
 
 export interface ServerEngine {
@@ -58,11 +59,6 @@ const failed = (app: FastifyInstance, reply: any, status: number, code: string, 
   app.log.error({ err, code }, 'Request failed')
   return bad(reply, status, code, message)
 }
-const stableJson = (value: unknown): string => {
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`
-  if (value && typeof value === 'object') return `{${Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`).join(',')}}`
-  return JSON.stringify(value) ?? 'null'
-}
 // Defer replies until rollback completes; Fastify replies are thenables.
 class Rollback {
   readonly respond: () => unknown
@@ -71,8 +67,17 @@ class Rollback {
 const newId = () => randomBytes(16).toString('hex')
 export function buildServer(deps: ServerDeps): FastifyInstance {
   const production = process.env.NODE_ENV === 'production'
+  let publicUrl: URL
+  try {
+    if (production && !deps.publicUrl) throw new Error('missing')
+    publicUrl = new URL(deps.publicUrl ?? 'http://localhost:5173')
+    if ((production && publicUrl.protocol !== 'https:') || !['http:', 'https:'].includes(publicUrl.protocol) || publicUrl.username || publicUrl.password || publicUrl.pathname !== '/' || publicUrl.search || publicUrl.hash) throw new Error('invalid')
+  } catch { throw new Error('TC_PUBLIC_URL must be a valid HTTPS origin in production') }
   const cookieName = production ? '__Host-owner' : 'owner'
   const sessionCookieName = production ? '__Host-session' : 'session'
+  const nonceCookieName = production ? '__Host-login_nonce' : 'login_nonce'
+  const parseNonce = (header: unknown) => typeof header === 'string'
+    ? new RegExp(`(?:^|;\\s*)${nonceCookieName}=([A-Za-z0-9_-]{43})(?=;|$)`).exec(header)?.[1] : undefined
   const parseSession = (header: unknown) => typeof header === 'string'
     ? new RegExp(`(?:^|;\\s*)${sessionCookieName}=([A-Za-z0-9_-]{43})(?=;|$)`).exec(header)?.[1] : undefined
   const parseOwner = (header: unknown) => typeof header === 'string'
@@ -81,9 +86,8 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   const app = Fastify({ trustProxy: typeof trustProxy === 'number' ? (_address, hop) => hop < trustProxy : trustProxy })
   app.addHook('onRequest', async (req, reply) => {
     if (!req.url.startsWith('/api/') || !['POST', 'PUT', 'DELETE'].includes(req.method) || req.headers.origin === undefined) return
-    try {
-      if (deps.allowedOrigins?.includes(req.headers.origin) || new URL(req.headers.origin).host === req.headers.host) return
-    } catch {}
+    // Missing Origin is allowed for non-browser clients; browser origins must be explicitly trusted.
+    if (deps.allowedOrigins?.includes(req.headers.origin) || req.headers.origin === publicUrl.origin) return
     return bad(reply, 403, 'BAD_ORIGIN', 'Origin not allowed')
   })
   app.setErrorHandler((err, _req, reply) => {
@@ -97,8 +101,6 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   const joinOwners = createLimiter({ windowMs: 60_000, max: 10, maxKeys: 10_000 })
   const joinIps = createLimiter({ windowMs: 60_000, max: 20, maxKeys: 10_000 })
   const joinGlobal = createLimiter({ windowMs: 60_000, max: 2_000, maxKeys: 1 })
-  const loginEmails = createLimiter({ windowMs: 15 * 60_000, max: 5, maxKeys: 10_000 })
-  const loginIps = createLimiter({ windowMs: 3_600_000, max: 20, maxKeys: 10_000 })
   const db = deps.db ?? sqliteDb(deps.dbPath)
   app.addHook('onReady', async () => {
     const postgres = db.dialect === 'postgres', integer = postgres ? 'BIGINT' : 'INTEGER'
@@ -107,7 +109,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       CREATE TABLE IF NOT EXISTS rooms(match_id TEXT PRIMARY KEY, host_owner_id TEXT NOT NULL, invite_hash TEXT NOT NULL UNIQUE, host_invite TEXT NOT NULL, status TEXT NOT NULL, content_version TEXT NOT NULL, created_at ${integer} NOT NULL);
       CREATE TABLE IF NOT EXISTS room_seats(match_id TEXT NOT NULL, company_id TEXT NOT NULL, owner_id TEXT NOT NULL, display_name TEXT NOT NULL, last_seen_at ${integer} NOT NULL, UNIQUE(match_id,owner_id), UNIQUE(match_id,company_id));
       CREATE TABLE IF NOT EXISTS drafts(match_id TEXT NOT NULL, round ${integer} NOT NULL, company_id TEXT NOT NULL, draft_json TEXT NOT NULL, idempotency_key TEXT NOT NULL, version ${integer} NOT NULL, PRIMARY KEY(match_id,round,company_id));
-      CREATE TABLE IF NOT EXISTS round_results(match_id TEXT NOT NULL, round ${integer} NOT NULL, report_json TEXT NOT NULL, state_hash TEXT NOT NULL, UNIQUE(match_id,round));
+      CREATE TABLE IF NOT EXISTS round_results(match_id TEXT NOT NULL, round ${integer} NOT NULL, report_json TEXT NOT NULL, state_hash TEXT NOT NULL, state_digest TEXT, resolved_state_json TEXT, UNIQUE(match_id,round));
       CREATE TABLE IF NOT EXISTS ledger_entries(match_id TEXT NOT NULL, tx_id TEXT NOT NULL, round ${integer} NOT NULL, company_id TEXT NOT NULL, entry_json TEXT NOT NULL, PRIMARY KEY(match_id,tx_id));
       CREATE TABLE IF NOT EXISTS round_reports(match_id TEXT NOT NULL, round ${integer} NOT NULL, company_id TEXT NOT NULL, report_json TEXT NOT NULL, UNIQUE(match_id,round,company_id));
       CREATE TABLE IF NOT EXISTS ready_requests(match_id TEXT NOT NULL, round ${integer} NOT NULL, company_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, payload_json TEXT NOT NULL, PRIMARY KEY(match_id,round,company_id,idempotency_key));`)
@@ -126,7 +128,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     await addColumns('rooms', [`report_deadline ${integer}`])
     const mode = postgres ? "(config_json::json->>'mode')" : "json_extract(config_json, '$.mode')"
     await db.run(`UPDATE rooms SET report_deadline=? WHERE report_deadline IS NULL AND match_id IN (SELECT id FROM matches WHERE phase='REPORT' AND ${mode}='PVP')`, deps.now() + 30_000)
-    await addColumns('round_results', ['commands_json TEXT', 'prepare_state_json TEXT'])
+    await addColumns('round_results', ['commands_json TEXT', 'prepare_state_json TEXT', 'state_digest TEXT', 'resolved_state_json TEXT'])
     await ensureAuthTables(db)
   })
   app.get('/api/my/matches', async req => {
@@ -146,6 +148,11 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   })
   const get = (db: Db, id: string) => db.get<any>('SELECT * FROM matches WHERE id=?', id)
   const result = (db: Db, id: string, round: number) => db.get<any>('SELECT * FROM round_results WHERE match_id=? AND round=?', id, round)
+  const verifySavedResult = (saved: any) => {
+    if (saved?.state_digest == null) return
+    if (typeof saved.resolved_state_json !== 'string') throw new Error('Persisted round state is missing')
+    verifyStateDigest(saved.state_digest, JSON.parse(saved.resolved_state_json))
+  }
   const parseState = (row: any): MatchState => JSON.parse(row.state_json)
   const projection = async (db: Db, state: MatchState, cfg: MatchConfig, companyId = state.companies[0]!.id) => {
     const content = deps.loadContent(state.contentVersion)
@@ -194,8 +201,8 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     }
     const { resolved, report, commands: acceptedCommands } = out
     const next = { ...resolved.state, phase: (state.round >= cfg.weeks ? 'FINISHED' : 'REPORT') as 'FINISHED' | 'REPORT', phaseDeadline: null, version: locked.version + 1 }
-    await db.run('INSERT INTO round_results(match_id,round,report_json,state_hash,commands_json,prepare_state_json) VALUES(?,?,?,?,?,?)',
-      state.matchId, state.round, JSON.stringify(report), resolved.stateHash, JSON.stringify(acceptedCommands), JSON.stringify(locked),
+    await db.run('INSERT INTO round_results(match_id,round,report_json,state_hash,state_digest,resolved_state_json,commands_json,prepare_state_json) VALUES(?,?,?,?,?,?,?,?)',
+      state.matchId, state.round, JSON.stringify(report), resolved.stateHash, stateDigest(resolved.state), JSON.stringify(resolved.state), JSON.stringify(acceptedCommands), JSON.stringify(locked),
     )
     for (const entry of resolved.ledger) await db.run('INSERT INTO ledger_entries(match_id,tx_id,round,company_id,entry_json) VALUES(?,?,?,?,?)', state.matchId, entry.txId, state.round, entry.companyId, JSON.stringify(entry))
     await updateState(db, next)
@@ -220,7 +227,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     const reports = (resolved.reports ?? [resolved.report]).map(report => WeeklyReportSchema.parse(report))
     const playerIds = state.companies.filter(company => company.profile === 'PLAYER').map(company => company.id)
     if (reports.length !== playerIds.length || playerIds.some(id => reports.filter(report => report.companyId === id).length !== 1)) throw new Error('Missing private reports')
-    await db.run('INSERT INTO round_results(match_id,round,report_json,state_hash,commands_json,prepare_state_json) VALUES(?,?,?,?,?,?)', state.matchId, state.round, JSON.stringify(reports[0]), resolved.stateHash, JSON.stringify(commands), JSON.stringify(locked))
+    await db.run('INSERT INTO round_results(match_id,round,report_json,state_hash,state_digest,resolved_state_json,commands_json,prepare_state_json) VALUES(?,?,?,?,?,?,?,?)', state.matchId, state.round, JSON.stringify(reports[0]), resolved.stateHash, stateDigest(resolved.state), JSON.stringify(resolved.state), JSON.stringify(commands), JSON.stringify(locked))
     for (const report of reports) await db.run('INSERT INTO round_reports VALUES(?,?,?,?)', state.matchId, state.round, report.companyId, JSON.stringify(report))
     for (const entry of resolved.ledger) await db.run('INSERT INTO ledger_entries(match_id,tx_id,round,company_id,entry_json) VALUES(?,?,?,?,?)', state.matchId, entry.txId, state.round, entry.companyId, JSON.stringify(entry))
     const next = { ...resolved.state, phase: (state.round >= cfg.weeks ? 'FINISHED' : 'REPORT') as 'FINISHED' | 'REPORT', phaseDeadline: null, version: locked.version + 1 }
@@ -287,39 +294,58 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   app.post('/api/auth/request', async (req, reply) => {
     const body = AuthRequestSchema.safeParse(req.body)
     if (!body.success) return bad(reply, 400, 'BAD_EMAIL', 'Invalid email')
+    const started = Date.now()
     const { email } = body.data, now = deps.now()
-    if (loginEmails.limited(email, now) || loginIps.limited(req.ip, now)) return bad(reply, 429, 'LOGIN_LIMIT', 'Login limit reached')
-    loginEmails.hit(email, now); loginIps.hit(req.ip, now)
-    const { token } = await createLoginToken(db, email, now)
-    const message = emailText(loginLink(deps.publicUrl ?? req.headers.origin ?? `${req.protocol}://${req.headers.host}`, token))
-    try {
-      if (!deps.mailer) throw new Error('MAIL_NOT_CONFIGURED')
-      await deps.mailer.send(email, message.subject, message.text)
-    } catch {
-      return bad(reply, 503, 'MAIL_FAILED', 'Could not send login email')
+    const limit = await checkMailLimit(db, req.ip, email, now)
+    if (limit === 'IP_LIMIT' || limit === 'GLOBAL_LIMIT' || limit === 'CAPACITY') return bad(reply, 429, 'LOGIN_LIMIT', 'Login limit reached')
+    const nonce = parseNonce(req.headers.cookie) ?? randomBytes(32).toString('base64url')
+    reply.header('set-cookie', `${nonceCookieName}=${nonce}; HttpOnly; SameSite=Lax; Path=/; Max-Age=900${production ? '; Secure' : ''}`)
+    if (limit === 'OK') {
+      const { token } = await createLoginToken(db, email, now, nonce)
+      const message = emailText(loginLink(publicUrl.origin, token))
+      if (deps.mailer) void deps.mailer.send(email, message.subject, message.text).catch(() => app.log.error('Login mail delivery failed'))
     }
+    // Equalize normal and address-suppressed requests independently of provider latency.
+    await new Promise(resolve => setTimeout(resolve, Math.max(0, 100 - (Date.now() - started))))
     return reply.code(204).send()
   })
   app.get('/api/auth/verify', async (req, reply) => {
     reply.header('cache-control', 'no-store')
-    const query = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).safeParse(req.query)
-    if (!query.success) return reply.redirect('/?login=invalid')
+    const query = AuthConfirmRequestSchema.safeParse(req.query)
+    return reply.redirect(query.success ? `/?confirm=${encodeURIComponent(query.data.token)}` : '/?confirm=invalid')
+  })
+  app.get('/api/auth/confirm', async (req, reply) => {
+    reply.header('cache-control', 'no-store')
+    const query = AuthConfirmRequestSchema.safeParse(req.query)
+    if (!query.success) return bad(reply, 400, 'INVALID', 'Invalid or expired link')
+    const login = await inspectLoginToken(db, query.data.token, parseNonce(req.headers.cookie) ?? '', deps.now())
+    if (login.result === 'WRONG_BROWSER') return bad(reply, 403, 'WRONG_BROWSER', 'Open this link in the requesting browser')
+    if (login.result !== 'OK') return bad(reply, 400, login.result, 'Invalid or expired link')
+    const [local, domain] = login.email!.split('@')
+    return { email: `${local![0]}***@${domain}` }
+  })
+  app.post('/api/auth/confirm', async (req, reply) => {
+    reply.header('cache-control', 'no-store')
+    const body = AuthConfirmRequestSchema.safeParse(req.body)
+    if (!body.success) return bad(reply, 400, 'INVALID', 'Invalid or expired link')
     // Consumption and owner adoption share a lock so concurrent devices cannot split an account's seats.
     const login = await db.tx(async t => {
-      const now = deps.now(), consumed = await consumeLoginToken(t, query.data.token, now)
+      const now = deps.now(), consumed = await consumeLoginToken(t, body.data.token, now, parseNonce(req.headers.cookie) ?? '')
       if (consumed.result !== 'OK') return { result: consumed.result }
       const account = await t.get<{ id: string }>('SELECT id FROM accounts WHERE email=?', consumed.email!)
       if (!account) throw new Error('Account not found')
-      const owner = await ownerForAccount(t, account.id) ?? parseOwner(req.headers.cookie) ?? newId()
+      const candidate = parseOwner(req.headers.cookie)
+      const claimed = candidate && await t.get('SELECT id FROM accounts WHERE owner_id=? AND id<>?', candidate, account.id)
+      const owner = await ownerForAccount(t, account.id) ?? (claimed ? undefined : candidate) ?? newId()
       await t.run('UPDATE accounts SET owner_id=? WHERE id=? AND owner_id IS NULL', owner, account.id)
       const { sessionToken } = await createSession(t, account.id, owner, now)
       return { result: 'OK' as const, owner, sessionToken }
     })
-    if (login.result === 'OK') {
-      setOwner(reply, login.owner)
-      reply.header('set-cookie', `${sessionCookieName}=${login.sessionToken}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000${production ? '; Secure' : ''}`)
-    }
-    return reply.redirect(`/?login=${LoginResultSchema.parse(login.result.toLowerCase())}`)
+    if (login.result === 'WRONG_BROWSER') return bad(reply, 403, 'WRONG_BROWSER', 'Open this link in the requesting browser')
+    if (login.result !== 'OK') return bad(reply, 400, login.result, 'Invalid or expired link')
+    setOwner(reply, login.owner)
+    reply.header('set-cookie', `${sessionCookieName}=${login.sessionToken}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000${production ? '; Secure' : ''}`)
+    return reply.code(204).send()
   })
   app.get('/api/auth/me', async (req, reply) => {
     reply.header('cache-control', 'no-store')
@@ -331,6 +357,15 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   app.post('/api/auth/logout', async (req, reply) => {
     const token = parseSession(req.headers.cookie)
     if (token) await deleteSession(db, token)
+    reply.header('set-cookie', `${sessionCookieName}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${production ? '; Secure' : ''}`)
+    return reply.code(204).send()
+  })
+
+  // Owner cookies independently authorize match access, including after session logout or expiry.
+  app.post('/api/auth/logout-all', async (req, reply) => {
+    const token = parseSession(req.headers.cookie)
+    const session = token ? await sessionFor(db, token, deps.now()) : null
+    if (session) await deleteSessionsForAccount(db, session.accountId)
     reply.header('set-cookie', `${sessionCookieName}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${production ? '; Secure' : ''}`)
     return reply.code(204).send()
   })
@@ -607,6 +642,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         const response = await db.tx(async t => {
           const current = await get(t, p.data.id), companyId = await companyFor(t, req, p.data.id)
           await readPvp(t, current, companyId, deps.now())
+          verifySavedResult(await result(t, p.data.id, p.data.n))
           const report = await privateReport(t, p.data.id, p.data.n, companyId)
           return report ? GetReportResponseSchema.parse({ report }) : undefined
         })
@@ -615,7 +651,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     }
     const saved = await result(db, p.data.id, p.data.n)
     if (!saved) return bad(reply, 404, 'NOT_FOUND', 'Report not found')
-    return GetReportResponseSchema.parse({ report: JSON.parse(saved.report_json) })
+    try {
+      verifySavedResult(saved)
+      return GetReportResponseSchema.parse({ report: JSON.parse(saved.report_json) })
+    } catch (e) { return failed(app, reply, 500, 'REPORT_INTEGRITY', 'Could not verify the saved report', e) }
   })
   app.addHook('onClose', async () => { await db.close() })
 
