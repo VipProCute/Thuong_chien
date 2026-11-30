@@ -1,3 +1,5 @@
+.tc-home-entry { grid-template-rows: minmax(0, 1fr); }
+.tc-home-entry > .tc-main { grid-row: 1; height: 100%; }
 .tc-home {
   box-sizing: border-box;
   width: 100%;

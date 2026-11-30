@@ -10,24 +10,28 @@ import { renderHooks, resetHooks } from './hook-runtime.ts'
 type AckProps = Parameters<typeof ReportAckBar>[0]
 type ConnectionProps = Parameters<typeof ConnectionAlert>[0]
 const mocks = vi.hoisted(() => ({
-  state: null as OwnerMatchState | null, error: null as unknown, errorCount: 0,
+  state: null as OwnerMatchState | null, error: null as unknown, errorCount: 0, secondsLeft: 22,
   ready: vi.fn(), ackReport: vi.fn(), nextWeek: vi.fn(), createMatch: vi.fn(), refresh: vi.fn(), getReport: vi.fn(),
   save: vi.fn(), add: vi.fn(), undo: vi.fn(), clear: vi.fn(), useDraft: vi.fn(), show: vi.fn(), dismiss: vi.fn(),
   onReady: null as (() => void) | null, screen: null as ScreenProps | null,
   ack: null as AckProps | null, connection: null as ConnectionProps | null,
+  getMyMatches: vi.fn(), onRetry: null as (() => void) | null,
+  home: null as import('../src/screens/home/HomeScreen.tsx').HomeScreenProps | null,
+  shortcuts: vi.fn(), keydown: null as ((event: KeyboardEvent) => void) | null,
 }))
 vi.mock('react', async importOriginal => ({ ...await importOriginal<typeof import('react')>(), ...(await import('./hook-runtime.ts')).hooks }))
 vi.mock('../src/api/client.ts', async importOriginal => ({
   ...await importOriginal<typeof import('../src/api/client.ts')>(),
   createMatch: mocks.createMatch, getContent: async () => fixtureContentMini, getReport: mocks.getReport,
-  ready: mocks.ready, ackReport: mocks.ackReport, nextWeek: mocks.nextWeek,
+  ready: mocks.ready, ackReport: mocks.ackReport, nextWeek: mocks.nextWeek, getMyMatches: mocks.getMyMatches,
 }))
-vi.mock('../src/api/useMatch.ts', () => ({ useMatch: () => ({ state: mocks.state, secondsLeft: 22, error: mocks.error, errorCount: mocks.errorCount, refresh: mocks.refresh }) }))
+vi.mock('../src/api/useMatch.ts', () => ({ useMatch: () => ({ state: mocks.state, secondsLeft: mocks.secondsLeft, error: mocks.error, errorCount: mocks.errorCount, refresh: mocks.refresh }) }))
 vi.mock('../src/api/draft.ts', () => ({ useDraft: mocks.useDraft }))
 vi.mock('@tc/ui', async importOriginal => {
   const actual = await importOriginal<typeof import('@tc/ui')>()
   return { ...actual,
-    useShortcuts: () => {}, useToast: () => ({ toasts: [], show: mocks.show, dismiss: mocks.dismiss }),
+    useShortcuts: mocks.shortcuts, useToast: () => ({ toasts: [], show: mocks.show, dismiss: mocks.dismiss }),
+    ErrorState: (props: Parameters<typeof actual.ErrorState>[0]) => { mocks.onRetry = props.onRetry ?? null; return actual.ErrorState(props) },
     ReadyButton: (props: Parameters<typeof actual.ReadyButton>[0]) => { mocks.onReady = props.onToggle; return actual.ReadyButton(props) },
   }
 })
@@ -41,6 +45,10 @@ vi.mock('../src/screens/pvp/index.tsx', async importOriginal => {
     ReportAckBar: (props: AckProps) => { mocks.ack = props; return actual.ReportAckBar(props) },
     ConnectionAlert: (props: ConnectionProps) => { mocks.connection = props; return actual.ConnectionAlert(props) },
   }
+})
+vi.mock('../src/screens/home/HomeScreen.tsx', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/screens/home/HomeScreen.tsx')>()
+  return { ...actual, default: (props: import('../src/screens/home/HomeScreen.tsx').HomeScreenProps) => { mocks.home = props; return actual.default(props) } }
 })
 import App from '../src/App.tsx'
 
@@ -56,7 +64,7 @@ const report = (): WeeklyReport => ({ matchId: snapshot.matchId, companyId: comp
   shelfValueSold: 0, cashCollected: 0, receivablesOpen: 0, wages: 0, competitors: [],
 })
 const render = () => renderHooks(() => renderToStaticMarkup(createElement(App)))
-const load = async () => { render(); await Promise.resolve(); await Promise.resolve(); return render() }
+const load = async () => { render(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); return render() }
 const reportPhase = () => { mocks.state = { ...mocks.state!, phase: 'REPORT', phaseDeadline: null } }
 
 beforeEach(() => {
@@ -64,10 +72,19 @@ beforeEach(() => {
   mocks.state = pvp()
   mocks.error = null
   mocks.errorCount = 0
+  mocks.secondsLeft = 22
   mocks.onReady = null
   mocks.screen = null
   mocks.ack = null
   mocks.connection = null
+  mocks.onRetry = null
+  mocks.home = null
+  mocks.keydown = null
+  mocks.getMyMatches.mockResolvedValue([])
+  vi.stubGlobal('window', {
+    addEventListener: (type: string, callback: (event: KeyboardEvent) => void) => { if (type === 'keydown') mocks.keydown = callback },
+    removeEventListener: (type: string) => { if (type === 'keydown') mocks.keydown = null },
+  })
   mocks.refresh.mockResolvedValue(mocks.state)
   mocks.ready.mockResolvedValue({ state: mocks.state, report: null })
   mocks.ackReport.mockResolvedValue({ state: mocks.state })
@@ -76,7 +93,94 @@ beforeEach(() => {
   mocks.useDraft.mockReturnValue({ commands: [], status: 'idle', save: mocks.save, add: mocks.add, undo: mocks.undo, clear: mocks.clear, markCommitted: vi.fn() })
   vi.stubGlobal('location', { href: `http://localhost/?match=${snapshot.matchId}` })
 })
-afterEach(() => { resetHooks(); vi.unstubAllGlobals() })
+afterEach(({ task }) => {
+  if (task.result?.state === 'fail') console.error(`ERROR ${task.name} seed=1 week=${mocks.state?.round ?? 0}`)
+  resetHooks(); vi.unstubAllGlobals()
+})
+
+describe('accessibility shell regressions', () => {
+  it('R07-01 preserves Enter on interactive descendants and commits only from a neutral preparation target', async () => {
+    await load()
+    expect(mocks.shortcuts.mock.lastCall?.[0]).not.toHaveProperty('Enter')
+    const preventDefault = vi.fn()
+    for (const control of ['button', 'a[href]', '[role="radio"]', 'input', '[contenteditable]']) {
+      const closest = vi.fn((selector: string) => selector.includes(control) ? {} : null)
+      mocks.keydown!({ key: 'Enter', target: { closest }, preventDefault } as unknown as KeyboardEvent)
+      expect(closest).toHaveBeenCalled()
+    }
+    expect(preventDefault).not.toHaveBeenCalled()
+    expect(mocks.save).not.toHaveBeenCalled()
+    mocks.keydown!({ key: 'Enter', target: { closest: () => null }, preventDefault } as unknown as KeyboardEvent)
+    expect(preventDefault).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(mocks.ready).toHaveBeenCalledOnce())
+    reportPhase()
+    await load()
+    preventDefault.mockClear()
+    mocks.keydown!({ key: 'Enter', target: null, preventDefault } as unknown as KeyboardEvent)
+    expect(preventDefault).not.toHaveBeenCalled()
+  })
+
+  it('R07-03 distinguishes report loading and failure, retries the same round and restores PvE progression', async () => {
+    const { room: _room, ...state } = mocks.state!
+    mocks.state = state
+    await load()
+    reportPhase()
+    mocks.getReport.mockRejectedValueOnce(new TypeError('offline'))
+    render()
+    expect(render()).toContain('Đang tải báo cáo…')
+    await vi.waitFor(() => expect(render()).toContain('Không tải được báo cáo'))
+    expect(render()).not.toContain('Chưa có báo cáo tuần')
+    mocks.onRetry!()
+    render()
+    expect(render()).toContain('Đang tải báo cáo…')
+    await vi.waitFor(() => expect(render()).toContain('Tuần tiếp'))
+    expect(mocks.getReport).toHaveBeenNthCalledWith(2, snapshot.matchId, 1)
+    expect(mocks.nextWeek).not.toHaveBeenCalled()
+  })
+
+  it('R07-08 overrides small stepper targets only inside the phone container', async () => {
+    const html = await load()
+    expect(html).toContain('@container tc (max-width: 767px)')
+    expect(html).toContain(':is(.tc-dms, .tc-hrms) .tc-stepper--sm .tc-stepper__btn')
+    expect(html).toContain('width: var(--tc-touch); min-width: var(--tc-touch); min-height: var(--tc-touch)')
+  })
+
+  it('R07-02/R07-09 keeps home and saved matches in the scroll row and retries failed history', async () => {
+    vi.stubGlobal('location', { href: 'http://localhost/' })
+    mocks.getMyMatches.mockRejectedValueOnce(new TypeError('offline')).mockResolvedValueOnce([
+      { matchId: 'saved-match', mode: 'STANDARD_PVE', phase: 'PREPARE', round: 4, updatedAt: 1_800_000_000_000 },
+    ])
+    expect(await load()).toContain('Không tải được danh sách trận')
+    expect(render()).toContain('tc-app tc-home-entry"><div class="tc-main"')
+    mocks.home!.onRetryMatches!()
+    render()
+    expect(render()).toContain('tc-home__skeleton')
+    await vi.waitFor(() => expect(render()).toContain('?match=saved-match'))
+    expect(mocks.getMyMatches).toHaveBeenCalledTimes(2)
+    expect(render()).not.toContain('Không tải được danh sách trận')
+  })
+
+  it('R07-10 announces tab, phase and week transitions without countdown churn or losing cluster navigation', async () => {
+    const status = (html: string) => html.match(/<div class="tc-sr-only" role="status"[^>]*>(.*?)<\/div>/)?.[1]
+    expect(status(await load())).toBe('Tuần 1 · Chuẩn bị · DMS · Điều hành kinh doanh')
+    mocks.screen!.navigate('hrms')
+    expect(status(render())).toBe('Tuần 1 · Chuẩn bị · HRMS · Nhân sự')
+    mocks.state = { ...mocks.state!, phase: 'LOCKED' }
+    expect(status(render())).toBe('Tuần 1 · Đã chốt · HRMS · Nhân sự')
+    reportPhase()
+    expect(status(await load())).toBe('Tuần 1 · Báo cáo · Báo cáo tuần')
+    mocks.state = { ...mocks.state!, phase: 'PREPARE', round: 2 }
+    expect(status(await load())).toBe('Tuần 2 · Chuẩn bị · HRMS · Nhân sự')
+    mocks.shortcuts.mock.lastCall?.[0]['1']()
+    render()
+    mocks.screen!.navigate('dms', { clusterId: 'factory_gate' })
+    render()
+    expect(mocks.screen!.focusClusterId).toBe('factory_gate')
+    const beforeTick = status(render())
+    mocks.secondsLeft = 21
+    expect(status(render())).toBe(beforeTick)
+  })
+})
 
 describe('PvP MatchShell wiring', () => {
   it('shows no setup wait panel until confirmed, then shows ready counts and keeps change enabled', async () => {

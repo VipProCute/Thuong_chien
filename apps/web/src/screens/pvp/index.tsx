@@ -37,6 +37,13 @@ function timeLeft(secondsLeft: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
 
+function deadlineNotice(secondsLeft: number) {
+  if (secondsLeft <= 0) return 'Đã hết thời gian.'
+  if (secondsLeft <= 5) return 'Còn không quá 5 giây.'
+  if (secondsLeft <= 10) return 'Còn không quá 10 giây.'
+  return ''
+}
+
 function countReady(seats: RoomSeatView[]) {
   const connected = seats.filter(seat => seat.connected)
   return `${connected.filter(seat => seat.ready).length}/${connected.length}`
@@ -47,7 +54,8 @@ export function ReadyWaitPanel({ seats, phase, secondsLeft }: { seats: RoomSeatV
     <div className="tc-card__body tc-stack">
       <div className="tc-row tc-row--between tc-row--wrap">
         <div><h2 className="tc-card__title">{phase === 'RESOLVING' ? 'Đang xử lý tuần…' : 'Đã sẵn sàng — chờ người chơi khác'}</h2>
-          <p className="tc-card__sub" aria-live="polite">{countReady(seats)} người đang kết nối đã sẵn sàng{phase === 'PREPARE' && <> · còn {timeLeft(secondsLeft)}</>}</p></div>
+          <p className="tc-card__sub"><span aria-live="polite" aria-atomic="true">{countReady(seats)} người đang kết nối đã sẵn sàng</span>{phase === 'PREPARE' && <> · còn <span>{timeLeft(secondsLeft)}</span></>}</p>
+          <span className="tc-sr-only" aria-live="polite" aria-atomic="true">{phase === 'PREPARE' ? deadlineNotice(secondsLeft) : ''}</span></div>
         {phase === 'RESOLVING' && <span className="tc-spinner" aria-hidden="true" />}
       </div>
       <ul className="tc-row tc-row--wrap" aria-label="Trạng thái ghế">
@@ -64,7 +72,8 @@ export function ReportAckBar({ seats, acknowledged, secondsLeft, busy, onAck }: 
     <div className="tc-card__body tc-row tc-row--between tc-row--wrap">
       <div className="tc-grow">
         <h2 className="tc-card__title">{acknowledged ? 'Chờ người khác xem báo cáo…' : 'Báo cáo tuần đã sẵn sàng'}</h2>
-        <p className="tc-card__sub" aria-live="polite">{countReady(seats)} người đã xem · tự sang tuần sau {timeLeft(secondsLeft)}</p>
+        <p className="tc-card__sub"><span aria-live="polite" aria-atomic="true">{countReady(seats)} người đã xem</span> · tự sang tuần sau <span>{timeLeft(secondsLeft)}</span></p>
+        <span className="tc-sr-only" aria-live="polite" aria-atomic="true">{deadlineNotice(secondsLeft)}</span>
       </div>
       {!acknowledged && <button type="button" className="tc-btn tc-btn--primary" style={touch} disabled={busy} onClick={onAck}>{busy ? 'Đang xác nhận…' : 'Đã xem xong'}</button>}
     </div>

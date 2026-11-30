@@ -7,6 +7,8 @@ export interface HomeScreenProps {
   onSignIn(): void
   matches?: MyMatch[] | null
   matchesLoading?: boolean
+  matchesFailed?: boolean
+  onRetryMatches?(): void
 }
 
 const controlStyle = { minHeight: 'var(--tc-touch)' }
@@ -47,13 +49,13 @@ function ContinueMatches({ matches, loading }: { matches?: MyMatch[] | null; loa
   </section>
 }
 
-export default function HomeScreen({ onPve, onPvp, onSignIn, matches, matchesLoading = false }: HomeScreenProps) {
+export default function HomeScreen({ onPve, onPvp, onSignIn, matches, matchesLoading = false, matchesFailed = false, onRetryMatches }: HomeScreenProps) {
   return <main className="tc-home">
     <header className="tc-home__intro">
       <span className="tc-home__mark" aria-hidden="true">TC</span>
       <div><h1 className="tc-home__title">Thương Chiến Online</h1><p className="tc-home__pitch">Điều hành nhà phân phối hàng tiêu dùng trong 12 tuần.</p></div>
     </header>
-    <ContinueMatches matches={matches} loading={matchesLoading} />
+    {matchesFailed && !matchesLoading ? <section className="tc-home__matches" aria-label="Các trận của bạn"><h2 className="tc-home__matches-title">Tiếp tục trận</h2><p role="alert">Không tải được danh sách trận. Vui lòng thử lại.</p><button type="button" className="tc-btn" style={controlStyle} onClick={onRetryMatches}>Thử lại</button></section> : <ContinueMatches matches={matches} loading={matchesLoading} />}
     <section className="tc-home__choices" aria-label="Chọn cách chơi">
       <article className="tc-card tc-card--primary tc-home__card">
         <header className="tc-card__head"><div><h2 className="tc-card__title">Chơi với máy</h2><p className="tc-card__sub">1 người + 3 NPC</p></div><span className="tc-home__icon" aria-hidden="true">↗</span></header>

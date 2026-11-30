@@ -121,7 +121,8 @@ export default function DmsScreen({ view: { state }, content, draft, report, foc
         </Card>
       </aside>
     </div>
-    <div className={drawer === 'map' ? 'tc-dms-map-drawer' : 'tc-dms-cluster-drawer'}>
+    {/* Keep native Tab navigation from reaching the shared drawer's modal focus trap. */}
+    <div className={drawer === 'map' ? 'tc-dms-map-drawer' : 'tc-dms-cluster-drawer'} onKeyDownCapture={event => { if (event.key === 'Tab') event.stopPropagation() }}>
       <Drawer open={drawer !== null} title={drawer === 'map' ? `Bản đồ ${region?.name ?? ''}` : focused?.name ?? 'Cụm tạp hóa'} subtitle={drawer === 'map' ? 'Chạm cụm để xem kệ và giới hạn giao' : `${focused?.outletCount ?? 0} tạp hóa`} onClose={() => { setDrawer(null); if (selected) scrollCluster(selected) }} footer={<Button variant="primary" onClick={() => setDrawer(null)}>Xong</Button>}>
         <div className="tc-stack">
           {drawer === 'map' && <><svg className="tc-map tc-dms-map" viewBox="0 0 320 200" role="group" aria-label={`Các cụm đối tác tại ${region?.name ?? 'khu khởi đầu'}`}><rect className="tc-map__land" width="320" height="200" /><path className="tc-map__water" d="M0 188 L320 186 L320 200 L0 200z" /><g className="tc-map__region tc-map__region--selected"><polygon points="14,16 306,18 312,160 150,156 14,150" /></g><path className="tc-map__road-casing" d="M0 168 L320 172 M200 0 L200 200" /><path className="tc-map__road" d="M0 168 L320 172 M200 0 L200 200" />{pins.map(pin => <MapPin {...pin} key={pin.id} selected={pin.id === selected} onSelect={id => setSelected(id)} />)}</svg>

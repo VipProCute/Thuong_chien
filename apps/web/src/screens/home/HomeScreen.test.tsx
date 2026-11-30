@@ -1,7 +1,8 @@
 import { Children, isValidElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import HomeScreen from './HomeScreen.tsx'
+import { readFileSync } from 'node:fs'
 
 function buttons(node: ReactNode): Array<{ text: string; click: () => void }> {
   if (!isValidElement(node)) return []
@@ -12,6 +13,10 @@ function buttons(node: ReactNode): Array<{ text: string; click: () => void }> {
 
 const match = (overrides: Partial<import('../../api/client.ts').MyMatch> = {}) => ({ matchId: 'match-123', mode: 'STANDARD_PVE' as const, phase: 'PREPARE' as const, round: 4, updatedAt: Date.parse('2026-11-30T10:00:00.000Z'), ...overrides })
 const renderHome = (matches?: import('../../api/client.ts').MyMatch[] | null, matchesLoading = false) => renderToStaticMarkup(HomeScreen({ onPve: vi.fn(), onPvp: vi.fn(), onSignIn: vi.fn(), matches, matchesLoading }))
+
+afterEach(({ task }) => {
+  if (task.result?.state === 'fail') console.error(`ERROR ${task.name}`)
+})
 
 describe('HomeScreen', () => {
   it('renders the three choices and invokes each handler', () => {
@@ -49,7 +54,28 @@ describe('HomeScreen', () => {
     expect(html).not.toContain('<h2 class="tc-home__matches-title">Tiếp tục trận</h2>')
   })
 
-  it('shows a loading skeleton and hides the matches card after an error or empty response', () => {
+  it('R07-02 allocates the full short viewport to a scrolling row even with five saved matches', () => {
+    const css = readFileSync(new URL('./home.css', import.meta.url), 'utf8')
+    const sharedCss = readFileSync(new URL('../../../../../packages/ui/src/styles/components.css', import.meta.url), 'utf8')
+    expect(css).toContain('.tc-home-entry { grid-template-rows: minmax(0, 1fr); }')
+    expect(css).toContain('.tc-home-entry > .tc-main { grid-row: 1; height: 100%; }')
+    expect(sharedCss).toContain('.tc-main { grid-row: 3; overflow: auto; min-height: 0; }')
+    const html = renderHome(Array.from({ length: 5 }, (_, i) => match({ matchId: `saved-${i}` })))
+    expect(html.match(/Tiếp tục<\/a>/g)).toHaveLength(5)
+    expect(html).toContain('Đăng nhập</button>')
+  })
+
+  it('R07-09 displays an announced history error and invokes retry without hiding the play choices', () => {
+    const onRetryMatches = vi.fn()
+    const screen = HomeScreen({ onPve: vi.fn(), onPvp: vi.fn(), onSignIn: vi.fn(), matchesFailed: true, onRetryMatches })
+    const html = renderToStaticMarkup(screen)
+    expect(html).toContain('role="alert">Không tải được danh sách trận')
+    expect(html).toContain('Bắt đầu chơi')
+    buttons(screen).find(action => action.text.includes('Thử lại'))!.click()
+    expect(onRetryMatches).toHaveBeenCalledOnce()
+  })
+
+  it('shows a loading skeleton and hides the matches card after an empty response', () => {
     expect(renderHome(undefined, true)).toContain('class="tc-home__skeleton"')
     expect(renderHome(null)).not.toContain('tc-home__matches')
     expect(renderHome([])).not.toContain('tc-home__matches')
