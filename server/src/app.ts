@@ -11,7 +11,7 @@ import {
   CreateRoomRequestSchema, JoinRoomRequestSchema, ReportAckRequestSchema,
   AuthRequestSchema, AuthConfirmRequestSchema, MeResponseSchema, MyMatchesResponseSchema,
 } from '@tc/contracts'
-import type { Command, Company, Content, MatchConfig, MatchState, PlanRequest, PlanResult, RoundResult, ValidatedCommand, WeeklyReport } from '@tc/contracts'
+import type { Command, Company, Content, LedgerEntry, MatchConfig, MatchState, PlanRequest, PlanResult, RoundResult, ValidatedCommand, WeeklyReport } from '@tc/contracts'
 import type { ResolveWeek, ValidateCommands } from '@tc/contracts'
 import { createRng, seedFor, eventSchedule, newsFor, type roundCommands, type setupPicks } from '@tc/sim-core'
 import { publicContent } from '@tc/content'
@@ -112,7 +112,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       CREATE TABLE IF NOT EXISTS round_results(match_id TEXT NOT NULL, round ${integer} NOT NULL, report_json TEXT NOT NULL, state_hash TEXT NOT NULL, state_digest TEXT, resolved_state_json TEXT, UNIQUE(match_id,round));
       CREATE TABLE IF NOT EXISTS ledger_entries(match_id TEXT NOT NULL, tx_id TEXT NOT NULL, round ${integer} NOT NULL, company_id TEXT NOT NULL, entry_json TEXT NOT NULL, PRIMARY KEY(match_id,tx_id));
       CREATE TABLE IF NOT EXISTS round_reports(match_id TEXT NOT NULL, round ${integer} NOT NULL, company_id TEXT NOT NULL, report_json TEXT NOT NULL, UNIQUE(match_id,round,company_id));
-      CREATE TABLE IF NOT EXISTS ready_requests(match_id TEXT NOT NULL, round ${integer} NOT NULL, company_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, payload_json TEXT NOT NULL, PRIMARY KEY(match_id,round,company_id,idempotency_key));`)
+      CREATE TABLE IF NOT EXISTS ready_requests(match_id TEXT NOT NULL, round ${integer} NOT NULL, company_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, payload_json TEXT NOT NULL, PRIMARY KEY(match_id,round,company_id,idempotency_key));
+      CREATE INDEX IF NOT EXISTS matches_owner_idx ON matches(owner_id);
+      CREATE INDEX IF NOT EXISTS room_seats_owner_match_idx ON room_seats(owner_id,match_id);
+      CREATE INDEX IF NOT EXISTS rooms_host_owner_match_idx ON rooms(host_owner_id,match_id);`)
     const addColumns = async (table: string, columns: string[]) => {
       const existing = postgres ? new Set<string>() : new Set((await db.all<{ name: string }>(`PRAGMA table_info(${table})`)).map(column => column.name))
       for (const column of columns) {
@@ -184,6 +187,14 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     if ((state.phase === 'PREPARE') !== (state.phaseDeadline !== null)) throw new Error('Only PREPARE has a server deadline')
     await db.run('UPDATE matches SET state_json=?,version=?,phase=?,round=?,deadline=?,updated_at=? WHERE id=?', JSON.stringify(state), state.version, state.phase, state.round, state.phaseDeadline, deps.now(), state.matchId)
   }
+  const insertLedger = async (db: Db, state: MatchState, ledger: LedgerEntry[]) => {
+    // Bound each statement to 5,000 parameters, below both database drivers' limits.
+    for (let offset = 0; offset < ledger.length; offset += 1000) {
+      const entries = ledger.slice(offset, offset + 1000)
+      await db.run(`INSERT INTO ledger_entries(match_id,tx_id,round,company_id,entry_json) VALUES${entries.map(() => '(?,?,?,?,?)').join(',')}`,
+        ...entries.flatMap(entry => [state.matchId, entry.txId, state.round, entry.companyId, JSON.stringify(entry)]))
+    }
+  }
   // `state` is the PREPARE snapshot: commands are validated and NPCs decide before the lock (validate.ts only accepts PREPARE).
   const finish = async (db: Db, row: any, state: MatchState, content: Content, commands: Command[]) => {
     const cfg: MatchConfig = JSON.parse(row.config_json)
@@ -204,7 +215,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     await db.run('INSERT INTO round_results(match_id,round,report_json,state_hash,state_digest,resolved_state_json,commands_json,prepare_state_json) VALUES(?,?,?,?,?,?,?,?)',
       state.matchId, state.round, JSON.stringify(report), resolved.stateHash, stateDigest(resolved.state), JSON.stringify(resolved.state), JSON.stringify(acceptedCommands), JSON.stringify(locked),
     )
-    for (const entry of resolved.ledger) await db.run('INSERT INTO ledger_entries(match_id,tx_id,round,company_id,entry_json) VALUES(?,?,?,?,?)', state.matchId, entry.txId, state.round, entry.companyId, JSON.stringify(entry))
+    await insertLedger(db, state, resolved.ledger)
     await updateState(db, next)
     return { state: next, report }
   }
@@ -229,7 +240,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     if (reports.length !== playerIds.length || playerIds.some(id => reports.filter(report => report.companyId === id).length !== 1)) throw new Error('Missing private reports')
     await db.run('INSERT INTO round_results(match_id,round,report_json,state_hash,state_digest,resolved_state_json,commands_json,prepare_state_json) VALUES(?,?,?,?,?,?,?,?)', state.matchId, state.round, JSON.stringify(reports[0]), resolved.stateHash, stateDigest(resolved.state), JSON.stringify(resolved.state), JSON.stringify(commands), JSON.stringify(locked))
     for (const report of reports) await db.run('INSERT INTO round_reports VALUES(?,?,?,?)', state.matchId, state.round, report.companyId, JSON.stringify(report))
-    for (const entry of resolved.ledger) await db.run('INSERT INTO ledger_entries(match_id,tx_id,round,company_id,entry_json) VALUES(?,?,?,?,?)', state.matchId, entry.txId, state.round, entry.companyId, JSON.stringify(entry))
+    await insertLedger(db, state, resolved.ledger)
     const next = { ...resolved.state, phase: (state.round >= cfg.weeks ? 'FINISHED' : 'REPORT') as 'FINISHED' | 'REPORT', phaseDeadline: null, version: locked.version + 1 }
     await updateState(db, next)
     await db.run('UPDATE room_seats SET ack_round=NULL WHERE match_id=?', state.matchId)

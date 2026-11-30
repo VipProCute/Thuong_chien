@@ -1,0 +1,5 @@
+# T122 — owner-lookup indexes and batched ledger inserts (R08-10, R08-09/11 part 1)
+
+Owner paths (touch nothing else): `server/src/app.ts` (schema init + ledger insert only), `server/src/db.ts` (only if a batch helper is needed), `server/test/**`. Do not change lock scope (a later task). No dependencies. Ponytail **full**.
+Read `docs/reviews/r08-repo-audit.md` R08-09, R08-10, R08-11. Add `CREATE INDEX IF NOT EXISTS` for the owner/seat/session lookups the review names, for SQLite and Postgres; batch ledger entry inserts per round into one statement (or a prepared loop inside the existing tx for SQLite and a multi-row INSERT for Postgres). Test: indexes exist (query `sqlite_master`); a 2-week match stores the same ledger rows as before.
+Acceptance: `npx vitest run --no-file-parallelism` inside `server`, `npm run typecheck -w server`; rerun `node scripts/load/pvp-rounds-load.ts --base http://127.0.0.1:8787 --rooms 5 --players 4 --weeks 2` only if you can start the server (else say so). Do not commit. Final report in the AGENTS.md shape.
