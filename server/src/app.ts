@@ -14,6 +14,7 @@ import { createRng, seedFor, eventSchedule, newsFor, type roundCommands, type se
 import { publicContent } from '@tc/content'
 import { inviteCode, inviteHash, roomView } from './rooms.ts'
 import { createLimiter } from './limits.ts'
+import { isConnected, lockedInputs, shouldResolve, type SeatState } from './pvp-barrier.ts'
 
 export interface ServerEngine {
   resolveWeek: ResolveWeek
@@ -86,6 +87,11 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     CREATE TABLE IF NOT EXISTS drafts(match_id TEXT NOT NULL, round INTEGER NOT NULL, company_id TEXT NOT NULL, draft_json TEXT NOT NULL, idempotency_key TEXT NOT NULL, version INTEGER NOT NULL, PRIMARY KEY(match_id,round,company_id));
     CREATE TABLE IF NOT EXISTS round_results(match_id TEXT NOT NULL, round INTEGER NOT NULL, report_json TEXT NOT NULL, state_hash TEXT NOT NULL, UNIQUE(match_id,round));
     CREATE TABLE IF NOT EXISTS ledger_entries(match_id TEXT NOT NULL, tx_id TEXT NOT NULL, round INTEGER NOT NULL, company_id TEXT NOT NULL, entry_json TEXT NOT NULL, PRIMARY KEY(match_id,tx_id));`)
+  db.exec('CREATE TABLE IF NOT EXISTS round_reports(match_id TEXT NOT NULL, round INTEGER NOT NULL, company_id TEXT NOT NULL, report_json TEXT NOT NULL, UNIQUE(match_id,round,company_id))')
+  const seatColumns = new Set((db.prepare('PRAGMA table_info(room_seats)').all() as { name: string }[]).map(column => column.name))
+  for (const column of ['setup_pick_json TEXT', 'ready_round INTEGER', 'ready_key TEXT', 'ready_payload TEXT']) {
+    if (!seatColumns.has(column.split(' ')[0]!)) db.exec(`ALTER TABLE room_seats ADD COLUMN ${column}`)
+  }
   const resultColumns = new Set((db.prepare('PRAGMA table_info(round_results)').all() as { name: string }[]).map(column => column.name))
   if (!resultColumns.has('commands_json')) db.exec('ALTER TABLE round_results ADD COLUMN commands_json TEXT')
   if (!resultColumns.has('prepare_state_json')) db.exec('ALTER TABLE round_results ADD COLUMN prepare_state_json TEXT')
@@ -103,6 +109,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       matchId: state.matchId, contentVersion: state.contentVersion, round: state.round, phase: state.phase,
       phaseDeadline: state.phaseDeadline, version: state.version, company: own,
       ...(cfg.startWeekOfYear === undefined ? {} : { startWeekOfYear: cfg.startWeekOfYear }),
+      ...(cfg.mode === 'PVP' ? { room: roomView(db, state.matchId, (db.prepare('SELECT owner_id FROM room_seats WHERE match_id=? AND company_id=?').get(state.matchId, companyId) as { owner_id: string }).owner_id, deps.now())!.room } : {}),
       marketNews: state.round === 0 ? [] : newsFor(cfg, content, eventSchedule(cfg, content), state.round).slice(0, 8),
       competitors: signals.filter(s => s.companyId !== own.id).slice(0, cfg.mode === 'PVP' ? 7 : 3),
       inventoryLots: state.inventoryLots.filter(l => l.owner.kind === 'COMPANY' ? l.owner.companyId === own.id : l.supplierCompanyId === own.id),
@@ -112,7 +119,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   }
   const owned = (req: any, reply: any, id: string) => {
     const row = get(id), owner = parseOwner(req.headers.cookie)
-    if (!row || !owner || row.owner_id !== owner) { bad(reply, 404, 'NOT_FOUND', 'Match not found'); return undefined }
+    const member = owner && JSON.parse(row?.config_json ?? '{}').mode === 'PVP'
+      ? db.prepare('SELECT company_id FROM room_seats WHERE match_id=? AND owner_id=?').get(id, owner) : undefined
+    if (!row || !owner || (JSON.parse(row.config_json).mode === 'PVP' ? !member : row.owner_id !== owner)) { bad(reply, 404, 'NOT_FOUND', 'Match not found'); return undefined }
     return row
   }
   const updateState = (state: MatchState) => {
@@ -145,6 +154,34 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     updateState(next)
     return { state: next, report }
   }
+  const companyFor = (req: any, id: string) => (db.prepare('SELECT company_id FROM room_seats WHERE match_id=? AND owner_id=?').get(id, parseOwner(req.headers.cookie)!) as { company_id: string }).company_id
+  const pvpSeats = (state: MatchState, now: number): SeatState[] => (db.prepare(`SELECT s.*, d.draft_json FROM room_seats s LEFT JOIN drafts d
+    ON d.match_id=s.match_id AND d.company_id=s.company_id AND d.round=? WHERE s.match_id=?`).all(state.round, state.matchId) as any[]).map(seat => ({
+      companyId: seat.company_id, connected: isConnected(seat.last_seen_at, now), ready: seat.ready_round === state.round,
+      draft: seat.draft_json ? JSON.parse(seat.draft_json).draft.commands : null, lastSeenAt: seat.last_seen_at,
+    }))
+  const privateReport = (id: string, round: number, companyId: string) => {
+    const saved = db.prepare('SELECT report_json FROM round_reports WHERE match_id=? AND round=? AND company_id=?').get(id, round, companyId) as { report_json: string } | undefined
+    return saved ? WeeklyReportSchema.parse(JSON.parse(saved.report_json)) : null
+  }
+  const finishPvp = (row: any, state: MatchState, now: number) => {
+    const cfg: MatchConfig = JSON.parse(row.config_json), content = deps.loadContent(state.contentVersion)
+    const inputs = lockedInputs(pvpSeats(state, now), now, state.phaseDeadline!)
+    const commands = deps.engine.roundCommands(state, cfg, content, inputs.humans, new Set(inputs.npcCompanyIds))
+    const locked = { ...state, phase: 'LOCKED' as const, phaseDeadline: null, version: state.version + 1 }
+    const resolved = deps.engine.resolveWeek(locked, commands, cfg, content)
+    const reports = (resolved.reports ?? [resolved.report]).map(report => WeeklyReportSchema.parse(report))
+    const playerIds = state.companies.filter(company => company.profile === 'PLAYER').map(company => company.id)
+    if (reports.length !== playerIds.length || playerIds.some(id => reports.filter(report => report.companyId === id).length !== 1)) throw new Error('Missing private reports')
+    db.prepare('INSERT INTO round_results(match_id,round,report_json,state_hash,commands_json,prepare_state_json) VALUES(?,?,?,?,?,?)').run(state.matchId, state.round, JSON.stringify(reports[0]), resolved.stateHash, JSON.stringify(commands), JSON.stringify(locked))
+    const insertReport = db.prepare('INSERT INTO round_reports VALUES(?,?,?,?)')
+    for (const report of reports) insertReport.run(state.matchId, state.round, report.companyId, JSON.stringify(report))
+    const insertLedger = db.prepare('INSERT INTO ledger_entries(match_id,tx_id,round,company_id,entry_json) VALUES(?,?,?,?,?)')
+    for (const entry of resolved.ledger) insertLedger.run(state.matchId, entry.txId, state.round, entry.companyId, JSON.stringify(entry))
+    const next = { ...resolved.state, phase: (state.round >= cfg.weeks ? 'FINISHED' : 'REPORT') as 'FINISHED' | 'REPORT', phaseDeadline: null, version: locked.version + 1 }
+    updateState(next)
+    return next
+  }
   const lazyFinish = (row: any) => {
     let state = parseState(row)
     if (state.phase === 'PREPARE' && state.phaseDeadline !== null && deps.now() >= state.phaseDeadline) {
@@ -152,10 +189,13 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       try {
         row = get(state.matchId); state = parseState(row)
         if (state.phase === 'PREPARE' && state.phaseDeadline !== null && deps.now() >= state.phaseDeadline) {
-          const saved = db.prepare('SELECT draft_json FROM drafts WHERE match_id=? AND round=? AND company_id=?').get(state.matchId, state.round, state.companies[0]!.id) as any
-          const draft = saved ? JSON.parse(saved.draft_json).draft : null
-          const commands = draft?.round === state.round ? draft.commands : []
-          finish(row, state, deps.loadContent(state.contentVersion), commands)
+          if (JSON.parse(row.config_json).mode === 'PVP') finishPvp(row, state, deps.now())
+          else {
+            const saved = db.prepare('SELECT draft_json FROM drafts WHERE match_id=? AND round=? AND company_id=?').get(state.matchId, state.round, state.companies[0]!.id) as any
+            const draft = saved ? JSON.parse(saved.draft_json).draft : null
+            const commands = draft?.round === state.round ? draft.commands : []
+            finish(row, state, deps.loadContent(state.contentVersion), commands)
+          }
         }
         db.exec('COMMIT')
       } catch (e) { rollback(); throw e }
@@ -210,7 +250,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       while (db.prepare('SELECT 1 FROM rooms WHERE invite_hash=?').get(inviteHash(code))) code = inviteCode()
       // shortcut: invite code stored plain for the host view, hash-only once auth lands
       db.prepare('INSERT INTO rooms VALUES(?,?,?,?,?,?,?)').run(id, owner, inviteHash(code), code, 'LOBBY', body.data.contentVersion, now)
-      db.prepare('INSERT INTO room_seats VALUES(?,?,?,?,?)').run(id, 'player_1', owner, body.data.displayName, now)
+      db.prepare('INSERT INTO room_seats(match_id,company_id,owner_id,display_name,last_seen_at) VALUES(?,?,?,?,?)').run(id, 'player_1', owner, body.data.displayName, now)
       const response = roomView(db, id, owner, now)
       db.exec('COMMIT'); setOwner(reply, owner); return response
     } catch { rollback(); return bad(reply, 400, 'INVALID_ROOM', 'Could not create the room') }
@@ -235,7 +275,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       const existing = seats.find(seat => seat.owner_id === owner)
       if (!existing && seats.length >= 8) return rejectJoin(409, 'ROOM_FULL', 'Room is full')
       if (existing) db.prepare('UPDATE room_seats SET last_seen_at=? WHERE match_id=? AND owner_id=?').run(now, room.match_id, owner)
-      else db.prepare('INSERT INTO room_seats VALUES(?,?,?,?,?)').run(room.match_id, `player_${seats.length + 1}`, owner, body.data.displayName, now)
+      else db.prepare('INSERT INTO room_seats(match_id,company_id,owner_id,display_name,last_seen_at) VALUES(?,?,?,?,?)').run(room.match_id, `player_${seats.length + 1}`, owner, body.data.displayName, now)
       const response = roomView(db, room.match_id, owner, now)
       db.exec('COMMIT'); return response
     } catch { rollback(); return bad(reply, 500, 'JOIN_FAILED', 'Could not join the room') }
@@ -276,6 +316,28 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     const p = MatchParamsSchema.safeParse(req.params), body = StartMatchRequestSchema.safeParse(req.body)
     if (!p.success || !body.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params or body')
     const row = owned(req, reply, p.data.id); if (!row) return
+    if (JSON.parse(row.config_json).mode === 'PVP') {
+      try {
+        db.exec('BEGIN IMMEDIATE')
+        const current = get(p.data.id), state = parseState(current), cfg: MatchConfig = JSON.parse(current.config_json), companyId = companyFor(req, p.data.id)
+        let next = state
+        if (state.phase === 'SETUP') {
+          const content = deps.loadContent(state.contentVersion), now = deps.now()
+          if (!content.regions.some(region => region.id === body.data.regionId && region.open) || !content.categories.some(category => category.id === body.data.categoryId)) throw new Error('Invalid pick')
+          db.prepare('UPDATE room_seats SET setup_pick_json=? WHERE match_id=? AND company_id=?').run(JSON.stringify(body.data), p.data.id, companyId)
+          const seats = db.prepare('SELECT * FROM room_seats WHERE match_id=?').all(p.data.id) as any[]
+          if (seats.every(seat => !isConnected(seat.last_seen_at, now) || seat.setup_pick_json)) {
+            const picks = new Map<string, { regionId: string; categoryId: string }>()
+            for (const seat of seats) if (seat.setup_pick_json) picks.set(seat.company_id, JSON.parse(seat.setup_pick_json))
+            next = deps.engine.startMatch(state, deps.engine.setupPicks(state, cfg, content, picks), content, now + cfg.prepareSeconds * 1000)
+            updateState(next)
+            db.prepare("UPDATE rooms SET status='ACTIVE' WHERE match_id=?").run(p.data.id)
+          }
+        }
+        const response = StartMatchResponseSchema.parse({ state: projection(next, cfg, companyId) })
+        db.exec('COMMIT'); return response
+      } catch (e) { rollback(); return failed(app, reply, 400, 'INVALID_START', 'Could not start the match', e) }
+    }
     db.exec('BEGIN IMMEDIATE')
     try {
       const state = parseState(get(p.data.id))
@@ -290,10 +352,11 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   })
   app.get('/api/matches/:id/state', async (req, reply) => {
     const p = MatchParamsSchema.safeParse(req.params); if (!p.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
-    const row = get(p.data.id), owner = parseOwner(req.headers.cookie)
-    const seat = owner ? db.prepare('SELECT company_id FROM room_seats WHERE match_id=? AND owner_id=?').get(p.data.id, owner) as { company_id: string } | undefined : undefined
-    if (!row || !owner || (row.owner_id !== owner && !seat)) return bad(reply, 404, 'NOT_FOUND', 'Match not found')
-    try { const state = lazyFinish(row); return GetStateResponseSchema.parse({ state: projection(state, JSON.parse(row.config_json), seat?.company_id) }) } catch (e) { return failed(app, reply, 500, 'RESOLVE_FAILED', 'Could not resolve the week', e) }
+    const row = owned(req, reply, p.data.id); if (!row) return
+    const cfg: MatchConfig = JSON.parse(row.config_json)
+    const companyId = cfg.mode === 'PVP' ? companyFor(req, p.data.id) : undefined
+    if (companyId) db.prepare('UPDATE room_seats SET last_seen_at=? WHERE match_id=? AND company_id=?').run(deps.now(), p.data.id, companyId)
+    try { const state = lazyFinish(row); return GetStateResponseSchema.parse({ state: projection(state, cfg, companyId) }) } catch (e) { return failed(app, reply, 500, 'RESOLVE_FAILED', 'Could not resolve the week', e) }
   })
   app.get('/api/matches/:id/content', async (req, reply) => {
     const p = MatchParamsSchema.safeParse(req.params); if (!p.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
@@ -308,6 +371,30 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     const p = RoundParamsSchema.safeParse(req.params), b = ReadyRequestSchema.safeParse(req.body)
     if (!p.success || !b.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params or body')
     let row = owned(req, reply, p.data.id); if (!row) return
+    if (JSON.parse(row.config_json).mode === 'PVP') {
+      try {
+        db.exec('BEGIN IMMEDIATE')
+        row = get(p.data.id)
+        let state = parseState(row)
+        const cfg: MatchConfig = JSON.parse(row.config_json), companyId = companyFor(req, p.data.id), now = deps.now()
+        const seat = db.prepare('SELECT * FROM room_seats WHERE match_id=? AND company_id=?').get(p.data.id, companyId) as any
+        if (seat.ready_round === p.data.n && seat.ready_key === b.data.idempotencyKey && seat.ready_payload !== stableJson(b.data)) {
+          db.exec('ROLLBACK'); return bad(reply, 409, 'IDEMPOTENCY_MISMATCH', 'Idempotency key was already used for a different request')
+        }
+        if (state.phase === 'PREPARE' && state.phaseDeadline !== null && now >= state.phaseDeadline) state = finishPvp(row, state, now)
+        const prior = privateReport(p.data.id, p.data.n, companyId)
+        if (!prior) {
+          if (state.phase !== 'PREPARE' || state.round !== p.data.n) { db.exec('ROLLBACK'); return bad(reply, 409, 'WRONG_PHASE', 'Match is not preparing this round') }
+          if (seat.ready_round !== state.round) {
+            if (state.version !== b.data.expectedVersion) { db.exec('ROLLBACK'); return bad(reply, 409, 'VERSION_CONFLICT', 'State version has changed') }
+            db.prepare('UPDATE room_seats SET ready_round=?,ready_key=?,ready_payload=? WHERE match_id=? AND company_id=?').run(state.round, b.data.idempotencyKey, stableJson(b.data), p.data.id, companyId)
+          }
+          if (shouldResolve(pvpSeats(state, now), state.phaseDeadline!, now)) state = finishPvp(row, state, now)
+        }
+        const response = ReadyResponseSchema.parse({ state: projection(state, cfg, companyId), report: privateReport(p.data.id, p.data.n, companyId) })
+        db.exec('COMMIT'); return response
+      } catch (e) { rollback(); return failed(app, reply, 500, 'RESOLVE_FAILED', 'Could not resolve the week', e) }
+    }
     try {
       const prior = result(p.data.id, p.data.n)
       if (prior) return ReadyResponseSchema.parse({ state: projection(parseState(row), JSON.parse(row.config_json)), report: JSON.parse(prior.report_json) })
@@ -336,21 +423,29 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   app.post('/api/matches/:id/next', async (req, reply) => {
     const p = MatchParamsSchema.safeParse(req.params), q = NextWeekQuerySchema.safeParse(req.query)
     if (!p.success || !q.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
-    if (!owned(req, reply, p.data.id)) return
+    const authorized = owned(req, reply, p.data.id); if (!authorized) return
+    const pvp = JSON.parse(authorized.config_json).mode === 'PVP'
+    if (pvp && authorized.owner_id !== parseOwner(req.headers.cookie)) return bad(reply, 403, 'NOT_HOST', 'Only the host can start the next week')
+    const companyId = pvp ? companyFor(req, p.data.id) : undefined
     db.exec('BEGIN IMMEDIATE')
     try {
       const row = get(p.data.id), state = parseState(row)
-      if (q.data.round !== undefined && state.round > q.data.round) { db.exec('ROLLBACK'); return NextWeekResponseSchema.parse({ state: projection(state, JSON.parse(row.config_json)) }) }
+      if (q.data.round !== undefined && state.round > q.data.round) { db.exec('ROLLBACK'); return NextWeekResponseSchema.parse({ state: projection(state, JSON.parse(row.config_json), companyId) }) }
       if (state.phase !== 'REPORT' || state.round >= 12) { db.exec('ROLLBACK'); return bad(reply, 409, 'WRONG_PHASE', 'Match is not ready to start another week') }
       const next = { ...state, round: state.round + 1, phase: 'PREPARE' as const, phaseDeadline: deps.now() + 30_000, version: state.version + 1 }
       updateState(next)
       db.exec('COMMIT')
-      return NextWeekResponseSchema.parse({ state: projection(next, JSON.parse(row.config_json)) })
+      return NextWeekResponseSchema.parse({ state: projection(next, JSON.parse(row.config_json), companyId) })
     } catch (e) { rollback(); return failed(app, reply, 500, 'NEXT_WEEK_FAILED', 'Could not start the next week', e) }
   })
   app.get('/api/matches/:id/rounds/:n/report', async (req, reply) => {
     const p = RoundParamsSchema.safeParse(req.params); if (!p.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
     const row = owned(req, reply, p.data.id); if (!row) return
+    if (JSON.parse(row.config_json).mode === 'PVP') {
+      const report = privateReport(p.data.id, p.data.n, companyFor(req, p.data.id))
+      if (!report) return bad(reply, 404, 'NOT_FOUND', 'Report not found')
+      return GetReportResponseSchema.parse({ report })
+    }
     const saved = result(p.data.id, p.data.n)
     if (!saved) return bad(reply, 404, 'NOT_FOUND', 'Report not found')
     return GetReportResponseSchema.parse({ report: JSON.parse(saved.report_json) })
@@ -378,6 +473,33 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     const p = RoundParamsSchema.safeParse(req.params), b = PutDraftRequestSchema.safeParse(req.body)
     if (!p.success || !b.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params or body')
     const row = owned(req, reply, p.data.id); if (!row) return
+    if (JSON.parse(row.config_json).mode === 'PVP') {
+      try {
+        db.exec('BEGIN IMMEDIATE')
+        const currentRow = get(p.data.id), state = parseState(currentRow), companyId = companyFor(req, p.data.id)
+        const expire = () => {
+          if (state.phase === 'PREPARE' && state.phaseDeadline !== null && deps.now() >= state.phaseDeadline) {
+            finishPvp(currentRow, state, deps.now()); db.exec('COMMIT'); return true
+          }
+          return false
+        }
+        if (expire()) return bad(reply, 409, 'WRONG_PHASE', 'Draft is not for the current prepare round')
+        const seat = db.prepare('SELECT ready_round FROM room_seats WHERE match_id=? AND company_id=?').get(p.data.id, companyId) as { ready_round: number | null }
+        if (seat.ready_round === p.data.n) { db.exec('ROLLBACK'); return bad(reply, 409, 'ALREADY_READY', 'Draft is already committed') }
+        const prev = db.prepare('SELECT * FROM drafts WHERE match_id=? AND round=? AND company_id=?').get(p.data.id, p.data.n, companyId) as any
+        if (prev?.idempotency_key === b.data.idempotencyKey) {
+          if (stableJson(JSON.parse(prev.draft_json).draft) !== stableJson(b.data)) { db.exec('ROLLBACK'); return bad(reply, 409, 'IDEMPOTENCY_MISMATCH', 'Idempotency key was already used for a different draft') }
+          const response = JSON.parse(prev.draft_json).response; db.exec('COMMIT'); return response
+        }
+        if (state.phase !== 'PREPARE' || p.data.n !== state.round || b.data.round !== p.data.n) { db.exec('ROLLBACK'); return bad(reply, 409, 'WRONG_PHASE', 'Draft is not for the current prepare round') }
+        if (b.data.expectedVersion !== state.version) { db.exec('ROLLBACK'); return bad(reply, 409, 'VERSION_CONFLICT', 'State version has changed') }
+        const checked = deps.engine.validateCommands(state, companyId, b.data.commands, deps.loadContent(state.contentVersion), JSON.parse(currentRow.config_json))
+        if (expire()) return bad(reply, 409, 'WRONG_PHASE', 'Draft is not for the current prepare round')
+        const response = PutDraftResponseSchema.parse({ draft: b.data, version: state.version, accepted: checked.accepted.map(c => c.command), rejected: checked.rejected })
+        db.prepare('INSERT INTO drafts VALUES(?,?,?,?,?,?) ON CONFLICT(match_id,round,company_id) DO UPDATE SET draft_json=excluded.draft_json,idempotency_key=excluded.idempotency_key,version=excluded.version').run(p.data.id, p.data.n, companyId, JSON.stringify({ draft: b.data, response }), b.data.idempotencyKey, state.version)
+        db.exec('COMMIT'); return response
+      } catch (e) { rollback(); return failed(app, reply, 500, 'RESOLVE_FAILED', 'Could not resolve the week', e) }
+    }
     const originalState = parseState(row), companyId = originalState.companies[0]!.id
     const prev = db.prepare('SELECT * FROM drafts WHERE match_id=? AND round=? AND company_id=?').get(p.data.id, p.data.n, companyId) as any
     if (prev?.idempotency_key === b.data.idempotencyKey) {
