@@ -32,6 +32,8 @@ export interface ServerDeps {
   /** Dev-only plan simulator: the /api/dev/plan route exists only when devTools is true and runPlan is given. */
   devTools?: boolean
   runPlan?: (request: PlanRequest, content: Content) => PlanResult | Promise<PlanResult>
+  /** Browser origins allowed to mutate besides the API's own host (the web app behind a proxy or rewrite). */
+  allowedOrigins?: string[]
 }
 
 const MAX_PLAN_SEEDS = 200 // shortcut: fixed cap bounds CPU per request, raise only with a faster runPlan
@@ -64,7 +66,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   app.addHook('onRequest', async (req, reply) => {
     if (!req.url.startsWith('/api/') || !['POST', 'PUT', 'DELETE'].includes(req.method) || req.headers.origin === undefined) return
     try {
-      if (new URL(req.headers.origin).host === req.headers.host) return
+      if (deps.allowedOrigins?.includes(req.headers.origin) || new URL(req.headers.origin).host === req.headers.host) return
     } catch {}
     return bad(reply, 403, 'BAD_ORIGIN', 'Origin not allowed')
   })

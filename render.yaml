@@ -15,6 +15,8 @@ services:
         value: 0.0.0.0
       - key: TC_DB_PATH
         value: /var/data/game.sqlite
+      - key: TC_ALLOWED_ORIGINS
+        value: https://tc-web.onrender.com
     disk:
       name: tc-api-data
       mountPath: /var/data

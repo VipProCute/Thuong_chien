@@ -10,10 +10,10 @@ import { createLimiter } from '../src/limits.ts'
 
 const dirs: string[] = []
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
-function harness() {
+function harness(allowedOrigins?: string[]) {
   const dir = mkdtempSync(join(tmpdir(), 'tc-hardening-')); dirs.push(dir)
   let now = 1_800_000_000_000
-  const app = buildServer({ engine, loadContent, dbPath: join(dir, 'test.sqlite'), now: () => now })
+  const app = buildServer({ engine, loadContent, dbPath: join(dir, 'test.sqlite'), now: () => now, allowedOrigins })
   return { app, advance: (ms: number) => { now += ms } }
 }
 const room = { contentVersion: 'an-phu-m1', displayName: 'Host' }
@@ -83,6 +83,16 @@ it('rejects cross-host and malformed origins on mutations', async () => {
     }
     expect((await h.app.inject({ method: 'PUT', url: '/api/no-route', headers: { host: 'localhost', origin: 'http://evil.example' } })).statusCode).toBe(403)
     expect((await h.app.inject({ method: 'DELETE', url: '/api/no-route', headers: { host: 'localhost', origin: 'http://evil.example' } })).statusCode).toBe(403)
+  } finally { await h.app.close() }
+})
+
+it('accepts a configured web origin behind a proxy (Vite dev, Render rewrite)', async () => {
+  const h = harness(['http://localhost:5173'])
+  try {
+    const ok = await h.app.inject({ method: 'POST', url: '/api/rooms', headers: { host: 'localhost:8787', origin: 'http://localhost:5173' }, payload: room })
+    expect(ok.statusCode).toBe(200)
+    const denied = await h.app.inject({ method: 'POST', url: '/api/rooms', headers: { host: 'localhost:8787', origin: 'http://localhost:5174' }, payload: room })
+    expect(denied.statusCode).toBe(403)
   } finally { await h.app.close() }
 })
 
