@@ -65,7 +65,7 @@ export default function DmsScreen({ view: { state }, content, draft, report, foc
   const mobileRows = (cluster: Cluster, prefix: string) => <div className="tc-dms-sku-cards"><CardList caption={`Giới hạn giao ${cluster.name}`} rows={cluster.rows} rowKey={row => `${prefix}-${row.id}`} columns={phoneColumns} /></div>
   const competitorSignals = <div className="tc-stack tc-stack--sm">
     <p className="tc-card__sub">Tín hiệu công khai cấp khu · cùng ngành, tuần trước. Chưa có vị trí đối thủ theo cụm.</p>
-    {competitors.length ? competitors.map(signal => <div className="tc-row tc-row--between" key={signal.companyId}><span><Icon name="store" size="sm" /> {signal.name}</span><span className="tc-muted">{number(signal.activeOutletCount)} điểm</span></div>) : <p className="tc-card__sub">Chưa có đối thủ công khai trong khu.</p>}
+    {competitors.length ? competitors.map(signal => <div className="tc-row tc-row--between tc-dms-rival" key={signal.companyId}><span><Icon name="store" size="sm" /> {signal.name}</span><span className="tc-muted">{number(signal.activeOutletCount)} điểm</span></div>) : <p className="tc-card__sub">Chưa có đối thủ công khai trong khu.</p>}
   </div>
   const priceCard = <Card title="Chỉ số giá chung · cả ngành" subtitle="Một hệ số trên giá tham chiếu, giữ từ tuần trước">
     <div className="tc-stack">

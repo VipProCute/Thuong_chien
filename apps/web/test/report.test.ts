@@ -30,6 +30,30 @@ describe('dropped commands notice', () => {
   })
 })
 
+describe('rival signals', () => {
+  it('renders zero, three and seven rivals in comparable-share order', () => {
+    const { companies, publicSignals, ledgerBalances, ...snapshot } = fixtureInventoryCase.state
+    const state: OwnerMatchState = { ...snapshot, company: companies[0], competitors: publicSignals, ledgerBalances: ledgerBalances[0] }
+    const { cohorts: _cohorts, ...content } = fixtureContentMini
+    const rivals = Array.from({ length: 7 }, (_, i) => ({ companyId: `rival-${i}`, name: `Rival ${i}`, regionId: state.company.regionId, categoryId: state.company.categoryId, observedPrices: [], marketShareBps: (i + 1) * 100, activeOutletCount: 1 }))
+    rivals[6] = { ...rivals[6], regionId: 'other', marketShareBps: 9900 }
+    const report: WeeklyReport = { matchId: state.matchId, companyId: state.company.id, round: 1, kpi: { cash: 0, profitLastWeek: 0, marketShareBps: null }, alerts: [], clusterSku: [], revenue: 0, shelfValueSold: 0, cashCollected: 0, receivablesOpen: 0, wages: 0, competitors: [] }
+    const render = (count: number) => renderToStaticMarkup(createElement(ReportScreen, {
+      view: { state }, content, companyId: state.company.id, report: { ...report, competitors: rivals.slice(0, count) }, focusClusterId: null,
+      draft: { commands: [], status: 'idle', add() {}, undo() {}, clear() {} }, navigate() {}, refresh: async () => {},
+    }))
+    expect(render(0)).toContain('Chưa có tín hiệu đối thủ.')
+    const three = render(3)
+    expect(three.indexOf('Rival 2')).toBeLessThan(three.indexOf('Rival 0'))
+    const seven = render(7)
+    expect(seven.match(/class="tc-report-rival"/g)).toHaveLength(7)
+    expect(seven).toContain('Khác khu/ngành')
+    expect(seven).not.toContain('99%')
+    expect(seven).toContain('6%')
+    expect(seven.indexOf('Rival 5')).toBeLessThan(seven.indexOf('Rival 6'))
+  })
+})
+
 describe('match summary selectors', () => {
   const report = (round: number, profitLastWeek: number, cash: number): WeeklyReport => ({ matchId: 'match-a', companyId: 'company-a', round, kpi: { cash, profitLastWeek, marketShareBps: null }, alerts: [], clusterSku: [], revenue: 0, shelfValueSold: 0, cashCollected: 0, receivablesOpen: 0, wages: 0, competitors: [] })
 

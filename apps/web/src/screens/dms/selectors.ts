@@ -89,4 +89,5 @@ export function clusterPins(state: OwnerMatchState, content: PublicContent, repo
 export function regionalCompetitors(state: OwnerMatchState) {
   return state.competitors.filter(signal => signal.regionId === state.company.regionId
     && signal.categoryId === state.company.categoryId && signal.activeOutletCount > 0)
+    .sort((a, b) => (b.marketShareBps ?? -1) - (a.marketShareBps ?? -1))
 }
