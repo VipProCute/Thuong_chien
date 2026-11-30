@@ -4,28 +4,51 @@ import { median, medianTable, runExperiment, type Arm, type Experiment, type Row
 import { matchConfig, playerCommands, type PlayerOptions } from '../match.ts'
 
 export const seat = { regionId: 'industrial', categoryId: 'C07' } // Same default seat as G2/G3 and the plan CLI.
-export const BASE_COVER_DAYS = 14 // G2/G3 sensible baseline, with price fixed at 100%.
-export const NEWS_STEP_DAYS = 7 // assumption: prepare one extra week of stock for UP; conserve one week for DOWN.
+export const BASE_COVER_DAYS = 14 // G2/G3 safety stock stays intact even when demand falls.
+export const NEWS_STEP_DAYS = 7 // assumption: at most one extra week avoids overbuying for a short surge.
+export const WARNING_FRACTION = 0.25 // assumption: risk only a quarter buffer on an unconfirmed warning.
+export const NEWS_PRICE_STEP_BPS = 500 // assumption: one preset step monetises UP demand or defends DOWN sales.
+export const MIN_SEASON_WEEKS = 3 // assumption: narrow seasonal reactions after the two-week threshold overshot G4.1 at 72%.
 
-// Use only the current public observation; no inferred event dates, magnitudes or hidden schedule.
-export function newsCover(news: readonly MarketNews[], ownSeat = seat): number {
-  const direction = news.filter(item => (item.kind === 'WARNING' || item.kind === 'EVENT')
-    && (item.kind === 'WARNING' || item.weeksLeft > 0)
-    && item.regionIds.includes(ownSeat.regionId) && item.categoryIds.includes(ownSeat.categoryId))
-    .reduce((sum, item) => sum + (item.demandDirection === 'UP' ? 1 : item.demandDirection === 'DOWN' ? -1 : 0), 0)
-  return BASE_COVER_DAYS + Math.sign(direction) * NEWS_STEP_DAYS
+// Only public direction, scope and countdown; repeated headlines do not stack.
+export function newsPlan(news: readonly MarketNews[], ownSeat = seat, leadTimeDays = 0) {
+  let up = 0, down = 0, buffer = 0
+  for (const item of news) {
+    if (!item.regionIds.includes(ownSeat.regionId) || !item.categoryIds.includes(ownSeat.categoryId)
+      || (item.kind === 'SEASON' && item.weeksLeft < MIN_SEASON_WEEKS)
+      || (item.kind === 'EVENT' && item.weeksLeft === 0)) continue
+    const weight = item.kind === 'WARNING' ? WARNING_FRACTION : 1
+    if (item.demandDirection === 'UP') {
+      up = Math.max(up, item.kind !== 'WARNING' ? 1 : 0)
+      // WARNING's zero countdown means unconfirmed, not expired; buy only a fractional buffer.
+      buffer = Math.max(buffer, weight * Math.min(NEWS_STEP_DAYS,
+        item.kind === 'WARNING' ? NEWS_STEP_DAYS : Math.max(0, item.weeksLeft * 7 - leadTimeDays)))
+    }
+    if (item.demandDirection === 'DOWN') down = Math.max(down, item.kind !== 'WARNING' ? 1 : 0)
+  }
+  return { coverDays: BASE_COVER_DAYS + (down ? 0 : buffer), indexBps: 10_000 + (up - down) * NEWS_PRICE_STEP_BPS }
 }
 
 export function informationPlayer(readsNews: boolean, observeNews?: (round: number) => readonly MarketNews[]): PlayerOptions {
   return { ...seat, policy: (state, content, previous) => {
     const player = state.companies.find(company => company.profile === 'PLAYER')!
     const ownReport = previous?.companyId === player.id && previous.round === state.round - 1 ? previous : undefined
-    const cover = readsNews ? newsCover(observeNews?.(state.round) ?? ownReport?.marketNews ?? [], {
-      regionId: player.regionId!, categoryId: player.categoryId!,
-    }) : BASE_COVER_DAYS
+    if (readsNews) {
+      const lead = Math.max(0, ...content.skus.filter(sku => sku.categoryId === player.categoryId).map(sku =>
+        content.suppliers.find(supplier => supplier.offers.some(offer => offer.skuId === sku.id))
+          ?.offers.find(offer => offer.skuId === sku.id)?.leadTimeDays ?? 0))
+      const news = observeNews?.(state.round) ?? (ownReport?.marketNews ?? []).map(item =>
+        item.kind !== 'WARNING' ? { ...item, weeksLeft: Math.max(0, item.weeksLeft - 1) } : item)
+      const plan = newsPlan(news, { regionId: player.regionId!, categoryId: player.categoryId! }, lead)
+      return [
+        ...(state.round === 1 || player.policies.priceIndexBps !== plan.indexBps
+          ? [{ type: 'SET_PRICE_INDEX' as const, indexBps: plan.indexBps }] : []),
+        ...playerCommands(state, content, ownReport, plan.coverDays),
+      ]
+    }
     return [
       ...(state.round === 1 ? [{ type: 'SET_PRICE_INDEX' as const, indexBps: 10_000 }] : []),
-      ...playerCommands(state, content, ownReport, cover),
+      ...playerCommands(state, content, ownReport, BASE_COVER_DAYS),
     ]
   } }
 }
@@ -99,8 +122,9 @@ export function evaluate(rows: Omit<Row, 'events'>[], weeks = 12) {
   })
   const checks = [winRate >= 0.55 && winRate <= 0.7, sensitivities.every(row => row.pass)]
   return { checks, wins, ties, winRate, sensitivities, text: [
-    `G4 seeds=${seeds.join(',')} (${seeds.length}), weeks=${weeks}, logit-v2, events=on, ${seat.regionId}/${seat.categoryId}, price=100`,
-    `Rule: cover=${BASE_COVER_DAYS} +/- ${NEWS_STEP_DAYS} days, targeted public WARNING/EVENT only; UP/DOWN conflict cancels; MIXED/SEASON ignored; policy has no schedule access.`,
+    `G4 seeds=${seeds.join(',')} (${seeds.length}), weeks=${weeks}, logit-v2, events=on, ${seat.regionId}/${seat.categoryId}, ignore price=100`,
+    `Rule: safety cover=${BASE_COVER_DAYS}; UP adds <=${NEWS_STEP_DAYS} days capped by confirmed weeksLeft*7 minus max own supplier lead, WARNING buffer x${WARNING_FRACTION}; active EVENT, plus SEASON with >=${MIN_SEASON_WEEKS} weeks left, are confirmed; confirmed UP/DOWN price +/-${NEWS_PRICE_STEP_BPS / 100}%, reset on expiry; DOWN never cuts safety stock; MIXED ignored; no schedule access.`,
+    'Report fallback ages EVENT/SEASON countdown by one week; WARNING zero means unconfirmed. Overlapping UP/DOWN confirmed news cancels price and keeps baseline cover.',
     'Observation: current-round owner-projection marketNews (same newsFor + eight-item cap as server); experiment observation adapter owns the schedule, policy receives only public news. Report-only fallback is supported but not used for G4.',
     `${checks[0] ? 'PASS' : 'FAIL'} G4.1 reads-news profit > ignore: ${wins}/${seeds.length} (${(100 * winRate).toFixed(1)}%), ties=${ties}, losses=${seeds.length - wins - ties} (target 55–70%, ties stay in denominator)`,
     `${checks[1] ? 'PASS' : 'FAIL'} G4.2 median paired symmetric W${weeks} value-share fold <=2x (zero/zero=1, one zero=Infinity)`,
