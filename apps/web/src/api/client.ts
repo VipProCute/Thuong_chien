@@ -1,5 +1,8 @@
 import {
   ApiErrorSchema,
+  AuthRequestSchema,
+  LoginResultSchema,
+  MeResponseSchema,
   CreateMatchRequestSchema,
   CreateMatchResponseSchema,
   CreateRoomRequestSchema,
@@ -27,6 +30,8 @@ import type {
   CreateMatchResponse,
   CreateRoomRequest,
   JoinRoomRequest,
+  LoginResult,
+  MeResponse,
   RoomResponse,
   GetReportResponse,
   GetStateResponse,
@@ -72,6 +77,43 @@ async function request<T>(path: string, method: string, body: unknown, schema: z
   const headerDate = response.headers.get('date')
   const serverTime = headerDate ? Date.parse(headerDate) : null
   return { data: parsed.data, serverTime: Number.isFinite(serverTime) ? serverTime : null }
+}
+
+async function requestNoContent(path: string, method: string, body?: unknown): Promise<void> {
+  const response = await fetch(`/api${path}`, {
+    method,
+    credentials: 'include',
+    ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+  })
+  if (!response.ok) {
+    let payload: unknown
+    try { payload = await response.json() } catch { throw new ApiError(response.status, 'INVALID_RESPONSE', 'Không kết nối được máy chủ. Kiểm tra máy chủ đã chạy rồi thử lại.') }
+    const parsedError = ApiErrorSchema.safeParse(payload)
+    if (parsedError.success) throw new ApiError(response.status, parsedError.data.error.code, parsedError.data.error.message)
+    throw new ApiError(response.status, 'INVALID_RESPONSE', 'Response did not match the API error schema')
+  }
+  if (response.status !== 204) throw new ApiError(response.status, 'INVALID_RESPONSE', 'Response did not match the API schema: expected 204')
+}
+
+export async function requestLogin(email: string): Promise<void> {
+  const body = AuthRequestSchema.parse({ email })
+  return requestNoContent('/auth/request', 'POST', body)
+}
+export async function getMe(): Promise<MeResponse | null> {
+  try {
+    return (await request('/auth/me', 'GET', undefined, MeResponseSchema)).data
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401 && error.code === 'NOT_SIGNED_IN') return null
+    throw error
+  }
+}
+export async function logout(): Promise<void> {
+  return requestNoContent('/auth/logout', 'POST')
+}
+export function readLoginResult(search: string): LoginResult | null {
+  const value = new URLSearchParams(search).get('login')
+  const result = LoginResultSchema.safeParse(value)
+  return result.success ? result.data : null
 }
 
 export async function createMatch(body: CreateMatchRequest): Promise<CreateMatchResponse> {

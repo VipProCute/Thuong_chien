@@ -5,6 +5,16 @@ import { ContentSchema, ContentVersionSchema, WeekOfYearSchema } from './content
 import { CompanySchema, EpochMsSchema, GtOrderSchema, InventoryLotSchema, LedgerBalancesSchema, MatchStateSchema, PayableSchema, PublicCompanySignalSchema, PurchaseOrderSchema, ReceivableSchema } from './state.ts'
 import { MarketNewsSchema, WeeklyReportSchema } from './report.ts'
 
+export const EmailSchema = z.string().trim().toLowerCase().max(254).email()
+export const AuthRequestSchema = z.strictObject({ email: EmailSchema })
+export const AccountViewSchema = z.strictObject({ email: EmailSchema })
+export const MeResponseSchema = z.strictObject({ account: AccountViewSchema })
+export const LoginResultSchema = z.enum(['ok', 'expired', 'used', 'invalid'])
+export type AuthRequest = z.infer<typeof AuthRequestSchema>
+export type AccountView = z.infer<typeof AccountViewSchema>
+export type MeResponse = z.infer<typeof MeResponseSchema>
+export type LoginResult = z.infer<typeof LoginResultSchema>
+
 export const InviteCodeSchema = z.string().regex(/^[A-HJ-NP-Z2-9]{8}$/)
 export const DisplayNameSchema = z.string().trim().min(1).max(40)
 export const RoomStatusSchema = z.enum(['LOBBY', 'SETUP', 'ACTIVE', 'FINISHED'])
