@@ -1,6 +1,6 @@
 # Thương Chiến Online
 
-Thương Chiến Online là game quản lý doanh nghiệp phân phối hàng tiêu dùng ở thành phố An Phú, chạy trên web (máy tính và điện thoại). Bạn chọn khu và ngành, đặt giá, đặt hàng, thuê nhân sự, rồi xem bảy ngày bán hàng diễn ra mỗi tuần. Một trận kéo dài 12 tuần, có mùa vụ và sự kiện thị trường: PvE gồm 1 người chơi và 3 NPC; PvP gồm 2–8 người, NPC lấp các ghế trống. PvP còn cần nghiệm thu, đăng nhập đang làm; xem [trạng thái dự án](docs/PROGRESS.md). Phạm vi M1 ở [PLAN-M1](docs/PLAN-M1.md); các phần như cửa hàng công nghệ, bán lẻ, kênh online, thiên tai để sau M1.
+Thương Chiến Online là game quản lý doanh nghiệp phân phối hàng tiêu dùng ở thành phố An Phú, chạy trên web (máy tính và điện thoại). Bạn chọn khu và ngành, đặt giá, đặt hàng, thuê nhân sự, rồi xem bảy ngày bán hàng diễn ra mỗi tuần. Một trận kéo dài 12 tuần, có mùa vụ và sự kiện thị trường: PvE gồm 1 người chơi và 3 NPC; PvP gồm 2–8 người, NPC lấp các ghế trống. PvP đã được triển khai; xem [trạng thái dự án](docs/PROGRESS.md) về nghiệm thu và các việc còn lại. Đăng nhập email đã có nhưng không bắt buộc để chơi. Phạm vi M1 ở [PLAN-M1](docs/PLAN-M1.md); các phần như cửa hàng công nghệ, bán lẻ, kênh online, thiên tai để sau M1.
 
 ## Yêu cầu
 
@@ -20,11 +20,11 @@ Mở hai terminal ở thư mục gốc:
 1. `npm run dev:server` — API chạy ở cổng 8787.
 2. `npm run dev:web` — giao diện web chạy ở cổng 5173.
 
-Sau đó mở http://localhost:5173/ để vào trang bắt đầu, hoặc dùng:
+Sau đó mở http://localhost:5173/ để vào trang chủ. Từ đây chọn **Tiếp tục** ở trận đã lưu, bắt đầu PvE, vào phòng PvP hoặc đăng nhập; hoặc dùng:
 
 - `?pve=1` — tạo trận PvE.
 - `?pvp=1` — vào phòng chơi PvP.
-- `?signin=1` — đăng nhập (đang làm, chưa bắt buộc).
+- `?signin=1` — đăng nhập bằng liên kết email (không bắt buộc để chơi); liên kết phải được xác nhận trong cùng trình duyệt đã yêu cầu.
 - `?tester=1` — công cụ kiểm thử; API cần `--dev-tools` hoặc `TC_DEV_TOOLS=1`. Lệnh `npm run dev:server` đã truyền `--dev-tools`.
 
 Bản mẫu thiết kế (mockup HTML/CSS) chạy riêng bằng `npx vite docs/design --port 5199`, rồi mở http://localhost:5199.
@@ -39,9 +39,9 @@ Bản mẫu thiết kế (mockup HTML/CSS) chạy riêng bằng `npx vite docs/d
 | `DATABASE_URL` | Chuỗi kết nối PostgreSQL; khi có, máy chủ dùng PostgreSQL thay SQLite. |
 | `TC_ALLOWED_ORIGINS` | Danh sách origin được phép, phân cách bằng dấu phẩy; mặc định là localhost cổng 5173 khi phát triển, rỗng trong production. |
 | `TC_DEV_TOOLS` | Đặt `1` để bật API công cụ kiểm thử; mặc định tắt. |
-| `RESEND_API_KEY` | Khóa API Resend cho bộ gửi email; đăng nhập email còn đang tích hợp. |
-| `MAIL_FROM` | Địa chỉ gửi email được Resend cho phép. |
-| `TC_PUBLIC_URL` | Origin web công khai dự kiến dùng tạo liên kết đăng nhập. |
+| `RESEND_API_KEY` | Khóa API Resend cho bộ gửi email đăng nhập; bắt buộc trong production. |
+| `MAIL_FROM` | Địa chỉ gửi email được Resend cho phép; bắt buộc trong production. |
+| `TC_PUBLIC_URL` | Origin HTTPS công khai của web app, dùng tạo liên kết đăng nhập; bắt buộc trong production. |
 | `NODE_ENV` | `production` thay đổi cấu hình bảo mật và mặc định origin; xem hướng dẫn triển khai. |
 
 Không bật dev tools trên môi trường production; xem [hướng dẫn triển khai](docs/DEPLOY.md) để cấu hình email và các biến trên.

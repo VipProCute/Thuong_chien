@@ -1,5 +1,16 @@
 # PvP implementation plan — S6
 
+## Status 2026-11-30
+
+PvP implementation tasks **T88–T97 are complete**: contracts and eight-seat support, lobby/seat membership, per-seat decisions and private reports, Ready/report barriers, web lobby and match flow, and server end-to-end coverage. The acceptance suite covers 1, 2 and 8 humans, 12-week two-player play, private reports, replay, and disconnect takeover/reconnect. PvP is implemented; complete the user acceptance checklist in `docs/ACCEPTANCE.md` before playtesting.
+
+- **R03 PvP review:** all listed findings have follow-up fixes: T109a addressed SETUP/REPORT barriers, action leases, Ready retries and caller's setup pick; T107 addressed draft retention, stale responses and tab-return refresh; T96i warns about background-tab takeover; T96g restores finished-room links. Backgrounding can still cause an NPC takeover after the 10-second lease expires, and returning cannot undo a takeover already made.
+- **R05 auth review:** T108i added browser-bound, explicit confirmation, fixed HTTPS `TC_PUBLIC_URL`, session logout/logout-all, and mail/origin hardening. Remaining limit: logout revokes sessions but cannot revoke owner cookies already copied; owner cookies continue to authorize match access. Treat dev mail-log links as secrets.
+- **R07 web review:** T118 and T118b addressed R07-01–17. Automated web tests passed in the task reports; a rendered-browser and assistive-technology walkthrough remains outstanding.
+- **Still open before remote playtest/go-live:** verify PostgreSQL against a real database; configure and verify production cookie/origin/trusted-proxy behavior and public URL; review remaining anonymous abuse/storage limits and other go-live blockers in `docs/PROGRESS.md`. Passing implementation tests is not deployment or playtest sign-off.
+
+The historical implementation plan below records the original design and task breakdown.
+
 Build 2026-11-30 through 2026-12-14; 2026-12-15 through 2026-12-31 is testing only. PvP means N humans and 8 − N NPC companies, with NPC control of a disconnected human's company until they return. This is a planned extension of M1, not a claim that PvP already exists. Contract changes require coordinator approval before implementation. No new dependency is proposed.
 
 ## Current state
