@@ -23,8 +23,8 @@ const humanCommands = new Map<string, Command[]>([
 
 // Printed by this test against unchanged pre-T89 code before editing any implementation.
 const legacyHashes = {
-  'rules-v1': ['7c608314', 'f4546f8f'],
-  'utility-v1': ['b7a473f6', '55d924ce'],
+  'rules-v1': ['6a28efd3', '691725af'], // re-pinned on clean HEAD: the first pins were taken with uncommitted T82 content
+  'utility-v1': ['c7f44099', '3d5af318'],
 }
 it.each(['rules-v1', 'utility-v1'] as const)('ERROR per-seat-round seed=1 week=2: preserves legacy %s hashes', npc => {
   const match = runMatch({ seed: 1, weeks: 2, content, model: 'logit-v2', npc })
