@@ -17,6 +17,12 @@ services:
         value: /var/data/game.sqlite
       - key: TC_ALLOWED_ORIGINS
         value: https://tc-web.onrender.com
+      - key: RESEND_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: TC_PUBLIC_URL
+        sync: false
     disk:
       name: tc-api-data
       mountPath: /var/data
