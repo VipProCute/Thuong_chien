@@ -13,6 +13,7 @@ import type { ResolveWeek, ValidateCommands } from '@tc/contracts'
 import { createRng, seedFor, eventSchedule, newsFor, type roundCommands, type setupPicks } from '@tc/sim-core'
 import { publicContent } from '@tc/content'
 import { inviteCode, inviteHash, roomView } from './rooms.ts'
+import { createLimiter } from './limits.ts'
 
 export interface ServerEngine {
   resolveWeek: ResolveWeek
@@ -55,7 +56,26 @@ const newId = () => randomBytes(16).toString('hex')
 const parseOwner = (header: unknown) => typeof header === 'string' ? /(?:^|;\s*)owner=([A-Za-z0-9_-]+)/.exec(header)?.[1] : undefined
 
 export function buildServer(deps: ServerDeps): FastifyInstance {
+  // shortcut: Render deployment needs trustProxy: 1; keep it off until deployed behind that proxy.
   const app = Fastify()
+  app.addHook('onRequest', async (req, reply) => {
+    if (!req.url.startsWith('/api/') || !['POST', 'PUT', 'DELETE'].includes(req.method) || req.headers.origin === undefined) return
+    try {
+      if (new URL(req.headers.origin).host === req.headers.host) return
+    } catch {}
+    return bad(reply, 403, 'BAD_ORIGIN', 'Origin not allowed')
+  })
+  app.setErrorHandler((err, _req, reply) => {
+    const error = err as { code?: string; validation?: unknown }
+    const invalid = !!error.validation || !!error.code?.startsWith('FST_ERR_CTP_')
+    app.log.error({ invalid }, 'Request error')
+    return invalid ? bad(reply, 400, 'BAD_REQUEST', 'Invalid request') : bad(reply, 500, 'INTERNAL', 'Internal error')
+  })
+  // 200/h per IP: a classroom behind one NAT must still be able to start matches.
+  const creations = createLimiter({ windowMs: 3_600_000, max: 200, maxKeys: 10_000 })
+  const joinOwners = createLimiter({ windowMs: 60_000, max: 10, maxKeys: 10_000 })
+  const joinIps = createLimiter({ windowMs: 60_000, max: 20, maxKeys: 10_000 })
+  const joinGlobal = createLimiter({ windowMs: 60_000, max: 2_000, maxKeys: 1 })
   const db = new DatabaseSync(deps.dbPath)
   db.exec(`PRAGMA journal_mode=WAL;
     CREATE TABLE IF NOT EXISTS matches(id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, config_json TEXT NOT NULL, state_json TEXT NOT NULL, version INTEGER NOT NULL, phase TEXT NOT NULL, round INTEGER NOT NULL, deadline INTEGER);
@@ -156,6 +176,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   app.post('/api/matches', async (req, reply) => {
     const parsed = CreateMatchRequestSchema.safeParse(req.body)
     if (!parsed.success) return bad(reply, 400, 'BAD_REQUEST', parsed.error.message)
+    if (!creations.hit(req.ip, deps.now())) return bad(reply, 429, 'MATCH_LIMIT', 'Match limit reached')
     try {
       const owner = parseOwner(req.headers.cookie) ?? newId()
       if (matchCount(owner) >= MAX_MATCHES_PER_OWNER) return bad(reply, 429, 'MATCH_LIMIT', 'Match limit reached')
@@ -173,10 +194,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       return response
     } catch (e) { return failed(app, reply, 400, 'INVALID_MATCH', 'Could not create the match', e) }
   })
-  const failedJoins = new Map<string, number[]>()
   app.post('/api/rooms', async (req, reply) => {
     const body = CreateRoomRequestSchema.safeParse(req.body)
     if (!body.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid body')
+    if (!creations.hit(req.ip, deps.now())) return bad(reply, 429, 'MATCH_LIMIT', 'Match limit reached')
     const owner = parseOwner(req.headers.cookie) ?? newId()
     try {
       deps.loadContent(body.data.contentVersion)
@@ -197,11 +218,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     if (!body.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid body')
     const owner = parseOwner(req.headers.cookie) ?? newId(), now = deps.now()
     setOwner(reply, owner)
-    for (const [key, times] of failedJoins) if (!times.some(time => now - time < 60_000)) failedJoins.delete(key)
-    const failures = (failedJoins.get(owner) ?? []).filter(time => now - time < 60_000)
-    if (failures.length >= 10) return bad(reply, 429, 'JOIN_LIMIT', 'Join limit reached')
+    if (joinOwners.limited(owner, now) || joinIps.limited(req.ip, now) || joinGlobal.limited('global', now)) return bad(reply, 429, 'JOIN_LIMIT', 'Join limit reached')
     const rejectJoin = (status: number, code: string, message: string) => {
-      db.exec('ROLLBACK'); failures.push(now); failedJoins.set(owner, failures)
+      db.exec('ROLLBACK')
+      joinOwners.hit(owner, now); joinIps.hit(req.ip, now); joinGlobal.hit('global', now)
       return bad(reply, status, code, message)
     }
     try {
