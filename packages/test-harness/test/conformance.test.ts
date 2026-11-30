@@ -182,14 +182,14 @@ for (const [id, model] of Object.entries(marketModels)) {
 }
 
 const goldenV2 = [
-  ['a13653f5', 'a9ba5d5b', 'b60b0db9', '5e59f496', '6441a554', 'bb789571', 'c26ba0ee', '3773b839', '87482ee9', '2f1be111', '410aecc2', '77654b5c'],
-  ['99236557', 'de5058fd', '871efb8e', '1eec987e', 'c3f6a803', '23677ef8', 'e962c14a', '77966f70', '133bb4e7', 'c8c28c3f', '715b9dc2', 'a1030611'],
-  ['cf85c0f7', '67d17563', '2aded82f', 'c54c89f6', 'bef785aa', '13dd19ca', '5969dd67', '9b6a15fb', '992eec9a', '6099c2ff', 'ca3882d0', 'ec8dca9f'],
+  ['a406d54e', '21559189', '20463404', '89dda0c5', 'd6bb34ed', 'a580df70', '8bed7ea3', 'e4def9f8', '485cd3e8', '2093ca9e', '7c1c40e3', '65461bff'],
+  ['af918c04', '9af9898f', '7905b957', 'ac2a69cb', '202f2b5d', '23c8b5be', '14dd8566', '842f6658', 'f07872d6', '978ef464', 'a34b03d1', '71e0443d'],
+  ['eb30d9e2', 'e037d6e8', 'd0edb554', '4c5554a0', '3d5a6d69', 'e21b10b9', '8de67844', '9f70204d', 'da746d38', 'fb2f91ca', '475332b9', '21523428'],
 ]
 const goldenHashes = [
-  ['a0e9781a', '66a4f124', '14ecc126', 'd606a429', '72f94e75', '966d7fe4', '7aed5707', '5c34391e', '93caad44', '7fb7e715', 'ea244c81', '0dc87489'],
-  ['a46af572', '33fa3206', '3b234971', '0a3c3f4b', 'a715deab', '1902291e', '713213e7', '4640e5fb', 'dfbc03b3', 'b722764a', '0113f97e', 'ab67a61d'],
-  ['ad647256', 'd526c9c6', '98764b85', 'bba44405', '99d54997', '6127412c', '849cc940', '95b2c00f', '51d442bc', '028198d3', '4cffb070', 'a06bedbc'],
+  ['d01c85b2', 'd73a04a3', 'b4948b67', '9d2a9b32', 'eccdda1a', '1a0fa492', '869bde0c', '24395d5f', '6a5b0621', '9e1443bb', 'c226c59f', 'e11cdbbe'],
+  ['d1605293', '388c693a', 'e6a9a609', 'a7f17fcf', 'fcecff34', '40ce0734', '12a66be1', '0be96dfe', '15486e4f', 'c5d390f2', 'ff78a116', '96cbef81'],
+  ['c0462c02', '566f9d07', '3e473792', 'f1b05b12', '58477cc9', 'f53a0ed6', '6c1e7242', '2b6e70bc', '37113f7a', 'affb0586', 'ab8fa1dd', 'ef191824'],
 ]
 
 describe('market model selection and compatibility', () => {
@@ -224,7 +224,11 @@ describe('market model selection and compatibility', () => {
     expect(reorderDays).toEqual(days)
     expect(marketModels[model.id]).toBeUndefined()
     expect(match.stateHashes).not.toEqual(baseline.stateHashes)
-    expect(match.reports.every(report => report.clusterSku.every(row => row.shelfSold === 0 && row.delivered === 0))).toBe(true)
+    expect(match.reports.every(report => report.clusterSku.every(row => row.shelfSold === 0))).toBe(true)
+    const openingQty = match.states[0].gtOrders.filter(order => order.companyId === 'player').reduce((sum, order) => sum + order.qty, 0)
+    expect(openingQty).toBeGreaterThan(0)
+    expect(match.reports[0].clusterSku.reduce((sum, row) => sum + row.delivered, 0)).toBe(openingQty)
+    expect(match.reports[1].clusterSku.every(row => row.delivered === 0)).toBe(true)
     expect(match.commands.every(commands => commands.every(command => command.companyId !== 'player'))).toBe(true)
     sellDays.length = 0
     reorderDays.length = 0

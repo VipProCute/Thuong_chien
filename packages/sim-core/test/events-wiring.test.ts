@@ -28,7 +28,7 @@ const posted = (result: ReturnType<typeof resolveWeek>, account: string) => resu
 describe('events runner wiring', () => {
   it.each(['logit-v1', 'logit-v2'])('ERROR events-off-golden %s seed=1 week=1', marketModel => {
     const result = resolveWeek(initial(), [], { ...config, marketModel }, content)
-    expect(result.stateHash).toBe(marketModel === 'logit-v1' ? '6f6dc787' : '9d1485d1')
+    expect(result.stateHash).toBe(marketModel === 'logit-v1' ? '06a6c3f1' : '4ae366dc')
     expect(resolveWeek(initial(), [], { ...config, marketModel, events: 'off', startWeekOfYear: 48 }, content).stateHash).toBe(result.stateHash)
   })
 

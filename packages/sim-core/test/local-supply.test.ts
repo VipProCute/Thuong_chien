@@ -150,7 +150,11 @@ describe('runner local supply', () => {
     const result = runMatch({ seed: 1, weeks: 2, content: localContent(), model: model.id, models: { [model.id]: model }, player: { policy: () => [] } })
     expect(result.model).toBe(model.id)
     expect(result.models?.[model.id]).toBe(model)
-    expect(result.states[1].publicSignals.every(signal => signal.marketShareBps === 0)).toBe(true)
+    expect(result.reports[0].clusterSku.reduce((sum, row) => sum + row.delivered, 0)).toBeGreaterThan(0)
+    expect(result.reports[0].kpi.marketShareBps).toBeGreaterThan(0)
+    expect(result.reports[0].kpi.marketShareBps).toBeLessThan(10000)
+    expect(result.states[1].publicSignals.find(signal => signal.companyId === 'player')?.marketShareBps).toBe(result.reports[0].kpi.marketShareBps)
+    expect(result.states.slice(1).every(state => state.gtOrders.length === 0)).toBe(true)
     expect(checkInvariants(result)).toEqual([])
   })
 
