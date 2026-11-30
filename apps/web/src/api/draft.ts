@@ -33,7 +33,10 @@ export function reduceDraft(state: DraftState, action: DraftAction): DraftState 
   return { commands: next, history: [...state.history, state.commands], idempotencyKey: crypto.randomUUID() }
 }
 
-function storageKey(matchId: string, round: number): string { return `tc:draft:${matchId}:${round}` }
+function legacyStorageKey(matchId: string, round: number): string { return `tc:draft:${matchId}:${round}` }
+function storageKey(matchId: string, companyId: string | undefined, round: number): string {
+  return companyId === undefined ? legacyStorageKey(matchId, round) : `tc:draft:${matchId}:${companyId}:${round}`
+}
 function readDraft(key: string): Command[] {
   try {
     const raw = globalThis.sessionStorage?.getItem(key)
@@ -57,9 +60,26 @@ export async function saveDraft(matchId: string, round: number, expectedVersion:
   }
 }
 
-export function useDraft(matchId: string, round: number, version: number) {
-  const key = storageKey(matchId, round)
-  const [state, setState] = useState<DraftState>(() => ({ commands: readDraft(key), history: [], idempotencyKey: crypto.randomUUID() }))
+export function loadDraft(matchId: string, companyId: string | undefined, round: number): Command[] {
+  const key = storageKey(matchId, companyId, round)
+  const current = readDraft(key)
+  let hasCurrent = false
+  try { hasCurrent = globalThis.sessionStorage?.getItem(key) !== null && globalThis.sessionStorage?.getItem(key) !== undefined } catch { /* Storage can be unavailable. */ }
+  if (hasCurrent || companyId === undefined) return current
+  const legacyKey = legacyStorageKey(matchId, round)
+  const legacy = readDraft(legacyKey)
+  if (legacy.length) {
+    try {
+      globalThis.sessionStorage?.setItem(key, JSON.stringify(legacy))
+      globalThis.sessionStorage?.removeItem(legacyKey)
+    } catch { /* Storage can be unavailable or full. */ }
+  }
+  return legacy
+}
+
+export function useDraft(matchId: string, round: number, version: number, companyId?: string) {
+  const key = storageKey(matchId, companyId, round)
+  const [state, setState] = useState<DraftState>(() => ({ commands: loadDraft(matchId, companyId, round), history: [], idempotencyKey: crypto.randomUUID() }))
   const [status, setStatus] = useState<DraftStatus>('idle')
   const [currentVersion, setCurrentVersion] = useState(version)
 
@@ -67,7 +87,7 @@ export function useDraft(matchId: string, round: number, version: number) {
     setCurrentVersion(version)
   }, [version])
   useEffect(() => {
-    setState({ commands: readDraft(key), history: [], idempotencyKey: crypto.randomUUID() })
+    setState({ commands: loadDraft(matchId, companyId, round), history: [], idempotencyKey: crypto.randomUUID() })
     setStatus('idle')
   }, [key])
   useEffect(() => {
