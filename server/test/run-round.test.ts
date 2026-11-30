@@ -38,9 +38,9 @@ describe('shared server orchestration', () => {
       expect(started.statusCode).toBe(200)
       const full = JSON.parse((db.prepare('SELECT state_json FROM matches WHERE id=?').get(id) as { state_json: string }).state_json) as MatchState
       expect(full.companies[0]).toMatchObject(playerPick)
-      for (const npc of full.companies.slice(1)) {
-        expect(npc).toMatchObject(engine.pickNpcSetup(initial, npc.id, content, engine.createRng(engine.seedFor(seed, `npc-setup:${npc.id}`, 0)), config.npcModel))
-      }
+      // NPC seats come from the shared setupPicks (T87: they see earlier picks and spread over seats).
+      const picks = engine.setupPicks(initial, config, content, playerPick)
+      for (const npc of full.companies.slice(1)) { const { companyId: _id, ...seat } = picks.find(pick => pick.companyId === npc.id)!; expect(npc).toMatchObject(seat) }
       expect(full.companies.slice(1).some(npc => npc.regionId !== playerPick.regionId || npc.categoryId !== playerPick.categoryId)).toBe(true)
       const owner = started.json().state
       expect(owner.company).toEqual(full.companies[0])
