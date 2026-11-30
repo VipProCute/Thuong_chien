@@ -1,6 +1,36 @@
+import { useEffect, useRef, useState } from 'react'
 import type { RoomSeatView } from '@tc/contracts'
 
 const touch = { minHeight: 'var(--tc-touch)' }
+
+export function TakeoverNotice({ seconds }: { seconds: number }) {
+  const [dismissed, setDismissed] = useState(false)
+  const [returnedLate, setReturnedLate] = useState(false)
+  const hiddenAt = useRef<number | null>(null)
+  const reported = useRef(false)
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt.current = Date.now()
+      } else if (hiddenAt.current !== null) {
+        if (!reported.current && Date.now() - hiddenAt.current > seconds * 1000) {
+          reported.current = true
+          setReturnedLate(true)
+        }
+        hiddenAt.current = null
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange)
+  }, [seconds])
+
+  return <div className="tc-stack tc-stack--sm">
+    {!dismissed && <div className="tc-suggest tc-row tc-row--between"><svg className="tc-icon" aria-hidden="true"><use href="#i-info" /></svg><span className="tc-grow">Giữ tab này mở: rời tab quá 10 giây, NPC sẽ tạm chơi thay bạn.</span><button type="button" className="tc-btn tc-btn--plain" aria-label="Đóng thông tin" onClick={() => setDismissed(true)}>×</button></div>}
+    {returnedLate && <div className="tc-alert tc-alert--p2" role="alert">Bạn đã rời tab — tuần này có thể đã do NPC chơi thay.</div>}
+  </div>
+}
 
 function timeLeft(secondsLeft: number) {
   const seconds = Number.isFinite(secondsLeft) ? Math.max(0, Math.ceil(secondsLeft)) : 0

@@ -1,8 +1,11 @@
 import { Children, isValidElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RoomSeatView } from '@tc/contracts'
-import { ConnectionAlert, ReadyWaitPanel, ReportAckBar } from './index.tsx'
+import { renderHooks, resetHooks } from '../../../test/hook-runtime.ts'
+import { ConnectionAlert, ReadyWaitPanel, ReportAckBar, TakeoverNotice } from './index.tsx'
+
+vi.mock('react', async importOriginal => ({ ...await importOriginal<typeof import('react')>(), ...(await import('../../../test/hook-runtime.ts')).hooks }))
 
 const seats: RoomSeatView[] = [
   { name: 'An', you: true, connected: true, ready: true },
@@ -19,7 +22,40 @@ function button(node: ReactNode): { onClick(): void, disabled: boolean } | undef
   }
 }
 
+afterEach(() => { resetHooks(); vi.useRealTimers(); vi.unstubAllGlobals() })
+
 describe('PvP waiting components', () => {
+  it('shows the takeover notice and lets the player dismiss it', () => {
+    const notice = () => renderHooks(() => TakeoverNotice({ seconds: 10 }))
+    expect(renderToStaticMarkup(notice())).toContain('Giữ tab này mở: rời tab quá 10 giây, NPC sẽ tạm chơi thay bạn.')
+    button(notice())?.onClick()
+    expect(renderToStaticMarkup(notice())).not.toContain('Giữ tab này mở: rời tab quá 10 giây, NPC sẽ tạm chơi thay bạn.')
+  })
+
+  it('shows a one-time alert after returning from more than ten seconds hidden', () => {
+    vi.useFakeTimers()
+    let visibilityState: DocumentVisibilityState = 'visible'
+    let listener: (() => void) | undefined
+    vi.stubGlobal('document', {
+      get visibilityState() { return visibilityState },
+      addEventListener: (_type: string, callback: () => void) => { listener = callback },
+      removeEventListener: () => { listener = undefined },
+    })
+    renderHooks(() => TakeoverNotice({ seconds: 10 }))
+    visibilityState = 'hidden'
+    listener?.()
+    vi.advanceTimersByTime(11_000)
+    visibilityState = 'visible'
+    listener?.()
+    const html = renderToStaticMarkup(renderHooks(() => TakeoverNotice({ seconds: 10 })))
+    expect(html).toContain('Bạn đã rời tab — tuần này có thể đã do NPC chơi thay.')
+    visibilityState = 'hidden'
+    listener?.()
+    vi.advanceTimersByTime(11_000)
+    visibilityState = 'visible'
+    listener?.()
+    expect(renderToStaticMarkup(renderHooks(() => TakeoverNotice({ seconds: 10 })))).toContain('Bạn đã rời tab — tuần này có thể đã do NPC chơi thay.')
+  })
   it('shows connected ready counts, self, disconnect takeover and the deadline', () => {
     const html = renderToStaticMarkup(<ReadyWaitPanel seats={seats} phase="PREPARE" secondsLeft={30} />)
     expect(html).toContain('1/2 người đang kết nối đã sẵn sàng')

@@ -100,10 +100,14 @@ describe('PvP MatchShell wiring', () => {
     expect(html).not.toContain('Đã chốt khu và ngành — chờ người chơi khác')
     expect(html).toContain('Đối thủ NPC')
     expect(html).toContain('Sẵn sàng')
+    mocks.state = { ...mocks.state!, phase: 'PREPARE', round: 1, phaseDeadline: 1_800_000_030_000 }
+    expect(render()).not.toContain('Giữ tab này mở: rời tab quá 10 giây, NPC sẽ tạm chơi thay bạn.')
   })
 
   it('saves before Ready, shows the wait panel under the HUD, and locks drafts without hiding the timer', async () => {
     const initial = await load()
+    expect(initial).toContain('Giữ tab này mở: rời tab quá 10 giây, NPC sẽ tạm chơi thay bạn.')
+    expect(initial.indexOf('tc-hud')).toBeLessThan(initial.indexOf('Giữ tab này mở'))
     expect(initial).not.toContain('Đã sẵn sàng — chờ người chơi khác')
     expect(mocks.useDraft).toHaveBeenCalledWith(snapshot.matchId, 1, snapshot.version, companies[0].id)
     mocks.onReady!()
@@ -112,6 +116,8 @@ describe('PvP MatchShell wiring', () => {
     expect(mocks.save).toHaveBeenCalledOnce()
     expect(mocks.ready).toHaveBeenCalledWith(snapshot.matchId, 1, expect.objectContaining({ expectedVersion: 2 }))
     expect(html).toContain('Đã sẵn sàng — chờ người chơi khác')
+    expect(html).toContain('<div hidden="" class="tc-page"')
+    expect(html).toContain('Giữ tab này mở: rời tab quá 10 giây, NPC sẽ tạm chơi thay bạn.')
     expect(html).toContain('1/2 người đang kết nối đã sẵn sàng')
     expect(html.indexOf('tc-hud')).toBeLessThan(html.indexOf('Trạng thái người chơi'))
     expect(html).toContain('0:22')
