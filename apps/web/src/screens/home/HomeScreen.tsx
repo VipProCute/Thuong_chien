@@ -1,19 +1,59 @@
+import type { MyMatch } from '../../api/client.ts'
 import './home.css'
 
 export interface HomeScreenProps {
   onPve(): void
   onPvp(): void
   onSignIn(): void
+  matches?: MyMatch[] | null
+  matchesLoading?: boolean
 }
 
 const controlStyle = { minHeight: 'var(--tc-touch)' }
+const phaseLabel: Record<MyMatch['phase'], string> = {
+  SETUP: 'Chọn khu', PREPARE: 'Chuẩn bị', LOCKED: 'Đã chốt', RESOLVING: 'Đang chạy', REPORT: 'Báo cáo', FINISHED: 'Kết thúc',
+}
 
-export default function HomeScreen({ onPve, onPvp, onSignIn }: HomeScreenProps) {
+function relativeTime(updatedAt: number, now = Date.now()): string {
+  const minutes = Math.max(0, Math.floor((now - updatedAt) / 60_000))
+  if (minutes < 1) return 'Vừa xong'
+  if (minutes < 60) return `${minutes} phút trước`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} giờ trước`
+  const days = Math.floor(hours / 24)
+  return `${days} ngày trước`
+}
+
+function MatchRow({ match }: { match: MyMatch }) {
+  return <li className="tc-home__match">
+    <div className="tc-home__match-info">
+      <strong>{match.mode === 'STANDARD_PVE' ? 'Chơi với máy' : 'Chơi nhiều người'}</strong>
+      <span>Tuần {Math.max(1, match.round)}/12 · {phaseLabel[match.phase]}</span>
+      <time dateTime={new Date(match.updatedAt).toISOString()}>{relativeTime(match.updatedAt)}</time>
+    </div>
+    <a className="tc-btn tc-btn--primary tc-home__continue" href={`?match=${encodeURIComponent(match.matchId)}`}>Tiếp tục</a>
+  </li>
+}
+
+function ContinueMatches({ matches, loading }: { matches?: MyMatch[] | null; loading: boolean }) {
+  if (loading) return <section className="tc-home__matches" aria-label="Tiếp tục trận" aria-busy="true"><h2 className="tc-home__matches-title">Tiếp tục trận</h2><div className="tc-home__skeleton" role="status"><span /><span /><i /></div></section>
+  if (!matches?.length) return null
+  const unfinished = matches.filter(match => match.phase !== 'FINISHED').slice(0, 5)
+  const finished = matches.filter(match => match.phase === 'FINISHED')
+  if (!unfinished.length && !finished.length) return null
+  return <section className="tc-home__matches" aria-label="Các trận của bạn">
+    {unfinished.length > 0 && <><h2 className="tc-home__matches-title">Tiếp tục trận</h2><ul className="tc-home__match-list">{unfinished.map(match => <MatchRow key={match.matchId} match={match} />)}</ul></>}
+    {finished.length > 0 && <details className="tc-home__finished"><summary>Xem trận đã xong ({finished.length})</summary><ul className="tc-home__match-list">{finished.map(match => <MatchRow key={match.matchId} match={match} />)}</ul></details>}
+  </section>
+}
+
+export default function HomeScreen({ onPve, onPvp, onSignIn, matches, matchesLoading = false }: HomeScreenProps) {
   return <main className="tc-home">
     <header className="tc-home__intro">
       <span className="tc-home__mark" aria-hidden="true">TC</span>
       <div><h1 className="tc-home__title">Thương Chiến Online</h1><p className="tc-home__pitch">Điều hành nhà phân phối hàng tiêu dùng trong 12 tuần.</p></div>
     </header>
+    <ContinueMatches matches={matches} loading={matchesLoading} />
     <section className="tc-home__choices" aria-label="Chọn cách chơi">
       <article className="tc-card tc-card--primary tc-home__card">
         <header className="tc-card__head"><div><h2 className="tc-card__title">Chơi với máy</h2><p className="tc-card__sub">1 người + 3 NPC</p></div><span className="tc-home__icon" aria-hidden="true">↗</span></header>

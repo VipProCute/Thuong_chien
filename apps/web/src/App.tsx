@@ -2,7 +2,7 @@
 import { Component, useCallback, useEffect, useRef, useState, type ComponentType, type ErrorInfo, type ReactNode } from 'react'
 import type { Phase, WeeklyReport } from '@tc/contracts'
 import { AppTabs, BottomTabBar, ErrorState, Hud, LoadingState, ReadyButton, ToastRegion, useShortcuts, useToast } from '@tc/ui'
-import { ackReport, ApiError, createMatch, getContent, getReport, ready } from './api/client.ts'
+import { ackReport, ApiError, createMatch, getContent, getMyMatches, getReport, ready, type MyMatch } from './api/client.ts'
 import { useDraft } from './api/draft.ts'
 import { useMatch } from './api/useMatch.ts'
 import DmsScreen from './screens/dms/index.tsx'
@@ -40,8 +40,19 @@ export default function App() {
     return { matchId, lobby, login, home: !login && !lobby && !matchId && params.get('pve') !== '1' }
   })
   if (entry.login) return <LoginGate />
-  if (entry.home) return <div className="tc-viewport"><div className="tc-app"><HomeScreen onPve={() => location.assign('?pve=1')} onPvp={() => location.assign('?pvp=1')} onSignIn={() => location.assign('?signin=1')} /></div></div>
+  if (entry.home) return <HomeEntry />
   return <GameEntry entry={entry} />
+}
+
+function HomeEntry() {
+  const [matches, setMatches] = useState<MyMatch[] | null>(null)
+  const [loading, setLoading] = useState(true)
+  useEffect(() => {
+    let active = true
+    getMyMatches().then(value => { if (active) setMatches(value) }).catch(() => { if (active) setMatches(null) }).finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [])
+  return <div className="tc-viewport"><div className="tc-app"><HomeScreen matches={matches} matchesLoading={loading} onPve={() => location.assign('?pve=1')} onPvp={() => location.assign('?pvp=1')} onSignIn={() => location.assign('?signin=1')} /></div></div>
 }
 
 function GameEntry({ entry }: { entry: { matchId: string | null; lobby: boolean } }) {

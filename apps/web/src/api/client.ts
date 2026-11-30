@@ -10,6 +10,7 @@ import {
   RoomResponseSchema,
   GetReportResponseSchema,
   GetStateResponseSchema,
+  PhaseSchema,
   NextWeekQuerySchema,
   NextWeekResponseSchema,
   MatchParamsSchema,
@@ -46,7 +47,10 @@ import type {
   StartMatchResponse,
 } from '@tc/contracts'
 import { z } from 'zod'
+import { MyMatchesResponseSchema } from '@tc/contracts'
 import type { PublicContent } from '../screens/types.ts'
+
+export type MyMatch = import('@tc/contracts').MyMatch
 
 export class ApiError extends Error {
   readonly status: number
@@ -98,6 +102,9 @@ async function requestNoContent(path: string, method: string, body?: unknown): P
 export async function requestLogin(email: string): Promise<void> {
   const body = AuthRequestSchema.parse({ email })
   return requestNoContent('/auth/request', 'POST', body)
+}
+export async function getMyMatches(): Promise<MyMatch[]> {
+  return (await request('/my/matches', 'GET', undefined, MyMatchesResponseSchema)).data.matches
 }
 export async function getMe(): Promise<MeResponse | null> {
   try {

@@ -10,6 +10,9 @@ function buttons(node: ReactNode): Array<{ text: string; click: () => void }> {
   return Children.toArray(props.children).flatMap(buttons)
 }
 
+const match = (overrides: Partial<import('../../api/client.ts').MyMatch> = {}) => ({ matchId: 'match-123', mode: 'STANDARD_PVE' as const, phase: 'PREPARE' as const, round: 4, updatedAt: Date.parse('2026-11-30T10:00:00.000Z'), ...overrides })
+const renderHome = (matches?: import('../../api/client.ts').MyMatch[] | null, matchesLoading = false) => renderToStaticMarkup(HomeScreen({ onPve: vi.fn(), onPvp: vi.fn(), onSignIn: vi.fn(), matches, matchesLoading }))
+
 describe('HomeScreen', () => {
   it('renders the three choices and invokes each handler', () => {
     const onPve = vi.fn()
@@ -28,5 +31,27 @@ describe('HomeScreen', () => {
     expect(onPve).toHaveBeenCalledOnce()
     expect(onPvp).toHaveBeenCalledOnce()
     expect(onSignIn).toHaveBeenCalledOnce()
+  })
+
+  it('renders resumable matches with mode, week, phase and link', () => {
+    const html = renderHome([match()])
+    expect(html).toContain('Tiếp tục trận')
+    expect(html).toContain('Chơi với máy')
+    expect(html).toContain('Tuần 4/12 · Chuẩn bị')
+    expect(html).toContain('href="?match=match-123"')
+    expect(html).toContain('Tiếp tục</a>')
+  })
+
+  it('puts finished matches under the disclosure', () => {
+    const html = renderHome([match({ matchId: 'finished-1', phase: 'FINISHED', round: 12 })])
+    expect(html).toContain('<summary>Xem trận đã xong (1)</summary>')
+    expect(html).toContain('href="?match=finished-1"')
+    expect(html).not.toContain('<h2 class="tc-home__matches-title">Tiếp tục trận</h2>')
+  })
+
+  it('shows a loading skeleton and hides the matches card after an error or empty response', () => {
+    expect(renderHome(undefined, true)).toContain('class="tc-home__skeleton"')
+    expect(renderHome(null)).not.toContain('tc-home__matches')
+    expect(renderHome([])).not.toContain('tc-home__matches')
   })
 })
