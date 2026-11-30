@@ -146,7 +146,7 @@ describe('PvP setup and rounds', () => {
       expect(rows(h, 'SELECT * FROM round_results WHERE match_id=? AND round=1', id)).toHaveLength(1)
       expect(rows(h, 'SELECT * FROM round_reports WHERE match_id=? AND round=1', id)).toHaveLength(2)
       const denied = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/next`, headers: { cookie: b } })
-      expect(denied.statusCode).toBe(403); expect(denied.json().error.code).toBe('NOT_HOST')
+      expect(denied.statusCode).toBe(409); expect(denied.json().error.code).toBe('USE_ACK') // T93b: PvP advances by report acks
     } finally { await h.app.close() }
   })
 

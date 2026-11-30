@@ -14,7 +14,8 @@ export function roomView(db: DatabaseSync, id: string, owner: string, now: numbe
   const match = db.prepare('SELECT phase, round FROM matches WHERE id=?').get(id) as { phase: string; round: number } | undefined
   return RoomResponseSchema.parse({ room: {
     matchId: id, status: room.status, isHost: room.host_owner_id === owner,
-    seats: seats.map(seat => ({ name: seat.display_name, ready: match?.phase === 'SETUP' ? seat.setup_pick_json !== null : match?.phase === 'PREPARE' && seat.ready_round === match.round, connected: isConnected(seat.last_seen_at, now), you: seat.owner_id === owner })),
+    seats: seats.map(seat => ({ name: seat.display_name, ready: match?.phase === 'SETUP' ? seat.setup_pick_json !== null : match?.phase === 'PREPARE' ? seat.ready_round === match.round : match?.phase === 'REPORT' && seat.ack_round === match.round, connected: isConnected(seat.last_seen_at, now), you: seat.owner_id === owner })),
+    ...(match?.phase === 'REPORT' && room.report_deadline !== null ? { reportDeadline: room.report_deadline } : {}),
     ...(room.host_owner_id === owner ? { inviteCode: room.host_invite } : {}),
   } })
 }
