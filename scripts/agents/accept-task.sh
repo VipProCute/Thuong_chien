@@ -12,9 +12,15 @@ TITLE="$(head -1 "$DESC")"; BODY="$(tail -n +2 "$DESC")"  # read now: the file i
 TRAILER="Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 # Never check out another branch: workers keep editing this working tree, and a checkout would
 # briefly remove or overwrite their files. Commit on the task branch and build the merge with plumbing.
-git add -- "$DESC" "$@"
-TASK=$(git commit-tree "$(git write-tree)" -p "$TARGET" -m "$TITLE" -m "$BODY" -m "$TRAILER")
+# R08-01: build the tree in a private index from the target, so unrelated staged changes never leak in.
+OLD=$(git rev-parse "refs/heads/$TARGET")
+IDX="$(git rev-parse --git-dir)/accept-index.$$"; trap 'rm -f "$IDX"' EXIT
+GIT_INDEX_FILE="$IDX" git read-tree "$OLD"
+GIT_INDEX_FILE="$IDX" git add -- "$DESC" "$@"
+TASK=$(git commit-tree "$(GIT_INDEX_FILE="$IDX" git write-tree)" -p "$OLD" -m "$TITLE" -m "$BODY" -m "$TRAILER")
 git branch -f "task/$ID" "$TASK"
-MERGE=$(git commit-tree "$TASK^{tree}" -p "$TARGET" -p "$TASK" -m "Merge task/$ID: $TITLE" -m "$BODY" -m "$TRAILER")
-git update-ref "refs/heads/$TARGET" "$MERGE"
+MERGE=$(git commit-tree "$TASK^{tree}" -p "$OLD" -p "$TASK" -m "Merge task/$ID: $TITLE" -m "$BODY" -m "$TRAILER")
+# R08-02: compare-and-swap, abort if the target moved meanwhile.
+git update-ref "refs/heads/$TARGET" "$MERGE" "$OLD"
+git reset -q -- "$DESC" "$@"  # keep the shared index in step with the new HEAD for these paths
 git log --oneline -1
