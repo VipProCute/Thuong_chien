@@ -1,10 +1,10 @@
 # Thương Chiến Online
 
-Thương Chiến Online là game quản lý doanh nghiệp phân phối hàng tiêu dùng ở thành phố An Phú, chạy trên web (máy tính và điện thoại). Bạn chọn khu và ngành, đặt giá, đặt hàng, thuê nhân sự, rồi xem bảy ngày bán hàng diễn ra mỗi tuần, cạnh tranh với doanh nghiệp do máy điều khiển. Milestone hiện tại là **M1**: một tuần chơi trọn vẹn trên web, và 12 tuần chạy headless với 1 người chơi cùng 3 NPC (phạm vi chi tiết trong `docs/PLAN-M1.md`). Các phần như cửa hàng công nghệ, bán lẻ, kênh online, thiên tai để sau M1.
+Thương Chiến Online là game quản lý doanh nghiệp phân phối hàng tiêu dùng ở thành phố An Phú, chạy trên web (máy tính và điện thoại). Bạn chọn khu và ngành, đặt giá, đặt hàng, thuê nhân sự, rồi xem bảy ngày bán hàng diễn ra mỗi tuần. Một trận kéo dài 12 tuần, có mùa vụ và sự kiện thị trường: PvE gồm 1 người chơi và 3 NPC; PvP gồm 2–8 người, NPC lấp các ghế trống. PvP còn cần nghiệm thu, đăng nhập đang làm; xem [trạng thái dự án](docs/PROGRESS.md). Phạm vi M1 ở [PLAN-M1](docs/PLAN-M1.md); các phần như cửa hàng công nghệ, bán lẻ, kênh online, thiên tai để sau M1.
 
 ## Yêu cầu
 
-- Node.js 25 trở lên (project chạy TypeScript trực tiếp bằng Node).
+- Node.js 25 (project chạy TypeScript trực tiếp bằng Node).
 - npm (đi kèm Node.js).
 
 ## Cài đặt
@@ -20,19 +20,37 @@ Mở hai terminal ở thư mục gốc:
 1. `npm run dev:server` — API chạy ở cổng 8787.
 2. `npm run dev:web` — giao diện web chạy ở cổng 5173.
 
-Sau đó mở http://localhost:5173. Một trận mới sẽ được tạo tự động.
+Sau đó mở http://localhost:5173/ để vào trang bắt đầu, hoặc dùng:
 
-Bản mẫu thiết kế (mockup HTML/CSS) chạy riêng bằng:
+- `?pve=1` — tạo trận PvE.
+- `?pvp=1` — vào phòng chơi PvP.
+- `?signin=1` — đăng nhập (đang làm, chưa bắt buộc).
+- `?tester=1` — công cụ kiểm thử; API cần `--dev-tools` hoặc `TC_DEV_TOOLS=1`. Lệnh `npm run dev:server` đã truyền `--dev-tools`.
 
-```sh
-npx vite docs/design --port 5199
-```
+Bản mẫu thiết kế (mockup HTML/CSS) chạy riêng bằng `npx vite docs/design --port 5199`, rồi mở http://localhost:5199.
 
-rồi mở http://localhost:5199.
+## Biến môi trường máy chủ
+
+| Biến | Công dụng |
+|---|---|
+| `PORT` | Cổng API; mặc định `8787`. |
+| `HOST` | Địa chỉ lắng nghe; mặc định `127.0.0.1`. |
+| `TC_DB_PATH` | Đường dẫn SQLite; mặc định `server/data/game.sqlite` khi không dùng PostgreSQL. |
+| `DATABASE_URL` | Chuỗi kết nối PostgreSQL; khi có, máy chủ dùng PostgreSQL thay SQLite. |
+| `TC_ALLOWED_ORIGINS` | Danh sách origin được phép, phân cách bằng dấu phẩy; mặc định là localhost cổng 5173 khi phát triển, rỗng trong production. |
+| `TC_DEV_TOOLS` | Đặt `1` để bật API công cụ kiểm thử; mặc định tắt. |
+| `RESEND_API_KEY` | Khóa API Resend cho bộ gửi email; đăng nhập email còn đang tích hợp. |
+| `MAIL_FROM` | Địa chỉ gửi email được Resend cho phép. |
+| `TC_PUBLIC_URL` | Origin web công khai dự kiến dùng tạo liên kết đăng nhập. |
+| `NODE_ENV` | `production` thay đổi cấu hình bảo mật và mặc định origin; xem hướng dẫn triển khai. |
+
+Không bật dev tools trên môi trường production; xem [hướng dẫn triển khai](docs/DEPLOY.md) để cấu hình email và các biến trên.
 
 ## Kiểm thử
 
 - `npm test` — chạy test của tất cả workspace.
+- `npm test -w <pkg>` — chạy test của một workspace, ví dụ `npm test -w server`.
+- `npm run experiment -w packages/test-harness -- <name>` — chạy thí nghiệm, ví dụ `price-response`.
 - `npm run typecheck` — kiểm tra kiểu TypeScript ở mọi workspace.
 - `node packages/test-harness/src/cli.ts --seed 1 --weeks 12` — chạy headless 12 tuần với seed 1.
 - `npm run sweep -w packages/test-harness` — chạy 1000 seed, mỗi seed 12 tuần (cổng kiểm tra CLI của M1).
@@ -51,7 +69,7 @@ rồi mở http://localhost:5199.
 - `docs/prs` — mô tả PR local của từng task.
 - `docs/reviews` — báo cáo đánh giá, ví dụ `economy-m1.md`.
 
-Tài liệu thiết kế đầy đủ: `docs/Thuong_Chien_Online_GDD_TDD_v1.3_Final.md`.
+Tài liệu: [thiết kế đầy đủ](docs/Thuong_Chien_Online_GDD_TDD_v1.3_Final.md) · [triển khai](docs/DEPLOY.md) · [kiểm thử tải](docs/LOAD-TEST.md) · [giảng dạy và nghiên cứu](docs/TEACHING.md) · [kế hoạch PvP](docs/PLAN-PVP.md) · [trạng thái dự án](docs/PROGRESS.md).
 
 ## Cách làm việc
 
