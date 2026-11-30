@@ -6,11 +6,13 @@ import {
   MatchParamsSchema, NextWeekQuerySchema, NextWeekResponseSchema, OwnerMatchStateSchema, PutDraftRequestSchema, PutDraftResponseSchema,
   ReadyRequestSchema, ReadyResponseSchema, RoundParamsSchema, StartMatchRequestSchema,
   StartMatchResponseSchema, WeeklyReportSchema, PlanRequestSchema, PlanResultSchema,
+  CreateRoomRequestSchema, JoinRoomRequestSchema,
 } from '@tc/contracts'
 import type { Command, Company, Content, MatchConfig, MatchState, PlanRequest, PlanResult, RoundResult, ValidatedCommand, WeeklyReport } from '@tc/contracts'
 import type { ResolveWeek, ValidateCommands } from '@tc/contracts'
 import { createRng, seedFor, eventSchedule, newsFor, type roundCommands, type setupPicks } from '@tc/sim-core'
 import { publicContent } from '@tc/content'
+import { inviteCode, inviteHash, roomView } from './rooms.ts'
 
 export interface ServerEngine {
   resolveWeek: ResolveWeek
@@ -57,6 +59,8 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   const db = new DatabaseSync(deps.dbPath)
   db.exec(`PRAGMA journal_mode=WAL;
     CREATE TABLE IF NOT EXISTS matches(id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, config_json TEXT NOT NULL, state_json TEXT NOT NULL, version INTEGER NOT NULL, phase TEXT NOT NULL, round INTEGER NOT NULL, deadline INTEGER);
+    CREATE TABLE IF NOT EXISTS rooms(match_id TEXT PRIMARY KEY, host_owner_id TEXT NOT NULL, invite_hash TEXT NOT NULL UNIQUE, host_invite TEXT NOT NULL, status TEXT NOT NULL, content_version TEXT NOT NULL, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS room_seats(match_id TEXT NOT NULL, company_id TEXT NOT NULL, owner_id TEXT NOT NULL, display_name TEXT NOT NULL, last_seen_at INTEGER NOT NULL, UNIQUE(match_id,owner_id), UNIQUE(match_id,company_id));
     CREATE TABLE IF NOT EXISTS drafts(match_id TEXT NOT NULL, round INTEGER NOT NULL, company_id TEXT NOT NULL, draft_json TEXT NOT NULL, idempotency_key TEXT NOT NULL, version INTEGER NOT NULL, PRIMARY KEY(match_id,round,company_id));
     CREATE TABLE IF NOT EXISTS round_results(match_id TEXT NOT NULL, round INTEGER NOT NULL, report_json TEXT NOT NULL, state_hash TEXT NOT NULL, UNIQUE(match_id,round));
     CREATE TABLE IF NOT EXISTS ledger_entries(match_id TEXT NOT NULL, tx_id TEXT NOT NULL, round INTEGER NOT NULL, company_id TEXT NOT NULL, entry_json TEXT NOT NULL, PRIMARY KEY(match_id,tx_id));`)
@@ -66,16 +70,19 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   const get = (id: string) => db.prepare('SELECT * FROM matches WHERE id=?').get(id) as any
   const result = (id: string, round: number) => db.prepare('SELECT * FROM round_results WHERE match_id=? AND round=?').get(id, round) as any
   const parseState = (row: any): MatchState => JSON.parse(row.state_json)
-  const projection = (state: MatchState, cfg: MatchConfig) => {
+  const projection = (state: MatchState, cfg: MatchConfig, companyId = state.companies[0]!.id) => {
     const content = deps.loadContent(state.contentVersion)
-    const own = state.companies[0]!
+    const own = state.companies.find(company => company.id === companyId)!
+    const signals = cfg.mode === 'PVP' && state.phase === 'SETUP'
+      ? state.companies.map(c => ({ companyId: c.id, name: c.name, regionId: null, categoryId: null, observedPrices: [], marketShareBps: null, activeOutletCount: 0 }))
+      : state.publicSignals
     const balances = state.ledgerBalances.find(b => b.companyId === own.id)
     return OwnerMatchStateSchema.parse({
       matchId: state.matchId, contentVersion: state.contentVersion, round: state.round, phase: state.phase,
       phaseDeadline: state.phaseDeadline, version: state.version, company: own,
       ...(cfg.startWeekOfYear === undefined ? {} : { startWeekOfYear: cfg.startWeekOfYear }),
       marketNews: state.round === 0 ? [] : newsFor(cfg, content, eventSchedule(cfg, content), state.round).slice(0, 8),
-      competitors: state.publicSignals.filter(s => s.companyId !== own.id).slice(0, 3),
+      competitors: signals.filter(s => s.companyId !== own.id).slice(0, cfg.mode === 'PVP' ? 7 : 3),
       inventoryLots: state.inventoryLots.filter(l => l.owner.kind === 'COMPANY' ? l.owner.companyId === own.id : l.supplierCompanyId === own.id),
       purchaseOrders: state.purchaseOrders.filter(x => x.companyId === own.id), gtOrders: state.gtOrders.filter(x => x.companyId === own.id),
       receivables: state.receivables.filter(x => x.companyId === own.id), payables: state.payables.filter(x => x.companyId === own.id), ledgerBalances: balances,
@@ -135,21 +142,25 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     return state
   }
 
+  const setOwner = (reply: any, owner: string) => reply.header('set-cookie', `owner=${owner}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`)
+  const matchCount = (owner: string) => (db.prepare(`SELECT (SELECT COUNT(*) FROM matches WHERE owner_id=?) +
+    (SELECT COUNT(*) FROM rooms WHERE host_owner_id=? AND NOT EXISTS (SELECT 1 FROM matches WHERE matches.id=rooms.match_id)) AS count`).get(owner, owner) as { count: number }).count
+  const makeConfig = (id: string, version: string, mode: MatchConfig['mode'], content: Content): MatchConfig => {
+    const seed = randomBytes(4).readUInt32BE(), starts = content.scenarioStarts ?? []
+    return { matchId: id, seed, contentVersion: version, weeks: 12, prepareSeconds: 30, mode,
+      marketModel: DEFAULT_MARKET_MODEL, npcModel: DEFAULT_NPC_MODEL, events: DEFAULT_EVENTS,
+      ...(starts.length ? { startWeekOfYear: starts[createRng(seedFor(seed, 'start-week', 0)).nextInt(starts.length)] } : {}) }
+  }
+
+  app.get('/api/health', async () => ({ ok: true })) // Render health check (render.yaml)
   app.post('/api/matches', async (req, reply) => {
     const parsed = CreateMatchRequestSchema.safeParse(req.body)
     if (!parsed.success) return bad(reply, 400, 'BAD_REQUEST', parsed.error.message)
     try {
       const owner = parseOwner(req.headers.cookie) ?? newId()
-      const count = db.prepare('SELECT COUNT(*) AS count FROM matches WHERE owner_id=?').get(owner) as { count: number }
-      if (count.count >= MAX_MATCHES_PER_OWNER) return bad(reply, 429, 'MATCH_LIMIT', 'Match limit reached')
+      if (matchCount(owner) >= MAX_MATCHES_PER_OWNER) return bad(reply, 429, 'MATCH_LIMIT', 'Match limit reached')
       const content = deps.loadContent(parsed.data.contentVersion), id = newId()
-      const seed = randomBytes(4).readUInt32BE()
-      const starts = content.scenarioStarts ?? []
-      const config: MatchConfig = {
-        matchId: id, seed, contentVersion: parsed.data.contentVersion, weeks: 12, prepareSeconds: 30,
-        mode: parsed.data.mode, marketModel: DEFAULT_MARKET_MODEL, npcModel: DEFAULT_NPC_MODEL, events: DEFAULT_EVENTS,
-        ...(starts.length ? { startWeekOfYear: starts[createRng(seedFor(seed, 'start-week', 0)).nextInt(starts.length)] } : {}),
-      }
+      const config = makeConfig(id, parsed.data.contentVersion, parsed.data.mode, content)
       const state = deps.engine.createInitialState(config, content, [
         { id: 'player', name: 'Doanh nghiệp của bạn', profile: 'PLAYER' },
         { id: 'npc_cost', name: 'Nhà bán giá tốt', profile: 'COST_LEADER' },
@@ -158,9 +169,86 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       ])
       const response = CreateMatchResponseSchema.parse({ state: projection(state, config), content: publicContent(content) })
       db.prepare('INSERT INTO matches VALUES(?,?,?,?,?,?,?,?)').run(id, owner, JSON.stringify(config), JSON.stringify(state), state.version, state.phase, state.round, state.phaseDeadline)
-      reply.header('set-cookie', `owner=${owner}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`)
+      setOwner(reply, owner)
       return response
     } catch (e) { return failed(app, reply, 400, 'INVALID_MATCH', 'Could not create the match', e) }
+  })
+  const failedJoins = new Map<string, number[]>()
+  app.post('/api/rooms', async (req, reply) => {
+    const body = CreateRoomRequestSchema.safeParse(req.body)
+    if (!body.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid body')
+    const owner = parseOwner(req.headers.cookie) ?? newId()
+    try {
+      deps.loadContent(body.data.contentVersion)
+      db.exec('BEGIN IMMEDIATE')
+      if (matchCount(owner) >= MAX_MATCHES_PER_OWNER) { db.exec('ROLLBACK'); return bad(reply, 429, 'MATCH_LIMIT', 'Match limit reached') }
+      const id = newId(), now = deps.now()
+      let code = inviteCode()
+      while (db.prepare('SELECT 1 FROM rooms WHERE invite_hash=?').get(inviteHash(code))) code = inviteCode()
+      // shortcut: invite code stored plain for the host view, hash-only once auth lands
+      db.prepare('INSERT INTO rooms VALUES(?,?,?,?,?,?,?)').run(id, owner, inviteHash(code), code, 'LOBBY', body.data.contentVersion, now)
+      db.prepare('INSERT INTO room_seats VALUES(?,?,?,?,?)').run(id, 'player_1', owner, body.data.displayName, now)
+      const response = roomView(db, id, owner, now)
+      db.exec('COMMIT'); setOwner(reply, owner); return response
+    } catch { rollback(); return bad(reply, 400, 'INVALID_ROOM', 'Could not create the room') }
+  })
+  app.post('/api/rooms/join', async (req, reply) => {
+    const body = JoinRoomRequestSchema.safeParse(req.body)
+    if (!body.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid body')
+    const owner = parseOwner(req.headers.cookie) ?? newId(), now = deps.now()
+    setOwner(reply, owner)
+    for (const [key, times] of failedJoins) if (!times.some(time => now - time < 60_000)) failedJoins.delete(key)
+    const failures = (failedJoins.get(owner) ?? []).filter(time => now - time < 60_000)
+    if (failures.length >= 10) return bad(reply, 429, 'JOIN_LIMIT', 'Join limit reached')
+    const rejectJoin = (status: number, code: string, message: string) => {
+      db.exec('ROLLBACK'); failures.push(now); failedJoins.set(owner, failures)
+      return bad(reply, status, code, message)
+    }
+    try {
+      db.exec('BEGIN IMMEDIATE')
+      const room = db.prepare('SELECT * FROM rooms WHERE invite_hash=?').get(inviteHash(body.data.inviteCode)) as any
+      if (!room) return rejectJoin(404, 'ROOM_NOT_FOUND', 'Room not found')
+      if (room.status !== 'LOBBY') return rejectJoin(409, 'ROOM_CLOSED', 'Room is closed')
+      const seats = db.prepare('SELECT * FROM room_seats WHERE match_id=? ORDER BY rowid').all(room.match_id) as any[]
+      const existing = seats.find(seat => seat.owner_id === owner)
+      if (!existing && seats.length >= 8) return rejectJoin(409, 'ROOM_FULL', 'Room is full')
+      if (existing) db.prepare('UPDATE room_seats SET last_seen_at=? WHERE match_id=? AND owner_id=?').run(now, room.match_id, owner)
+      else db.prepare('INSERT INTO room_seats VALUES(?,?,?,?,?)').run(room.match_id, `player_${seats.length + 1}`, owner, body.data.displayName, now)
+      const response = roomView(db, room.match_id, owner, now)
+      db.exec('COMMIT'); return response
+    } catch { rollback(); return bad(reply, 500, 'JOIN_FAILED', 'Could not join the room') }
+  })
+  app.get('/api/rooms/:id', async (req, reply) => {
+    const p = MatchParamsSchema.safeParse(req.params)
+    if (!p.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
+    const owner = parseOwner(req.headers.cookie), now = deps.now()
+    if (!owner || !roomView(db, p.data.id, owner, now)) return bad(reply, 404, 'NOT_FOUND', 'Room not found')
+    db.prepare('UPDATE room_seats SET last_seen_at=? WHERE match_id=? AND owner_id=?').run(now, p.data.id, owner)
+    return roomView(db, p.data.id, owner, now)
+  })
+  app.post('/api/rooms/:id/start', async (req, reply) => {
+    const p = MatchParamsSchema.safeParse(req.params)
+    if (!p.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
+    const owner = parseOwner(req.headers.cookie)
+    try {
+      db.exec('BEGIN IMMEDIATE')
+      const room = db.prepare('SELECT * FROM rooms WHERE match_id=?').get(p.data.id) as any
+      if (!room || !owner || !roomView(db, p.data.id, owner, deps.now())) { db.exec('ROLLBACK'); return bad(reply, 404, 'NOT_FOUND', 'Room not found') }
+      if (room.host_owner_id !== owner) { db.exec('ROLLBACK'); return bad(reply, 403, 'NOT_HOST', 'Only the host can start') }
+      if (room.status === 'SETUP') { const response = roomView(db, p.data.id, owner, deps.now()); db.exec('COMMIT'); return response }
+      if (room.status !== 'LOBBY') { db.exec('ROLLBACK'); return bad(reply, 409, 'ROOM_CLOSED', 'Room is closed') }
+      const seats = db.prepare('SELECT * FROM room_seats WHERE match_id=? ORDER BY rowid').all(p.data.id) as any[]
+      const content = deps.loadContent(room.content_version), config = makeConfig(p.data.id, room.content_version, 'PVP', content)
+      const players: Pick<Company, 'id' | 'name' | 'profile'>[] = seats.map(seat => ({ id: seat.company_id, name: seat.display_name, profile: 'PLAYER' }))
+      const profiles = ['COST_LEADER', 'COVERAGE_BUILDER', 'DIGITAL_OPTIMIZER'] as const
+      const names = ['Nhà bán giá tốt', 'Nhà phân phối phủ rộng', 'Nhà vận hành tối ưu']
+      for (let i = 0; players.length < 8; i++) players.push({ id: `npc_${i + 1}`, name: `${names[i % 3]} ${i + 1}`, profile: profiles[i % 3]! })
+      const state = deps.engine.createInitialState(config, content, players)
+      db.prepare('INSERT INTO matches VALUES(?,?,?,?,?,?,?,?)').run(p.data.id, owner, JSON.stringify(config), JSON.stringify(state), state.version, state.phase, state.round, state.phaseDeadline)
+      db.prepare("UPDATE rooms SET status='SETUP' WHERE match_id=?").run(p.data.id)
+      const response = roomView(db, p.data.id, owner, deps.now())
+      db.exec('COMMIT'); return response
+    } catch { rollback(); return bad(reply, 500, 'START_FAILED', 'Could not start the room') }
   })
   app.post('/api/matches/:id/start', async (req, reply) => {
     const p = MatchParamsSchema.safeParse(req.params), body = StartMatchRequestSchema.safeParse(req.body)
@@ -180,8 +268,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   })
   app.get('/api/matches/:id/state', async (req, reply) => {
     const p = MatchParamsSchema.safeParse(req.params); if (!p.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
-    const row = owned(req, reply, p.data.id); if (!row) return
-    try { const state = lazyFinish(row); return GetStateResponseSchema.parse({ state: projection(state, JSON.parse(row.config_json)) }) } catch (e) { return failed(app, reply, 500, 'RESOLVE_FAILED', 'Could not resolve the week', e) }
+    const row = get(p.data.id), owner = parseOwner(req.headers.cookie)
+    const seat = owner ? db.prepare('SELECT company_id FROM room_seats WHERE match_id=? AND owner_id=?').get(p.data.id, owner) as { company_id: string } | undefined : undefined
+    if (!row || !owner || (row.owner_id !== owner && !seat)) return bad(reply, 404, 'NOT_FOUND', 'Match not found')
+    try { const state = lazyFinish(row); return GetStateResponseSchema.parse({ state: projection(state, JSON.parse(row.config_json), seat?.company_id) }) } catch (e) { return failed(app, reply, 500, 'RESOLVE_FAILED', 'Could not resolve the week', e) }
   })
   app.get('/api/matches/:id/content', async (req, reply) => {
     const p = MatchParamsSchema.safeParse(req.params); if (!p.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
