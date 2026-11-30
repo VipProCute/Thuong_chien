@@ -2,7 +2,7 @@ import { beforeAll, expect, it, vi } from 'vitest'
 import * as sim from '@tc/sim-core'
 import { ContentSchema, type Content, type MarketNews, type MatchState, type WeeklyReport } from '@tc/contracts'
 import { loadContent } from '@tc/content'
-import { evaluate, informationArms, informationPlayer, newsCover, runInformation, seat, sensitivityContent } from '../src/experiments/g4-information.ts'
+import { evaluate, informationArms, informationPlayer, newsPlan, runInformation, seat, sensitivityContent } from '../src/experiments/g4-information.ts'
 import { playerCommands, runMatch, type MatchResult } from '../src/match.ts'
 
 const content = loadContent('an-phu-m1')
@@ -48,9 +48,13 @@ it('ERROR G4-public-only seed=1 week=3: forbidden hidden data and schedule are n
     return Reflect.get(target, key, receiver)
   } }) as Content
   const previous: WeeklyReport = { ...match.reports[1], marketNews: [warning] }
-  expect(informationPlayer(true).policy!(ownerState, publicContent, previous))
-    .toEqual(informationPlayer(true).policy!(state, content, previous))
-  expect(newsCover([warning])).toBe(21)
+  for (const item of [warning, { ...warning, kind: 'EVENT' as const, weeksLeft: 2 },
+    { ...warning, kind: 'EVENT' as const, weeksLeft: 1, demandDirection: 'DOWN' as const },
+    { ...warning, kind: 'SEASON' as const, weeksLeft: 3 }]) {
+    expect(informationPlayer(true, () => [item]).policy!(ownerState, publicContent, previous))
+      .toEqual(informationPlayer(true, () => [item]).policy!(state, content, previous))
+  }
+  expect(newsPlan([warning]).coverDays).toBe(15.75)
   expect(informationPlayer(true).policy!(state, content, { ...previous, companyId: 'another_company' }))
     .toEqual(informationPlayer(false).policy!(state, content, undefined))
   expect(informationPlayer(true).policy!(state, content, { ...previous, round: 1 }))
@@ -86,18 +90,50 @@ it('ERROR G4-warning-orders seed=1 week=3: public targeted UP warning increases 
     .toEqual(informationPlayer(false).policy!(state, content, { ...previous, marketNews: [] }))
 })
 
-it('ERROR G4-cover seed=public week=3..4: scope, kind, expiry, mixed direction and non-stacking step', () => {
-  expect(newsCover([{ ...warning, regionIds: ['residential'] }])).toBe(14)
-  expect(newsCover([{ ...warning, categoryIds: ['C01'] }])).toBe(14)
-  expect(newsCover([{ ...warning, demandDirection: 'MIXED' }])).toBe(14)
-  expect(newsCover([{ ...warning, demandDirection: undefined }])).toBe(14)
-  expect(newsCover([{ ...warning, kind: 'SEASON', weeksLeft: 2 }])).toBe(14)
-  expect(newsCover([{ ...warning, kind: 'EVENT', weeksLeft: 0 }])).toBe(14)
-  expect(newsCover([{ ...warning, kind: 'EVENT', weeksLeft: 2 }])).toBe(21)
-  expect(newsCover([{ ...warning, kind: 'EVENT', weeksLeft: 1, demandDirection: 'DOWN' }])).toBe(7)
-  expect(newsCover([warning, warning])).toBe(21)
-  expect(newsCover([warning, { ...warning, demandDirection: 'DOWN' }])).toBe(14)
-  expect(newsCover([])).toBe(14)
+it('ERROR G4-cover seed=public week=3..4: partial warnings, full events, lead time, expiry and safety floor', () => {
+  const event: MarketNews = { ...warning, kind: 'EVENT', weeksLeft: 2 }
+  const baseline = { coverDays: 14, indexBps: 10_000 }
+  for (const item of [
+    { ...warning, regionIds: ['residential'] }, { ...warning, categoryIds: ['C01'] },
+    { ...warning, demandDirection: 'MIXED' as const }, { ...warning, demandDirection: undefined },
+    { ...warning, kind: 'SEASON' as const, weeksLeft: 1 },
+    { ...warning, kind: 'SEASON' as const, weeksLeft: 2 }, { ...event, weeksLeft: 0 },
+    { ...warning, kind: 'SEASON' as const, weeksLeft: 0 },
+  ]) expect(newsPlan([item], seat, 5)).toEqual(baseline)
+  expect(newsPlan([], seat, 5)).toEqual(baseline)
+  expect(newsPlan([warning], seat, 5)).toEqual({ coverDays: 15.75, indexBps: 10_000 })
+  expect(newsPlan([event], seat, 5)).toEqual({ coverDays: 21, indexBps: 10_500 })
+  expect(newsPlan([{ ...event, kind: 'SEASON', weeksLeft: 3 }], seat, 5)).toEqual(newsPlan([event], seat, 5))
+  expect(newsPlan([{ ...event, weeksLeft: 1 }], seat, 5)).toEqual({ coverDays: 16, indexBps: 10_500 })
+  expect(newsPlan([event], seat, 14).coverDays).toBe(14)
+  expect(newsPlan([{ ...event, demandDirection: 'DOWN' }], seat, 5)).toEqual({ coverDays: 14, indexBps: 9500 })
+  expect(newsPlan([{ ...warning, demandDirection: 'DOWN' }], seat, 5)).toEqual(baseline)
+  expect(newsPlan([warning, warning], seat, 5)).toEqual(newsPlan([warning], seat, 5))
+  expect(newsPlan([event, event], seat, 5)).toEqual(newsPlan([event], seat, 5))
+  expect(newsPlan([{ ...event, id: 'another_headline', name: 'Other name', text: 'Other text' }], seat, 5))
+    .toEqual(newsPlan([event], seat, 5))
+  expect(newsPlan([event, { ...event, demandDirection: 'DOWN' }], seat, 5)).toEqual(baseline)
+})
+
+it('ERROR G4-expiry seed=1 week=3: current expiry and aged report restore price and baseline orders', () => {
+  const state = { ...match.states[2], round: 3 }
+  const player = state.companies.find(company => company.profile === 'PLAYER')!
+  state.companies = state.companies.map(company => company.id === player.id
+    ? { ...company, policies: { ...company.policies, priceIndexBps: 10_500 } } : company)
+  const event: MarketNews = { ...warning, kind: 'EVENT', weeksLeft: 1 }
+  const previous = { ...match.reports[1], marketNews: [event] }
+  const expected = [{ type: 'SET_PRICE_INDEX', indexBps: 10_000 }, ...playerCommands(state, content, previous, 14)]
+  expect(informationPlayer(true).policy!(state, content, previous)).toEqual(expected)
+  expect(informationPlayer(true, () => [{ ...event, weeksLeft: 0 }]).policy!(state, content, previous)).toEqual(expected)
+  const season: MarketNews = { ...event, kind: 'SEASON', weeksLeft: 3 }
+  expect(informationPlayer(true).policy!(state, content, { ...previous, marketNews: [season] })).toEqual(expected)
+  const current = informationPlayer(true, () => [event]).policy!(state, content, previous)
+  expect(current).not.toContainEqual({ type: 'SET_PRICE_INDEX', indexBps: 10_000 })
+  // The selected supplier's slowest own SKU takes five days: only two surge days remain.
+  expect(current).toEqual(playerCommands(state, content, previous, 16))
+  const otherSeat = { ...state, companies: [{ ...player, regionId: 'residential' }] }
+  expect(informationPlayer(true, () => [event]).policy!(otherSeat, content, previous))
+    .toEqual(playerCommands(otherSeat, content, previous, 14))
 })
 
 it('ERROR G4-variants seed=static week=1..4: clone, scale effective beta overrides and demand only', () => {
