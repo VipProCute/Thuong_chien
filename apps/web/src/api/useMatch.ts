@@ -11,11 +11,18 @@ export function useMatch(matchId: string) {
   const refreshedDeadline = useRef<number | null>(null)
   const delay = useRef(2_000)
   const mounted = useRef(false)
+  const requests = useRef({ matchId, next: 0, applied: 0, version: -1, generation: 0 })
+  if (requests.current.matchId !== matchId) requests.current = { matchId, next: 0, applied: 0, version: -1, generation: requests.current.generation + 1 }
 
   const refresh = useCallback(async () => {
+    const tracker = requests.current
+    const generation = tracker.generation
+    const sequence = ++tracker.next
     try {
       const response = await getStateWithServerTime(matchId)
-      if (mounted.current) {
+      if (mounted.current && requests.current === tracker && tracker.generation === generation && sequence >= tracker.applied && response.data.state.version >= tracker.version) {
+        tracker.applied = sequence
+        tracker.version = response.data.state.version
         setState(response.data.state)
         if (response.serverTime !== null) setServerOffset(response.serverTime - Date.now())
         setError(null)
@@ -24,7 +31,8 @@ export function useMatch(matchId: string) {
       }
       return response.data.state
     } catch (cause) {
-      if (mounted.current) {
+      if (mounted.current && requests.current === tracker && tracker.generation === generation && sequence >= tracker.applied) {
+        tracker.applied = sequence
         setError(cause)
         setErrorCount(count => count + 1)
         delay.current = Math.min(delay.current * 2, 16_000)
@@ -36,7 +44,7 @@ export function useMatch(matchId: string) {
   useEffect(() => {
     mounted.current = true
     void refresh().catch(() => {})
-    return () => { mounted.current = false }
+    return () => { mounted.current = false; requests.current.generation++ }
   }, [refresh])
 
   const resolving = state?.phase === 'LOCKED' || state?.phase === 'RESOLVING'
@@ -44,19 +52,34 @@ export function useMatch(matchId: string) {
   const pvpPolling = Boolean(state?.room && state.phase !== 'FINISHED')
   const pvePolling = !state?.room && resolving
   useEffect(() => {
-    if (pvePolling) {
-      const timer = globalThis.setInterval(() => { void refresh().catch(() => {}) }, 2_000)
-      return () => globalThis.clearInterval(timer)
-    }
-    if (!pvpPolling) return
     let active = true
-    let timer: ReturnType<typeof setTimeout>
-    const poll = async () => {
-      try { await refresh() } catch { /* The next poll retries with backoff. */ }
-      if (active) timer = globalThis.setTimeout(poll, delay.current)
+    let generation = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const schedule = () => {
+      if (pvpPolling || pvePolling) timer = globalThis.setTimeout(poll, pvePolling ? 2_000 : delay.current)
     }
-    timer = globalThis.setTimeout(poll, delay.current)
-    return () => { active = false; globalThis.clearTimeout(timer) }
+    const poll = async () => {
+      const current = generation
+      try { await refresh() } catch { /* The next poll retries with backoff. */ }
+      if (active && current === generation) schedule()
+    }
+    const resume = () => {
+      generation++
+      globalThis.clearTimeout(timer)
+      delay.current = 2_000
+      void refresh().catch(() => {})
+      schedule()
+    }
+    const visible = () => { if (document.visibilityState === 'visible') resume() }
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', visible)
+    if (typeof window !== 'undefined') window.addEventListener('focus', resume)
+    schedule()
+    return () => {
+      active = false
+      globalThis.clearTimeout(timer)
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', visible)
+      if (typeof window !== 'undefined') window.removeEventListener('focus', resume)
+    }
   }, [refresh, pvpPolling, pvePolling])
 
   useEffect(() => {

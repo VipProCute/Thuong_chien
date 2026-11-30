@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { CommandSchema } from '@tc/contracts'
 import type { Command, PutDraftResponse } from '@tc/contracts'
 import { ApiError, putDraft } from './client.ts'
@@ -82,15 +82,38 @@ export function useDraft(matchId: string, round: number, version: number, compan
   const [state, setState] = useState<DraftState>(() => ({ commands: loadDraft(matchId, companyId, round), history: [], idempotencyKey: crypto.randomUUID() }))
   const [status, setStatus] = useState<DraftStatus>('idle')
   const [currentVersion, setCurrentVersion] = useState(version)
+  const previous = useRef({ key, matchId, companyId, round })
+  const loadingKey = useRef(false)
 
   useEffect(() => {
     setCurrentVersion(version)
   }, [version])
   useEffect(() => {
+    try {
+      const storage = globalThis.sessionStorage
+      const prefix = companyId === undefined ? `tc:draft:${matchId}:` : `tc:draft:${matchId}:${companyId}:`
+      for (let i = (storage?.length ?? 0) - 1; i >= 0; i--) {
+        const storedKey = storage.key(i)
+        if (!storedKey?.startsWith(prefix)) continue
+        const storedRound = storedKey.slice(prefix.length)
+        if (/^\d+$/.test(storedRound) && Number(storedRound) < round) storage.removeItem(storedKey)
+      }
+    } catch { /* Storage can be unavailable. */ }
+  }, [matchId, companyId, round])
+  useEffect(() => {
+    const old = previous.current
+    if (old.key === key) return
+    if (old.matchId === matchId && old.companyId === companyId && round > old.round) {
+      try { globalThis.sessionStorage?.removeItem(old.key) } catch { /* Storage can be unavailable. */ }
+    }
+    previous.current = { key, matchId, companyId, round }
+    loadingKey.current = true
     setState({ commands: loadDraft(matchId, companyId, round), history: [], idempotencyKey: crypto.randomUUID() })
     setStatus('idle')
-  }, [key])
+  }, [key, matchId, companyId, round])
   useEffect(() => {
+    // A key change loads the new draft before persisting its state.
+    if (loadingKey.current) { loadingKey.current = false; return }
     try {
       if (state.commands.length) globalThis.sessionStorage?.setItem(key, JSON.stringify(state.commands))
       else globalThis.sessionStorage?.removeItem(key)
@@ -110,12 +133,12 @@ export function useDraft(matchId: string, round: number, version: number, compan
   const clear = useCallback(() => apply({ type: 'clear' }), [apply])
   const save = useCallback(async () => {
     const result = await saveDraft(matchId, round, currentVersion, state.commands, state.idempotencyKey, setStatus)
-    if (result) {
-      setCurrentVersion(result.version)
-      try { globalThis.sessionStorage?.removeItem(key) } catch { /* Storage can be unavailable. */ }
-    }
+    if (result) setCurrentVersion(result.version)
     return result
-  }, [currentVersion, key, matchId, round, state.commands, state.idempotencyKey])
+  }, [currentVersion, matchId, round, state.commands, state.idempotencyKey])
+  const markCommitted = useCallback(() => {
+    try { globalThis.sessionStorage?.removeItem(key) } catch { /* Storage can be unavailable. */ }
+  }, [key])
 
-  return { commands: state.commands, add, replace, undo, clear, save, status }
+  return { commands: state.commands, add, replace, undo, clear, save, markCommitted, status }
 }
