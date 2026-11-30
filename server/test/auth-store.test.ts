@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { hashToken, TOKEN_TTL_MS } from '../src/auth.ts'
-import { adoptOwnerForAccount, checkMailLimit, consumeLoginToken, createLoginToken, createSession, deleteSession, deleteSessionsForAccount, ensureAuthTables, inspectLoginToken, ownerForAccount, sessionFor } from '../src/auth-store.ts'
+import { adoptOwnerForAccount, checkMailLimit, consumeLoginToken, createLoginToken, createSession, createHourlyPurger, deleteSession, deleteSessionsForAccount, ensureAuthTables, inspectLoginToken, ownerForAccount, purgeExpired, sessionFor } from '../src/auth-store.ts'
 import { sqliteDb, type Db } from '../src/db.ts'
 
 const databases: { db: Db; dir: string }[] = []
@@ -41,6 +41,36 @@ it('ERROR login tokens are hashed, nonce-bound, single-use, expiring and indepen
   expect(await consumeLoginToken(db, first.token, 302, 'nonce')).toEqual({ result: 'OK', email: 'player@example.com' })
   expect(await consumeLoginToken(db, current.token, 302, 'nonce')).toEqual({ result: 'OK', email: 'player@example.com' })
   await expect(createLoginToken(db, 'invalid', 0)).rejects.toThrow('Invalid email')
+})
+
+it('ERROR purges expired tokens, old used tokens and expired sessions only', async () => {
+  const db = await database()
+  const day = 24 * 60 * 60_000, now = 10 * day
+  await db.exec(`
+    INSERT INTO login_tokens(hash,email,expires_at,used_at,nonce_hash) VALUES
+      ('expired','expired@example.com',1,NULL,NULL),
+      ('old-used','old@example.com',${now},${now - day - 1},NULL),
+      ('recent-used','recent@example.com',${now + 1},${now - day + 1},NULL),
+      ('live','live@example.com',${now + 1},NULL,NULL);
+    INSERT INTO sessions(id_hash,account_id,owner_id,created_at,expires_at) VALUES
+      ('expired-session','a','a',0,1), ('live-session','b','b',0,${now + 1});
+  `)
+  await purgeExpired(db, now)
+  expect((await db.all<{ hash: string }>('SELECT hash FROM login_tokens ORDER BY hash')).map(row => row.hash)).toEqual(['live', 'recent-used'])
+  expect((await db.all<{ id_hash: string }>('SELECT id_hash FROM sessions')).map(row => row.id_hash)).toEqual(['live-session'])
+})
+
+it('ERROR hourly purge throttle allows one purge per hour', async () => {
+  const db = await database()
+  const purge = createHourlyPurger(db)
+  await db.run('INSERT INTO sessions(id_hash,account_id,owner_id,created_at,expires_at) VALUES (?, ?, ?, ?, ?)', 'expired', 'a', 'a', 0, 1)
+  await purge(100)
+  expect(await db.get('SELECT id_hash FROM sessions')).toBeUndefined()
+  await db.run('INSERT INTO sessions(id_hash,account_id,owner_id,created_at,expires_at) VALUES (?, ?, ?, ?, ?)', 'new-expired', 'a', 'a', 0, 1)
+  await purge(100 + 60 * 60_000 - 1)
+  expect(await db.get('SELECT id_hash FROM sessions')).toEqual({ id_hash: 'new-expired' })
+  await purge(100 + 60 * 60_000)
+  expect(await db.get('SELECT id_hash FROM sessions')).toBeUndefined()
 })
 
 it('ERROR repeated and concurrent consumption creates one account and uses each token once', async () => {
