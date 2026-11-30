@@ -83,7 +83,7 @@ describe('LobbyGate', () => {
     expect(mocks.joinRoom).toHaveBeenCalledWith({ inviteCode: 'ABCD2345', displayName: 'An' })
   })
 
-  it.each(['SETUP', 'ACTIVE'] as const)('hands off a %s room to the match app', status => {
+  it.each(['SETUP', 'ACTIVE', 'FINISHED'] as const)('hands off a %s room to the match app', status => {
     mocks.room = { ...room, status }
     render('http://localhost/?room=match-123')
     expect(mocks.assign).toHaveBeenCalledWith('?match=match-123')

@@ -63,6 +63,10 @@ describe('LoginGate', () => {
     expect(mocks.props!.resendIn).toBe(60)
   })
 
+  it('shows the home link on the login screen', () => {
+    expect(render()).toContain('<a class="tc-btn tc-btn--ghost" href="/">Về trang chủ</a>')
+  })
+
   it('shows expired token state', () => {
     expect(render('http://localhost/?login=expired')).toContain('expired||0|TOKEN_EXPIRED')
   })

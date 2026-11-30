@@ -41,6 +41,7 @@ export default function LobbyScreen({ room, busy, error, onCreate, onJoin, onSta
   const join = (event: FormEvent) => { event.preventDefault(); if (!busy) submitJoin(joinName, code, onJoin) }
 
   return <div className="tc-page" style={{ width: '100%', maxWidth: 960 }}>
+    {!room && <a className="tc-btn tc-btn--ghost" href="/">Về trang chủ</a>}
     <div className="tc-page__head"><div><h1 className="tc-page__title">Phòng chơi</h1><p className="tc-page__sub">Mời bạn bè cùng tham gia. Ghế trống sẽ do NPC đảm nhận.</p></div></div>
     <div aria-live="polite">{error && <div className="tc-alert tc-alert--p1"><span className="tc-alert__prio">Không thể thực hiện</span><span className="tc-alert__text">{Object.hasOwn(messages, error.code) ? messages[error.code] : networkMessage}</span></div>}</div>
     {busy && <div className="tc-card"><div className="tc-card__body tc-stack" role="status" aria-busy="true"><span>Đang xử lý…</span><span className="tc-skeleton tc-skeleton--short" /><span className="tc-skeleton" /></div></div>}
