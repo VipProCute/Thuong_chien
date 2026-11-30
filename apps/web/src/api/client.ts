@@ -17,6 +17,7 @@ import {
   PutDraftResponseSchema,
   ReadyRequestSchema,
   ReadyResponseSchema,
+  ReportAckRequestSchema,
   RoundParamsSchema,
   StartMatchRequestSchema,
   StartMatchResponseSchema,
@@ -117,6 +118,10 @@ export async function putDraft(matchId: string, round: number, body: PutDraftReq
 export async function ready(matchId: string, round: number, body: ReadyRequest): Promise<ReadyResponse> {
   const params = RoundParamsSchema.parse({ id: matchId, n: String(round) })
   return (await request(`/matches/${encodeURIComponent(params.id)}/rounds/${params.n}/ready`, 'POST', ReadyRequestSchema.parse(body), ReadyResponseSchema)).data
+}
+export async function ackReport(matchId: string, round: number): Promise<NextWeekResponse> {
+  const params = RoundParamsSchema.parse({ id: matchId, n: String(round) })
+  return (await request(`/matches/${encodeURIComponent(params.id)}/rounds/${params.n}/ack`, 'POST', ReportAckRequestSchema.parse({ round }), NextWeekResponseSchema)).data
 }
 export async function nextWeek(matchId: string, round: number): Promise<NextWeekResponse> {
   const params = MatchParamsSchema.parse({ id: matchId })

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, createRoom, getContent, getRoom, getState, joinRoom, nextWeek, startRoom } from '../src/api/client.ts'
+import { ackReport, ApiError, createRoom, getContent, getRoom, getState, joinRoom, nextWeek, startRoom } from '../src/api/client.ts'
 import { loadDraft, reduceDraft, saveDraft } from '../src/api/draft.ts'
 import { fixtureContentMini } from '@tc/contracts'
 import type { Command } from '@tc/contracts'
@@ -66,6 +66,17 @@ describe('web API', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ state })))
     await expect(nextWeek('match1', 3)).resolves.toEqual({ state })
     expect(fetch).toHaveBeenCalledWith('/api/matches/match1/next?round=3', expect.objectContaining({ method: 'POST', credentials: 'include' }))
+  })
+
+  it('acks the report with a validated round and response', async () => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(response({ state: ownerState })))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(ackReport('match1', 1)).resolves.toEqual({ state: ownerState })
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/matches/match1/rounds/1/ack', expect.objectContaining({ method: 'POST', credentials: 'include', body: JSON.stringify({ round: 1 }) }))
+    await expect(ackReport('match1', 0)).rejects.toThrow()
+    expect(fetchMock).toHaveBeenCalledOnce()
+    fetchMock.mockResolvedValueOnce(response({ state: {} }))
+    await expect(ackReport('match1', 1)).rejects.toBeInstanceOf(ApiError)
   })
 
   it('fetches and validates public match content', async () => {

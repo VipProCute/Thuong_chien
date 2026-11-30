@@ -2,7 +2,7 @@
 import { Component, useCallback, useEffect, useRef, useState, type ComponentType, type ErrorInfo, type ReactNode } from 'react'
 import type { Phase, WeeklyReport } from '@tc/contracts'
 import { AppTabs, BottomTabBar, ErrorState, Hud, LoadingState, ReadyButton, ToastRegion, useShortcuts, useToast } from '@tc/ui'
-import { ApiError, createMatch, getContent, getReport, ready } from './api/client.ts'
+import { ackReport, ApiError, createMatch, getContent, getReport, ready } from './api/client.ts'
 import { useDraft } from './api/draft.ts'
 import { useMatch } from './api/useMatch.ts'
 import DmsScreen from './screens/dms/index.tsx'
@@ -11,6 +11,7 @@ import HrmsScreen from './screens/hrms/index.tsx'
 import ReportScreen from './screens/report/index.tsx'
 import SetupScreen from './screens/setup/index.tsx'
 import LobbyGate from './screens/lobby/LobbyGate.tsx'
+import { ConnectionAlert, ReadyWaitPanel, ReportAckBar } from './screens/pvp/index.tsx'
 import type { PublicContent, Route, ScreenProps } from './screens/types.ts'
 import { hasOperationalChrome, routeFor, tabForKey, type Tab } from './shell/routing.ts'
 import { shortcutMap } from './shell/shortcuts.ts'
@@ -55,16 +56,22 @@ export default function App() {
 }
 
 function MatchShell({ matchId }: { matchId: string }) {
-  const { state, secondsLeft, error, refresh } = useMatch(matchId)
-  const draft = useDraft(matchId, state?.round ?? 0, state?.version ?? 0)
+  const [confirmed, setConfirmed] = useState(false)
+  const { state, secondsLeft, error, errorCount, refresh } = useMatch(matchId)
+  const draft = useDraft(matchId, state?.round ?? 0, state?.version ?? 0, state?.room ? state.company.id : undefined)
+  const ownSeat = state?.room?.seats.find(seat => seat.you)
+  const seatReady = confirmed || Boolean(ownSeat?.ready)
   const [content, setContent] = useState<PublicContent | null>(null)
   const [contentError, setContentError] = useState<unknown>(null)
   const [contentAttempt, setContentAttempt] = useState(0)
   const [report, setReport] = useState<WeeklyReport | null>(null)
   const [tab, setTab] = useState<Tab>('dms')
   const [focusClusterId, setFocusClusterId] = useState<string | null>(null)
-  const [confirmed, setConfirmed] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [acknowledgedRound, setAcknowledgedRound] = useState<number | null>(null)
+  const ackPending = useRef(false)
+  const [ackBusy, setAckBusy] = useState(false)
+  const [retrying, setRetrying] = useState(false)
   const lastRoute = useRef<Route>('setup')
   const { toasts, show, dismiss } = useToast()
 
@@ -98,7 +105,7 @@ function MatchShell({ matchId }: { matchId: string }) {
     setFocusClusterId(options?.clusterId ?? null)
   }, [])
   const submit = async () => {
-    if (!state || state.phase !== 'PREPARE' || busy || confirmed) return
+    if (!state || state.phase !== 'PREPARE' || busy || (state.room ? seatReady : confirmed)) return
     setBusy(true)
     try {
       const saved = await draft.save()
@@ -122,6 +129,23 @@ function MatchShell({ matchId }: { matchId: string }) {
       } else show({ title: 'Không thể xác nhận', text: cause instanceof Error ? cause.message : 'Vui lòng thử lại.', tone: 'danger' })
     } finally { setBusy(false) }
   }
+  const acknowledge = async () => {
+    if (!state?.room || state.phase !== 'REPORT' || ownSeat?.ready || acknowledgedRound === state.round || ackPending.current) return
+    ackPending.current = true
+    setAckBusy(true)
+    try {
+      await ackReport(matchId, state.round)
+      setAcknowledgedRound(state.round)
+      await refresh()
+    } catch (cause) {
+      show({ title: 'Không thể xác nhận báo cáo', text: cause instanceof Error ? cause.message : 'Vui lòng thử lại.', tone: 'danger' })
+    } finally { ackPending.current = false; setAckBusy(false) }
+  }
+  const retryConnection = async () => {
+    setRetrying(true)
+    try { await refresh() } catch { /* Polling continues after a failed manual retry. */ }
+    finally { setRetrying(false) }
+  }
   const actions = {
     ready: () => { void submit() },
     marketplace: () => show({ title: 'Marketplace · Sắp có', tone: 'warn' }),
@@ -136,16 +160,32 @@ function MatchShell({ matchId }: { matchId: string }) {
 
   const resolving = state.phase === 'LOCKED' || state.phase === 'RESOLVING'
   const operationalPhase = hasOperationalChrome(state.phase)
-  const route = resolving ? lastRoute.current : routeFor(state.phase, tab)
+  const route = resolving ? (state.room && lastRoute.current === 'setup' ? 'dms' : lastRoute.current) : routeFor(state.phase, tab)
   if (!resolving) lastRoute.current = route
   const Screen = SCREENS[route]
-  const props: ScreenProps = { view: { state }, content, companyId: state.company.id, draft, report, focusClusterId, navigate, refresh }
-  const readyState = state.phase !== 'PREPARE' || busy ? 'locked' : confirmed ? 'confirmed' : 'idle'
+  const draftLocked = Boolean(state.room && (state.phase !== 'PREPARE' || seatReady || busy))
+  const screenDraft = draftLocked ? { ...draft, add: () => {}, undo: () => {}, clear: () => {} } : draft
+  const props: ScreenProps = { view: { state }, content, companyId: state.company.id, draft: screenDraft, report, focusClusterId, navigate, refresh }
+  const readyState = state.phase !== 'PREPARE' || busy ? 'locked' : (state.room ? seatReady : confirmed) ? 'confirmed' : 'idle'
+  const waiting = Boolean(state.room && ((state.phase === 'PREPARE' && seatReady) || resolving))
   const alertCount = report?.alerts.length ?? 0
   return <div className="tc-viewport"><div className="tc-app">
     <Hud week={Math.max(1, state.round)} phase={{ SETUP: 'Chọn khu', PREPARE: 'Chuẩn bị', LOCKED: 'Đã chốt', RESOLVING: 'Đang chạy', REPORT: 'Báo cáo', FINISHED: 'Kết thúc' }[state.phase]} secondsLeft={secondsLeft} cash={report?.kpi.cash ?? state.company.cash} profit={report?.kpi.profitLastWeek ?? 0} marketShare={(report?.kpi.marketShareBps ?? 0) / 100} stockDays={report?.kpi.stockDays ?? 0} alertCount={alertCount} onAlerts={() => navigate('dms')} />
     {operationalPhase && <div className="tc-subbar"><AppTabs active={tab} onChange={setTab} alerts={{ dms: alertCount > 0 }} /><div className="tc-subbar__end"><span className="tc-subbar__hint">Hết giờ: lệnh đã xác nhận tự chốt</span><ReadyButton state={readyState} onToggle={() => { void submit() }} /></div></div>}
-    <main className="tc-main" id="main">{Boolean(error) && <ErrorState title="Không thể cập nhật trận đấu" text={error instanceof Error ? error.message : 'Vui lòng thử lại.'} onRetry={() => { void refresh().catch(() => {}) }} />}{resolving && <div className="tc-page" role="status">Đang chạy 7 ngày…</div>}<ScreenErrorBoundary key={route}><Screen {...props} /></ScreenErrorBoundary></main>
+    <main className={`tc-main${state.room ? ' tc-pvp-match' : ''}`} id="main">
+      {!state.room && Boolean(error) && <ErrorState title="Không thể cập nhật trận đấu" text={error instanceof Error ? error.message : 'Vui lòng thử lại.'} onRetry={() => { void refresh().catch(() => {}) }} />}
+      {state.room && (errorCount >= 2 || waiting || state.phase === 'REPORT') && <div className="tc-page" style={{ paddingBottom: 0 }}>
+        {errorCount >= 2 && <ConnectionAlert retrying={retrying} onRetry={() => { void retryConnection() }} />}
+        {waiting && <ReadyWaitPanel seats={state.room.seats.map(seat => seat.you && seatReady ? { ...seat, ready: true } : seat)} phase={resolving ? 'RESOLVING' : 'PREPARE'} secondsLeft={secondsLeft ?? 0} />}
+        {state.phase === 'REPORT' && <ReportAckBar seats={state.room.seats} acknowledged={Boolean(ownSeat?.ready) || acknowledgedRound === state.round} secondsLeft={secondsLeft ?? 0} busy={ackBusy} onAck={() => { void acknowledge() }} />}
+      </div>}
+      {resolving && !state.room && <div className="tc-page" role="status">Đang chạy 7 ngày…</div>}
+      {/* The report screen is separately owned; suppress its PvE-only action at the shell boundary. */}
+      {state.room && <style>{'.tc-pvp-match .tc-report-next { display: none; }'}</style>}
+      {state.room && operationalPhase ? <fieldset disabled={draftLocked} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+        <ScreenErrorBoundary key={route}><Screen {...props} /></ScreenErrorBoundary>
+      </fieldset> : <ScreenErrorBoundary key={route}><Screen {...props} /></ScreenErrorBoundary>}
+    </main>
     {operationalPhase && <div className="tc-bottom"><div className="tc-dock"><ReadyButton state={readyState} onToggle={() => { void submit() }} /></div><BottomTabBar active={tab} onChange={setTab} alerts={{ dms: alertCount > 0 }} /></div>}
     <ToastRegion toasts={toasts.filter(toast => !isDraftToast(toast.title) || mayShowDraftToast(state.phase))} dismiss={dismiss} />
   </div></div>
