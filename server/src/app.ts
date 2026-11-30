@@ -6,7 +6,7 @@ import {
   MatchParamsSchema, NextWeekQuerySchema, NextWeekResponseSchema, OwnerMatchStateSchema, PutDraftRequestSchema, PutDraftResponseSchema,
   ReadyRequestSchema, ReadyResponseSchema, RoundParamsSchema, StartMatchRequestSchema,
   StartMatchResponseSchema, WeeklyReportSchema, PlanRequestSchema, PlanResultSchema,
-  CreateRoomRequestSchema, JoinRoomRequestSchema,
+  CreateRoomRequestSchema, JoinRoomRequestSchema, ReportAckRequestSchema,
 } from '@tc/contracts'
 import type { Command, Company, Content, MatchConfig, MatchState, PlanRequest, PlanResult, RoundResult, ValidatedCommand, WeeklyReport } from '@tc/contracts'
 import type { ResolveWeek, ValidateCommands } from '@tc/contracts'
@@ -14,7 +14,7 @@ import { createRng, seedFor, eventSchedule, newsFor, type roundCommands, type se
 import { publicContent } from '@tc/content'
 import { inviteCode, inviteHash, roomView } from './rooms.ts'
 import { createLimiter } from './limits.ts'
-import { isConnected, lockedInputs, shouldResolve, type SeatState } from './pvp-barrier.ts'
+import { isConnected, lockedInputs, shouldAdvanceReport, shouldResolve, type SeatState } from './pvp-barrier.ts'
 
 export interface ServerEngine {
   resolveWeek: ResolveWeek
@@ -89,9 +89,13 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     CREATE TABLE IF NOT EXISTS ledger_entries(match_id TEXT NOT NULL, tx_id TEXT NOT NULL, round INTEGER NOT NULL, company_id TEXT NOT NULL, entry_json TEXT NOT NULL, PRIMARY KEY(match_id,tx_id));`)
   db.exec('CREATE TABLE IF NOT EXISTS round_reports(match_id TEXT NOT NULL, round INTEGER NOT NULL, company_id TEXT NOT NULL, report_json TEXT NOT NULL, UNIQUE(match_id,round,company_id))')
   const seatColumns = new Set((db.prepare('PRAGMA table_info(room_seats)').all() as { name: string }[]).map(column => column.name))
-  for (const column of ['setup_pick_json TEXT', 'ready_round INTEGER', 'ready_key TEXT', 'ready_payload TEXT']) {
+  for (const column of ['setup_pick_json TEXT', 'ready_round INTEGER', 'ready_key TEXT', 'ready_payload TEXT', 'ack_round INTEGER']) {
     if (!seatColumns.has(column.split(' ')[0]!)) db.exec(`ALTER TABLE room_seats ADD COLUMN ${column}`)
   }
+  // The report deadline belongs to the room, not the engine's PREPARE-only deadline.
+  const roomColumns = new Set((db.prepare('PRAGMA table_info(rooms)').all() as { name: string }[]).map(column => column.name))
+  if (!roomColumns.has('report_deadline')) db.exec('ALTER TABLE rooms ADD COLUMN report_deadline INTEGER')
+  db.prepare("UPDATE rooms SET report_deadline=? WHERE report_deadline IS NULL AND match_id IN (SELECT id FROM matches WHERE phase='REPORT' AND json_extract(config_json, '$.mode')='PVP')").run(deps.now() + 30_000)
   const resultColumns = new Set((db.prepare('PRAGMA table_info(round_results)').all() as { name: string }[]).map(column => column.name))
   if (!resultColumns.has('commands_json')) db.exec('ALTER TABLE round_results ADD COLUMN commands_json TEXT')
   if (!resultColumns.has('prepare_state_json')) db.exec('ALTER TABLE round_results ADD COLUMN prepare_state_json TEXT')
@@ -180,6 +184,18 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     for (const entry of resolved.ledger) insertLedger.run(state.matchId, entry.txId, state.round, entry.companyId, JSON.stringify(entry))
     const next = { ...resolved.state, phase: (state.round >= cfg.weeks ? 'FINISHED' : 'REPORT') as 'FINISHED' | 'REPORT', phaseDeadline: null, version: locked.version + 1 }
     updateState(next)
+    db.prepare('UPDATE room_seats SET ack_round=NULL WHERE match_id=?').run(state.matchId)
+    db.prepare('UPDATE rooms SET report_deadline=?, status=? WHERE match_id=?').run(next.phase === 'REPORT' ? now + 30_000 : null, next.phase === 'FINISHED' ? 'FINISHED' : 'ACTIVE', state.matchId)
+    return next
+  }
+  const advanceReport = (state: MatchState, now: number) => {
+    const room = db.prepare('SELECT report_deadline FROM rooms WHERE match_id=?').get(state.matchId) as { report_deadline: number | null }
+    const seats = db.prepare('SELECT company_id,ack_round,last_seen_at FROM room_seats WHERE match_id=?').all(state.matchId) as { company_id: string; ack_round: number | null; last_seen_at: number }[]
+    if (room.report_deadline === null || !shouldAdvanceReport(seats.map(seat => ({ companyId: seat.company_id, acked: seat.ack_round === state.round, connected: isConnected(seat.last_seen_at, now) })), room.report_deadline, now)) return state
+    const next = { ...state, round: state.round + 1, phase: 'PREPARE' as const, phaseDeadline: now + 30_000, version: state.version + 1 }
+    updateState(next)
+    db.prepare('UPDATE room_seats SET ready_round=NULL WHERE match_id=?').run(state.matchId)
+    db.prepare('UPDATE rooms SET report_deadline=NULL WHERE match_id=?').run(state.matchId)
     return next
   }
   const lazyFinish = (row: any) => {
@@ -200,6 +216,16 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         db.exec('COMMIT')
       } catch (e) { rollback(); throw e }
       return parseState(get(state.matchId))
+    }
+    if (state.phase === 'REPORT' && JSON.parse(row.config_json).mode === 'PVP') {
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        state = parseState(get(state.matchId))
+        const now = deps.now()
+        const room = db.prepare('SELECT report_deadline FROM rooms WHERE match_id=?').get(state.matchId) as { report_deadline: number | null }
+        if (state.phase === 'REPORT' && room.report_deadline !== null && now >= room.report_deadline) state = advanceReport(state, now)
+        db.exec('COMMIT')
+      } catch (e) { rollback(); throw e }
     }
     return state
   }
@@ -249,7 +275,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       let code = inviteCode()
       while (db.prepare('SELECT 1 FROM rooms WHERE invite_hash=?').get(inviteHash(code))) code = inviteCode()
       // shortcut: invite code stored plain for the host view, hash-only once auth lands
-      db.prepare('INSERT INTO rooms VALUES(?,?,?,?,?,?,?)').run(id, owner, inviteHash(code), code, 'LOBBY', body.data.contentVersion, now)
+      db.prepare('INSERT INTO rooms(match_id,host_owner_id,invite_hash,host_invite,status,content_version,created_at) VALUES(?,?,?,?,?,?,?)').run(id, owner, inviteHash(code), code, 'LOBBY', body.data.contentVersion, now)
       db.prepare('INSERT INTO room_seats(match_id,company_id,owner_id,display_name,last_seen_at) VALUES(?,?,?,?,?)').run(id, 'player_1', owner, body.data.displayName, now)
       const response = roomView(db, id, owner, now)
       db.exec('COMMIT'); setOwner(reply, owner); return response
@@ -420,22 +446,40 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       } catch (e) { rollback(); throw e }
     } catch (e) { return failed(app, reply, 500, 'RESOLVE_FAILED', 'Could not resolve the week', e) }
   })
+  app.post('/api/matches/:id/rounds/:n/ack', async (req, reply) => {
+    const p = RoundParamsSchema.safeParse(req.params), b = ReportAckRequestSchema.safeParse(req.body)
+    if (!p.success || !b.success || b.data.round !== p.data.n) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params or body')
+    const authorized = owned(req, reply, p.data.id); if (!authorized) return
+    if (JSON.parse(authorized.config_json).mode !== 'PVP') return bad(reply, 404, 'NOT_FOUND', 'Match not found')
+    try {
+      db.exec('BEGIN IMMEDIATE')
+      const row = get(p.data.id), cfg: MatchConfig = JSON.parse(row.config_json), companyId = companyFor(req, p.data.id), now = deps.now()
+      let state = parseState(row)
+      if (state.phase === 'REPORT' && state.round === p.data.n) {
+        db.prepare('UPDATE room_seats SET ack_round=?,last_seen_at=? WHERE match_id=? AND company_id=?').run(state.round, now, p.data.id, companyId)
+        state = advanceReport(state, now)
+      } else if (state.phase === 'FINISHED') {
+        db.prepare("UPDATE rooms SET status='FINISHED' WHERE match_id=?").run(p.data.id)
+      }
+      const response = NextWeekResponseSchema.parse({ state: projection(state, cfg, companyId) })
+      db.exec('COMMIT'); return response
+    } catch (e) { rollback(); return failed(app, reply, 500, 'ACK_FAILED', 'Could not acknowledge the report', e) }
+  })
   app.post('/api/matches/:id/next', async (req, reply) => {
     const p = MatchParamsSchema.safeParse(req.params), q = NextWeekQuerySchema.safeParse(req.query)
     if (!p.success || !q.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
     const authorized = owned(req, reply, p.data.id); if (!authorized) return
     const pvp = JSON.parse(authorized.config_json).mode === 'PVP'
-    if (pvp && authorized.owner_id !== parseOwner(req.headers.cookie)) return bad(reply, 403, 'NOT_HOST', 'Only the host can start the next week')
-    const companyId = pvp ? companyFor(req, p.data.id) : undefined
+    if (pvp) return bad(reply, 409, 'USE_ACK', 'Acknowledge the report to start the next week')
     db.exec('BEGIN IMMEDIATE')
     try {
       const row = get(p.data.id), state = parseState(row)
-      if (q.data.round !== undefined && state.round > q.data.round) { db.exec('ROLLBACK'); return NextWeekResponseSchema.parse({ state: projection(state, JSON.parse(row.config_json), companyId) }) }
+      if (q.data.round !== undefined && state.round > q.data.round) { db.exec('ROLLBACK'); return NextWeekResponseSchema.parse({ state: projection(state, JSON.parse(row.config_json)) }) }
       if (state.phase !== 'REPORT' || state.round >= 12) { db.exec('ROLLBACK'); return bad(reply, 409, 'WRONG_PHASE', 'Match is not ready to start another week') }
       const next = { ...state, round: state.round + 1, phase: 'PREPARE' as const, phaseDeadline: deps.now() + 30_000, version: state.version + 1 }
       updateState(next)
       db.exec('COMMIT')
-      return NextWeekResponseSchema.parse({ state: projection(next, JSON.parse(row.config_json), companyId) })
+      return NextWeekResponseSchema.parse({ state: projection(next, JSON.parse(row.config_json)) })
     } catch (e) { rollback(); return failed(app, reply, 500, 'NEXT_WEEK_FAILED', 'Could not start the next week', e) }
   })
   app.get('/api/matches/:id/rounds/:n/report', async (req, reply) => {

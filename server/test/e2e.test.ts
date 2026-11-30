@@ -83,7 +83,7 @@ describe('real M1 API flow', () => {
       }
       expect(state.phase).toBe('FINISHED')
     } finally { await app.close() }
-  })
+  }, 30_000) // 12 real weeks: ~3 s alone, over 5 s when the CPU is shared
   it('applies the player draft and NPC commands in the real engine', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'tc-e2e-')); dirs.push(dir)
     const dbPath = join(dir, 'cmd.sqlite')
