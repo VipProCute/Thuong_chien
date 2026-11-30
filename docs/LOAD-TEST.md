@@ -51,7 +51,24 @@ node scripts/load/pvp-lobby-load.ts --base http://127.0.0.1:8787 --rooms 10 --pl
 
 Output reports per-route count, p50 / p95 / max latency and error counts, plus total wall time. `409 ROOM_FULL` is expected for the extra join and is not counted as an error. This is a local workload measurement, not a production capacity guarantee.
 
+## PvP rounds load test
+
+Run against a running API server from the repository root:
+
+```sh
+node scripts/load/pvp-rounds-load.ts --base http://127.0.0.1:8787 --rooms 10 --players 4 --weeks 3
+```
+
+Defaults match the example; `--rooms` is 1–100, `--players` 2–8, and `--weeks` 1–12. Rooms and seats run concurrently, with each seat polling state every two seconds while its match is live. Each seat confirms a setup pick, submits a seat-specific price draft, readies, retrieves its private report and acknowledges it. The script validates response schemas, checks each round and report, and verifies the submitted price policy remains in each owner's next state as an NPC-takeover check. Week 12 ends in FINISHED rather than advancing to week 13. The public API checks cannot directly prove the number of database resolution records or rule out an NPC choosing the same price.
+
+Output gives per-route request count, p50 / p95 / max latency and errors, plus wall time and failed checks. Any failed room, failed check or HTTP 5xx exits 1. The server's per-IP creation limit is 200 per hour and join-failure limits also apply; one run of 10 rooms is fine, subject to prior traffic. These results are workload measurements, not a production capacity guarantee.
+
 ### PvP lobby results
 | Date / environment | Rooms × players | Wall time | 5xx | Failed checks | Notes |
 |---|---:|---:|---:|---:|---|
 | 2026-11-30, local dev server, CPU shared with agent workers | 10 × 8 | 8.65 s (incl. 5 polls at 2 s) | 0 | 0 | join p50 114 / p95 171 ms; room GET p95 130 ms; state p95 44 ms; 9th join → ROOM_FULL |
+
+### PvP rounds results
+| Date / environment | Rooms × players × weeks | Wall time | 5xx | Failed checks | Notes |
+|---|---:|---:|---:|---:|---|
+| 2026-11-30, local dev server on the async SQLite store (T106a), CPU shared with agent workers | 10 × 4 × 3 | 10.3 s | 0 | 0 | 40 players with 2 s heartbeats; Ready p50 624 / p95 1164 ms; state p95 1046 ms (every DB call goes through one serialized SQLite queue) |
