@@ -75,6 +75,9 @@ describe('magic-link auth routes', () => {
     const stateUrl = `/api/matches/${created.json().state.matchId}/state`
     const first = await h.app.inject({ method: 'GET', url: await requestLink(h), headers: { cookie: owner } })
     expect(first.statusCode).toBe(302)
+    const firstSession = cookiePair(first.headers['set-cookie'], 'session')
+    expect((await h.app.inject({ method: 'POST', url: '/api/auth/logout', headers: { cookie: firstSession } })).statusCode).toBe(204)
+    expect(await h.db.all('SELECT * FROM sessions')).toEqual([])
     for (const cookie of ['', `owner=${'f'.repeat(32)}`]) {
       expect((await h.app.inject({ method: 'GET', url: stateUrl, headers: { cookie } })).statusCode).toBe(404)
       const verified = await h.app.inject({ method: 'GET', url: await requestLink(h), headers: { cookie } })

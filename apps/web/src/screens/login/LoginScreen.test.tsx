@@ -28,6 +28,19 @@ describe('login screen', () => {
   })
 
   it.each([
+    ['TOKEN_EXPIRED', 'Liên kết đăng nhập đã hết hạn.'],
+    ['TOKEN_USED', 'Liên kết đăng nhập đã được sử dụng.'],
+  ])('shows %s explanation once without an alert', (code, message) => {
+    const html = render({ stage: 'expired', error: { code } })
+    expect(html.split(message)).toHaveLength(2)
+    expect(html).not.toContain('tc-alert')
+  })
+
+  it('keeps other errors visible on the expired screen', () => {
+    expect(render({ stage: 'expired', error: { code: 'OTHER' } })).toContain('tc-alert')
+  })
+
+  it.each([
     ['BAD_EMAIL', 'Vui lòng nhập địa chỉ email hợp lệ.'],
     ['LOGIN_LIMIT', 'Bạn đã yêu cầu quá nhiều lần. Vui lòng thử lại sau.'],
     ['TOKEN_EXPIRED', 'Liên kết đăng nhập đã hết hạn.'],
