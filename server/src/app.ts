@@ -294,6 +294,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       const account = await t.get<{ id: string }>('SELECT id FROM accounts WHERE email=?', consumed.email!)
       if (!account) throw new Error('Account not found')
       const owner = await ownerForAccount(t, account.id) ?? parseOwner(req.headers.cookie) ?? newId()
+      await t.run('UPDATE accounts SET owner_id=? WHERE id=? AND owner_id IS NULL', owner, account.id)
       const { sessionToken } = await createSession(t, account.id, owner, now)
       return { result: 'OK' as const, owner, sessionToken }
     })

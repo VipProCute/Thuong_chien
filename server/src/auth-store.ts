@@ -12,6 +12,9 @@ export async function ensureAuthTables(db: Db): Promise<void> {
     CREATE TABLE IF NOT EXISTS login_tokens(hash TEXT PRIMARY KEY, email TEXT NOT NULL, expires_at ${integer} NOT NULL, used_at ${integer});
     CREATE TABLE IF NOT EXISTS sessions(id_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, owner_id TEXT NOT NULL, created_at ${integer} NOT NULL, expires_at ${integer} NOT NULL);
   `)
+  const columns = db.dialect === 'postgres' ? new Set<string>() : new Set((await db.all<{ name: string }>('PRAGMA table_info(accounts)')).map(column => column.name))
+  if (!columns.has('owner_id')) await db.exec(`ALTER TABLE accounts ADD COLUMN ${db.dialect === 'postgres' ? 'IF NOT EXISTS ' : ''}owner_id TEXT`)
+  await db.run('UPDATE accounts SET owner_id=(SELECT owner_id FROM sessions WHERE account_id=accounts.id ORDER BY created_at DESC, id_hash DESC LIMIT 1) WHERE owner_id IS NULL')
 }
 
 export async function createLoginToken(db: Db, email: string, now: number): Promise<{ token: string }> {
@@ -54,7 +57,7 @@ export async function sessionFor(db: Db, sessionToken: string, now: number): Pro
 }
 
 export async function ownerForAccount(db: Db, accountId: string): Promise<string | null> {
-  const row = await db.get<{ owner_id: string }>('SELECT owner_id FROM sessions WHERE account_id=? ORDER BY created_at DESC, id_hash DESC LIMIT 1', accountId)
+  const row = await db.get<{ owner_id: string | null }>('SELECT owner_id FROM accounts WHERE id=?', accountId)
   return row?.owner_id ?? null
 }
 

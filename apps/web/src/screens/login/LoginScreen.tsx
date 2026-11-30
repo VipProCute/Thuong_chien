@@ -71,7 +71,7 @@ export default function LoginScreen({ stage, email, resendIn, busy, error, onSen
     {stage === 'expired' && <section className="tc-card tc-card--accent"><div className="tc-card__body tc-stack tc-stack--lg" aria-live="polite">
       <h1 className="tc-card__title">Liên kết không còn hiệu lực</h1>
       <p>{error?.code === 'TOKEN_USED' ? messages.TOKEN_USED : messages.TOKEN_EXPIRED}</p>
-      {statusError}
+      {error?.code !== 'TOKEN_USED' && error?.code !== 'TOKEN_EXPIRED' && statusError}
       <button type="button" className="tc-btn tc-btn--primary tc-btn--block" disabled={busy || !email} onClick={() => email && onSend(email)} style={controlStyle}>Gửi liên kết mới</button>
     </div></section>}
   </main>

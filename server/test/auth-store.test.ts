@@ -52,6 +52,26 @@ it('ERROR repeated and concurrent consumption creates one account and uses each 
   expect(await db.all('SELECT id FROM accounts')).toEqual([account])
 })
 
+it('ERROR migration backfills the newest session once and preserves linked owners', async () => {
+  const db = sqliteDb(':memory:')
+  try {
+    await db.exec(`
+      CREATE TABLE accounts(id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL);
+      CREATE TABLE sessions(id_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, owner_id TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+      INSERT INTO accounts VALUES ('a', 'a@example.com', 0), ('b', 'b@example.com', 0);
+      INSERT INTO sessions VALUES ('1', 'a', 'old', 1, 2), ('2', 'a', 'new', 2, 3), ('3', 'a', 'tie-winner', 2, 3);
+    `)
+    await ensureAuthTables(db)
+    expect(await ownerForAccount(db, 'a')).toBe('tie-winner')
+    expect(await ownerForAccount(db, 'b')).toBeNull()
+    await db.run('DELETE FROM sessions')
+    await ensureAuthTables(db)
+    expect(await ownerForAccount(db, 'a')).toBe('tie-winner')
+  } finally {
+    await db.close()
+  }
+})
+
 it('ERROR sessions retain the owner across devices, expire and can be deleted', async () => {
   const db = await database()
   const login = await createLoginToken(db, 'player@example.com', 0)
@@ -60,6 +80,7 @@ it('ERROR sessions retain the owner across devices, expire and can be deleted', 
   expect(account).toBeDefined()
   const accountId = account!.id
   expect(await ownerForAccount(db, accountId)).toBeNull()
+  await db.run('UPDATE accounts SET owner_id=? WHERE id=?', 'owner-first', accountId)
   const first = await createSession(db, accountId, 'owner-first', 10)
   expect(await db.get('SELECT id_hash FROM sessions')).toEqual({ id_hash: hashToken(first.sessionToken) })
   expect(await sessionFor(db, first.sessionToken, 11)).toEqual({ accountId, email: 'player@example.com', ownerId: 'owner-first' })
@@ -68,7 +89,7 @@ it('ERROR sessions retain the owner across devices, expire and can be deleted', 
   const second = await createSession(db, accountId, adoptedOwner!, 20)
   expect(await sessionFor(db, second.sessionToken, 21)).toEqual({ accountId, email: 'player@example.com', ownerId: 'owner-first' })
   const later = await createSession(db, accountId, 'owner-newest', 30)
-  expect(await ownerForAccount(db, accountId)).toBe('owner-newest')
+  expect(await ownerForAccount(db, accountId)).toBe('owner-first')
   expect(await sessionFor(db, first.sessionToken, 10 + 30 * 24 * 60 * 60_000)).toBeNull()
   await deleteSession(db, second.sessionToken)
   expect(await sessionFor(db, second.sessionToken, 21)).toBeNull()
