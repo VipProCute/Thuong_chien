@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { fixtureContentMini, fixtureInventoryCase } from '@tc/contracts'
+import { fixtureContentMini, fixtureInventoryCase, type RoomView } from '@tc/contracts'
 import SetupScreen from '../src/screens/setup/index.tsx'
 import type { PublicContent } from '../src/screens/types.ts'
 import { canStartMatch, getClusterPins, getOpenRegions, getWarehouseMarker, isReadyShortcut, levelLabel, sharePercent, wholesaleMargin } from '../src/screens/setup/selectors.ts'
@@ -10,8 +10,8 @@ describe('setup public facts', () => {
   it('renders public profiles and falls back for old content', () => {
     const { companies, publicSignals, ledgerBalances, ...snapshot } = fixtureInventoryCase.state
     const state = { ...snapshot, company: { ...companies[0], regionId: 'industrial', categoryId: 'C07' }, competitors: publicSignals, ledgerBalances: ledgerBalances[0] }
-    const render = (content: PublicContent) => renderToStaticMarkup(createElement(SetupScreen, {
-      view: { state }, content, companyId: state.company.id, report: null, focusClusterId: null,
+    const render = (content: PublicContent, room?: RoomView) => renderToStaticMarkup(createElement(SetupScreen, {
+      view: { state: { ...state, ...(room ? { room } : {}) } }, content, companyId: state.company.id, report: null, focusClusterId: null,
       draft: { commands: [], status: 'idle', add() {}, undo() {}, clear() {} }, navigate() {}, refresh: async () => {},
     }))
     const content: PublicContent = {
@@ -23,6 +23,25 @@ describe('setup public facts', () => {
     for (const text of ['Kho thử', 'Giao theo ca', 'Công nhân: 100%', 'Mua theo ca: 0/100', 'Nhạy giá: 55/100', 'Nhịp mua: Mua đều', 'biên sỉ: 30%', 'Độ phù hợp: TB', 'tc-badge--warn']) expect(html).toContain(text)
     const legacy = render({ ...content, regions: [{ ...content.regions[0], publicProfile: undefined }], categories: [{ ...content.categories[0], publicProfile: undefined }] })
     for (const text of ['Nhịp mua: —', 'Độ phù hợp: —', 'Chưa có dữ liệu']) expect(legacy).toContain(text)
+  })
+
+  it('restores the PvP pick, leaves an unconfirmed PvP setup empty, and preserves PvE defaults', () => {
+    const { companies, publicSignals, ledgerBalances, ...snapshot } = fixtureInventoryCase.state
+    const state = { ...snapshot, company: { ...companies[0], regionId: 'industrial', categoryId: 'C07' }, competitors: publicSignals, ledgerBalances: ledgerBalances[0] }
+    const props = (room?: RoomView) => createElement(SetupScreen, {
+      view: { state: { ...state, ...(room ? { room } : {}) } }, content: fixtureContentMini, companyId: state.company.id, report: null, focusClusterId: null,
+      draft: { commands: [], status: 'idle', add() {}, undo() {}, clear() {} }, navigate() {}, refresh: async () => {},
+    })
+    const room: RoomView = { matchId: state.matchId, status: 'SETUP', isHost: true, seats: [{ name: 'An', you: true, ready: false, connected: true }], yourPick: { regionId: 'industrial', categoryId: 'C07' } }
+    const selected = renderToStaticMarkup(props(room))
+    expect(selected).toContain('tc-map__region--selected')
+    expect(selected).toContain('checked="" value="C07"')
+    const unconfirmed = renderToStaticMarkup(props({ ...room, yourPick: undefined }))
+    expect(unconfirmed).not.toContain('tc-map__region--selected')
+    expect(unconfirmed).not.toContain(' checked=""')
+    const pve = renderToStaticMarkup(props())
+    expect(pve).toContain('tc-map__region--selected')
+    expect(pve).toContain('checked="" value="C07"')
   })
 
   it('translates levels and preserves fractional shares', () => {
