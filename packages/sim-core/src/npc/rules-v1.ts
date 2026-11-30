@@ -1,6 +1,7 @@
 // Rule-based NPC policies satisfying GDD §1.2 fairness and §4.5 competitive profiles.
 import {
   type Command,
+  type Company,
   CommandSchema,
   type Content,
   type MatchConfig,
@@ -80,11 +81,12 @@ export function decideNpcCommands(
   content: Content,
   rng: Rng,
   config?: MatchConfig,
+  profileOverride?: Exclude<Company['profile'], 'PLAYER'>,
 ): Command[] {
   const company = state.companies.find(c => c.id === companyId)
-  if (!company || company.profile === 'PLAYER' || !company.regionId || !company.categoryId) return []
+  const profile = profileOverride ?? company?.profile
+  if (!company || !profile || profile === 'PLAYER' || !company.regionId || !company.categoryId) return []
 
-  const profile = company.profile
   const news = newsBelief(state, company, content, NPC_PARAMS[profile], config)
   const primarySku = content.skus.find(s => s.categoryId === company.categoryId)
   if (!primarySku) return []

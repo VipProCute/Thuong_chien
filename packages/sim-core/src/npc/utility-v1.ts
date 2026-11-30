@@ -1,4 +1,4 @@
-import { CommandSchema, MAX_COMMAND_QTY, mulDivFloor, type Command, type Content, type MatchConfig, type MatchState, type Rng } from '@tc/contracts'
+import { CommandSchema, MAX_COMMAND_QTY, mulDivFloor, type Command, type Company, type Content, type MatchConfig, type MatchState, type Rng } from '@tc/contracts'
 import { availableCash } from '../validate.ts'
 import { newsBelief } from './news.ts'
 
@@ -58,10 +58,12 @@ function pickSetup(state: MatchState, companyId: string, content: Content, rng: 
   return { regionId: chosen.regionId, categoryId: chosen.categoryId }
 }
 
-function decide(state: MatchState, companyId: string, content: Content, rng: Rng, config?: MatchConfig): Command[] {
+function decide(state: MatchState, companyId: string, content: Content, rng: Rng, config?: MatchConfig,
+  profileOverride?: Exclude<Company['profile'], 'PLAYER'>): Command[] {
   const company = state.companies.find(company => company.id === companyId)
-  if (!company || company.profile === 'PLAYER' || !company.regionId || !company.categoryId) return []
-  const params = NPC_PARAMS[company.profile]
+  const profile = profileOverride ?? company?.profile
+  if (!company || !profile || profile === 'PLAYER' || !company.regionId || !company.categoryId) return []
+  const params = NPC_PARAMS[profile]
   const news = newsBelief(state, company, content, params, config)
   const skus = content.skus.filter(sku => sku.categoryId === company.categoryId)
   if (!skus.length) return []

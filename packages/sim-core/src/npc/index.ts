@@ -1,4 +1,4 @@
-import type { Command, Content, MatchConfig, MatchState, Rng } from '@tc/contracts'
+import type { Command, Company, Content, MatchConfig, MatchState, Rng } from '@tc/contracts'
 import { decideNpcCommands as decideRules, pickNpcSetup as pickRules } from './rules-v1.ts'
 import { utilityV1 } from './utility-v1.ts'
 
@@ -23,8 +23,8 @@ export function pickNpcSetup(...args: [...Parameters<typeof pickRules>, model?: 
 }
 
 export function decideNpcCommands(state: MatchState, companyId: string, content: Content, rng: Rng,
-  model?: string, config?: MatchConfig): Command[] {
-  return modelFor(model).decide(state, companyId, content, rng, config)
+  model?: string, config?: MatchConfig, profileOverride?: Exclude<Company['profile'], 'PLAYER'>): Command[] {
+  return modelFor(model).decide(state, companyId, content, rng, config, profileOverride)
 }
 
 export { COVER_DAYS } from './rules-v1.ts'
