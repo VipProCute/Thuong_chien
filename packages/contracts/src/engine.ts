@@ -8,7 +8,7 @@ import type { MatchConfig, MatchState } from './state.ts'
 export type ValidatedCommand = { companyId: CompanyId; command: Command }
 export type RejectedCommand = { command: Command; reason: string }
 export type CommandValidationResult = { accepted: ValidatedCommand[]; rejected: RejectedCommand[] }
-export type RoundResult = { state: MatchState; report: WeeklyReport; ledger: LedgerEntry[]; stateHash: string }
+export type RoundResult = { state: MatchState; report: WeeklyReport; /** One per PLAYER company (PvP); engines without it imply [report]. */ reports?: WeeklyReport[]; ledger: LedgerEntry[]; stateHash: string }
 export type ResolveWeek = (state: MatchState, commands: ValidatedCommand[], config: MatchConfig, content: Content) => RoundResult
 // config (optional): event supply modifiers change the PO cost the validator reserves; omitted = no modifiers.
 export type ValidateCommands = (state: MatchState, companyId: CompanyId, commands: Command[], content: Content, config?: MatchConfig) => CommandValidationResult
