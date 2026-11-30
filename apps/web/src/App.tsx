@@ -163,7 +163,7 @@ function MatchShell({ matchId }: { matchId: string }) {
   const route = resolving ? (state.room && lastRoute.current === 'setup' ? 'dms' : lastRoute.current) : routeFor(state.phase, tab)
   if (!resolving) lastRoute.current = route
   const Screen = SCREENS[route]
-  const draftLocked = Boolean(state.room && (state.phase !== 'PREPARE' || seatReady || busy))
+  const draftLocked = Boolean(state.room && state.phase !== 'SETUP' && (state.phase !== 'PREPARE' || seatReady || busy))
   const screenDraft = draftLocked ? { ...draft, add: () => {}, undo: () => {}, clear: () => {} } : draft
   const props: ScreenProps = { view: { state }, content, companyId: state.company.id, draft: screenDraft, report, focusClusterId, navigate, refresh }
   const readyState = state.phase !== 'PREPARE' || busy ? 'locked' : (state.room ? seatReady : confirmed) ? 'confirmed' : 'idle'
@@ -174,8 +174,9 @@ function MatchShell({ matchId }: { matchId: string }) {
     {operationalPhase && <div className="tc-subbar"><AppTabs active={tab} onChange={setTab} alerts={{ dms: alertCount > 0 }} /><div className="tc-subbar__end"><span className="tc-subbar__hint">Hết giờ: lệnh đã xác nhận tự chốt</span><ReadyButton state={readyState} onToggle={() => { void submit() }} /></div></div>}
     <main className={`tc-main${state.room ? ' tc-pvp-match' : ''}`} id="main">
       {!state.room && Boolean(error) && <ErrorState title="Không thể cập nhật trận đấu" text={error instanceof Error ? error.message : 'Vui lòng thử lại.'} onRetry={() => { void refresh().catch(() => {}) }} />}
-      {state.room && (errorCount >= 2 || waiting || state.phase === 'REPORT') && <div className="tc-page" style={{ paddingBottom: 0 }}>
+      {state.room && (errorCount >= 2 || waiting || (state.phase === 'SETUP' && ownSeat?.ready) || state.phase === 'REPORT') && <div className="tc-page" style={{ paddingBottom: 0 }}>
         {errorCount >= 2 && <ConnectionAlert retrying={retrying} onRetry={() => { void retryConnection() }} />}
+        {state.phase === 'SETUP' && ownSeat?.ready && <section aria-label="Chờ người chơi khác"><h2 className="tc-card__title">Đã chốt khu và ngành — chờ người chơi khác</h2><ReadyWaitPanel seats={state.room.seats} phase="PREPARE" secondsLeft={secondsLeft ?? 0} /></section>}
         {waiting && <ReadyWaitPanel seats={state.room.seats.map(seat => seat.you && seatReady ? { ...seat, ready: true } : seat)} phase={resolving ? 'RESOLVING' : 'PREPARE'} secondsLeft={secondsLeft ?? 0} />}
         {state.phase === 'REPORT' && <ReportAckBar seats={state.room.seats} acknowledged={Boolean(ownSeat?.ready) || acknowledgedRound === state.round} secondsLeft={secondsLeft ?? 0} busy={ackBusy} onAck={() => { void acknowledge() }} />}
       </div>}

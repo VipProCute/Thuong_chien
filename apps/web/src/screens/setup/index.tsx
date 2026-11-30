@@ -22,6 +22,7 @@ export default function SetupScreen(props: ScreenProps) {
   const selectedRegion = regions.find(region => region.id === selectedRegionId)
   const selectedCategory = props.content.categories.find(category => category.id === selectedCategoryId)
   const canStart = canStartMatch(selectedRegionId, selectedCategoryId)
+  const seatConfirmed = Boolean(props.view.state.room?.seats.find(seat => seat.you)?.ready)
   const chooseRegion = (regionId: string) => {
     setSelectedRegionId(regionId)
     setError(null)
@@ -54,7 +55,7 @@ export default function SetupScreen(props: ScreenProps) {
     <div className="tc-subbar tc-subbar--keep">
       <h1 className="tc-subbar__title">Chọn khu và ngành</h1>
       <div className="tc-subbar__end"><span className="tc-subbar__hint">Các bên chốt kín, công bố đồng thời. Bạn được đổi cả hai lựa chọn trước khi bấm Sẵn sàng.</span>
-        <button type="button" className="tc-ready tc-ready--idle" aria-pressed="false" disabled={!canStart || pending} onClick={() => void submit()}><svg className="tc-icon" aria-hidden="true"><use href="#i-check" /></svg><span className="tc-ready__label">{pending ? 'Đang bắt đầu…' : 'Sẵn sàng'}</span><kbd className="tc-kbd tc-ready__hint">Enter</kbd></button>
+        <button type="button" className="tc-ready tc-ready--idle" aria-pressed={seatConfirmed} disabled={!canStart || pending} onClick={() => void submit()}><svg className="tc-icon" aria-hidden="true"><use href="#i-check" /></svg><span className="tc-ready__label">{pending ? 'Đang bắt đầu…' : seatConfirmed ? 'Đổi lựa chọn' : 'Sẵn sàng'}</span><kbd className="tc-kbd tc-ready__hint">Enter</kbd></button>
       </div>
     </div>
     {error && <p className="tc-text-danger" role="alert">{error}</p>}
@@ -156,10 +157,10 @@ export default function SetupScreen(props: ScreenProps) {
             return <div className="tc-trait" key={key}><span className="tc-trait__label">{label}</span><div className="tc-bar" role="img" aria-label={level === undefined ? 'Chưa có dữ liệu' : `${label}: ${level}/100`}>{level !== undefined && <span className={`tc-bar__fill${level < 34 ? ' tc-bar__fill--muted' : level < 67 ? ' tc-bar__fill--warn' : ''}`} style={{ width: `${level}%` }} />}</div><span className="tc-trait__value">{level === undefined ? '—' : `${level}/100`}</span></div>
           })}</div>
         </section>
-        <section className="tc-card"><header className="tc-card__head"><h2 className="tc-card__title">Đối thủ NPC</h2><span className="tc-card__sub">{props.view.state.competitors.length} bên</span></header>
+        {!props.view.state.room && <section className="tc-card"><header className="tc-card__head"><h2 className="tc-card__title">Đối thủ NPC</h2><span className="tc-card__sub">{props.view.state.competitors.length} bên</span></header>
           <ul className="tc-card__body tc-stack tc-stack--sm">{props.view.state.competitors.map((competitor, index) => <li className="tc-row tc-row--between" key={competitor.companyId}><Badge tone={(['a', 'b', 'c'] as const)[index]}>{competitor.name}</Badge><span className="tc-badge">Đang chọn…</span></li>)}</ul>
           <footer className="tc-card__foot"><span className="tc-card__sub">Bạn: <strong>{selectedRegion.name}{selectedCategory ? ` · ${selectedCategory.name}` : ''}</strong></span></footer>
-        </section>
+        </section>}
       </> : <section className="tc-card tc-card--primary"><header className="tc-card__head"><div><h2 className="tc-card__title">Chọn khu vực</h2><p className="tc-card__sub">Chạm một khu đang mở để xem thông tin công khai.</p></div></header><div className="tc-card__body">{regions.filter(region => !region.open).map(region => <p className="tc-card__sub" key={region.id}><span aria-hidden="true">🔒 </span>{lockedDescriptions[region.id] ?? region.name} · Chưa mở</p>)}</div></section>}
     </aside>
   </div></>
