@@ -16,7 +16,9 @@ Local development stays on SQLite when `DATABASE_URL` is unset, using `TC_DB_PAT
 
 ## Email login
 
-Create a Resend account, verify a sending domain (or use Resend's test sender for testing), and create an API key. In the Render dashboard for `tc-api`, set `RESEND_API_KEY` to that key, `MAIL_FROM` to an allowed sender address, and `TC_PUBLIC_URL` to the public web origin used to build login links. Put keys only in the Render dashboard, never in the repository. Production requires both the key and sender; without them the mailer refuses to start. Resend's test sender has recipient restrictions, so use a verified domain for real users.
+Email magic-link login is implemented and optional for playing; PvE and PvP do not require an account. To enable it in production, create a Resend account, verify a sending domain (or use Resend's test sender for testing), and create an API key. In the Render dashboard for `tc-api`, set `RESEND_API_KEY` to that key, `MAIL_FROM` to an allowed sender address, and `TC_PUBLIC_URL` to the public HTTPS web origin used to build login links. Production startup refuses to run without a valid HTTPS `TC_PUBLIC_URL`, the mail API key, and sender address. Put keys only in the Render dashboard, never in the repository. Resend's test sender has recipient restrictions, so use a verified domain for real users.
+
+A login request emails a one-time link. In local development, the console mailer prints the link in the server log; treat it as a secret and use test addresses only. Opening the link shows a confirmation page; the user must press **Xác nhận đăng nhập** in the same browser that requested the link. A different browser is refused. The link expires after 15 minutes.
 
 
 ## Dev tools

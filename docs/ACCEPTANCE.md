@@ -4,8 +4,16 @@
 
 - [ ] Mở terminal tại thư mục gốc dự án và chạy `npm run dev:server`.
 - [ ] Mở terminal thứ hai tại thư mục gốc dự án và chạy `npm run dev:web`.
-- [ ] Mở [http://localhost:5173/](http://localhost:5173/) trong trình duyệt. Chọn **Chơi với máy** → **Bắt đầu chơi** để vào PvE; dùng URL `http://localhost:5173/?pve=1` nếu cần mở trực tiếp.
+- [ ] Mở [http://localhost:5173/](http://localhost:5173/) trong trình duyệt. Trang chủ có **Tiếp tục trận** nếu còn trận chưa xong; chọn **Tiếp tục** để mở lại trận đó. Chọn **Chơi với máy** → **Bắt đầu chơi** để tạo trận PvE; dùng URL `http://localhost:5173/?pve=1` nếu cần mở trực tiếp.
 - [ ] **Đúng:** trang tải được; nếu có lỗi kết nối, kiểm tra hai máy chủ đã chạy rồi tải lại.
+
+### Đăng nhập (không bắt buộc để chơi)
+
+- [ ] Từ trang chủ, chọn **Đăng nhập** hoặc mở `http://localhost:5173/?signin=1`; nhập email và bấm **Gửi liên kết đăng nhập**.
+- [ ] Khi phát triển cục bộ, tìm liên kết trong log của server (dùng địa chỉ thử nghiệm, không dùng tài khoản thật); mở liên kết trong đúng trình duyệt đã yêu cầu đăng nhập.
+- [ ] Trên trang xác nhận, kiểm tra email được che một phần rồi bấm **Xác nhận đăng nhập**. Thử mở liên kết trong trình duyệt khác; yêu cầu phải bị từ chối và nhắc quay lại đúng trình duyệt.
+- [ ] **Đúng:** chỉ thao tác xác nhận mới đăng nhập; liên kết mở ở trình duyệt khác không đăng nhập được. Có thể chơi thử mà không đăng nhập.
+- Ghi chú: __________________________________________________________
 
 ## 2. PvE — chơi đủ 12 tuần
 
