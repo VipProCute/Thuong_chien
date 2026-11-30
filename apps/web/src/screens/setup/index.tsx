@@ -11,8 +11,10 @@ const lockedDescriptions: Record<string, string> = {
 }
 
 export default function SetupScreen(props: ScreenProps) {
-  const [selectedRegionId, setSelectedRegionId] = useState<string | null>(props.view.state.company.regionId)
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(props.view.state.company.categoryId)
+  const yourPick = props.view.state.room?.yourPick
+  const [selectedRegionId, setSelectedRegionId] = useState<string | null>(yourPick?.regionId ?? (props.view.state.room ? null : props.view.state.company.regionId))
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(yourPick?.categoryId ?? (props.view.state.room ? null : props.view.state.company.categoryId))
+  const [selectionTouched, setSelectionTouched] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [artFailed, setArtFailed] = useState(false)
@@ -23,7 +25,14 @@ export default function SetupScreen(props: ScreenProps) {
   const selectedCategory = props.content.categories.find(category => category.id === selectedCategoryId)
   const canStart = canStartMatch(selectedRegionId, selectedCategoryId)
   const seatConfirmed = Boolean(props.view.state.room?.seats.find(seat => seat.you)?.ready)
+  useEffect(() => {
+    if (yourPick && !selectionTouched) {
+      setSelectedRegionId(yourPick.regionId)
+      setSelectedCategoryId(yourPick.categoryId)
+    }
+  }, [yourPick?.regionId, yourPick?.categoryId, selectionTouched])
   const chooseRegion = (regionId: string) => {
+    setSelectionTouched(true)
     setSelectedRegionId(regionId)
     setError(null)
   }
@@ -129,7 +138,7 @@ export default function SetupScreen(props: ScreenProps) {
             const fit = selectedRegionId ? category.publicProfile?.regionFit[selectedRegionId] : undefined
             const margin = wholesaleMargin(props.content, category.id)
             return <label className="tc-category" key={category.id}>
-              <input className="tc-category__input" type="radio" name="nganh" value={category.id} checked={selectedCategoryId === category.id} onChange={() => { setSelectedCategoryId(category.id); setError(null) }} />
+              <input className="tc-category__input" type="radio" name="nganh" value={category.id} checked={selectedCategoryId === category.id} onChange={() => { setSelectionTouched(true); setSelectedCategoryId(category.id); setError(null) }} />
               <span className="tc-category__body"><span className="tc-category__name">{category.name}</span><span className="tc-category__meta">Nhịp mua: {category.publicProfile?.buyingPattern ?? '—'} · biên sỉ: {margin === undefined ? '—' : `${margin.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}%`}</span><span className="tc-category__tags">{category.storage === 'chilled' && <Badge tone="info">Cần bảo quản lạnh</Badge>}<Badge tone={fit === 'HIGH' ? 'ok' : fit === 'MID' ? 'warn' : fit === 'LOW' ? 'danger' : undefined}>Độ phù hợp: {levelLabel(fit, true)}</Badge></span></span>
             </label>
           })}
