@@ -1,23 +1,24 @@
 import { z } from 'zod'
-import { IdSchema, QtySchema, RoundSchema, SeedSchema, SignedMoneyVndSchema, type Content } from '@tc/contracts'
+import { EventsModeSchema, IdSchema, QtySchema, RoundSchema, SeedSchema, SignedMoneyVndSchema, WeekOfYearSchema, type Content } from '@tc/contracts'
 import { DEFAULT_MARKET_MODEL, runMatch, type PlayerOptions } from './match.ts'
 
-export type Arm = { id: string; content?: (base: Content) => Content; player?: PlayerOptions; model?: string; npc?: string }
-export type Experiment = { name: string; seeds: number[]; weeks: number; arms: Arm[]; summary?: (rows: Row[]) => string }
+type Events = 'off' | 'on'
+export type Arm = { id: string; content?: (base: Content) => Content; player?: PlayerOptions; playerForMatch?: (seed: number, content: Content) => PlayerOptions; model?: string; npc?: string; events?: Events; startWeekOfYear?: number }
+export type Experiment = { name: string; seeds: number[]; weeks: number; arms: Arm[]; events?: Events; startWeekOfYear?: number; summary?: (rows: Row[]) => string }
 export type Row = {
-  arm: string; seed: number; week: number; companyId: string; profile: string
+  arm: string; seed: number; week: number; companyId: string; profile: string; events: Events
   packsSold: number; shelfValueVnd: number | ''; marketShareBps: number | ''
   revenueVnd: number | ''; profitVnd: number | ''; cashVnd: number | ''; delivered: number | ''; stockoutDays: number | ''
 }
 export type Manifest = {
   name: string; gitCommit: string; contractsVersion: string; contentVersion: string
-  seeds: number[]; weeks: number; arms: string[]; models: string[]; startedAt: string; elapsedMs: number; node: string
+  seeds: number[]; weeks: number; arms: string[]; models: string[]; events: Events[]; startWeekOfYear?: (number | null)[]; startedAt: string; elapsedMs: number; node: string
 }
 
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)
 const definition = z.object({
-  name: id, seeds: z.array(SeedSchema).min(1), weeks: RoundSchema,
-  arms: z.array(z.object({ id, npc: IdSchema.optional() })).min(1),
+  name: id, seeds: z.array(SeedSchema).min(1), weeks: RoundSchema, events: EventsModeSchema.optional(), startWeekOfYear: WeekOfYearSchema.optional(),
+  arms: z.array(z.object({ id, npc: IdSchema.optional(), events: EventsModeSchema.optional(), startWeekOfYear: WeekOfYearSchema.optional() })).min(1),
 }).superRefine((value, ctx) => {
   if (new Set(value.seeds).size !== value.seeds.length || new Set(value.arms.map(arm => arm.id)).size !== value.arms.length) {
     ctx.addIssue({ code: 'custom', message: 'Seeds and arm ids must be unique' })
@@ -34,14 +35,17 @@ export function runExperiment(experiment: Experiment, base: Content,
   for (const arm of experiment.arms) {
     // A content transform must not change the baseline seen by another arm.
     const content = arm.content ? arm.content(structuredClone(base)) : base
+    const events = arm.events ?? experiment.events ?? 'off'
+    const startWeekOfYear = arm.startWeekOfYear ?? experiment.startWeekOfYear
     for (const seed of experiment.seeds) {
-      const match = runMatch({ seed, weeks: experiment.weeks, content, player: arm.player, model: arm.model, npc: arm.npc })
+      const player = arm.playerForMatch?.(seed, content) ?? arm.player
+      const match = runMatch({ seed, weeks: experiment.weeks, content, player, model: arm.model, npc: arm.npc, events, startWeekOfYear })
       match.reports.forEach((report, index) => {
         const week = index + 1, state = match.states[week]
         for (const company of state.companies) {
           const player = company.id === report.companyId
           rows.push({
-            arm: arm.id, seed, week, companyId: company.id, profile: company.profile,
+            arm: arm.id, seed, week, companyId: company.id, profile: company.profile, events,
             packsSold: QtySchema.parse(state.recentSales.filter(sale => sale.supplierCompanyId === company.id
               && sale.day >= 7 * (week - 1) + 1 && sale.day <= 7 * week).reduce((sum, sale) => sum + sale.qty, 0)),
             shelfValueVnd: player ? report.shelfValueSold : '',
@@ -58,12 +62,15 @@ export function runExperiment(experiment: Experiment, base: Content,
   return { rows, manifest: {
     name: experiment.name, ...metadata, contentVersion: base.contentVersion, seeds: [...experiment.seeds],
     weeks: experiment.weeks, arms: experiment.arms.map(arm => arm.id), models: experiment.arms.map(arm => arm.model ?? DEFAULT_MARKET_MODEL),
+    events: experiment.arms.map(arm => arm.events ?? experiment.events ?? 'off'),
+    ...(experiment.startWeekOfYear !== undefined || experiment.arms.some(arm => arm.startWeekOfYear !== undefined)
+      ? { startWeekOfYear: experiment.arms.map(arm => arm.startWeekOfYear ?? experiment.startWeekOfYear ?? null) } : {}),
     elapsedMs: Math.round(performance.now() - started), node: process.version,
   } }
 }
 
 const columns = ['arm', 'seed', 'week', 'companyId', 'profile', 'packsSold', 'shelfValueVnd', 'marketShareBps',
-  'revenueVnd', 'profitVnd', 'cashVnd', 'delivered', 'stockoutDays'] as const
+  'revenueVnd', 'profitVnd', 'cashVnd', 'delivered', 'stockoutDays', 'events'] as const
 
 export function toCsv(rows: Row[]): string {
   return [columns.join(','), ...rows.map(row => columns.map(column => {
@@ -79,7 +86,7 @@ export function median(values: number[]): number {
   return sorted.length % 2 ? sorted[middle] : sorted[middle - 1] / 2 + sorted[middle] / 2
 }
 
-export function armMedians(rows: Row[]): { arm: string; packsSold: number; profitVnd: number; finalShareBps: number | '' }[] {
+export function armMedians(rows: Omit<Row, 'events'>[]): { arm: string; packsSold: number; profitVnd: number; finalShareBps: number | '' }[] {
   const arms = new Map<string, Map<number, { packs: number; profit: number; week: number; share: number | '' }>>()
   for (const row of rows.filter(row => row.profile === 'PLAYER')) {
     if (!arms.has(row.arm)) arms.set(row.arm, new Map())
@@ -97,7 +104,7 @@ export function armMedians(rows: Row[]): { arm: string; packsSold: number; profi
   })
 }
 
-export function medianTable(rows: Row[]): string {
+export function medianTable(rows: Omit<Row, 'events'>[]): string {
   return ['Arm | Player packs sold | Total profit VND | Final share %', ...armMedians(rows).map(row =>
     `${row.arm} | ${row.packsSold} | ${row.profitVnd} | ${row.finalShareBps === '' ? '' : (row.finalShareBps / 100).toFixed(2)}`)].join('\n')
 }
