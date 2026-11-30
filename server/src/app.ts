@@ -18,7 +18,7 @@ import { publicContent } from '@tc/content'
 import { inviteCode, inviteHash, roomView } from './rooms.ts'
 import { createLimiter } from './limits.ts'
 import { emailText, loginLink, type Mailer } from './auth.ts'
-import { consumeLoginToken, inspectLoginToken, createLoginToken, createSession, deleteSession, deleteSessionsForAccount, ensureAuthTables, ownerForAccount, sessionFor, checkMailLimit } from './auth-store.ts'
+import { consumeLoginToken, inspectLoginToken, createLoginToken, createSession, deleteSession, deleteSessionsForAccount, ensureAuthTables, ownerForAccount, sessionFor, checkMailLimit, purgeExpired, createHourlyPurger } from './auth-store.ts'
 import { isConnected, lockedInputs, shouldAdvanceReport, shouldResolve, type SeatState } from './pvp-barrier.ts'
 
 export interface ServerEngine {
@@ -102,6 +102,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   const joinIps = createLimiter({ windowMs: 60_000, max: 20, maxKeys: 10_000 })
   const joinGlobal = createLimiter({ windowMs: 60_000, max: 2_000, maxKeys: 1 })
   const db = deps.db ?? sqliteDb(deps.dbPath)
+  const purgeExpiredOpportunistically = createHourlyPurger(db)
   app.addHook('onReady', async () => {
     const postgres = db.dialect === 'postgres', integer = postgres ? 'BIGINT' : 'INTEGER'
     await db.exec(`${postgres ? '' : 'PRAGMA journal_mode=WAL;'}
@@ -133,6 +134,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     await db.run(`UPDATE rooms SET report_deadline=? WHERE report_deadline IS NULL AND match_id IN (SELECT id FROM matches WHERE phase='REPORT' AND ${mode}='PVP')`, deps.now() + 30_000)
     await addColumns('round_results', ['commands_json TEXT', 'prepare_state_json TEXT', 'state_digest TEXT', 'resolved_state_json TEXT'])
     await ensureAuthTables(db)
+    await purgeExpired(db, deps.now())
   })
   app.get('/api/my/matches', async req => {
     const owner = parseOwner(req.headers.cookie)
@@ -307,6 +309,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     if (!body.success) return bad(reply, 400, 'BAD_EMAIL', 'Invalid email')
     const started = Date.now()
     const { email } = body.data, now = deps.now()
+    await purgeExpiredOpportunistically(now)
     const limit = await checkMailLimit(db, req.ip, email, now)
     if (limit === 'IP_LIMIT' || limit === 'GLOBAL_LIMIT' || limit === 'CAPACITY') return bad(reply, 429, 'LOGIN_LIMIT', 'Login limit reached')
     const nonce = parseNonce(req.headers.cookie) ?? randomBytes(32).toString('base64url')
