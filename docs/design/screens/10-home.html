@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thương Chiến Online · Trang chủ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&amp;display=swap&amp;subset=vietnamese" rel="stylesheet">
+<link rel="stylesheet" href="../tokens.css"><link rel="stylesheet" href="../components.css">
+<style>
+.home { box-sizing:border-box; min-height:100%; padding:clamp(24px,6vw,64px) 24px 20px; display:flex; flex-direction:column; justify-content:center; gap:clamp(28px,5vh,48px); color:var(--tc-text); }
+.home__intro,.home__choices,.home__foot { width:100%; max-width:1040px; margin:0 auto; }
+.home__intro { display:flex; align-items:center; gap:20px; }
+.home__mark { width:60px; height:60px; flex:0 0 auto; display:grid; place-items:center; border-radius:18px; background:var(--tc-ink-900); color:var(--tc-on-ink); font-size:20px; font-weight:700; box-shadow:var(--tc-shadow-md); }
+.home__title { margin:0; color:var(--tc-ink-900); font-size:clamp(28px,4vw,40px); line-height:1.2; letter-spacing:-.035em; }
+.home__pitch { margin:8px 0 0; color:var(--tc-text-muted); font-size:var(--tc-text-lg); }
+.home__choices { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:20px; }
+.home__card { display:flex; flex-direction:column; box-shadow:var(--tc-shadow-sm); }
+.home__card>.tc-card__head { min-height:94px; align-items:center; }
+.home__card .tc-card__body { height:100%; align-content:space-between; gap:24px; }
+.home__card .tc-card__body>p { margin:0; color:var(--tc-text-muted); line-height:var(--tc-leading-normal); }
+.home__icon { width:40px; height:40px; flex:0 0 auto; display:grid; place-items:center; border-radius:12px; background:var(--tc-primary-soft); color:var(--tc-primary); font-size:23px; font-weight:700; }
+.home__icon--blue { background:var(--tc-info-soft); color:var(--tc-info); }
+.home__foot { color:var(--tc-text-muted); font-size:var(--tc-text-sm); text-align:center; }
+.home__foot span { padding:0 6px; color:var(--tc-attn-strong); }
+@media(max-width:767px) { .home { justify-content:flex-start; gap:28px; padding:32px 16px 20px; } .home__intro { align-items:flex-start; gap:14px; } .home__mark { width:48px; height:48px; border-radius:14px; font-size:17px; } .home__title { font-size:25px; } .home__pitch { margin-top:6px; font-size:var(--tc-text-md); line-height:var(--tc-leading-normal); } .home__choices { grid-template-columns:minmax(0,1fr); gap:14px; } .home__card>.tc-card__head { min-height:76px; } .home__card .tc-card__body { gap:18px; } .home__foot { margin-top:auto; padding-top:8px; } }
+</style>
+</head>
+<body>
+<main class="tc-page">
+  <div class="tc-page__head"><div><h1 class="tc-page__title">Trang chủ · Chọn cách chơi</h1><p class="tc-page__sub">Điểm bắt đầu cho trải nghiệm PvE, PvP và đăng nhập.</p></div></div>
+  <section class="tc-card"><div class="tc-viewport" style="height:640px"><div class="tc-app" style="display:block;overflow:auto"><main class="home">
+    <header class="home__intro"><span class="home__mark" aria-hidden="true">TC</span><div><h1 class="home__title">Thương Chiến Online</h1><p class="home__pitch">Điều hành nhà phân phối hàng tiêu dùng trong 12 tuần.</p></div></header>
+    <section class="home__choices" aria-label="Chọn cách chơi">
+      <article class="tc-card tc-card--primary home__card"><header class="tc-card__head"><div><h2 class="tc-card__title">Chơi với máy</h2><p class="tc-card__sub">1 người + 3 NPC</p></div><span class="home__icon" aria-hidden="true">↗</span></header><div class="tc-card__body tc-stack"><p>Điều hành doanh nghiệp của bạn và cạnh tranh với các nhà phân phối do máy điều khiển.</p><button class="tc-btn tc-btn--primary tc-btn--block" style="min-height:var(--tc-touch)">Bắt đầu chơi</button></div></article>
+      <article class="tc-card home__card"><header class="tc-card__head"><div><h2 class="tc-card__title">Chơi nhiều người</h2><p class="tc-card__sub">2–8 người · mã mời</p></div><span class="home__icon home__icon--blue" aria-hidden="true">⌘</span></header><div class="tc-card__body tc-stack"><p>Tạo phòng hoặc tham gia bạn bè bằng mã mời. Ghế trống sẽ do NPC đảm nhận.</p><button class="tc-btn tc-btn--block" style="min-height:var(--tc-touch)">Vào phòng chơi</button></div></article>
+      <article class="tc-card home__card"><header class="tc-card__head"><div><h2 class="tc-card__title">Đăng nhập</h2><p class="tc-card__sub">Đăng nhập bằng email, không cần mật khẩu</p></div></header><div class="tc-card__body tc-stack"><p>Không bắt buộc khi chơi thử</p><button class="tc-btn tc-btn--ghost tc-btn--block" style="min-height:var(--tc-touch)">Đăng nhập</button></div></article>
+    </section><footer class="home__foot">Thương Chiến Online <span aria-hidden="true">·</span> Một tuần, một quyết định.</footer>
+  </main></div></div></section>
+  <section class="tc-card" style="margin-top:var(--tc-space-6)"><header class="tc-card__head"><h2 class="tc-card__title">Điện thoại · 390 px</h2></header><div class="tc-stage" style="min-height:0;padding:var(--tc-space-4)"><div class="tc-device"><div class="tc-viewport"><div class="tc-app" style="display:block;overflow:auto"><main class="home">
+    <header class="home__intro"><span class="home__mark" aria-hidden="true">TC</span><div><h1 class="home__title">Thương Chiến Online</h1><p class="home__pitch">Điều hành nhà phân phối hàng tiêu dùng trong 12 tuần.</p></div></header>
+    <section class="home__choices" aria-label="Chọn cách chơi">
+      <article class="tc-card tc-card--primary home__card"><header class="tc-card__head"><div><h2 class="tc-card__title">Chơi với máy</h2><p class="tc-card__sub">1 người + 3 NPC</p></div><span class="home__icon" aria-hidden="true">↗</span></header><div class="tc-card__body tc-stack"><p>Điều hành doanh nghiệp của bạn và cạnh tranh với các nhà phân phối do máy điều khiển.</p><button class="tc-btn tc-btn--primary tc-btn--block" style="min-height:var(--tc-touch)">Bắt đầu chơi</button></div></article>
+      <article class="tc-card home__card"><header class="tc-card__head"><div><h2 class="tc-card__title">Chơi nhiều người</h2><p class="tc-card__sub">2–8 người · mã mời</p></div><span class="home__icon home__icon--blue" aria-hidden="true">⌘</span></header><div class="tc-card__body tc-stack"><p>Tạo phòng hoặc tham gia bạn bè bằng mã mời. Ghế trống sẽ do NPC đảm nhận.</p><button class="tc-btn tc-btn--block" style="min-height:var(--tc-touch)">Vào phòng chơi</button></div></article>
+      <article class="tc-card home__card"><header class="tc-card__head"><div><h2 class="tc-card__title">Đăng nhập</h2><p class="tc-card__sub">Đăng nhập bằng email, không cần mật khẩu</p></div></header><div class="tc-card__body tc-stack"><p>Không bắt buộc khi chơi thử</p><button class="tc-btn tc-btn--ghost tc-btn--block" style="min-height:var(--tc-touch)">Đăng nhập</button></div></article>
+    </section><footer class="home__foot">Thương Chiến Online <span aria-hidden="true">·</span> Một tuần, một quyết định.</footer>
+  </main></div></div></div></div></section>
+</main>
+</body></html>

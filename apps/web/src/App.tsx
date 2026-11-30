@@ -12,6 +12,7 @@ import ReportScreen from './screens/report/index.tsx'
 import SetupScreen from './screens/setup/index.tsx'
 import LobbyGate from './screens/lobby/LobbyGate.tsx'
 import LoginGate from './screens/login/LoginGate.tsx'
+import HomeScreen from './screens/home/HomeScreen.tsx'
 import { ConnectionAlert, ReadyWaitPanel, ReportAckBar } from './screens/pvp/index.tsx'
 import type { PublicContent, Route, ScreenProps } from './screens/types.ts'
 import { hasOperationalChrome, routeFor, tabForKey, type Tab } from './shell/routing.ts'
@@ -33,9 +34,14 @@ class ScreenErrorBoundary extends Component<{ children: ReactNode }, { error: Er
 export default function App() {
   const [entry] = useState(() => {
     const params = new URL(location.href).searchParams
-    return { matchId: params.get('match'), lobby: params.has('room') || params.get('pvp') === '1', login: params.get('signin') === '1' || params.has('login') }
+    const login = params.get('signin') === '1' || params.has('login')
+    const lobby = params.has('room') || params.get('pvp') === '1'
+    const matchId = params.get('match')
+    return { matchId, lobby, login, home: !login && !lobby && !matchId && params.get('pve') !== '1' }
   })
-  return entry.login ? <LoginGate /> : <GameEntry entry={entry} />
+  if (entry.login) return <LoginGate />
+  if (entry.home) return <div className="tc-viewport"><div className="tc-app"><HomeScreen onPve={() => location.assign('?pve=1')} onPvp={() => location.assign('?pvp=1')} onSignIn={() => location.assign('?signin=1')} /></div></div>
+  return <GameEntry entry={entry} />
 }
 
 function GameEntry({ entry }: { entry: { matchId: string | null; lobby: boolean } }) {

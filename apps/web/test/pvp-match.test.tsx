@@ -11,7 +11,7 @@ type AckProps = Parameters<typeof ReportAckBar>[0]
 type ConnectionProps = Parameters<typeof ConnectionAlert>[0]
 const mocks = vi.hoisted(() => ({
   state: null as OwnerMatchState | null, error: null as unknown, errorCount: 0,
-  ready: vi.fn(), ackReport: vi.fn(), nextWeek: vi.fn(), refresh: vi.fn(), getReport: vi.fn(),
+  ready: vi.fn(), ackReport: vi.fn(), nextWeek: vi.fn(), createMatch: vi.fn(), refresh: vi.fn(), getReport: vi.fn(),
   save: vi.fn(), add: vi.fn(), undo: vi.fn(), clear: vi.fn(), useDraft: vi.fn(), show: vi.fn(), dismiss: vi.fn(),
   onReady: null as (() => void) | null, screen: null as ScreenProps | null,
   ack: null as AckProps | null, connection: null as ConnectionProps | null,
@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('react', async importOriginal => ({ ...await importOriginal<typeof import('react')>(), ...(await import('./hook-runtime.ts')).hooks }))
 vi.mock('../src/api/client.ts', async importOriginal => ({
   ...await importOriginal<typeof import('../src/api/client.ts')>(),
-  getContent: async () => fixtureContentMini, getReport: mocks.getReport,
+  createMatch: mocks.createMatch, getContent: async () => fixtureContentMini, getReport: mocks.getReport,
   ready: mocks.ready, ackReport: mocks.ackReport, nextWeek: mocks.nextWeek,
 }))
 vi.mock('../src/api/useMatch.ts', () => ({ useMatch: () => ({ state: mocks.state, secondsLeft: 22, error: mocks.error, errorCount: mocks.errorCount, refresh: mocks.refresh }) }))
@@ -186,6 +186,13 @@ describe('PvP MatchShell wiring', () => {
     mocks.connection!.onRetry()
     await vi.waitFor(() => expect(mocks.refresh).toHaveBeenCalledOnce())
     expect(mocks.ackReport).not.toHaveBeenCalled()
+  })
+
+  it('auto-creates PvE only for the explicit pve entry', () => {
+    vi.stubGlobal('location', { href: 'http://localhost/?pve=1' })
+    mocks.createMatch.mockReturnValue(new Promise(() => {}))
+    render()
+    expect(mocks.createMatch).toHaveBeenCalledExactlyOnceWith({ contentVersion: 'an-phu-m1', mode: 'STANDARD_PVE' })
   })
 
   it('keeps PvE drafts unkeyed by seat and the original next-week report action', async () => {
