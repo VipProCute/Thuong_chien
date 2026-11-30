@@ -14,7 +14,7 @@
     "dev:server": "npm run dev -w server"
   },
   "engines": {
-    "node": ">=25 <26"
+    "node": "25.0.0"
   },
   "devDependencies": {
     "@types/node": "26.6.11",
