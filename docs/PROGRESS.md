@@ -1,7 +1,7 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-11-30 midday, session 5 (worktree branch `claude/continue-project-653b14`, not yet fast-forwarded to `main`). **PvP slice mostly built:** contracts 0.9.2, lobby, per-seat setup/drafts/Ready barrier/private reports/report acks on the server, lobby + waiting UI on the web. T82 (week-1 orders) is still in flight. G4 measured: FAIL (G4.1 24 %).
+Last update: 2026-11-30 ~14:40, session 5 (worktree branch `claude/continue-project-653b14`, not yet fast-forwarded to `main`). **PvP plays end to end in the browser**; storage is async with a PostgreSQL adapter (not yet run on a real Postgres); **email magic-link login works on the dev server**; `/` is now a start page (PvE at `?pve=1`). T82 (week-1 orders) is still in flight; G4 = FAIL until T65c.
 Also read before any market, content-balance or engine work: `docs/PLAN-MARKET.md` (status table, gates G1–G4) and `docs/ENGINE-INTEGRATION.md` (how market models plug in). For NPCs: `docs/model/npc-utility-v1.md`.
 
 ## Where we are
@@ -66,21 +66,21 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
 - Worktree note: a fresh worktree has no `node_modules`; create junctions `node_modules/@tc/*` → the worktree packages before trusting cross-package tests (PowerShell `New-Item -ItemType Junction`).
 
 ## In flight
-- **T82** week-1 pending GT orders (gpt-6.1-sol, resume note 2 in its brief: chilled-storage and shared-credit bugs from review R02, then G1/G2 and golden regeneration). Its files are uncommitted in the worktree: `setup.ts`, `reorder.ts`, `an-phu-m1.ts`, `seed-rationale.md`, `local-supply.test.ts`, `perf.test.ts` (also the 2.5 s perf budget), `conformance.test.ts`, both `opening-orders.test.ts`.
-- **T96c** PvP waiting/ack UI wired into the match app (sol). **T97** PvP end-to-end server test (terra). **T102** NPC strength re-measure after T87 (luna, data only).
+- **T82** week-1 pending GT orders (sol): chilled-storage + shared-credit fixes done; finishing G2 (residential C06 optimum flips between 105 and 110 % across seed counts), goldens, sweep. Files uncommitted: `setup.ts`, `reorder.ts`, `an-phu-m1.ts`, `seed-rationale.md`, `local-supply.test.ts`, `perf.test.ts`, `conformance.test.ts`, both `opening-orders.test.ts`.
+- **T102** NPC strength re-measure (luna, data only). **T65b** experiment events flag (terra), then **T65c** smarter news player for G4 (user's choice).
 
 ## Next steps (in order)
-1. **User acceptance of PvE** (still open): play a 12-week match in the browser. Then a **two-browser PvP smoke**: `?pvp=1` in two browser profiles.
-2. Finish and merge **T82** (week-1 orders), regenerate goldens, re-run G1/G2/G3, then re-run G4 and NPC strength on the final content.
-3. **G4 fails** (reads-news wins 24 %, target 55–70 %): decide with the user whether to make warnings stronger/more reliable in content or build a better news-reading player; do not tune before G2 is green again.
-4. **NPC strength round 2** (`docs/model/npc-utility-v1.md`) using T102's numbers.
-5. PvP remaining: T95-style polish of SETUP in PvP (hide rival picks, waiting state), R01 items still open (F07 re-check, F09 done, trustProxy at deploy), PvP load test with rounds.
-6. Review findings still open (`docs/reviews/architecture-qa-m1.md`): #14, #16, #17, #21.
-7. **Go-live blockers:** auth; PostgreSQL (needs a `pg` dependency — ask the user); Render deploy (blueprint ready: `render.yaml`, `docs/DEPLOY.md`; repo must be on GitHub first); security review of the final PvP; load test on the deployed instance; vendor-name rights; playtest.
+1. **User acceptance:** follow `docs/ACCEPTANCE.md` (PvE 12 weeks at `/?pve=1`, then PvP with two browsers at `/?pvp=1`).
+2. Merge **T82**, re-run G1/G2/G3; then G4 with T65c and NPC strength with T102's numbers; NPC round 2.
+3. **Verify PostgreSQL for real** (install PostgreSQL locally or use Render): `TC_TEST_PG_URL=… npm test -w server`.
+4. **Deploy prep:** push the repo to GitHub (user's OK), create the Render Blueprint, a Resend account + API key, set `TC_PUBLIC_URL`, `TC_ALLOWED_ORIGINS`, and `trustProxy: 1` behind Render (shortcut comment in `app.ts`).
+5. Review findings still open: `docs/reviews/architecture-qa-m1.md` #14, #16, #17, #21; R01 items marked open in `docs/reviews/r03-pvp-server.md`.
+6. Vendor-name rights (GDD §12.4); playtest with new players; testing only from 2026-12-15.
 
 ## Session 5 results (2026-11-30)
 - **Merged** (local PRs): T86 PvP plan; T88 PvP contracts 0.9.0; T98 Render blueprint; T95 lobby screen; T96a PvP waiting components; T94 web room API; T99 PvE load test (20×3, 0 errors); R01 server security review; R02 sim-core diff review; T96b lobby wiring; T92a Ready-barrier policy; T100 hide `eventRules` (0.9.1); T87 NPC seat spreading; T99b PvP lobby load (10 rooms × 8, 0 errors); T91 PvP lobby server + `/api/health`; T101/T103 server hardening (per-IP limits, Origin check, error envelope, `__Host-owner`, dev tools opt-in, plan deadline); T89 per-seat picks/commands + NPC takeover; T90 per-company reports (parity with HEAD proven); T104 stock days in the report/HUD (0.9.2); T93a PvP server rounds; T93b report acks; T65 G4 experiment (FAIL G4.1, PASS G4.2).
-- User decisions: NPCs spread over seats; burn GPT's weekly limit until 2026-12-01 (reset card).
+- Afternoon merges: T106a async Db + T106b PostgreSQL adapter (pg 8.23.1); T109a/T109b PvP and atomicity fixes from R03/R04; T105 allowed origins (Origin check vs proxies); T96c–T96i PvP UI (wait panel, ack bar, heartbeat fix, setup wait, 7 rivals, home page, room links, own pick restore, background-tab notice); T107 web robustness; T108a–h email magic-link login (module, Resend mailer, storage, routes, screens, account↔owner link); T97 PvP e2e tests; T99c PvP rounds load (10×4×3, 0 errors); R03/R04 reviews; D01 TEACHING, D02 README, D03 ACCEPTANCE.
+- User decisions: NPCs spread over seats; PostgreSQL via `pg`; email magic-link login; G4 via a smarter news player; burn GPT's weekly limit until 2026-12-01 (reset card).
 - Dev tools: the plan route now needs `TC_DEV_TOOLS=1` or `--dev-tools` (the local `npm run dev -w server` passes it).
 
 ## Session 4 results (2026-11-27 night → 11-28 morning)
