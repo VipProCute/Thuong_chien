@@ -25,7 +25,7 @@ export const ClusterSkuReportSchema = z.strictObject({
 })
 export const WeeklyReportSchema = z.strictObject({
   matchId: MatchIdSchema, companyId: CompanyIdSchema, round: RoundSchema,
-  kpi: z.strictObject({ cash: MoneyVndSchema, profitLastWeek: SignedMoneyVndSchema, marketShareBps: BpsSchema.nullable() }),
+  kpi: z.strictObject({ cash: MoneyVndSchema, profitLastWeek: SignedMoneyVndSchema, marketShareBps: BpsSchema.nullable(), stockDays: z.number().int().min(0).max(999).nullable().optional() }),
   alerts: z.array(AlertSchema).max(3), clusterSku: z.array(ClusterSkuReportSchema),
   revenue: MoneyVndSchema, shelfValueSold: MoneyVndSchema,
   cashCollected: MoneyVndSchema, receivablesOpen: MoneyVndSchema, wages: MoneyVndSchema,
