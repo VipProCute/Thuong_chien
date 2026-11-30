@@ -11,6 +11,7 @@ import HrmsScreen from './screens/hrms/index.tsx'
 import ReportScreen from './screens/report/index.tsx'
 import SetupScreen from './screens/setup/index.tsx'
 import LobbyGate from './screens/lobby/LobbyGate.tsx'
+import LoginGate from './screens/login/LoginGate.tsx'
 import { ConnectionAlert, ReadyWaitPanel, ReportAckBar } from './screens/pvp/index.tsx'
 import type { PublicContent, Route, ScreenProps } from './screens/types.ts'
 import { hasOperationalChrome, routeFor, tabForKey, type Tab } from './shell/routing.ts'
@@ -32,8 +33,12 @@ class ScreenErrorBoundary extends Component<{ children: ReactNode }, { error: Er
 export default function App() {
   const [entry] = useState(() => {
     const params = new URL(location.href).searchParams
-    return { matchId: params.get('match'), lobby: params.has('room') || params.get('pvp') === '1' }
+    return { matchId: params.get('match'), lobby: params.has('room') || params.get('pvp') === '1', login: params.get('signin') === '1' || params.has('login') }
   })
+  return entry.login ? <LoginGate /> : <GameEntry entry={entry} />
+}
+
+function GameEntry({ entry }: { entry: { matchId: string | null; lobby: boolean } }) {
   const [matchId, setMatchId] = useState(entry.matchId)
   const [error, setError] = useState<unknown>(null)
   const [attempt, setAttempt] = useState(0)
