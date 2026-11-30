@@ -10,6 +10,7 @@ import ErpScreen from './screens/erp/index.tsx'
 import HrmsScreen from './screens/hrms/index.tsx'
 import ReportScreen from './screens/report/index.tsx'
 import SetupScreen from './screens/setup/index.tsx'
+import LobbyGate from './screens/lobby/LobbyGate.tsx'
 import type { PublicContent, Route, ScreenProps } from './screens/types.ts'
 import { hasOperationalChrome, routeFor, tabForKey, type Tab } from './shell/routing.ts'
 import { shortcutMap } from './shell/shortcuts.ts'
@@ -28,11 +29,15 @@ class ScreenErrorBoundary extends Component<{ children: ReactNode }, { error: Er
 }
 
 export default function App() {
-  const [matchId, setMatchId] = useState(() => new URL(location.href).searchParams.get('match'))
+  const [entry] = useState(() => {
+    const params = new URL(location.href).searchParams
+    return { matchId: params.get('match'), lobby: params.has('room') || params.get('pvp') === '1' }
+  })
+  const [matchId, setMatchId] = useState(entry.matchId)
   const [error, setError] = useState<unknown>(null)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
-    if (matchId) return
+    if (matchId || entry.lobby) return
     let active = true
     createMatch({ contentVersion: 'an-phu-m1', mode: 'STANDARD_PVE' }).then(({ state }) => {
       if (!active) return
@@ -42,7 +47,8 @@ export default function App() {
       setMatchId(state.matchId)
     }).catch(cause => { if (active) setError(cause) })
     return () => { active = false }
-  }, [matchId, attempt])
+  }, [matchId, attempt, entry.lobby])
+  if (!matchId && entry.lobby) return <LobbyGate />
   if (error) return <div className="tc-viewport"><div className="tc-app"><main className="tc-main"><ErrorState title="Không thể tạo trận đấu" text={error instanceof TypeError ? 'Không kết nối được máy chủ. Kiểm tra máy chủ đã chạy rồi thử lại.' : error instanceof Error ? error.message : 'Vui lòng thử lại.'} onRetry={() => { setError(null); setAttempt(n => n + 1) }} /></main></div></div>
   if (!matchId) return <div className="tc-viewport"><div className="tc-app"><main className="tc-main"><LoadingState title="Đang tạo trận đấu…" /></main></div></div>
   return <MatchShell matchId={matchId} />
