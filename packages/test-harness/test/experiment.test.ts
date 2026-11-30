@@ -13,7 +13,7 @@ const cli = fileURLToPath(new URL('../src/experiment-cli.ts', import.meta.url))
 const runCli = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', timeout: 60_000 })
 
 function row(overrides: Partial<Row> = {}): Row {
-  return { arm: 'base', seed: 1, week: 1, companyId: 'player', profile: 'PLAYER', packsSold: 10,
+  return { arm: 'base', seed: 1, week: 1, companyId: 'player', profile: 'PLAYER', events: 'off', packsSold: 10,
     shelfValueVnd: 100, marketShareBps: 1000, revenueVnd: 90, profitVnd: -10, cashVnd: 1000, delivered: 12, stockoutDays: 1,
     ...overrides }
 }
@@ -25,7 +25,7 @@ describe('experiment runner', () => {
     expect({ ...first, manifest: { ...first.manifest, elapsedMs: 0 } }, 'ERROR replay seed=1..2 week=1..2')
       .toEqual({ ...second, manifest: { ...second.manifest, elapsedMs: 0 } })
     expect(first.manifest).toEqual({ ...metadata, name: 'tiny', contentVersion: content.contentVersion,
-      seeds: [1, 2], weeks: 2, arms: ['base', 'same'], models: ['logit-v2', 'logit-v2'], node: process.version, elapsedMs: expect.any(Number) })
+      seeds: [1, 2], weeks: 2, arms: ['base', 'same'], models: ['logit-v2', 'logit-v2'], events: ['off', 'off'], node: process.version, elapsedMs: expect.any(Number) })
     for (const arm of tiny.arms) {
       expect([...new Set(first.rows.filter(row => row.arm === arm.id).map(row => row.seed))]).toEqual([1, 2])
       for (const seed of tiny.seeds) {
@@ -58,9 +58,25 @@ describe('experiment runner', () => {
     }
     const csv = toCsv(first.rows).trimEnd().split('\n')
     expect(csv).toHaveLength(first.rows.length + 1)
-    expect(csv[0]).toBe('arm,seed,week,companyId,profile,packsSold,shelfValueVnd,marketShareBps,revenueVnd,profitVnd,cashVnd,delivered,stockoutDays')
-    expect(csv.every(line => line.split(',').length === 13)).toBe(true)
+    expect(csv[0]).toBe('arm,seed,week,companyId,profile,packsSold,shelfValueVnd,marketShareBps,revenueVnd,profitVnd,cashVnd,delivered,stockoutDays,events')
+    expect(csv.every(line => line.split(',').length === 14)).toBe(true)
   }, 30_000)
+
+  it('records effective event modes and start weeks and replays both arms', () => {
+    const experiment: Experiment = { ...tiny, seeds: [1], events: 'on', startWeekOfYear: 12,
+      arms: [{ id: 'on' }, { id: 'off', events: 'off', startWeekOfYear: 20 }] }
+    const first = runExperiment(experiment, content), second = runExperiment(experiment, content)
+    expect(first.manifest.events).toEqual(['on', 'off'])
+    expect(first.manifest.startWeekOfYear).toEqual([12, 20])
+    expect(first.rows, 'ERROR events-replay seed=1 week=1..2').toEqual(second.rows)
+    for (const [index, arm] of experiment.arms.entries()) {
+      const rows = first.rows.filter(row => row.arm === arm.id)
+      expect(rows.every(row => row.events === first.manifest.events[index])).toBe(true)
+      expect(toCsv(rows).trimEnd().split('\n').slice(1).every(line => line.endsWith(`,${first.manifest.events[index]}`))).toBe(true)
+      const match = runMatch({ seed: 1, weeks: 2, content, events: first.manifest.events[index], startWeekOfYear: first.manifest.startWeekOfYear![index]! })
+      expect(rows.filter(row => row.profile === 'PLAYER').map(row => row.profitVnd)).toEqual(match.reports.map(report => report.kpi.profitLastWeek))
+    }
+  })
 
   it('isolates mutating content transforms and validates their results', () => {
     const original = structuredClone(content)
@@ -74,13 +90,15 @@ describe('experiment runner', () => {
   })
 
   it.each([{ seeds: [] }, { seeds: [1, 1] }, { seeds: [-1] }, { weeks: 13 }, { arms: [] },
-    { arms: [{ id: 'same' }, { id: 'same' }] }, { arms: [{ id: 'bad,id' }] }])('rejects invalid definitions %j', bad => {
-    expect(() => runExperiment({ ...tiny, ...bad }, content)).toThrow()
+    { arms: [{ id: 'same' }, { id: 'same' }] }, { arms: [{ id: 'bad,id' }] },
+    { events: 'invalid' }, { arms: [{ id: 'bad', events: 'invalid' }] }, { startWeekOfYear: 0 },
+    { arms: [{ id: 'bad', startWeekOfYear: 54 }] }])('rejects invalid definitions %j', bad => {
+    expect(() => runExperiment({ ...tiny, ...bad } as Experiment, content)).toThrow()
   })
 
   it('rejects CSV cells needing quoting and preserves empty cells', () => {
     for (const arm of ['bad,id', 'bad"id', 'bad\nid', 'bad\rid']) expect(() => toCsv([row({ arm })])).toThrow(/quoting/)
-    expect(toCsv([row({ marketShareBps: '', cashVnd: '' })])).toContain('base,1,1,player,PLAYER,10,100,,90,-10,,12,1\n')
+    expect(toCsv([row({ marketShareBps: '', cashVnd: '' })])).toContain('base,1,1,player,PLAYER,10,100,,90,-10,,12,1,off\n')
     expect(toCsv([]).split('\n')).toHaveLength(2)
   })
 

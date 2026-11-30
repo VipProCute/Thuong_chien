@@ -1,10 +1,7 @@
-import { readFileSync, writeFileSync } from 'node:fs'
-import { z } from 'zod'
 import { ContentSchema, SignedMoneyVndSchema, type Content, type MarketNews } from '@tc/contracts'
-import { loadContent } from '@tc/content'
 import { eventSchedule, newsFor } from '@tc/sim-core'
-import { median, medianTable, toCsv, type Arm, type Experiment, type Row } from '../experiment.ts'
-import { matchConfig, playerCommands, runMatch, type PlayerOptions } from '../match.ts'
+import { median, medianTable, runExperiment, type Arm, type Experiment, type Row } from '../experiment.ts'
+import { matchConfig, playerCommands, type PlayerOptions } from '../match.ts'
 
 export const seat = { regionId: 'industrial', categoryId: 'C07' } // Same default seat as G2/G3 and the plan CLI.
 export const BASE_COVER_DAYS = 14 // G2/G3 sensible baseline, with price fixed at 100%.
@@ -58,47 +55,23 @@ export function sensitivityContent(input: Content, parameter: 'beta' | 'demand',
 
 export const informationArms: Arm[] = [
   { id: 'ignore', model: 'logit-v2', player: informationPlayer(false) },
-  { id: 'reads-news', model: 'logit-v2', player: informationPlayer(true) },
+  { id: 'reads-news', model: 'logit-v2', playerForMatch: (seed, content) => {
+    const config = matchConfig(seed, content, 'logit-v2', undefined, 'on')
+    const schedule = eventSchedule(config, content)
+    // Match the server's current-round public projection without exposing the schedule to the policy.
+    return informationPlayer(true, round => newsFor(config, content, schedule, round).slice(0, 8))
+  } },
   ...(['beta', 'demand'] as const).flatMap(parameter => [0.8, 1.2].map(factor => ({
     id: `${parameter}-${factor}`, model: 'logit-v2', player: informationPlayer(false),
     content: (content: Content) => sensitivityContent(content, parameter, factor),
   }))),
 ]
 
-// shortcut: Arm has no events flag; keep events-on matches local until the runner owner adds it.
 export function runInformation(seeds: number[], base: Content, weeks = 12): Row[] {
-  const rows: Row[] = []
-  for (const arm of informationArms) {
-    const content = arm.content ? arm.content(base) : base
-    for (const seed of seeds) {
-      const config = matchConfig(seed, content, arm.model, undefined, 'on')
-      const schedule = eventSchedule(config, content)
-      // Observation adapter matches server ownerProjection: current-round news, capped at eight; schedule never enters the policy.
-      const observeNews = (round: number) => newsFor(config, content, schedule, round).slice(0, 8)
-      const match = runMatch({ seed, weeks, content, model: arm.model,
-        player: informationPlayer(arm.id === 'reads-news', observeNews), events: 'on' })
-      match.reports.forEach((report, index) => {
-        const week = index + 1, state = match.states[week]
-        for (const company of state.companies) {
-          const player = company.id === report.companyId
-          rows.push({ arm: arm.id, seed, week, companyId: company.id, profile: company.profile,
-            packsSold: state.recentSales.filter(sale => sale.supplierCompanyId === company.id
-              && sale.day >= 7 * (week - 1) + 1 && sale.day <= 7 * week).reduce((sum, sale) => sum + sale.qty, 0),
-            shelfValueVnd: player ? report.shelfValueSold : '',
-            marketShareBps: state.publicSignals.find(signal => signal.companyId === company.id)?.marketShareBps ?? '',
-            revenueVnd: player ? report.revenue : '', profitVnd: player ? report.kpi.profitLastWeek : '',
-            cashVnd: player ? report.kpi.cash : '',
-            delivered: player ? report.clusterSku.reduce((sum, row) => sum + row.delivered, 0) : '',
-            stockoutDays: player ? report.clusterSku.reduce((sum, row) => sum + row.stockoutDays, 0) : '',
-          })
-        }
-      })
-    }
-  }
-  return rows
+  return runExperiment({ ...experiment, seeds, weeks }, base).rows
 }
 
-export function evaluate(rows: Row[], weeks = 12) {
+export function evaluate(rows: Omit<Row, 'events'>[], weeks = 12) {
   const seeds = [...new Set(rows.map(row => row.seed))].sort((a, b) => a - b)
   if (!seeds.length) throw new Error(`ERROR G4-empty seed=none week=1..${weeks}`)
   const observations = new Map(informationArms.map(arm => [arm.id, seeds.map(seed => {
@@ -137,31 +110,8 @@ export function evaluate(rows: Row[], weeks = 12) {
   ].join('\n') }
 }
 
-function summary(controlRows: Row[]): string {
-  const content = loadContent('an-phu-m1')
-  const seeds = [...new Set(controlRows.map(row => row.seed))].sort((a, b) => a - b)
-  const started = performance.now()
-  const rows = runInformation(seeds, content)
-  const result = evaluate(rows)
-  // The existing CLI creates this directory/manifest before calling summary; never relabel its events-off control rows.
-  const directory = new URL('../../results/g4-information/', import.meta.url)
-  const controlManifest = z.object({ name: z.literal('g4-information'), gitCommit: z.string(), contractsVersion: z.string(),
-    contentVersion: z.string(), startedAt: z.string(), node: z.string(),
-  }).parse(JSON.parse(readFileSync(new URL('manifest.json', directory), 'utf8')))
-  writeFileSync(new URL('events-on.csv', directory), toCsv(rows))
-  writeFileSync(new URL('events-on-manifest.json', directory), JSON.stringify({ ...controlManifest, seeds, weeks: 12,
-    arms: informationArms.map(arm => arm.id), models: informationArms.map(arm => arm.model), events: 'on',
-    elapsedMs: Math.round(performance.now() - started), source: 'events-on.csv', control: 'rows.csv (events off)',
-    seat, priceIndexBps: 10_000, baseCoverDays: BASE_COVER_DAYS, newsStepDays: NEWS_STEP_DAYS,
-    observation: 'current owner-projection marketNews, eight-item cap; policy never receives schedule',
-    demandRebase: 'count/5, demand*4 or *6, envelope*5; exact aggregate +/-20%',
-    checks: result.checks, wins: result.wins, ties: result.ties, sensitivities: result.sensitivities,
-  }, (_key, value) => typeof value === 'number' && !Number.isFinite(value) ? String(value) : value, 2) + '\n')
-  return result.text + '\nArtifacts: events-on.csv + events-on-manifest.json are G4 evidence; rows.csv + manifest.json are explicitly events-off controls (runner has no Arm.events).'
-}
-
 const experiment: Experiment = {
   name: 'g4-information', seeds: Array.from({ length: 50 }, (_, index) => index + 1), weeks: 12,
-  arms: [{ ...informationArms[0], id: 'events-off-control' }], summary,
+  events: 'on', arms: informationArms, summary: rows => evaluate(rows).text,
 }
 export default experiment

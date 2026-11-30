@@ -163,9 +163,9 @@ export function summary(rows: Row[]): string {
   return evaluate([...new Set(rows.map(row => row.seed))].sort((a, b) => a - b), loadContent('an-phu-m1'), rows).text
 }
 
-// The shared arm API has no events flag; CSV arms are the G2 controls, summary runs the paired on/neutral arms.
+// CSV arms are G2 controls; the summary traces paired on/neutral arms for event attribution.
 const experiment: Experiment = {
-  name: 'g3-events', seeds: Array.from({ length: 50 }, (_, index) => index + 1), weeks: 12,
+  name: 'g3-events', seeds: Array.from({ length: 50 }, (_, index) => index + 1), weeks: 12, events: 'off',
   arms: seats(loadContent('an-phu-m1')).map(seat => ({ id: seat.id, model: 'logit-v2', player: defaultPlayer(seat) })), summary,
 }
 export default experiment
