@@ -63,7 +63,7 @@ export const MatchParamsSchema = z.strictObject({ id: MatchIdSchema })
 export const RoundParamsSchema = z.strictObject({ id: MatchIdSchema, n: z.string().regex(/^(?:[1-9]|1[0-2])$/).transform(Number).pipe(RoundSchema) })
 export const CreateMatchRequestSchema = z.strictObject({ contentVersion: ContentVersionSchema, mode: z.literal('STANDARD_PVE').default('STANDARD_PVE') })
 // Strict: a response that leaks hidden demand, market params or event definitions fails to parse (no oracle).
-const { cohorts: _hiddenDemand, market: _hiddenMarket, events: _hiddenEvents, ...publicContentShape } = ContentSchema.shape
+const { cohorts: _hiddenDemand, market: _hiddenMarket, events: _hiddenEvents, eventRules: _hiddenEventRules, ...publicContentShape } = ContentSchema.shape
 export const PublicContentSchema = z.strictObject(publicContentShape)
 export const CreateMatchResponseSchema = z.strictObject({ state: OwnerMatchStateSchema, content: PublicContentSchema })
 // round = the report round the client is leaving; a retry after the match already moved on is a no-op.

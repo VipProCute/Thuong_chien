@@ -30,6 +30,16 @@ describe('An Phú M1 scenario content', () => {
     }
   })
 
+  it('hides event rules while keeping public seasons and calendar', () => {
+    const full = loadContent('an-phu-m1')
+    const projected = publicContent(full)
+    expect(full.eventRules).toBeDefined()
+    expect(projected).not.toHaveProperty('eventRules')
+    expect(projected.seasons).toEqual(full.seasons)
+    expect(projected.scenarioStarts).toEqual(full.scenarioStarts)
+    expect(projected.modifierClampBps).toEqual(full.modifierClampBps)
+  })
+
   it('publishes complete, balanced region and category profiles', () => {
     for (const region of anPhuM1.regions) {
       const profile = region.publicProfile!

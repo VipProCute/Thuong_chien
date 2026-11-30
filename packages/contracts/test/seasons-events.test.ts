@@ -7,6 +7,7 @@ import {
 } from '../src/index.ts'
 import type { Content } from '../src/index.ts'
 import { publicContent } from '../../content/src/public.ts'
+import { loadContent } from '../../content/src/index.ts'
 
 const season = fixtureContentSeasonsEvents.seasons![0]
 const event = fixtureContentSeasonsEvents.events![0]
@@ -134,16 +135,25 @@ describe('0.7.0 seasons and events', () => {
 
   it('strips event definitions and hidden demand from public schemas and the content helper', () => {
     const full = { ...fixtureContentSeasonsEvents, market: { categories: [], localSupply: [] } }
-    for (const hidden of ['events', 'cohorts', 'market']) expect(PublicContentSchema.shape).not.toHaveProperty(hidden)
+    for (const hidden of ['events', 'cohorts', 'market', 'eventRules']) expect(PublicContentSchema.shape).not.toHaveProperty(hidden)
     expect(PublicContentSchema.safeParse(full).success).toBe(false) // strict: a leak is an error, not silently dropped
     const helperProjection = publicContent(full)
     const projected = PublicContentSchema.parse(helperProjection)
     expect(projected).toEqual(helperProjection)
+    expect(PublicContentSchema.safeParse({ ...helperProjection, eventRules: full.eventRules }).success).toBe(false)
     for (const value of [projected, helperProjection]) {
-      for (const hidden of ['events', 'cohorts', 'market']) expect(value).not.toHaveProperty(hidden)
+      for (const hidden of ['events', 'cohorts', 'market', 'eventRules']) expect(value).not.toHaveProperty(hidden)
       expect(value.seasons).toEqual(full.seasons)
       expect(JSON.stringify(value)).not.toContain(event.newsText)
     }
+  })
+
+  it('accepts An Phú public content but rejects leaked event rules', () => {
+    const full = loadContent('an-phu-m1')
+    const projected = publicContent(full)
+    expect(full.eventRules).toBeDefined()
+    expect(PublicContentSchema.parse(projected)).toEqual(projected)
+    expect(PublicContentSchema.safeParse({ ...projected, eventRules: full.eventRules }).success).toBe(false)
   })
 
   it('parses match and tester flags without validating forceEventId against unrelated content', () => {
