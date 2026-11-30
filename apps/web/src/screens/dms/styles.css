@@ -4,6 +4,9 @@
 .tc-dms-tables .tc-stepper__unit { white-space: nowrap; }
 .tc-dms-tables [data-dms-cluster] { scroll-margin-block: var(--tc-space-4); }
 .tc-dms-minimap > .tc-stack { padding: var(--tc-space-3) var(--tc-space-4); }
+.tc-dms-rival { gap: var(--tc-space-2); align-items: start; }
+.tc-dms-rival > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.tc-dms-rival > :last-child { flex-shrink: 0; }
 .tc-dms-minimap .tc-legend__item:nth-child(3),
 .tc-dms-minimap .tc-legend__item:nth-child(4),
 .tc-dms-minimap .tc-legend__item:nth-child(5) { display: none; }

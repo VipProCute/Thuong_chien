@@ -44,6 +44,21 @@ describe('DMS table', () => {
   })
 })
 
+describe('DMS rival list', () => {
+  it('renders zero, three and seven same-seat rivals sorted by share', () => {
+    const rivals = Array.from({ length: 7 }, (_, i) => ({ companyId: `rival-${i}`, name: `Rival ${i}`, regionId: state.company.regionId, categoryId: state.company.categoryId, observedPrices: [], marketShareBps: i * 100, activeOutletCount: 1 }))
+    const render = (count: number) => renderToStaticMarkup(createElement(DmsScreen, {
+      view: { state: { ...state, competitors: rivals.slice(0, count) } }, content, companyId: state.company.id, report, focusClusterId: null,
+      draft: { commands: [], status: 'idle', add() {}, undo() {}, clear() {} }, navigate() {}, refresh: async () => {},
+    }))
+    expect(render(0)).toContain('Chưa có đối thủ công khai trong khu.')
+    expect(render(3).indexOf('Rival 2')).toBeLessThan(render(3).indexOf('Rival 0'))
+    const seven = render(7)
+    expect(seven.match(/class="tc-row tc-row--between tc-dms-rival"/g)).toHaveLength(7)
+    expect(seven.indexOf('Rival 6')).toBeLessThan(seven.indexOf('Rival 0'))
+  })
+})
+
 describe('DMS selectors', () => {
   it('sums only remaining own orders at partner outlets for the exact cluster and SKU', () => {
     const order = state.gtOrders[0]
