@@ -9,7 +9,8 @@ export const inviteHash = (code: string) => createHash('sha256').update(code).di
 
 export async function roomView(db: Db, id: string, owner: string, now: number) {
   const room = await db.get<any>('SELECT * FROM rooms WHERE match_id=?', id)
-  const seats = await db.all<any>('SELECT * FROM room_seats WHERE match_id=? ORDER BY rowid', id)
+  // Seats are assigned player_1 through player_8 and never removed, preserving insertion order.
+  const seats = await db.all<any>('SELECT * FROM room_seats WHERE match_id=? ORDER BY company_id', id)
   if (!room || !seats.some(seat => seat.owner_id === owner)) return undefined
   const match = await db.get<{ phase: string; round: number }>('SELECT phase, round FROM matches WHERE id=?', id)
   return RoomResponseSchema.parse({ room: {

@@ -89,25 +89,27 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   const joinGlobal = createLimiter({ windowMs: 60_000, max: 2_000, maxKeys: 1 })
   const db = deps.db ?? sqliteDb(deps.dbPath)
   app.addHook('onReady', async () => {
-    await db.exec(`PRAGMA journal_mode=WAL;
-      CREATE TABLE IF NOT EXISTS matches(id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, config_json TEXT NOT NULL, state_json TEXT NOT NULL, version INTEGER NOT NULL, phase TEXT NOT NULL, round INTEGER NOT NULL, deadline INTEGER);
-      CREATE TABLE IF NOT EXISTS rooms(match_id TEXT PRIMARY KEY, host_owner_id TEXT NOT NULL, invite_hash TEXT NOT NULL UNIQUE, host_invite TEXT NOT NULL, status TEXT NOT NULL, content_version TEXT NOT NULL, created_at INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS room_seats(match_id TEXT NOT NULL, company_id TEXT NOT NULL, owner_id TEXT NOT NULL, display_name TEXT NOT NULL, last_seen_at INTEGER NOT NULL, UNIQUE(match_id,owner_id), UNIQUE(match_id,company_id));
-      CREATE TABLE IF NOT EXISTS drafts(match_id TEXT NOT NULL, round INTEGER NOT NULL, company_id TEXT NOT NULL, draft_json TEXT NOT NULL, idempotency_key TEXT NOT NULL, version INTEGER NOT NULL, PRIMARY KEY(match_id,round,company_id));
-      CREATE TABLE IF NOT EXISTS round_results(match_id TEXT NOT NULL, round INTEGER NOT NULL, report_json TEXT NOT NULL, state_hash TEXT NOT NULL, UNIQUE(match_id,round));
-      CREATE TABLE IF NOT EXISTS ledger_entries(match_id TEXT NOT NULL, tx_id TEXT NOT NULL, round INTEGER NOT NULL, company_id TEXT NOT NULL, entry_json TEXT NOT NULL, PRIMARY KEY(match_id,tx_id));`)
-    await db.exec('CREATE TABLE IF NOT EXISTS round_reports(match_id TEXT NOT NULL, round INTEGER NOT NULL, company_id TEXT NOT NULL, report_json TEXT NOT NULL, UNIQUE(match_id,round,company_id))')
-    const seatColumns = new Set((await db.all<{ name: string }>('PRAGMA table_info(room_seats)')).map(column => column.name))
-    for (const column of ['setup_pick_json TEXT', 'ready_round INTEGER', 'ready_key TEXT', 'ready_payload TEXT', 'ack_round INTEGER']) {
-      if (!seatColumns.has(column.split(' ')[0]!)) await db.exec(`ALTER TABLE room_seats ADD COLUMN ${column}`)
+    const postgres = db.dialect === 'postgres', integer = postgres ? 'BIGINT' : 'INTEGER'
+    await db.exec(`${postgres ? '' : 'PRAGMA journal_mode=WAL;'}
+      CREATE TABLE IF NOT EXISTS matches(id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, config_json TEXT NOT NULL, state_json TEXT NOT NULL, version ${integer} NOT NULL, phase TEXT NOT NULL, round ${integer} NOT NULL, deadline ${integer});
+      CREATE TABLE IF NOT EXISTS rooms(match_id TEXT PRIMARY KEY, host_owner_id TEXT NOT NULL, invite_hash TEXT NOT NULL UNIQUE, host_invite TEXT NOT NULL, status TEXT NOT NULL, content_version TEXT NOT NULL, created_at ${integer} NOT NULL);
+      CREATE TABLE IF NOT EXISTS room_seats(match_id TEXT NOT NULL, company_id TEXT NOT NULL, owner_id TEXT NOT NULL, display_name TEXT NOT NULL, last_seen_at ${integer} NOT NULL, UNIQUE(match_id,owner_id), UNIQUE(match_id,company_id));
+      CREATE TABLE IF NOT EXISTS drafts(match_id TEXT NOT NULL, round ${integer} NOT NULL, company_id TEXT NOT NULL, draft_json TEXT NOT NULL, idempotency_key TEXT NOT NULL, version ${integer} NOT NULL, PRIMARY KEY(match_id,round,company_id));
+      CREATE TABLE IF NOT EXISTS round_results(match_id TEXT NOT NULL, round ${integer} NOT NULL, report_json TEXT NOT NULL, state_hash TEXT NOT NULL, UNIQUE(match_id,round));
+      CREATE TABLE IF NOT EXISTS ledger_entries(match_id TEXT NOT NULL, tx_id TEXT NOT NULL, round ${integer} NOT NULL, company_id TEXT NOT NULL, entry_json TEXT NOT NULL, PRIMARY KEY(match_id,tx_id));
+      CREATE TABLE IF NOT EXISTS round_reports(match_id TEXT NOT NULL, round ${integer} NOT NULL, company_id TEXT NOT NULL, report_json TEXT NOT NULL, UNIQUE(match_id,round,company_id));`)
+    const addColumns = async (table: string, columns: string[]) => {
+      const existing = postgres ? new Set<string>() : new Set((await db.all<{ name: string }>(`PRAGMA table_info(${table})`)).map(column => column.name))
+      for (const column of columns) {
+        if (!existing.has(column.split(' ')[0]!)) await db.exec(`ALTER TABLE ${table} ADD COLUMN ${postgres ? 'IF NOT EXISTS ' : ''}${column}`)
+      }
     }
+    await addColumns('room_seats', ['setup_pick_json TEXT', `ready_round ${integer}`, 'ready_key TEXT', 'ready_payload TEXT', `ack_round ${integer}`])
     // The report deadline belongs to the room, not the engine's PREPARE-only deadline.
-    const roomColumns = new Set((await db.all<{ name: string }>('PRAGMA table_info(rooms)')).map(column => column.name))
-    if (!roomColumns.has('report_deadline')) await db.exec('ALTER TABLE rooms ADD COLUMN report_deadline INTEGER')
-    await db.run("UPDATE rooms SET report_deadline=? WHERE report_deadline IS NULL AND match_id IN (SELECT id FROM matches WHERE phase='REPORT' AND json_extract(config_json, '$.mode')='PVP')", deps.now() + 30_000)
-    const resultColumns = new Set((await db.all<{ name: string }>('PRAGMA table_info(round_results)')).map(column => column.name))
-    if (!resultColumns.has('commands_json')) await db.exec('ALTER TABLE round_results ADD COLUMN commands_json TEXT')
-    if (!resultColumns.has('prepare_state_json')) await db.exec('ALTER TABLE round_results ADD COLUMN prepare_state_json TEXT')
+    await addColumns('rooms', [`report_deadline ${integer}`])
+    const mode = postgres ? "(config_json::json->>'mode')" : "json_extract(config_json, '$.mode')"
+    await db.run(`UPDATE rooms SET report_deadline=? WHERE report_deadline IS NULL AND match_id IN (SELECT id FROM matches WHERE phase='REPORT' AND ${mode}='PVP')`, deps.now() + 30_000)
+    await addColumns('round_results', ['commands_json TEXT', 'prepare_state_json TEXT'])
   })
   const get = (db: Db, id: string) => db.get<any>('SELECT * FROM matches WHERE id=?', id)
   const result = (db: Db, id: string, round: number) => db.get<any>('SELECT * FROM round_results WHERE match_id=? AND round=?', id, round)
@@ -301,7 +303,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         const room = await t.get<any>('SELECT * FROM rooms WHERE invite_hash=?', inviteHash(body.data.inviteCode))
         if (!room) return rejectJoin(404, 'ROOM_NOT_FOUND', 'Room not found')
         if (room.status !== 'LOBBY') return rejectJoin(409, 'ROOM_CLOSED', 'Room is closed')
-        const seats = await t.all<any>('SELECT * FROM room_seats WHERE match_id=? ORDER BY rowid', room.match_id)
+        const seats = await t.all<any>('SELECT * FROM room_seats WHERE match_id=? ORDER BY company_id', room.match_id)
         const existing = seats.find(seat => seat.owner_id === owner)
         if (!existing && seats.length >= 8) return rejectJoin(409, 'ROOM_FULL', 'Room is full')
         if (existing) await t.run('UPDATE room_seats SET last_seen_at=? WHERE match_id=? AND owner_id=?', now, room.match_id, owner)
@@ -329,7 +331,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         if (room.host_owner_id !== owner) throw new Rollback(() => bad(reply, 403, 'NOT_HOST', 'Only the host can start'))
         if (room.status === 'SETUP') return roomView(t, p.data.id, owner, deps.now())
         if (room.status !== 'LOBBY') throw new Rollback(() => bad(reply, 409, 'ROOM_CLOSED', 'Room is closed'))
-        const seats = await t.all<any>('SELECT * FROM room_seats WHERE match_id=? ORDER BY rowid', p.data.id)
+        const seats = await t.all<any>('SELECT * FROM room_seats WHERE match_id=? ORDER BY company_id', p.data.id)
         const content = deps.loadContent(room.content_version), config = makeConfig(p.data.id, room.content_version, 'PVP', content)
         const players: Pick<Company, 'id' | 'name' | 'profile'>[] = seats.map(seat => ({ id: seat.company_id, name: seat.display_name, profile: 'PLAYER' }))
         const profiles = ['COST_LEADER', 'COVERAGE_BUILDER', 'DIGITAL_OPTIMIZER'] as const
