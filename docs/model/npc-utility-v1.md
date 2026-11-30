@@ -159,3 +159,30 @@ Next steps, in order:
 4. Revisit the 25 % margin cap, which the stronger NPCs push to 25.7 %.
 
 The strength gate test stays `it.skip`.
+
+### After T87 seat spreading (2026-11-30)
+
+Command: `npm run experiment -w packages/test-harness -- npc-strength --seeds 30`, paired seeds 1–30, 240 sensible-plan seat matches. Completed with exit 0. Events-off content SHA256: `a74845115547498c0515a237f44554b6f5040c2920d1e2b3f04c0539b984b5b6`. Energy: **0.03973958**.
+
+| Measure | Frozen θ, before T87 (50 seeds) | After T87 (30 seeds) | Target |
+|---|---:|---:|---|
+| Sensible player wins | 72.25% | **56.67%** | 20–40% |
+| Best G2-grid plan wins | 77.25% | **61.25%** | ≤60% |
+| Cost leader wins | 10.25% | **9.17%** | 15–40% |
+| Coverage builder wins | 4.25% | **28.33%** | 15–40% |
+| Digital optimizer wins | 13.25% | **5.83%** | 15–40% |
+| NPC bankruptcy (each profile) | 0% | **0%** | ≤2% |
+| Maximum median net margin | 25.7% | **21.60%** | ≤25% |
+
+Sensible / best player win rate and cost leader and digital optimizer win rates still miss their targets; coverage builder, bankruptcy, and margin pass. T87 changed utility-v1 setup so an NPC first joins a company that is alone in its seat, and does not put a third company in any seat while a seat with fewer than two companies is open. The measured setup shares show the cost leader spread evenly across all eight seats (12.5% each); the coverage builder and digital optimizer chose residential-C07 in 87.5% of their sensible-plan matches and industrial-C07 in 12.5%. The experiment output does not report, per match, whether the player's seat has an NPC rival: its CSV rows omit company region/category, and the summary only aggregates each NPC profile's setup-seat shares, so that count is unavailable without changing the experiment.
+
+| Player seat | Sensible win rate | Best win rate | Best price/cover | Median twelve-week profit VND |
+|---|---:|---:|---:|---:|
+| industrial-C01 | 10.00% | 20.00% | 95/14 | 21,371,650 |
+| industrial-C07 | 93.33% | 100.00% | 100/21 | 144,721,350 |
+| industrial-C06 | 30.00% | 33.33% | 110/14 | 28,091,200 |
+| industrial-C16 | 23.33% | 23.33% | 100/21 | 11,855,350 |
+| residential-C01 | 60.00% | 60.00% | 100/14 | 47,052,950 |
+| residential-C07 | 70.00% | 80.00% | 95/21 | 67,444,700 |
+| residential-C06 | 90.00% | 93.33% | 110/14 | 74,698,950 |
+| residential-C16 | 76.67% | 80.00% | 100/21 | 51,618,100 |
