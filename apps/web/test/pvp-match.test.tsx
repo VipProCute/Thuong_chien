@@ -12,7 +12,7 @@ type ConnectionProps = Parameters<typeof ConnectionAlert>[0]
 const mocks = vi.hoisted(() => ({
   state: null as OwnerMatchState | null, error: null as unknown, errorCount: 0, secondsLeft: 22,
   ready: vi.fn(), ackReport: vi.fn(), nextWeek: vi.fn(), createMatch: vi.fn(), refresh: vi.fn(), getReport: vi.fn(),
-  save: vi.fn(), add: vi.fn(), undo: vi.fn(), clear: vi.fn(), useDraft: vi.fn(), show: vi.fn(), dismiss: vi.fn(),
+  save: vi.fn(), add: vi.fn(), replace: vi.fn(), undo: vi.fn(), clear: vi.fn(), markCommitted: vi.fn(), useDraft: vi.fn(), show: vi.fn(), dismiss: vi.fn(),
   onReady: null as (() => void) | null, screen: null as ScreenProps | null,
   ack: null as AckProps | null, connection: null as ConnectionProps | null,
   getMyMatches: vi.fn(), onRetry: null as (() => void) | null,
@@ -86,11 +86,12 @@ beforeEach(() => {
     removeEventListener: (type: string) => { if (type === 'keydown') mocks.keydown = null },
   })
   mocks.refresh.mockResolvedValue(mocks.state)
-  mocks.ready.mockResolvedValue({ state: mocks.state, report: null })
+  mocks.save.mockReset()
+  mocks.ready.mockReset().mockResolvedValue({ state: mocks.state, report: null })
   mocks.ackReport.mockResolvedValue({ state: mocks.state })
   mocks.getReport.mockResolvedValue({ report: report() })
   mocks.save.mockResolvedValue({ version: 2, rejected: [] })
-  mocks.useDraft.mockReturnValue({ commands: [], status: 'idle', save: mocks.save, add: mocks.add, undo: mocks.undo, clear: mocks.clear, markCommitted: vi.fn() })
+  mocks.useDraft.mockReturnValue({ commands: [], status: 'idle', save: mocks.save, add: mocks.add, replace: mocks.replace, undo: mocks.undo, clear: mocks.clear, markCommitted: mocks.markCommitted })
   vi.stubGlobal('location', { href: `http://localhost/?match=${snapshot.matchId}` })
 })
 afterEach(({ task }) => {
@@ -179,6 +180,56 @@ describe('accessibility shell regressions', () => {
     const beforeTick = status(render())
     mocks.secondsLeft = 21
     expect(status(render())).toBe(beforeTick)
+  })
+})
+
+describe('PvE draft submission safety', () => {
+  it.each(['success', 'failure'] as const)('R08-03 locks every draft mutation during save and Ready, then handles %s', async outcome => {
+    const { room: _room, ...state } = mocks.state!
+    mocks.state = state
+    let finishSave!: (value: { version: number; rejected: [] }) => void
+    let finishReady!: () => void
+    let failReady!: (cause: Error) => void
+    mocks.save.mockReturnValueOnce(new Promise(resolve => { finishSave = resolve }))
+    mocks.ready.mockReturnValueOnce(new Promise<void>((resolve, reject) => { finishReady = resolve; failReady = reject }))
+    await load()
+    expect(render()).not.toContain('<fieldset disabled=""')
+    mocks.onReady!()
+
+    const tryEditing = () => {
+      expect(render()).toContain('<fieldset disabled=""')
+      const draft = mocks.screen!.draft as ReturnType<typeof import('../src/api/draft.ts').useDraft>
+      draft.add({ type: 'HIRE', role: 'sales', count: 1 })
+      draft.replace('HIRE', 'sales', { type: 'HIRE', role: 'sales', count: 2 })
+      draft.undo()
+      draft.clear()
+      expect(mocks.add).not.toHaveBeenCalled()
+      expect(mocks.replace).not.toHaveBeenCalled()
+      expect(mocks.undo).not.toHaveBeenCalled()
+      expect(mocks.clear).not.toHaveBeenCalled()
+      mocks.onReady!()
+      expect(mocks.save).toHaveBeenCalledOnce()
+      expect(mocks.markCommitted).not.toHaveBeenCalled()
+    }
+    tryEditing()
+    expect(mocks.ready).not.toHaveBeenCalled()
+    finishSave({ version: 2, rejected: [] })
+    await vi.waitFor(() => expect(mocks.ready).toHaveBeenCalledOnce())
+    tryEditing()
+    if (outcome === 'success') {
+      finishReady()
+      await vi.waitFor(() => expect(mocks.markCommitted).toHaveBeenCalledOnce())
+      expect(render()).toContain('<fieldset disabled=""')
+      mocks.screen!.draft.add({ type: 'HIRE', role: 'sales', count: 1 })
+      expect(mocks.add).not.toHaveBeenCalled()
+    } else {
+      failReady(new TypeError('offline'))
+      await vi.waitFor(() => expect(mocks.show).toHaveBeenCalledWith(expect.objectContaining({ title: 'Không thể xác nhận' })))
+      expect(render()).not.toContain('<fieldset disabled=""')
+      mocks.screen!.draft.add({ type: 'HIRE', role: 'sales', count: 1 })
+      expect(mocks.add).toHaveBeenCalledOnce()
+      expect(mocks.markCommitted).not.toHaveBeenCalled()
+    }
   })
 })
 

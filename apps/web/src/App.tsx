@@ -209,8 +209,8 @@ function MatchShell({ matchId }: { matchId: string }) {
   const route = resolving ? (state.room && lastRoute.current === 'setup' ? 'dms' : lastRoute.current) : routeFor(state.phase, tab)
   if (!resolving) lastRoute.current = route
   const Screen = SCREENS[route]
-  const draftLocked = Boolean(state.room && state.phase !== 'SETUP' && (state.phase !== 'PREPARE' || seatReady || busy))
-  const screenDraft = draftLocked ? { ...draft, add: () => {}, undo: () => {}, clear: () => {} } : draft
+  const draftLocked = state.phase !== 'SETUP' && (state.phase !== 'PREPARE' || seatReady || busy)
+  const screenDraft = draftLocked ? { ...draft, add: () => {}, replace: () => {}, undo: () => {}, clear: () => {} } : draft
   const props: ScreenProps = { view: { state }, content, companyId: state.company.id, draft: screenDraft, report, focusClusterId, navigate, refresh }
   const readyState = state.phase !== 'PREPARE' || busy ? 'locked' : (state.room ? seatReady : confirmed) ? 'confirmed' : 'idle'
   const waiting = Boolean(state.room && ((state.phase === 'PREPARE' && seatReady) || resolving))
@@ -234,7 +234,7 @@ function MatchShell({ matchId }: { matchId: string }) {
       {resolving && !state.room && <div className="tc-page" role="status">Đang chạy 7 ngày…</div>}
       {/* The report screen is separately owned; suppress its PvE-only action at the shell boundary. */}
       {state.room && <style>{'.tc-pvp-match .tc-report-next { display: none; }'}</style>}
-      {route === 'report' && state.phase !== 'FINISHED' && (reportLoading || reportError) ? <div className="tc-page">{reportError ? <ErrorState title="Không tải được báo cáo" text={reportError instanceof Error ? reportError.message : 'Vui lòng thử lại.'} onRetry={() => { setReportError(null); setReportLoading(true); setReportAttempt(n => n + 1) }} /> : <LoadingState title="Đang tải báo cáo…" />}</div> : state.room && operationalPhase ? <fieldset disabled={draftLocked} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+      {route === 'report' && state.phase !== 'FINISHED' && (reportLoading || reportError) ? <div className="tc-page">{reportError ? <ErrorState title="Không tải được báo cáo" text={reportError instanceof Error ? reportError.message : 'Vui lòng thử lại.'} onRetry={() => { setReportError(null); setReportLoading(true); setReportAttempt(n => n + 1) }} /> : <LoadingState title="Đang tải báo cáo…" />}</div> : operationalPhase ? <fieldset disabled={draftLocked} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         <ScreenErrorBoundary key={route}><Screen {...props} /></ScreenErrorBoundary>
       </fieldset> : <ScreenErrorBoundary key={route}><Screen {...props} /></ScreenErrorBoundary>}
     </main>
