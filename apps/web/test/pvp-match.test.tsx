@@ -73,7 +73,7 @@ beforeEach(() => {
   mocks.ackReport.mockResolvedValue({ state: mocks.state })
   mocks.getReport.mockResolvedValue({ report: report() })
   mocks.save.mockResolvedValue({ version: 2, rejected: [] })
-  mocks.useDraft.mockReturnValue({ commands: [], status: 'idle', save: mocks.save, add: mocks.add, undo: mocks.undo, clear: mocks.clear })
+  mocks.useDraft.mockReturnValue({ commands: [], status: 'idle', save: mocks.save, add: mocks.add, undo: mocks.undo, clear: mocks.clear, markCommitted: vi.fn() })
   vi.stubGlobal('location', { href: `http://localhost/?match=${snapshot.matchId}` })
 })
 afterEach(() => { resetHooks(); vi.unstubAllGlobals() })

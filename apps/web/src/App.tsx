@@ -120,6 +120,7 @@ function MatchShell({ matchId }: { matchId: string }) {
       }
       show({ title: 'Đã lưu bản nháp', tone: 'ok' })
       await ready(matchId, state.round, { expectedVersion: saved.version, idempotencyKey: crypto.randomUUID() })
+      draft.markCommitted() // R03-03: keep the local draft until Ready is confirmed
       setConfirmed(true)
       await refresh()
     } catch (cause) {

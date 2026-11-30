@@ -23,9 +23,63 @@ beforeEach(() => {
   vi.setSystemTime(1_800_000_000_000)
   mocks.getState.mockReset().mockResolvedValue(response(pvp()))
 })
-afterEach(() => { resetHooks(); vi.useRealTimers() })
+afterEach(() => { resetHooks(); vi.unstubAllGlobals(); vi.useRealTimers() })
 
 describe('useMatch PvP polling', () => {
+  it('ignores out-of-order responses, lower versions, and late errors', async () => {
+    render()
+    await settle()
+    let resolveOld!: (value: ReturnType<typeof response>) => void
+    let rejectOld!: (error: Error) => void
+    mocks.getState.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve }))
+    mocks.getState.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectOld = reject }))
+    const old = render().refresh()
+    const failing = render().refresh().catch(() => {})
+    const newer = { ...pvp(), version: 10, phase: 'REPORT' as const, phaseDeadline: null }
+    mocks.getState.mockResolvedValueOnce(response(newer))
+    await render().refresh()
+    resolveOld(response({ ...pvp(), version: 9 }))
+    rejectOld(new Error('late'))
+    await Promise.all([old, failing])
+    expect(render().state?.phase).toBe('REPORT')
+    expect(render().error).toBeNull()
+    mocks.getState.mockResolvedValueOnce(response({ ...pvp(), version: 9 }))
+    await render().refresh()
+    expect(render().state?.version).toBe(10)
+  })
+
+  it.each(['pvp', 'pve'] as const)('refreshes %s on visibility and focus and resets its poll timer', async mode => {
+    const doc = Object.assign(new EventTarget(), { visibilityState: 'hidden' })
+    const win = new EventTarget()
+    vi.stubGlobal('document', doc)
+    vi.stubGlobal('window', win)
+    if (mode === 'pve') {
+      const { room: _room, ...state } = pvp()
+      state.phase = 'RESOLVING'; state.phaseDeadline = null
+      mocks.getState.mockResolvedValue(response(state))
+    }
+    render(); await settle(); render()
+    mocks.getState.mockRejectedValue(new Error('offline'))
+    await vi.advanceTimersByTimeAsync(2_000)
+    if (mode === 'pvp') await vi.advanceTimersByTimeAsync(4_000)
+    const before = mocks.getState.mock.calls.length
+    doc.dispatchEvent(new Event('visibilitychange'))
+    expect(mocks.getState).toHaveBeenCalledTimes(before)
+    doc.visibilityState = 'visible'
+    doc.dispatchEvent(new Event('visibilitychange'))
+    expect(mocks.getState).toHaveBeenCalledTimes(before + 1)
+    await settle()
+    await vi.advanceTimersByTimeAsync(1_999)
+    expect(mocks.getState).toHaveBeenCalledTimes(before + 1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(mocks.getState).toHaveBeenCalledTimes(before + 2)
+    win.dispatchEvent(new Event('focus'))
+    expect(mocks.getState).toHaveBeenCalledTimes(before + 3)
+    unmountHooks()
+    win.dispatchEvent(new Event('focus'))
+    doc.dispatchEvent(new Event('visibilitychange'))
+    expect(mocks.getState).toHaveBeenCalledTimes(before + 3)
+  })
   it.each(['PREPARE', 'LOCKED', 'RESOLVING', 'REPORT'] as const)('polls %s every two seconds and clears timers on unmount', async phase => {
     const state = pvp()
     state.phase = phase
