@@ -8,7 +8,7 @@ import {
   ReadyRequestSchema, ReadyResponseSchema, RoundParamsSchema, StartMatchRequestSchema,
   StartMatchResponseSchema, WeeklyReportSchema, PlanRequestSchema, PlanResultSchema,
   CreateRoomRequestSchema, JoinRoomRequestSchema, ReportAckRequestSchema,
-  AuthRequestSchema, MeResponseSchema, LoginResultSchema,
+  AuthRequestSchema, MeResponseSchema, LoginResultSchema, MyMatchesResponseSchema,
 } from '@tc/contracts'
 import type { Command, Company, Content, MatchConfig, MatchState, PlanRequest, PlanResult, RoundResult, ValidatedCommand, WeeklyReport } from '@tc/contracts'
 import type { ResolveWeek, ValidateCommands } from '@tc/contracts'
@@ -41,6 +41,7 @@ export interface ServerDeps {
   allowedOrigins?: string[]
   mailer?: Mailer
   publicUrl?: string
+  trustProxy?: boolean | number
 }
 
 const MAX_PLAN_SEEDS = 200 // shortcut: fixed cap bounds CPU per request, raise only with a faster runPlan
@@ -76,8 +77,8 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     ? new RegExp(`(?:^|;\\s*)${sessionCookieName}=([A-Za-z0-9_-]{43})(?=;|$)`).exec(header)?.[1] : undefined
   const parseOwner = (header: unknown) => typeof header === 'string'
     ? new RegExp(`(?:^|;\\s*)${cookieName}=([0-9a-f]{32})(?=;|$)`).exec(header)?.[1] : undefined
-  // shortcut: Render deployment needs trustProxy: 1; keep it off until deployed behind that proxy.
-  const app = Fastify()
+  const trustProxy = deps.trustProxy
+  const app = Fastify({ trustProxy: typeof trustProxy === 'number' ? (_address, hop) => hop < trustProxy : trustProxy })
   app.addHook('onRequest', async (req, reply) => {
     if (!req.url.startsWith('/api/') || !['POST', 'PUT', 'DELETE'].includes(req.method) || req.headers.origin === undefined) return
     try {
@@ -116,6 +117,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         if (!existing.has(column.split(' ')[0]!)) await db.exec(`ALTER TABLE ${table} ADD COLUMN ${postgres ? 'IF NOT EXISTS ' : ''}${column}`)
       }
     }
+    await addColumns('matches', [`updated_at ${integer} NOT NULL DEFAULT 0`])
     await addColumns('room_seats', ['setup_pick_json TEXT', `ready_round ${integer}`, 'ready_key TEXT', 'ready_payload TEXT', `ack_round ${integer}`])
     await db.run(`INSERT INTO ready_requests SELECT match_id,ready_round,company_id,ready_key,ready_payload FROM room_seats
       WHERE ready_round IS NOT NULL AND ready_key IS NOT NULL AND ready_payload IS NOT NULL
@@ -126,6 +128,21 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     await db.run(`UPDATE rooms SET report_deadline=? WHERE report_deadline IS NULL AND match_id IN (SELECT id FROM matches WHERE phase='REPORT' AND ${mode}='PVP')`, deps.now() + 30_000)
     await addColumns('round_results', ['commands_json TEXT', 'prepare_state_json TEXT'])
     await ensureAuthTables(db)
+  })
+  app.get('/api/my/matches', async req => {
+    const owner = parseOwner(req.headers.cookie)
+    if (!owner) return { matches: [] }
+    const rows = await db.all<{ match_id: string; mode: string; phase: string; round: number; room_status: string | null; updated_at: number }>(`
+      SELECT * FROM (
+        SELECT m.id AS match_id, 'STANDARD_PVE' AS mode, m.phase, m.round, NULL AS room_status, m.updated_at
+        FROM matches m WHERE m.owner_id=? AND NOT EXISTS (SELECT 1 FROM rooms r WHERE r.match_id=m.id)
+        UNION ALL
+        SELECT r.match_id, 'PVP' AS mode, COALESCE(m.phase, 'SETUP') AS phase, COALESCE(m.round, 0) AS round,
+          r.status AS room_status, COALESCE(m.updated_at, r.created_at) AS updated_at
+        FROM rooms r JOIN room_seats s ON s.match_id=r.match_id LEFT JOIN matches m ON m.id=r.match_id WHERE s.owner_id=?
+      ) listing ORDER BY CASE WHEN phase='FINISHED' OR room_status='FINISHED' THEN 1 ELSE 0 END, updated_at DESC, match_id DESC LIMIT 20`, owner, owner)
+    return MyMatchesResponseSchema.parse({ matches: rows.map(row => ({ matchId: row.match_id, mode: row.mode, phase: row.phase,
+      round: row.round, ...(row.room_status === null ? {} : { roomStatus: row.room_status }), updatedAt: row.updated_at })) })
   })
   const get = (db: Db, id: string) => db.get<any>('SELECT * FROM matches WHERE id=?', id)
   const result = (db: Db, id: string, round: number) => db.get<any>('SELECT * FROM round_results WHERE match_id=? AND round=?', id, round)
@@ -158,7 +175,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   }
   const updateState = async (db: Db, state: MatchState) => {
     if ((state.phase === 'PREPARE') !== (state.phaseDeadline !== null)) throw new Error('Only PREPARE has a server deadline')
-    await db.run('UPDATE matches SET state_json=?,version=?,phase=?,round=?,deadline=? WHERE id=?', JSON.stringify(state), state.version, state.phase, state.round, state.phaseDeadline, state.matchId)
+    await db.run('UPDATE matches SET state_json=?,version=?,phase=?,round=?,deadline=?,updated_at=? WHERE id=?', JSON.stringify(state), state.version, state.phase, state.round, state.phaseDeadline, deps.now(), state.matchId)
   }
   // `state` is the PREPARE snapshot: commands are validated and NPCs decide before the lock (validate.ts only accepts PREPARE).
   const finish = async (db: Db, row: any, state: MatchState, content: Content, commands: Command[]) => {
@@ -336,7 +353,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
           { id: 'npc_digital', name: 'Nhà vận hành tối ưu', profile: 'DIGITAL_OPTIMIZER' },
         ])
         const response = CreateMatchResponseSchema.parse({ state: await projection(t, state, config), content: publicContent(content) })
-        await t.run('INSERT INTO matches VALUES(?,?,?,?,?,?,?,?)', id, owner, JSON.stringify(config), JSON.stringify(state), state.version, state.phase, state.round, state.phaseDeadline)
+        await t.run('INSERT INTO matches(id,owner_id,config_json,state_json,version,phase,round,deadline,updated_at) VALUES(?,?,?,?,?,?,?,?,?)', id, owner, JSON.stringify(config), JSON.stringify(state), state.version, state.phase, state.round, state.phaseDeadline, deps.now())
         return response
       })
       setOwner(reply, owner)
@@ -422,7 +439,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         const names = ['Nhà bán giá tốt', 'Nhà phân phối phủ rộng', 'Nhà vận hành tối ưu']
         for (let i = 0; players.length < 8; i++) players.push({ id: `npc_${i + 1}`, name: `${names[i % 3]} ${i + 1}`, profile: profiles[i % 3]! })
         const state = deps.engine.createInitialState(config, content, players)
-        await t.run('INSERT INTO matches VALUES(?,?,?,?,?,?,?,?)', p.data.id, owner, JSON.stringify(config), JSON.stringify(state), state.version, state.phase, state.round, state.phaseDeadline)
+        await t.run('INSERT INTO matches(id,owner_id,config_json,state_json,version,phase,round,deadline,updated_at) VALUES(?,?,?,?,?,?,?,?,?)', p.data.id, owner, JSON.stringify(config), JSON.stringify(state), state.version, state.phase, state.round, state.phaseDeadline, deps.now())
         await t.run("UPDATE rooms SET status='SETUP' WHERE match_id=?", p.data.id)
         return roomView(t, p.data.id, owner, deps.now())
       })

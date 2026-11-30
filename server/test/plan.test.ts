@@ -106,7 +106,7 @@ describe('POST /api/dev/plan', () => {
     const { app, dbPath } = build(true)
     await app.ready()
     const db = new DatabaseSync(dbPath)
-    db.prepare('INSERT INTO matches VALUES(?,?,?,?,?,?,?,?)').run('m1', 'owner1', '{}', '{}', 0, 'SETUP', 0, null)
+    db.prepare('INSERT INTO matches(id,owner_id,config_json,state_json,version,phase,round,deadline) VALUES(?,?,?,?,?,?,?,?)').run('m1', 'owner1', '{}', '{}', 0, 'SETUP', 0, null)
     const before = db.prepare('SELECT * FROM matches').all()
     expect((await post(app, body)).statusCode).toBe(200)
     expect(db.prepare('SELECT * FROM matches').all()).toEqual(before)
