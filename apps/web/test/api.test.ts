@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, getContent, getState, nextWeek } from '../src/api/client.ts'
-import { reduceDraft, saveDraft } from '../src/api/draft.ts'
+import { ApiError, createRoom, getContent, getRoom, getState, joinRoom, nextWeek, startRoom } from '../src/api/client.ts'
+import { loadDraft, reduceDraft, saveDraft } from '../src/api/draft.ts'
 import { fixtureContentMini } from '@tc/contracts'
 import type { Command } from '@tc/contracts'
 
@@ -14,10 +14,47 @@ const ownerState = {
   ledgerBalances: { companyId: 'player', balances: Object.fromEntries(['cash', 'inventory', 'receivable', 'payable', 'equity', 'revenue', 'cogs', 'wages', 'logistics', 'rent', 'spoilage', 'hiring', 'severance'].map(account => [account, 0])) },
 }
 const response = (payload: unknown, status = 200) => new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json', date: new Date(1_800_000_000_000).toUTCString() } })
+const room = { matchId: 'match1', status: 'LOBBY', isHost: true, seats: [{ name: 'Host', ready: false, connected: true, you: true }], inviteCode: 'ABCDEFGH' }
 
 afterEach(() => vi.unstubAllGlobals())
 
 describe('web API', () => {
+  it('creates, joins, reads and starts rooms with validated DTOs', async () => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(response({ room })))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(createRoom({ contentVersion: 'v1', displayName: 'Host' })).resolves.toEqual({ room })
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/rooms', expect.objectContaining({ method: 'POST', body: JSON.stringify({ contentVersion: 'v1', displayName: 'Host' }) }))
+    await joinRoom({ inviteCode: ' abcdefgh ', displayName: 'Guest' })
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/rooms/join', expect.objectContaining({ method: 'POST', body: JSON.stringify({ inviteCode: 'ABCDEFGH', displayName: 'Guest' }) }))
+    await expect(joinRoom({ inviteCode: ' abcd efgh ', displayName: 'Guest' })).rejects.toThrow()
+    await getRoom('match1')
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/rooms/match1', expect.objectContaining({ method: 'GET' }))
+    await startRoom('match1')
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/rooms/match1/start', expect.objectContaining({ method: 'POST' }))
+  })
+
+  it('preserves room API error codes', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ error: { code: 'ROOM_FULL', message: 'Full' } }, 409)))
+    await expect(joinRoom({ inviteCode: 'ABCDEFGH', displayName: 'Guest' })).rejects.toMatchObject({ name: 'ApiError', status: 409, code: 'ROOM_FULL' })
+  })
+
+  it('isolates saved drafts by company and migrates an old draft to its company key', () => {
+    const command: Command = { type: 'SET_PRICE', skuId: 'SKU1', priceVnd: 10 }
+    const originalStorage = globalThis.sessionStorage
+    const values = new Map<string, string>()
+    Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value), removeItem: (key: string) => values.delete(key) } })
+    try {
+      values.set('tc:draft:match1:1', JSON.stringify([command]))
+      expect(loadDraft('match1', 'company1', 1)).toEqual([command])
+      expect(values.get('tc:draft:match1:company1:1')).toEqual(JSON.stringify([command]))
+      expect(loadDraft('match1', 'company2', 1)).toEqual([])
+      values.set('tc:draft:match1:company1:1', JSON.stringify([]))
+      expect(loadDraft('match1', 'company1', 1)).toEqual([])
+    } finally {
+      if (originalStorage) Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: originalStorage })
+      else Reflect.deleteProperty(globalThis, 'sessionStorage')
+    }
+  })
   it('parses a valid state response', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ state: ownerState })))
     await expect(getState('match1')).resolves.toEqual({ state: ownerState })

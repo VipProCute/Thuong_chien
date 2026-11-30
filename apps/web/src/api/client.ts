@@ -2,6 +2,9 @@ import {
   ApiErrorSchema,
   CreateMatchRequestSchema,
   CreateMatchResponseSchema,
+  CreateRoomRequestSchema,
+  JoinRoomRequestSchema,
+  RoomResponseSchema,
   GetReportResponseSchema,
   GetStateResponseSchema,
   NextWeekQuerySchema,
@@ -21,6 +24,9 @@ import {
 import type {
   CreateMatchRequest,
   CreateMatchResponse,
+  CreateRoomRequest,
+  JoinRoomRequest,
+  RoomResponse,
   GetReportResponse,
   GetStateResponse,
   NextWeekResponse,
@@ -69,6 +75,21 @@ async function request<T>(path: string, method: string, body: unknown, schema: z
 
 export async function createMatch(body: CreateMatchRequest): Promise<CreateMatchResponse> {
   return (await request('/matches', 'POST', CreateMatchRequestSchema.parse(body), CreateMatchResponseSchema)).data
+}
+export async function createRoom(body: CreateRoomRequest): Promise<RoomResponse> {
+  return (await request('/rooms', 'POST', CreateRoomRequestSchema.parse(body), RoomResponseSchema)).data
+}
+export async function joinRoom(body: JoinRoomRequest): Promise<RoomResponse> {
+  const normalized = JoinRoomRequestSchema.parse({ ...body, inviteCode: body.inviteCode.trim().toUpperCase() })
+  return (await request('/rooms/join', 'POST', normalized, RoomResponseSchema)).data
+}
+export async function getRoom(roomId: string): Promise<RoomResponse> {
+  const params = MatchParamsSchema.parse({ id: roomId })
+  return (await request(`/rooms/${encodeURIComponent(params.id)}`, 'GET', undefined, RoomResponseSchema)).data
+}
+export async function startRoom(roomId: string): Promise<RoomResponse> {
+  const params = MatchParamsSchema.parse({ id: roomId })
+  return (await request(`/rooms/${encodeURIComponent(params.id)}/start`, 'POST', undefined, RoomResponseSchema)).data
 }
 /** Dev-only plan simulator; 404 when the server runs without TC_DEV_TOOLS=1, 429 PLAN_BUSY while another run is going. */
 export async function runPlan(body: PlanRequest): Promise<PlanResult> {
