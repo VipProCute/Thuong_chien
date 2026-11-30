@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest'
 import { loadContent } from '@tc/content'
 import { armMedians, median, medianTable, runExperiment, toCsv, type Experiment, type Row } from '../src/experiment.ts'
 import { runMatch } from '../src/match.ts'
+import g2 from '../src/experiments/g2-balance.ts'
+import priceResponse from '../src/experiments/price-response.ts'
 
 const content = loadContent('an-phu-m1')
 const tiny: Experiment = { name: 'tiny', seeds: [1, 2], weeks: 2, arms: [{ id: 'base' }, { id: 'same', content: base => base }] }
@@ -19,6 +21,22 @@ function row(overrides: Partial<Row> = {}): Row {
 }
 
 describe('experiment runner', () => {
+  it('preserves full G2 rows and manifest across serial and eight workers', () => {
+    const previous = process.env.TC_THREADS
+    try {
+      const experiment = { ...g2, seeds: [1, 2, 3] }
+      process.env.TC_THREADS = '1'
+      const serial = runExperiment(experiment, content, metadata)
+      process.env.TC_THREADS = '8'
+      const parallel = runExperiment(experiment, content, metadata)
+      expect(parallel.rows, 'ERROR g2-parallel seed=1..3 week=1..12').toEqual(serial.rows)
+      expect({ ...parallel.manifest, elapsedMs: 0 }).toEqual({ ...serial.manifest, elapsedMs: 0 })
+    } finally {
+      if (previous === undefined) delete process.env.TC_THREADS
+      else process.env.TC_THREADS = previous
+    }
+  }, 1_200_000)
+
   it('preserves order and results across thread counts, including closures', () => {
     const previous = process.env.TC_THREADS
     try {
@@ -33,6 +51,25 @@ describe('experiment runner', () => {
         expect(parallel.rows, 'ERROR parallel-equivalence seed=1..2 week=1..2').toEqual(serial.rows)
         expect({ ...parallel.manifest, elapsedMs: 0 }).toEqual({ ...serial.manifest, elapsedMs: 0 })
       }
+    } finally {
+      if (previous === undefined) delete process.env.TC_THREADS
+      else process.env.TC_THREADS = previous
+    }
+  }, 30_000)
+
+  it('preserves transformed plan arms across thread counts', () => {
+    const previous = process.env.TC_THREADS
+    try {
+      const arm = priceResponse.arms.find(arm => arm.id === 'households-div20-95')!
+      const experiment = { ...priceResponse, arms: [arm], seeds: [1, 2], weeks: 2 }
+      process.env.TC_THREADS = '1'
+      const serial = runExperiment(experiment, content, metadata)
+      process.env.TC_THREADS = '8'
+      const parallel = runExperiment(experiment, content, metadata)
+      expect(parallel.rows, 'ERROR transformed-plan seed=1..2 week=1..2').toEqual(serial.rows)
+      expect({ ...parallel.manifest, elapsedMs: 0 }).toEqual({ ...serial.manifest, elapsedMs: 0 })
+      expect(() => runExperiment({ ...experiment, arms: [{ ...arm, planId: 'missing' }] }, content)).toThrow('Unknown plan')
+      expect(() => runExperiment({ ...experiment, arms: [{ ...arm, params: { priceIndexBps: 9500 } }] }, content)).toThrow()
     } finally {
       if (previous === undefined) delete process.env.TC_THREADS
       else process.env.TC_THREADS = previous

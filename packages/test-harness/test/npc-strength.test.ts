@@ -66,7 +66,7 @@ it('strength arms cover the G2 grid, forward utility-v1 and preserve legacy mani
   for (const arm of experiment.arms) { expect(arm.npc).toBe('utility-v1'); expect(arm.model).toBe('logit-v2') }
   const arm = experiment.arms[0]
   const result = runExperiment({ ...experiment, arms: [arm], seeds: [1], weeks: 1 }, content)
-  const match = runMatch({ seed: 1, weeks: 1, content, player: arm.player, model: arm.model, npc: arm.npc })
+  const match = runMatch({ seed: 1, weeks: 1, content, player: { ...arm.player, policy: experiment.plans![arm.planId!](arm.params ?? {}) }, model: arm.model, npc: arm.npc })
   expect(result.rows.find(row => row.profile === 'PLAYER')!.profitVnd, 'ERROR npc-forward seed=1 week=1')
     .toBe(match.reports[0].kpi.profitLastWeek)
   expect(result.manifest).not.toHaveProperty('npc')

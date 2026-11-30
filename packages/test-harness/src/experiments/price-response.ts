@@ -1,6 +1,16 @@
 import type { Content } from '@tc/contracts'
 import { armMedians, medianTable, type Arm, type Experiment } from '../experiment.ts'
+import { z } from 'zod'
 import { playerCommands } from '../match.ts'
+import type { Plans } from '../experiment.ts'
+
+export const plans: Plans = { 'cover-price': params => {
+  const { priceIndexBps, coverDays } = z.object({ priceIndexBps: z.number().int(), coverDays: z.number().int().positive() }).parse(params)
+  return (state, content, previous) => [
+    ...(state.round === 1 ? [{ type: 'SET_PRICE_INDEX' as const, indexBps: priceIndexBps }] : []),
+    ...playerCommands(state, content, previous, coverDays),
+  ]
+} }
 
 const creditShelf = (base: Content): Content => ({ ...base, outlets: base.outlets.map(outlet => ({ ...outlet,
   creditLimitVnd: outlet.creditLimitVnd * 5, shelfCapacityPacks: outlet.shelfCapacityPacks * 5,
@@ -28,13 +38,11 @@ export function arcElasticity(lowPacks: number, highPacks: number): number {
 }
 
 const experiment: Experiment = {
-  name: 'price-response', seeds: [1, 2, 3, 4, 5, 6, 7, 8], weeks: 12,
+  name: 'price-response', seeds: [1, 2, 3, 4, 5, 6, 7, 8], weeks: 12, plans,
   arms: variants.flatMap(variant => variant.prices.map(price => ({
     id: `${variant.id}-${price}`, content: variant.content, model: variant.model ?? 'logit-v1',
-    player: { regionId: 'industrial', categoryId: 'C07', policy: (state, content, previous) => [
-      ...(state.round === 1 ? [{ type: 'SET_PRICE_INDEX' as const, indexBps: price * 100 }] : []),
-      ...playerCommands(state, content, previous, 14),
-    ] },
+    player: { regionId: 'industrial', categoryId: 'C07' },
+    planId: 'cover-price', params: { priceIndexBps: price * 100, coverDays: 14 },
   }))),
   summary: rows => {
     const medians = armMedians(rows)

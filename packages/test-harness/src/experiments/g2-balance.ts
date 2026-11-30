@@ -15,7 +15,8 @@ import type { Content } from '@tc/contracts'
 import { loadContent } from '@tc/content'
 import { median, type Experiment, type Row } from '../experiment.ts'
 import { playerCommands, runMatch } from '../match.ts'
-import { arcElasticity } from './price-response.ts'
+import { arcElasticity, plans } from './price-response.ts'
+export { plans } from './price-response.ts'
 
 export const prices = [95, 100, 105, 110]
 export const covers = [7, 14, 21]
@@ -130,12 +131,10 @@ export function summary(rows: Row[]): string {
 }
 
 const experiment: Experiment = {
-  name: 'g2-balance', seeds: Array.from({ length: 50 }, (_, index) => index + 1), weeks: 12,
+  name: 'g2-balance', seeds: Array.from({ length: 50 }, (_, index) => index + 1), weeks: 12, plans,
   arms: seats(loadContent('an-phu-m1')).flatMap(seat => prices.flatMap(price => covers.map(cover => ({
-    id: `${seat.id}-p${price}-c${cover}`, model: 'logit-v2', player: { ...seat, policy: (state, content, previous) => [
-      ...(state.round === 1 ? [{ type: 'SET_PRICE_INDEX' as const, indexBps: price * 100 }] : []),
-      ...playerCommands(state, content, previous, cover),
-    ] },
+    id: `${seat.id}-p${price}-c${cover}`, model: 'logit-v2', player: { ...seat },
+    planId: 'cover-price', params: { priceIndexBps: price * 100, coverDays: cover },
   })))), summary,
 }
 export default experiment

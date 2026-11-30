@@ -3,7 +3,8 @@ import { loadContent } from '@tc/content'
 import { eventSchedule, marketModels, modifiersFor, newsFor, type ScheduledEvent } from '@tc/sim-core'
 import { median, type Experiment, type Row } from '../experiment.ts'
 import { matchConfig, playerCommands, runMatch, type PlayerOptions } from '../match.ts'
-import { seats } from './g2-balance.ts'
+import { plans, seats } from './g2-balance.ts'
+export { plans } from './g2-balance.ts'
 
 export const defaultPlayer = (seat: { regionId: string; categoryId: string }): PlayerOptions => ({
   ...seat, policy: (state, content, previous) => [
@@ -165,7 +166,8 @@ export function summary(rows: Row[]): string {
 
 // CSV arms are G2 controls; the summary traces paired on/neutral arms for event attribution.
 const experiment: Experiment = {
-  name: 'g3-events', seeds: Array.from({ length: 50 }, (_, index) => index + 1), weeks: 12, events: 'off',
-  arms: seats(loadContent('an-phu-m1')).map(seat => ({ id: seat.id, model: 'logit-v2', player: defaultPlayer(seat) })), summary,
+  name: 'g3-events', seeds: Array.from({ length: 50 }, (_, index) => index + 1), weeks: 12, events: 'off', plans,
+  arms: seats(loadContent('an-phu-m1')).map(seat => ({ id: seat.id, model: 'logit-v2', player: { ...seat },
+    planId: 'cover-price', params: { priceIndexBps: 10_000, coverDays: 14 } })), summary,
 }
 export default experiment

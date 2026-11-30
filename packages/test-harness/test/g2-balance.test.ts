@@ -32,12 +32,12 @@ it('ERROR G2-policy seed=1 week=1..2: every arm sets price once and uses its cov
   for (const arm of experiment.arms) {
     const [, price, cover] = arm.id.match(/-p(\d+)-c(\d+)$/)!
     expect(arm.model).toBe('logit-v2')
-    expect(arm.player!.policy!(match.states[0], content)).toEqual([
+    expect(experiment.plans![arm.planId!](arm.params ?? {})(match.states[0], content)).toEqual([
       { type: 'SET_PRICE_INDEX', indexBps: Number(price) * 100 },
       ...playerCommands(match.states[0], content, undefined, Number(cover)),
     ])
     const next = { ...match.states[1], round: 2 }
-    expect(arm.player!.policy!(next, content, match.reports[0])).toEqual(playerCommands(next, content, match.reports[0], Number(cover)))
+    expect(experiment.plans![arm.planId!](arm.params ?? {})(next, content, match.reports[0])).toEqual(playerCommands(next, content, match.reports[0], Number(cover)))
   }
 })
 
