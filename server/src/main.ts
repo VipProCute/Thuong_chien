@@ -18,6 +18,6 @@ const devTools = process.env.TC_DEV_TOOLS === '1' || process.argv.includes('--de
 // The web app reaches the API through a proxy (Vite in dev, Render rewrite in prod), so its Origin differs from Host.
 const allowedOrigins = (process.env.TC_ALLOWED_ORIGINS ?? (process.env.NODE_ENV === 'production' ? '' : 'http://localhost:5173,http://127.0.0.1:5173')).split(',').filter(Boolean)
 const app = buildServer({ engine, loadContent, db, dbPath, now: () => Date.now(), devTools, runPlan: runPlanInWorker, allowedOrigins,
-  mailer: mailerFromEnv(), publicUrl: process.env.TC_PUBLIC_URL })
+  mailer: mailerFromEnv(), publicUrl: process.env.TC_PUBLIC_URL, trustProxy: process.env.TC_TRUST_PROXY === '1' ? 1 : false })
 const port = Number(process.env.PORT ?? 8787)
 await app.listen({ port, host: process.env.HOST ?? '127.0.0.1' })

@@ -18,6 +18,13 @@ export type LoginResult = z.infer<typeof LoginResultSchema>
 export const InviteCodeSchema = z.string().regex(/^[A-HJ-NP-Z2-9]{8}$/)
 export const DisplayNameSchema = z.string().trim().min(1).max(40)
 export const RoomStatusSchema = z.enum(['LOBBY', 'SETUP', 'ACTIVE', 'FINISHED'])
+export const MyMatchSchema = z.strictObject({
+  matchId: MatchIdSchema, mode: z.enum(['STANDARD_PVE', 'PVP']), phase: MatchStateSchema.shape.phase,
+  round: MatchStateSchema.shape.round, roomStatus: RoomStatusSchema.optional(), updatedAt: EpochMsSchema,
+})
+export const MyMatchesResponseSchema = z.strictObject({ matches: z.array(MyMatchSchema).max(20) })
+export type MyMatch = z.infer<typeof MyMatchSchema>
+export type MyMatchesResponse = z.infer<typeof MyMatchesResponseSchema>
 export const RoomSeatViewSchema = z.strictObject({ name: DisplayNameSchema, ready: z.boolean(), connected: z.boolean(), you: z.boolean() })
 export const RoomViewSchema = z.strictObject({
   matchId: MatchIdSchema, status: RoomStatusSchema, isHost: z.boolean(), seats: z.array(RoomSeatViewSchema).min(1).max(8),

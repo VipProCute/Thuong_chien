@@ -17,6 +17,8 @@ services:
         fromDatabase:
           name: tc-db
           property: connectionString
+      - key: TC_TRUST_PROXY
+        value: "1"
       - key: TC_ALLOWED_ORIGINS
         value: https://tc-web.onrender.com
       - key: RESEND_API_KEY

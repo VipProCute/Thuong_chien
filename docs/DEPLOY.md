@@ -20,4 +20,4 @@ Create a Resend account, verify a sending domain (or use Resend's test sender fo
 
 
 ## Dev tools
-The tester plan route (`?tester=1` in the web app) is off unless `TC_DEV_TOOLS=1` is set or the server is started with `--dev-tools` (the local `npm run dev -w server` script does this). Never set either on the Render service. In production the owner cookie is `__Host-owner` (Secure, HttpOnly, no Domain); Fastify needs `trustProxy: 1` behind Render so per-IP limits see real client IPs.
+The tester plan route (`?tester=1` in the web app) is off unless `TC_DEV_TOOLS=1` is set or the server is started with `--dev-tools` (the local `npm run dev -w server` script does this). Never set either on the Render service. In production the owner cookie is `__Host-owner` (Secure, HttpOnly, no Domain); Render sets `TC_TRUST_PROXY=1` to trust one proxy hop for per-IP limits; enable it only where the immediate proxy sanitizes forwarded headers and direct clients cannot bypass it.
