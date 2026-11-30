@@ -5,7 +5,7 @@ import { ApiError, putDraft } from './client.ts'
 
 export type DraftStatus = 'idle' | 'saving' | 'saved' | 'conflict' | 'error'
 type DraftAction = { type: 'add' | 'replace'; command: Command; targetKey?: string } | { type: 'undo' } | { type: 'clear' }
-// One idempotency key per draft revision: regenerated on every change, reused by every save of that revision (retries included).
+// Each edit starts a new revision; saves also rotate the request key when its expected version changes.
 type DraftState = { commands: Command[]; history: Command[][]; idempotencyKey: string }
 
 export function commandTargetKey(command: Command): string {
@@ -83,6 +83,7 @@ export function useDraft(matchId: string, round: number, version: number, compan
   const [status, setStatus] = useState<DraftStatus>('idle')
   const [currentVersion, setCurrentVersion] = useState(version)
   const previous = useRef({ key, matchId, companyId, round })
+  const lastSave = useRef<{ revisionKey: string; expectedVersion: number; idempotencyKey: string } | null>(null)
   const loadingKey = useRef(false)
 
   useEffect(() => {
@@ -132,7 +133,14 @@ export function useDraft(matchId: string, round: number, version: number, compan
   const undo = useCallback(() => apply({ type: 'undo' }), [apply])
   const clear = useCallback(() => apply({ type: 'clear' }), [apply])
   const save = useCallback(async () => {
-    const result = await saveDraft(matchId, round, currentVersion, state.commands, state.idempotencyKey, setStatus)
+    const previous = lastSave.current
+    if (previous?.revisionKey !== state.idempotencyKey || previous.expectedVersion !== currentVersion) {
+      lastSave.current = {
+        revisionKey: state.idempotencyKey, expectedVersion: currentVersion,
+        idempotencyKey: previous?.revisionKey === state.idempotencyKey ? crypto.randomUUID() : state.idempotencyKey,
+      }
+    }
+    const result = await saveDraft(matchId, round, currentVersion, state.commands, lastSave.current!.idempotencyKey, setStatus)
     if (result) setCurrentVersion(result.version)
     return result
   }, [currentVersion, matchId, round, state.commands, state.idempotencyKey])
