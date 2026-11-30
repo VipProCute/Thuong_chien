@@ -71,8 +71,9 @@ if (entry || !isMainThread && workerData?.tuneNpc) {
     const workers: Worker[] = []
     try {
       const { z } = await import('zod')
-      const { values } = parseArgs({ options: { iterations: { type: 'string', default: '200' } } })
+      const { values } = parseArgs({ options: { iterations: { type: 'string', default: '200' }, seeds: { type: 'string', default: '10' } } })
       const iterations = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().positive().safe()).parse(values.iterations)
+      const seedCount = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().positive().safe()).parse(values.seeds)
       const { loadContent } = await import('@tc/content')
       const { NPC_PARAMS, createRng, seedFor } = await import('@tc/sim-core')
       const { seats } = await import('./experiments/g2-balance.ts')
@@ -106,18 +107,18 @@ if (entry || !isMainThread && workerData?.tuneNpc) {
       const best = await anneal(structuredClone(NPC_PARAMS), iterations, createRng(seedFor(80, 'npc-annealing', 0)), async theta => {
         const key = JSON.stringify(theta)
         if (!cache.has(key)) {
-          const measurements = await evaluate(theta, content, 10)
-          if (cache.size === 0) console.log(`Before tuning:\n${report(measurements, Array.from({ length: 10 }, (_, i) => i + 1)).text}`)
+          const measurements = await evaluate(theta, content, seedCount)
+          if (cache.size === 0) console.log(`Before tuning:\n${report(measurements, Array.from({ length: seedCount }, (_, i) => i + 1)).text}`)
           cache.set(key, energy(aggregate(measurements)))
         }
         return cache.get(key)!
       }, (iteration, bestEnergy, theta) => {
         if (iteration === 0 || iteration % 10 === 0 || iteration === iterations) {
-          console.log(`iteration=${iteration}/${iterations} seeds=1..10 bestEnergy=${bestEnergy.toFixed(8)}`)
+          console.log(`iteration=${iteration}/${iterations} seeds=1..${seedCount} bestEnergy=${bestEnergy.toFixed(8)}`)
           console.log(JSON.stringify(theta))
         }
       })
-      console.log(`Best theta: ${JSON.stringify(best.theta, null, 2)}\nBest energy (seeds 1–10): ${best.energy}`)
+      console.log(`Best theta: ${JSON.stringify(best.theta, null, 2)}\nBest energy (seeds 1–${seedCount}): ${best.energy}`)
       // Reload after tuning: T78 may have changed the shared content while this process ran.
       const { readFileSync } = await import('node:fs')
       const source = new URL('../../content/src/an-phu-m1.ts', import.meta.url)

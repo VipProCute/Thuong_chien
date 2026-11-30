@@ -186,3 +186,46 @@ Sensible / best player win rate and cost leader and digital optimizer win rates 
 | residential-C07 | 70.00% | 80.00% | 95/21 | 67,444,700 |
 | residential-C06 | 90.00% | 93.33% | 110/14 | 74,698,950 |
 | residential-C16 | 76.67% | 80.00% | 100/21 | 51,618,100 |
+
+### T111 round 2 (2026-11-30–2026-12-01; blocked, not re-frozen)
+
+`tune-npc` now accepts `--seeds N`, validated as a positive safe integer, with the existing default of 10. The option controls training evaluations and their reported seed range; the tuner's final verification remains fixed at 50 seeds. The annealing algorithm, objective, worker protocol, `rules-v1`, and harness defaults are unchanged.
+
+Started `npm run tune-npc -w packages/test-harness -- --iterations 300 --seeds 25`. Training events-off content SHA256: `ecb1516c1313099d7b838a4b80824f4ff7911c060dd7f9d44af413336fc574f6`. This differs from the T102/T87 measurement above because this worktree includes concurrent T82 opening-order/content changes; before/after comparisons must identify the content snapshot as well as the seed count. The initial 25-seed evaluation completed with `iteration=0/300 seeds=1..25 bestEnergy=0.04505000`. This is the starting θ, not a completed annealing result. No final tuning energy or round-2 50-seed result is available yet. `NPC_PARAMS` still contains the previous frozen θ, and the strength gate stays skipped. Do not treat this section as acceptance evidence until the run and verification below finish.
+
+| Measure | T87 reference (30 seeds; earlier content) | Round-2 baseline (25 seeds; hash above) | Target |
+|---|---:|---:|---|
+| Sensible player wins | 56.67% | 58.00% | 20–40% |
+| Best G2-grid plan wins | 61.25% | 62.50% | ≤60% |
+| Cost leader wins | 9.17% | 10.50% | 15–40% |
+| Coverage builder wins | 28.33% | 26.50% | 15–40% |
+| Digital optimizer wins | 5.83% | 5.00% | 15–40% |
+| NPC bankruptcy (each profile) | 0% | 0% | ≤2% |
+| Maximum median net margin | 21.60% | 21.65% | ≤25% |
+
+The baseline median prices / realised covers are 105 / 3.72, 105 / 6.07, and 110 / 6.99 days for cost leader, coverage builder, and digital optimizer respectively. Setup shares remain 12.5% in every seat for the cost leader, and 87.5% residential-C07 / 12.5% industrial-C07 for the other two profiles. The setup code puts the cost leader into the player's lonely seat first, regardless of its opportunity score, so it faces direct competition across all eight seats. The digital optimizer typically joins the coverage builder in C07 but charges a higher median price (110 versus 105); its 5% win rate is consistent with that disadvantage, although this aggregate baseline does not isolate causality. Existing price, reserve, carrying and setup weights already control these decisions. These diagnostics do not establish that one new parameter would fix the weak profiles, so none is justified on the baseline alone.
+
+Execution limit: the active background invocation has a 7,200-second tool ceiling. A separate detached launch was not permitted (its output redirection required approval), so no second run was started. The complete 300-iteration run may require a coordinator-managed, durable offline process; a tool timeout must not be recorded as completed tuning.
+
+Validation in the previous attempt: harness typecheck passed; direct CLI checks rejected `--seeds 0`, `--seeds 1.5`, `--seeds 9007199254740992`, and `--seeds -1` with exit 1. Initial verification overlapped the eight-seat tuner and other suites: `npx vitest run test/npc` inside sim-core reported `Tests  1 failed | 316 passed (317)` (30-second NPC validation timeout); `npm test -w server` reported `Tests  5 failed | 188 passed | 4 skipped (197)` (timeouts plus cleanup errors). These are failed runs, not passing verification; rerun without competing heavy jobs before acceptance. The full `npm test -w packages/test-harness` run was killed at its 600-second background limit without a final summary; partial output included ten conformance/golden assertions as well as timing failures. No goldens were edited. An extra NPC-filter run launched from the repository root was also killed at 600 seconds; it is not a substitute for the package-local run reported above.
+
+#### Resume verification (2026-11-30)
+
+Restarted the exact 300-iteration / 25-seed command against the same training content hash above; this is a fresh run, not a continuation of the old annealing state. Its baseline reproduced `iteration=0/300 seeds=1..25 bestEnergy=0.04505000` and the round-2 baseline table above. The T82 owner subsequently confirmed that this snapshot includes an **unaccepted** residential-C06 local-supply price trial (`priceBps=9000`); their 50-seed G2 CLI subsequently finished 5/6 (maximum margin 24.99%, residential-C06 optimum 110). On 2026-12-01 the owner announced the next unaccepted trial: only `res_market_square` / `res_central_avenue` C06 local-supply `priceBps` changes to 9300, followed by another G2 run. Training holds the loaded snapshot constant, but final source reload / standalone verification may therefore measure different content. Record both hashes and re-evaluate on accepted T82 content before claiming a like-for-like improvement. Rechecked the four invalid seed arguments above: all exited 1 as expected (the negative argument is rejected by `parseArgs`). Current `npm run typecheck -w packages/test-harness` exits 1 on unrelated auth WIP in `server/src/app.ts`: missing `AuthConfirmSchema` export (line 12), incompatible `"LIMIT"` comparison (line 297), and `string | false` arguments (lines 341 and 346). Workspace package links point into this worktree. No auth files or contracts were changed by T111.
+
+Required `npm test -w server` completed with exit 1: `Test Files  10 failed | 15 passed (25)`; `Tests  23 failed | 169 passed | 4 skipped (196)`; `Duration  161.26s`. Failures include auth request responses of 500 instead of 204, browser-bound consumption expectations, changed confirmation-link expectations and production URL/origin fixtures, plus timing/cleanup failures while tuning was active. This is not a passing server verification and does not establish that the timeouts are functional regressions.
+
+Required `npx vitest run test/npc` inside `packages/sim-core` also completed with exit 1: `Test Files  1 failed | 3 passed (4)`; `Tests  1 failed | 316 passed (317)`; `Duration  49.67s`. The failure is the existing 30-second An Phú command-validation test (50 seeds × 3 weeks), run while tuning was active. Utility-v1's measured median decision time was 0.756 ms; the passing tests do not make the overall run a pass. Recheck the timeout without competing heavy work before acceptance. The new run produced no final tuning energy or standalone 50-seed result, so θ remains unchanged.
+
+#### Final execution status (2026-12-01)
+
+The exact `--iterations 300 --seeds 25` invocation was **killed at the maximum 7,200-second background tool limit**. Its last printed checkpoint was `iteration=0/300 seeds=1..25 bestEnergy=0.04505000`; this is the baseline energy, **not a final tuning result**. No iteration-10 checkpoint or `Best theta` / `Best energy` completion line was printed, so the number of later completed proposals cannot be inferred. The same maximum-limited run was not restarted. No new parameter was added, no θ was frozen, and no standalone 50-seed experiment was run; these acceptance steps remain incomplete. Completing the 300-iteration budget requires a durable execution arrangement beyond this tool ceiling, on an identified content snapshot, followed by the requested standalone experiment on accepted T82 content. `rules-v1`, harness defaults and all golden hashes are untouched by T111; the strength gate remains skipped.
+
+After this tuner's workers stopped, required verification was rerun sequentially:
+
+- `npx vitest run test/npc` inside `packages/sim-core`: `Test Files  4 passed (4)`; `Tests  317 passed (317)`; `Duration  13.80s`. Median utility-v1 decision time: 0.716 ms.
+- `npm test -w server`: `Test Files  25 passed (25)`; `Tests  193 passed | 4 skipped (197)`; `Duration  30.43s`.
+- `npm run typecheck -w packages/test-harness`: exit 0. The earlier auth-WIP errors were resolved by concurrent owner work, not by T111.
+- `npm test -w packages/test-harness`: exit 0; `Test Files  15 passed (15)`; `Tests  304 passed | 20 skipped (324)`; `Duration  456.38s`. This used the concurrently updated T117 default suite, which excludes `*.slow.test.ts`; the separate slow suite was not run by T111.
+
+These passing reruns supersede the failed acceptance attempts above, but do not substitute for completed annealing or 50-seed strength verification.
