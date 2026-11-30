@@ -5,10 +5,21 @@ import type { SetupPick } from './setup.ts'
 import { validateCommands } from './validate.ts'
 
 export function setupPicks(state: MatchState, config: MatchConfig, content: Content, playerPick: Omit<SetupPick, 'companyId'>): SetupPick[] {
-  return state.companies.map(company => ({ companyId: company.id,
-    ...(company.profile === 'PLAYER' ? playerPick
-      : pickNpcSetup(state, company.id, content, createRng(seedFor(config.seed, `npc-setup:${company.id}`, 0)), config.npcModel)),
-  }))
+  const picks = new Map<string, SetupPick>()
+  const taken = new Map<string, number>()
+  const addPick = (companyId: string, pick: Omit<SetupPick, 'companyId'>) => {
+    picks.set(companyId, { companyId, ...pick })
+    const key = `${pick.regionId}|${pick.categoryId}`
+    taken.set(key, (taken.get(key) ?? 0) + 1)
+  }
+  for (const company of state.companies) {
+    if (company.profile === 'PLAYER') addPick(company.id, playerPick)
+  }
+  for (const company of state.companies) {
+    if (company.profile !== 'PLAYER') addPick(company.id, pickNpcSetup(state, company.id, content,
+      createRng(seedFor(config.seed, `npc-setup:${company.id}`, 0)), config.npcModel, taken))
+  }
+  return state.companies.map(company => picks.get(company.id)!)
 }
 
 export function roundCommands(state: MatchState, config: MatchConfig, content: Content, playerCommands: Command[]): ValidatedCommand[] {

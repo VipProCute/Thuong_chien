@@ -27,7 +27,7 @@ export function estimateDemand(history: History, priorElasticity: number, fallba
   return { elasticity, q0: Math.min(MAX_COMMAND_QTY, Math.exp(y - elasticity * x)) }
 }
 
-function pickSetup(state: MatchState, companyId: string, content: Content, rng: Rng) {
+function pickSetup(state: MatchState, companyId: string, content: Content, rng: Rng, taken?: ReadonlyMap<string, number>) {
   const profile = state.companies.find(company => company.id === companyId)?.profile ?? 'COST_LEADER'
   const params = NPC_PARAMS[profile === 'PLAYER' ? 'COST_LEADER' : profile]
   const candidates = content.regions.filter(region => region.open).flatMap(region => content.categories.map(category => {
@@ -39,15 +39,21 @@ function pickSetup(state: MatchState, companyId: string, content: Content, rng: 
     const margin = margins.length ? Math.max(...margins) : 0
     const observedShare = state.publicSignals.filter(signal => signal.regionId === region.id && signal.categoryId === category.id)
       .reduce((sum, signal) => sum + (signal.marketShareBps ?? 0), 0) / 10000
+    const crowd = taken?.get(`${region.id}|${category.id}`) ?? 0
     const credit = outlets.reduce((sum, outlet) => sum + outlet.creditLimitVnd, 0)
-    const score = outlets.length * (Math.max(0, margin) + params.shareWeight) * params.setupOutletWeight / (1 + observedShare)
+    const score = outlets.length * (Math.max(0, margin) + params.shareWeight) * params.setupOutletWeight / (1 + observedShare + crowd)
       + params.setupMarginWeight * margin + params.setupCreditWeight * credit - params.setupRentWeight * region.weeklyRentVnd
       + (params.setupNoise > 0 ? (rng.nextU32() / 0x1_0000_0000 - 0.5) * params.setupNoise : 0)
     return { regionId: region.id, categoryId: category.id, score }
   }))
   if (!candidates.length) throw new Error('No open NPC setup')
-  const best = Math.max(...candidates.map(candidate => candidate.score))
-  const ties = candidates.filter(candidate => candidate.score === best)
+  // User rule 2026-11-30: a company alone in its seat gets a rival first; then seats below two companies; the crowd term ranks within the pool.
+  const count = (candidate: { regionId: string; categoryId: string }) => taken?.get(`${candidate.regionId}|${candidate.categoryId}`) ?? 0
+  const lonely = candidates.filter(candidate => count(candidate) === 1)
+  const open = candidates.filter(candidate => count(candidate) < 2)
+  const pool = lonely.length ? lonely : open.length ? open : candidates
+  const best = Math.max(...pool.map(candidate => candidate.score))
+  const ties = pool.filter(candidate => candidate.score === best)
   const chosen = ties[ties.length > 1 ? rng.nextInt(ties.length) : 0]!
   return { regionId: chosen.regionId, categoryId: chosen.categoryId }
 }

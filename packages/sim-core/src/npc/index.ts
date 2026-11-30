@@ -2,7 +2,11 @@ import type { Command, Content, MatchConfig, MatchState, Rng } from '@tc/contrac
 import { decideNpcCommands as decideRules, pickNpcSetup as pickRules } from './rules-v1.ts'
 import { utilityV1 } from './utility-v1.ts'
 
-export type NpcModel = { id: string; pickSetup: typeof pickRules; decide: typeof decideRules }
+export type NpcModel = {
+  id: string
+  pickSetup: (state: MatchState, companyId: string, content: Content, rng: Rng, taken?: ReadonlyMap<string, number>) => ReturnType<typeof pickRules>
+  decide: typeof decideRules
+}
 export const npcModels: Record<string, NpcModel> = {
   'rules-v1': { id: 'rules-v1', pickSetup: pickRules, decide: decideRules },
   'utility-v1': utilityV1,
@@ -13,9 +17,9 @@ const modelFor = (id = 'rules-v1'): NpcModel => {
   return npcModels[id]!
 }
 
-export function pickNpcSetup(...args: [...Parameters<typeof pickRules>, model?: string]): ReturnType<typeof pickRules> {
-  const [state, companyId, content, rng, model] = args
-  return modelFor(model).pickSetup(state, companyId, content, rng)
+export function pickNpcSetup(...args: [...Parameters<typeof pickRules>, model?: string, taken?: ReadonlyMap<string, number>]): ReturnType<typeof pickRules> {
+  const [state, companyId, content, rng, model, taken] = args
+  return modelFor(model).pickSetup(state, companyId, content, rng, taken)
 }
 
 export function decideNpcCommands(state: MatchState, companyId: string, content: Content, rng: Rng,
