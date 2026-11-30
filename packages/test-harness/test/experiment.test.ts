@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { loadContent } from '@tc/content'
@@ -70,6 +72,28 @@ describe('experiment runner', () => {
       expect({ ...parallel.manifest, elapsedMs: 0 }).toEqual({ ...serial.manifest, elapsedMs: 0 })
       expect(() => runExperiment({ ...experiment, arms: [{ ...arm, planId: 'missing' }] }, content)).toThrow('Unknown plan')
       expect(() => runExperiment({ ...experiment, arms: [{ ...arm, params: { priceIndexBps: 9500 } }] }, content)).toThrow()
+    } finally {
+      if (previous === undefined) delete process.env.TC_THREADS
+      else process.env.TC_THREADS = previous
+    }
+  }, 30_000)
+
+  it('runs custom plans serially even when a registered experiment name is reused', () => {
+    const previous = process.env.TC_THREADS
+    try {
+      for (const name of ['custom', 'price-response']) {
+        const run = (threads: string) => {
+          const calls: number[] = []
+          process.env.TC_THREADS = threads
+          const experiment: Experiment = { name, seeds: [1, 2], weeks: 1,
+            plans: { 'cover-price': () => { calls.push(calls.length); return () => [] } },
+            arms: [{ id: 'custom', planId: 'cover-price' }] }
+          return { rows: runExperiment(experiment, content).rows, calls }
+        }
+        const serial = run('1'), parallel = run('4')
+        expect(serial.calls).toEqual([0, 1])
+        expect(parallel, `ERROR custom-plan-${name} seed=1..2 week=1`).toEqual(serial)
+      }
     } finally {
       if (previous === undefined) delete process.env.TC_THREADS
       else process.env.TC_THREADS = previous
@@ -211,18 +235,25 @@ it.each([[], ['../price-response'], ['price-response', 'extra'], ['price-respons
   })
 
 it('experiment CLI runs under Node, truncates paired seeds and writes research artifacts', () => {
-  const result = runCli('price-response', '--seeds', '1')
-  expect(result.stderr, 'ERROR experiment-cli seed=1 week=1..12').toBe('')
-  expect(result.status, 'ERROR experiment-cli seed=1 week=1..12').toBe(0)
-  expect(result.stdout).toContain('Arc elasticity 95→110')
-  const directory = new URL('../results/price-response/', import.meta.url)
-  const manifest = JSON.parse(readFileSync(new URL('manifest.json', directory), 'utf8'))
-  expect(manifest).toMatchObject({ name: 'price-response', seeds: [1], weeks: 12,
-    contractsVersion: JSON.parse(readFileSync(new URL('../../contracts/package.json', import.meta.url), 'utf8')).version,
-    contentVersion: 'an-phu-m1', node: process.version })
-  expect(manifest.gitCommit).toMatch(/^[a-f0-9]+$|^unknown$/)
-  expect(new Date(manifest.startedAt).toISOString()).toBe(manifest.startedAt)
-  const lines = readFileSync(new URL('rows.csv', directory), 'utf8').trimEnd().split('\n')
-  expect(lines).toHaveLength(manifest.arms.length * 12 * 4 + 1)
-  expect(lines.slice(1).every(line => line.split(',')[1] === '1')).toBe(true)
+  const temp = mkdtempSync(join(tmpdir(), 'experiment-test-'))
+  try {
+    const directory = join(temp, 'output')
+    const existing = ['rows.csv', 'manifest.json'].map(name => fileURLToPath(new URL(`../results/price-response/${name}`, import.meta.url)))
+    const snapshot = () => existing.map(path => existsSync(path) ? readFileSync(path) : null)
+    const before = snapshot()
+    const result = runCli('price-response', '--seeds', '1', '--output-dir', directory)
+    expect(snapshot()).toEqual(before)
+    expect(result.stderr, 'ERROR experiment-cli seed=1 week=1..12').toBe('')
+    expect(result.status, 'ERROR experiment-cli seed=1 week=1..12').toBe(0)
+    expect(result.stdout).toContain('Arc elasticity 95→110')
+    const manifest = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8'))
+    expect(manifest).toMatchObject({ name: 'price-response', seeds: [1], weeks: 12,
+      contractsVersion: JSON.parse(readFileSync(new URL('../../contracts/package.json', import.meta.url), 'utf8')).version,
+      contentVersion: 'an-phu-m1', node: process.version })
+    expect(manifest.gitCommit).toMatch(/^[a-f0-9]+$|^unknown$/)
+    expect(new Date(manifest.startedAt).toISOString()).toBe(manifest.startedAt)
+    const lines = readFileSync(join(directory, 'rows.csv'), 'utf8').trimEnd().split('\n')
+    expect(lines).toHaveLength(manifest.arms.length * 12 * 4 + 1)
+    expect(lines.slice(1).every(line => line.split(',')[1] === '1')).toBe(true)
+  } finally { rmSync(temp, { recursive: true, force: true }) }
 }, 90_000)
