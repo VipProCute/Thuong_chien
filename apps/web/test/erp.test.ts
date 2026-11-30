@@ -27,6 +27,13 @@ describe('ERP selectors', () => {
     expect(clampQty(7, 5)).toBe(7)
     expect(clampQty(2_000_000, 5)).toBe(1_000_000)
   })
+  it('keeps saved-draft cash flow separate from an unsaved candidate PO', () => {
+    const savedCommands: Command[] = [{ type: 'PLACE_PO', supplierId: 's2', skuId: 'b', qty: 3 }]
+    const candidateCommands: Command[] = [...savedCommands, { type: 'PLACE_PO', supplierId: 's1', skuId: 'a', qty: 5 }]
+    expect(cashAfterDraft(200, savedCommands, suppliers)).toBe(140)
+    expect(cashAfterDraft(200, candidateCommands, suppliers)).toBe(90)
+  })
+
   it('reserves all draft POs at their supplier prices', () => {
     expect(draftPoTotal(commands, suppliers)).toBe(110)
     expect(cashAfterDraft(200, commands, suppliers)).toBe(90)

@@ -54,6 +54,23 @@ describe('R07-06 report guidance', () => {
   })
 })
 
+describe('R08-12 supported inventory quantities', () => {
+  it('does not infer opening warehouse stock from closing stock and deliveries', () => {
+    const { companies, publicSignals, ledgerBalances, ...snapshot } = fixtureInventoryCase.state
+    const state: OwnerMatchState = { ...snapshot, company: companies[0], competitors: publicSignals, ledgerBalances: ledgerBalances[0] }
+    const { cohorts: _cohorts, ...content } = fixtureContentMini
+    const report: WeeklyReport = { matchId: state.matchId, companyId: state.company.id, round: 1, kpi: { cash: 0, profitLastWeek: 0, marketShareBps: null }, alerts: [], clusterSku: [row()], revenue: 0, shelfValueSold: 0, cashCollected: 0, receivablesOpen: 0, wages: 0, competitors: [] }
+    const html = renderToStaticMarkup(createElement(ReportScreen, {
+      view: { state }, content, companyId: state.company.id, report, focusClusterId: null,
+      draft: { commands: [], status: 'idle', add() {}, undo() {}, clear() {} }, navigate() {}, refresh: async () => {},
+    }))
+    expect(html).toContain('Đã giao tuần này')
+    expect(html).toContain('Tồn cuối tuần · kho DN / quầy')
+    expect(html).not.toContain('Kho đầu tuần')
+    expect(html).not.toContain('Kho 100 gói')
+  })
+})
+
 describe('rival signals', () => {
   it('renders zero, three and seven rivals in comparable-share order', () => {
     const { companies, publicSignals, ledgerBalances, ...snapshot } = fixtureInventoryCase.state
