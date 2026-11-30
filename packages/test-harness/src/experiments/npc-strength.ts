@@ -3,7 +3,8 @@ import { loadContent } from '@tc/content'
 import { SignedMoneyVndSchema, type Content } from '@tc/contracts'
 import { median, type Experiment, type Row } from '../experiment.ts'
 import { playerCommands, runMatch, type MatchResult } from '../match.ts'
-import { prices, covers, seats } from './g2-balance.ts'
+import { prices, covers, seats, plans } from './g2-balance.ts'
+export { plans } from './g2-balance.ts'
 
 export const profiles = ['COST_LEADER', 'COVERAGE_BUILDER', 'DIGITAL_OPTIMIZER'] as const
 export type Profile = typeof profiles[number]
@@ -152,9 +153,10 @@ export function summary(rows: Row[]): string {
 }
 
 const experiment: Experiment = {
-  name: 'npc-strength', seeds: Array.from({ length: 50 }, (_, index) => index + 1), weeks: 12,
+  name: 'npc-strength', seeds: Array.from({ length: 50 }, (_, index) => index + 1), weeks: 12, plans,
   arms: seats(loadContent('an-phu-m1')).flatMap(seat => prices.flatMap(price => covers.map(cover => ({
-    id: `${seat.id}-p${price}-c${cover}`, content: eventsOff, model: 'logit-v2', npc: 'utility-v1', player: { ...seat, policy: policy(price, cover) },
+    id: `${seat.id}-p${price}-c${cover}`, content: eventsOff, model: 'logit-v2', npc: 'utility-v1', player: { ...seat },
+    planId: 'cover-price', params: { priceIndexBps: price * 100, coverDays: cover },
   })))), summary,
 }
 export default experiment

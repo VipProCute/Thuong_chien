@@ -18,9 +18,9 @@ describe('price-response experiment', () => {
       expect(arm.player).toMatchObject({ regionId: 'industrial', categoryId: 'C07' })
       expect(arm.model, `ERROR model-${arm.id} seed=1 week=1`).toBe(arm.id.startsWith('v2-') ? 'logit-v2' : 'logit-v1')
       const indexBps = Number(arm.id.split('-').at(-1)) * 100
-      expect(arm.player!.policy!(match.states[0], variant), `ERROR price-${arm.id} seed=1 week=1`)
+      expect(experiment.plans![arm.planId!](arm.params ?? {})(match.states[0], variant), `ERROR price-${arm.id} seed=1 week=1`)
         .toEqual([{ type: 'SET_PRICE_INDEX', indexBps }, ...playerCommands(match.states[0], variant, undefined, 14)])
-      expect(arm.player!.policy!({ ...match.states[1], round: 2 }, variant, match.reports[0])
+      expect(experiment.plans![arm.planId!](arm.params ?? {})({ ...match.states[1], round: 2 }, variant, match.reports[0])
         .filter(command => command.type === 'SET_PRICE_INDEX'), `ERROR price-once-${arm.id} seed=1 week=2`).toEqual([])
     }
     const credit = experiment.arms.find(arm => arm.id === 'credit-shelf-x5-95')!.content!(content)

@@ -5,8 +5,11 @@ import { EventsModeSchema, IdSchema, QtySchema, RoundSchema, SeedSchema, SignedM
 import { DEFAULT_MARKET_MODEL, runMatch, type PlayerOptions } from './match.ts'
 
 type Events = 'off' | 'on'
-export type Arm = { id: string; content?: (base: Content) => Content; player?: PlayerOptions; playerForMatch?: (seed: number, content: Content) => PlayerOptions; model?: string; npc?: string; events?: Events; startWeekOfYear?: number }
-export type Experiment = { name: string; seeds: number[]; weeks: number; arms: Arm[]; events?: Events; startWeekOfYear?: number; summary?: (rows: Row[]) => string }
+const paramsSchema = z.record(z.string(), z.json())
+type Params = z.infer<typeof paramsSchema>
+export type Plans = Record<string, (params: Params) => NonNullable<PlayerOptions['policy']>>
+export type Arm = { id: string; content?: (base: Content) => Content; player?: PlayerOptions; playerForMatch?: (seed: number, content: Content) => PlayerOptions; planId?: string; params?: Params; model?: string; npc?: string; events?: Events; startWeekOfYear?: number }
+export type Experiment = { name: string; seeds: number[]; weeks: number; arms: Arm[]; plans?: Plans; events?: Events; startWeekOfYear?: number; summary?: (rows: Row[]) => string }
 export type Row = {
   arm: string; seed: number; week: number; companyId: string; profile: string; events: Events
   packsSold: number; shelfValueVnd: number | ''; marketShareBps: number | ''
@@ -20,7 +23,8 @@ export type Manifest = {
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)
 const definition = z.object({
   name: id, seeds: z.array(SeedSchema).min(1), weeks: RoundSchema, events: EventsModeSchema.optional(), startWeekOfYear: WeekOfYearSchema.optional(),
-  arms: z.array(z.object({ id, npc: IdSchema.optional(), events: EventsModeSchema.optional(), startWeekOfYear: WeekOfYearSchema.optional() })).min(1),
+  arms: z.array(z.object({ id, npc: IdSchema.optional(), events: EventsModeSchema.optional(), startWeekOfYear: WeekOfYearSchema.optional(),
+    planId: id.optional(), params: paramsSchema.optional() })).min(1),
 }).superRefine((value, ctx) => {
   if (new Set(value.seeds).size !== value.seeds.length || new Set(value.arms.map(arm => arm.id)).size !== value.arms.length) {
     ctx.addIssue({ code: 'custom', message: 'Seeds and arm ids must be unique' })
@@ -42,9 +46,14 @@ if (workerData.cell) {
   }});
   process.env.TC_THREADS = '1';
   import(workerData.url).then(({ runExperiment }) => {
-    parentPort.on('message', ({ index, experiment, base }) => {
-      try { parentPort.postMessage({ index, rows: runExperiment(experiment, base).rows }); }
-      catch (error) { parentPort.postMessage({ error: error instanceof Error ? error.message : String(error) }); }
+    parentPort.on('message', async ({ index, experiment, base }) => {
+      try {
+        if (experiment.arms[0].planId) {
+          const module = await import(new URL('./experiments/' + experiment.name + '.ts', workerData.url));
+          experiment.plans = module.plans;
+        }
+        parentPort.postMessage({ index, rows: runExperiment(experiment, base).rows });
+      } catch (error) { parentPort.postMessage({ error: error instanceof Error ? error.message : String(error) }); }
     });
     parentPort.postMessage({ ready: true });
   }).catch(error => { throw error; });
@@ -76,7 +85,7 @@ if (workerData.cell) {
         }
         if (cursor < jobs.length) {
           const index = cursor++;
-          worker.postMessage({ index, experiment: jobs[index], base });
+          worker.postMessage({ index, ...jobs[index] });
         }
       });
     }
@@ -84,10 +93,14 @@ if (workerData.cell) {
 }`
 
 function parallelRows(experiment: Experiment, base: Content, count: number): Row[] {
-  const jobs = experiment.arms.flatMap(arm => experiment.seeds.map(seed => ({
-    name: experiment.name, seeds: [seed], weeks: experiment.weeks, arms: [arm],
-    events: experiment.events, startWeekOfYear: experiment.startWeekOfYear,
-  })))
+  const jobs = experiment.arms.flatMap(arm => {
+    const { content: transform, ...serializable } = arm
+    const content = transform ? transform(structuredClone(base)) : base
+    return experiment.seeds.map(seed => ({ experiment: {
+      name: experiment.name, seeds: [seed], weeks: experiment.weeks, arms: [serializable],
+      events: experiment.events, startWeekOfYear: experiment.startWeekOfYear,
+    }, base: content }))
+  })
   const { port1, port2 } = new MessageChannel(), signal = new Int32Array(new SharedArrayBuffer(4))
   const source = workerSource.replace(JSON.stringify('WORKER_SOURCE_PLACEHOLDER'), JSON.stringify(workerSource))
   const worker = new Worker(source, { eval: true, workerData: { port: port2, signal, jobs, base,
@@ -105,12 +118,16 @@ export function runExperiment(experiment: Experiment, base: Content,
     gitCommit: 'unknown', contractsVersion: 'unknown', startedAt: '1970-01-01T00:00:00.000Z',
   }): { rows: Row[]; manifest: Manifest } {
   definition.parse(experiment)
+  for (const arm of experiment.arms) {
+    if (arm.planId && (!experiment.plans || !Object.hasOwn(experiment.plans, arm.planId))) throw new Error(`Unknown plan: ${arm.planId}`)
+    if ((!arm.planId && arm.params) || (arm.planId && (arm.player?.policy || arm.playerForMatch))) throw new Error(`Invalid plan arm: ${arm.id}`)
+  }
   const started = performance.now()
   const requested = process.env.TC_THREADS === undefined ? Math.max(1, availableParallelism() - 1) : Number(process.env.TC_THREADS)
   if (!Number.isSafeInteger(requested) || requested < 1) throw new Error('TC_THREADS must be a positive integer')
   // Arbitrary closures can capture mutable state and cannot be cloned into workers.
   const parallel = requested > 1 && experiment.arms.length * experiment.seeds.length > 1
-    && experiment.arms.every(arm => !arm.content && !arm.playerForMatch && !arm.player?.policy)
+    && experiment.arms.every(arm => (!arm.content || arm.planId) && !arm.playerForMatch && !arm.player?.policy)
   const rows: Row[] = parallel ? parallelRows(experiment, base, requested) : []
   if (!parallel) for (const arm of experiment.arms) {
     // A content transform must not change the baseline seen by another arm.
@@ -118,7 +135,8 @@ export function runExperiment(experiment: Experiment, base: Content,
     const events = arm.events ?? experiment.events ?? 'off'
     const startWeekOfYear = arm.startWeekOfYear ?? experiment.startWeekOfYear
     for (const seed of experiment.seeds) {
-      const player = arm.playerForMatch?.(seed, content) ?? arm.player
+      const player = arm.planId ? { ...arm.player, policy: experiment.plans![arm.planId](arm.params ?? {}) }
+        : arm.playerForMatch?.(seed, content) ?? arm.player
       const match = runMatch({ seed, weeks: experiment.weeks, content, player, model: arm.model, npc: arm.npc, events, startWeekOfYear })
       match.reports.forEach((report, index) => {
         const week = index + 1, state = match.states[week]
