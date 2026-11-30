@@ -3,6 +3,7 @@ import { MessageChannel, receiveMessageOnPort, Worker } from 'node:worker_thread
 import { z } from 'zod'
 import { EventsModeSchema, IdSchema, QtySchema, RoundSchema, SeedSchema, SignedMoneyVndSchema, WeekOfYearSchema, type Content } from '@tc/contracts'
 import { DEFAULT_MARKET_MODEL, runMatch, type PlayerOptions } from './match.ts'
+import { plans as pricePlans } from './experiments/price-response.ts'
 
 type Events = 'off' | 'on'
 const paramsSchema = z.record(z.string(), z.json())
@@ -127,7 +128,9 @@ export function runExperiment(experiment: Experiment, base: Content,
   if (!Number.isSafeInteger(requested) || requested < 1) throw new Error('TC_THREADS must be a positive integer')
   // Arbitrary closures can capture mutable state and cannot be cloned into workers.
   const parallel = requested > 1 && experiment.arms.length * experiment.seeds.length > 1
-    && experiment.arms.every(arm => (!arm.content || arm.planId) && !arm.playerForMatch && !arm.player?.policy)
+    && experiment.arms.every(arm => (!arm.content || arm.planId) && !arm.playerForMatch && !arm.player?.policy
+      && (!arm.planId || (['price-response', 'g2-balance', 'g3-events'].includes(experiment.name)
+        && Object.hasOwn(pricePlans, arm.planId) && experiment.plans![arm.planId] === pricePlans[arm.planId])))
   const rows: Row[] = parallel ? parallelRows(experiment, base, requested) : []
   if (!parallel) for (const arm of experiment.arms) {
     // A content transform must not change the baseline seen by another arm.
