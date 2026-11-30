@@ -13,7 +13,7 @@ import SetupScreen from './screens/setup/index.tsx'
 import LobbyGate from './screens/lobby/LobbyGate.tsx'
 import LoginGate from './screens/login/LoginGate.tsx'
 import HomeScreen from './screens/home/HomeScreen.tsx'
-import { ConnectionAlert, ReadyWaitPanel, ReportAckBar } from './screens/pvp/index.tsx'
+import { ConnectionAlert, ReadyWaitPanel, ReportAckBar, TakeoverNotice } from './screens/pvp/index.tsx'
 import type { PublicContent, Route, ScreenProps } from './screens/types.ts'
 import { hasOperationalChrome, routeFor, tabForKey, type Tab } from './shell/routing.ts'
 import { shortcutMap } from './shell/shortcuts.ts'
@@ -183,6 +183,7 @@ function MatchShell({ matchId }: { matchId: string }) {
   const alertCount = report?.alerts.length ?? 0
   return <div className="tc-viewport"><div className="tc-app">
     <Hud week={Math.max(1, state.round)} phase={{ SETUP: 'Chọn khu', PREPARE: 'Chuẩn bị', LOCKED: 'Đã chốt', RESOLVING: 'Đang chạy', REPORT: 'Báo cáo', FINISHED: 'Kết thúc' }[state.phase]} secondsLeft={secondsLeft} cash={report?.kpi.cash ?? state.company.cash} profit={report?.kpi.profitLastWeek ?? 0} marketShare={(report?.kpi.marketShareBps ?? 0) / 100} stockDays={report?.kpi.stockDays ?? 0} alertCount={alertCount} onAlerts={() => navigate('dms')} />
+    {state.room && <div hidden={state.phase !== 'PREPARE' || seatReady} className="tc-page" style={{ paddingTop: 'var(--tc-space-2)', paddingBottom: 0 }}><TakeoverNotice seconds={10} /></div>}
     {operationalPhase && <div className="tc-subbar"><AppTabs active={tab} onChange={setTab} alerts={{ dms: alertCount > 0 }} /><div className="tc-subbar__end"><span className="tc-subbar__hint">Hết giờ: lệnh đã xác nhận tự chốt</span><ReadyButton state={readyState} onToggle={() => { void submit() }} /></div></div>}
     <main className={`tc-main${state.room ? ' tc-pvp-match' : ''}`} id="main">
       {!state.room && Boolean(error) && <ErrorState title="Không thể cập nhật trận đấu" text={error instanceof Error ? error.message : 'Vui lòng thử lại.'} onRetry={() => { void refresh().catch(() => {}) }} />}
