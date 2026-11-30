@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify'
 import * as engine from '@tc/sim-core'
 import { loadContent } from '@tc/content'
 import { CreateMatchResponseSchema, GetReportResponseSchema, NextWeekResponseSchema, ReadyResponseSchema, RoomResponseSchema, StartMatchResponseSchema } from '@tc/contracts'
+import type { MatchConfig, MatchState, ValidatedCommand } from '@tc/contracts'
 import { buildServer } from '../src/app.ts'
 import { postgresDb, postgresSql, sqliteDb, type Db } from '../src/db.ts'
 
@@ -82,6 +83,38 @@ describe.skipIf(!process.env.TC_TEST_PG_URL)('PostgreSQL Db and API', () => {
     return app
   }
 
+  async function expectReplayLedger(id: string) {
+    const config = JSON.parse((await db.get<{ config_json: string }>('SELECT config_json FROM matches WHERE id=?', id))!.config_json) as MatchConfig
+    const saved = (await db.get<{ prepare_state_json: string; commands_json: string }>('SELECT prepare_state_json,commands_json FROM round_results WHERE match_id=? AND round=1', id))!
+    const replay = engine.resolveWeek(JSON.parse(saved.prepare_state_json) as MatchState, JSON.parse(saved.commands_json) as ValidatedCommand[], config, loadContent('an-phu-m1'))
+    const rows = await db.all<{ tx_id: string; entry_json: string }>('SELECT tx_id,entry_json FROM ledger_entries WHERE match_id=? AND round=1', id)
+    expect(new Map(rows.map(row => [row.tx_id, row.entry_json]))).toEqual(new Map(replay.ledger.map(entry => [entry.txId, JSON.stringify(entry)])))
+    expect(rows).toHaveLength(replay.ledger.length)
+  }
+
+  it('ERROR creates owner-leading indexes used by PostgreSQL owner lookups', async () => {
+    const api = server()
+    await api.ready()
+    await db.exec(`
+      INSERT INTO matches SELECT 'match-'||n, 'owner-'||n, '{}', '{}', 0, 'SETUP', 0, NULL, 0 FROM generate_series(1,1000) n;
+      INSERT INTO rooms(match_id,host_owner_id,invite_hash,host_invite,status,content_version,created_at)
+        SELECT 'match-'||n, 'owner-'||n, 'hash-'||n, 'invite-'||n, 'OPEN', 'an-phu-m1', 0 FROM generate_series(1,1000) n;
+      INSERT INTO room_seats(match_id,company_id,owner_id,display_name,last_seen_at)
+        SELECT 'match-'||n, 'player', 'owner-'||n, 'Player', 0 FROM generate_series(1,1000) n;
+      ANALYZE matches; ANALYZE rooms; ANALYZE room_seats;
+    `)
+    for (const [index, columns, query] of [
+      ['matches_owner_idx', '(owner_id)', 'SELECT id FROM matches WHERE owner_id=?'],
+      ['room_seats_owner_match_idx', '(owner_id, match_id)', 'SELECT match_id FROM room_seats WHERE owner_id=?'],
+      ['rooms_host_owner_match_idx', '(host_owner_id, match_id)', 'SELECT match_id FROM rooms WHERE host_owner_id=?'],
+    ] as const) {
+      const definition = await db.get<{ indexdef: string }>('SELECT indexdef FROM pg_indexes WHERE schemaname=current_schema() AND indexname=?', index)
+      expect(definition?.indexdef).toContain(columns)
+      const plan = await db.all<{ 'QUERY PLAN': string }>(`EXPLAIN ${query}`, 'owner-500')
+      expect(plan.some(row => row['QUERY PLAN'].includes(index))).toBe(true)
+    }
+  })
+
   it('ERROR plays a PvE week with upserts, numeric epochs/counts and a saved report', async () => {
     onTestFailed(() => { console.error(`ERROR postgres-pve seed=${seed} week=1`) })
     const api = server()
@@ -113,6 +146,7 @@ describe.skipIf(!process.env.TC_TEST_PG_URL)('PostgreSQL Db and API', () => {
     expect(GetReportResponseSchema.parse(report.json()).report).toEqual(resolved.report)
     expect(await db.get('SELECT COUNT(*) AS count FROM round_results WHERE match_id=?', id)).toEqual({ count: 1 })
     expect((await db.get<{ count: number }>('SELECT COUNT(*) AS count FROM ledger_entries WHERE match_id=?', id))!.count).toBeGreaterThan(0)
+    await expectReplayLedger(id)
     const next = await api.inject({ method: 'POST', url: `/api/matches/${id}/next`, headers: { cookie } })
     expect(next.statusCode).toBe(200)
     expect(NextWeekResponseSchema.parse(next.json()).state).toMatchObject({ phase: 'PREPARE', round: 2, phaseDeadline: now + 30_000 })
@@ -153,6 +187,7 @@ describe.skipIf(!process.env.TC_TEST_PG_URL)('PostgreSQL Db and API', () => {
       else expect(response.report?.companyId).toBe(companyId)
     }
     expect(await db.get('SELECT COUNT(*) AS count FROM round_reports WHERE match_id=?', id)).toEqual({ count: 2 })
+    await expectReplayLedger(id)
     for (const [cookie, companyId] of [[a, 'player_1'], [b, 'player_2']] as const) {
       const report = await api.inject({ method: 'GET', url: `/api/matches/${id}/rounds/1/report`, headers: { cookie } })
       expect(report.statusCode).toBe(200)
