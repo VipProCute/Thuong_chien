@@ -231,19 +231,16 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     if (state.phase === 'PREPARE' && state.phaseDeadline !== null && now >= state.phaseDeadline) return finishPvp(db, row, state, now)
     return state
   }
-  const lazyFinish = async (row: any) => {
-    let state = parseState(row)
+  const pveCommands = async (db: Db, state: MatchState): Promise<Command[]> => {
+    const saved = await db.get<any>('SELECT draft_json FROM drafts WHERE match_id=? AND round=? AND company_id=?', state.matchId, state.round, state.companies[0]!.id)
+    const draft = saved ? JSON.parse(saved.draft_json).draft : null
+    return draft?.round === state.round ? draft.commands : []
+  }
+  // Call inside the caller's transaction: lock-time decides which saved draft meets the deadline.
+  const lazyFinish = async (db: Db, row: any) => {
+    const state = parseState(row)
     if (state.phase === 'PREPARE' && state.phaseDeadline !== null && deps.now() >= state.phaseDeadline) {
-      await db.tx(async t => {
-        row = await get(t, state.matchId); state = parseState(row)
-        if (state.phase === 'PREPARE' && state.phaseDeadline !== null && deps.now() >= state.phaseDeadline) {
-          const saved = await t.get<any>('SELECT draft_json FROM drafts WHERE match_id=? AND round=? AND company_id=?', state.matchId, state.round, state.companies[0]!.id)
-          const draft = saved ? JSON.parse(saved.draft_json).draft : null
-          const commands = draft?.round === state.round ? draft.commands : []
-          await finish(t, row, state, deps.loadContent(state.contentVersion), commands)
-        }
-      })
-      return parseState(await get(db, state.matchId))
+      return (await finish(db, row, state, deps.loadContent(state.contentVersion), await pveCommands(db, state))).state
     }
     return state
   }
@@ -265,20 +262,23 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     if (!creations.hit(req.ip, deps.now())) return bad(reply, 429, 'MATCH_LIMIT', 'Match limit reached')
     try {
       const owner = parseOwner(req.headers.cookie) ?? newId()
-      if (await matchCount(db, owner) >= MAX_MATCHES_PER_OWNER) return bad(reply, 429, 'MATCH_LIMIT', 'Match limit reached')
-      const content = deps.loadContent(parsed.data.contentVersion), id = newId()
-      const config = makeConfig(id, parsed.data.contentVersion, parsed.data.mode, content)
-      const state = deps.engine.createInitialState(config, content, [
-        { id: 'player', name: 'Doanh nghiệp của bạn', profile: 'PLAYER' },
-        { id: 'npc_cost', name: 'Nhà bán giá tốt', profile: 'COST_LEADER' },
-        { id: 'npc_coverage', name: 'Nhà phân phối phủ rộng', profile: 'COVERAGE_BUILDER' },
-        { id: 'npc_digital', name: 'Nhà vận hành tối ưu', profile: 'DIGITAL_OPTIMIZER' },
-      ])
-      const response = CreateMatchResponseSchema.parse({ state: await projection(db, state, config), content: publicContent(content) })
-      await db.run('INSERT INTO matches VALUES(?,?,?,?,?,?,?,?)', id, owner, JSON.stringify(config), JSON.stringify(state), state.version, state.phase, state.round, state.phaseDeadline)
+      const response = await db.tx(async t => {
+        if (await matchCount(t, owner) >= MAX_MATCHES_PER_OWNER) throw new Rollback(() => bad(reply, 429, 'MATCH_LIMIT', 'Match limit reached'))
+        const content = deps.loadContent(parsed.data.contentVersion), id = newId()
+        const config = makeConfig(id, parsed.data.contentVersion, parsed.data.mode, content)
+        const state = deps.engine.createInitialState(config, content, [
+          { id: 'player', name: 'Doanh nghiệp của bạn', profile: 'PLAYER' },
+          { id: 'npc_cost', name: 'Nhà bán giá tốt', profile: 'COST_LEADER' },
+          { id: 'npc_coverage', name: 'Nhà phân phối phủ rộng', profile: 'COVERAGE_BUILDER' },
+          { id: 'npc_digital', name: 'Nhà vận hành tối ưu', profile: 'DIGITAL_OPTIMIZER' },
+        ])
+        const response = CreateMatchResponseSchema.parse({ state: await projection(t, state, config), content: publicContent(content) })
+        await t.run('INSERT INTO matches VALUES(?,?,?,?,?,?,?,?)', id, owner, JSON.stringify(config), JSON.stringify(state), state.version, state.phase, state.round, state.phaseDeadline)
+        return response
+      })
       setOwner(reply, owner)
       return response
-    } catch (e) { return failed(app, reply, 400, 'INVALID_MATCH', 'Could not create the match', e) }
+    } catch (e) { if (e instanceof Rollback) return e.respond(); return failed(app, reply, 400, 'INVALID_MATCH', 'Could not create the match', e) }
   })
   app.post('/api/rooms', async (req, reply) => {
     const body = CreateRoomRequestSchema.safeParse(req.body)
@@ -409,8 +409,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         const state = await readPvp(t, current, companyId, deps.now())
         return GetStateResponseSchema.parse({ state: await projection(t, state, cfg, companyId) })
       })
-      const state = await lazyFinish(row)
-      return GetStateResponseSchema.parse({ state: await projection(db, state, cfg) })
+      return await db.tx(async t => {
+        const state = await lazyFinish(t, await get(t, p.data.id))
+        return GetStateResponseSchema.parse({ state: await projection(t, state, cfg) })
+      })
     } catch (e) { return failed(app, reply, 500, 'RESOLVE_FAILED', 'Could not resolve the week', e) }
   })
   app.get('/api/matches/:id/content', async (req, reply) => {
@@ -455,27 +457,23 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       } catch (e) { if (e instanceof Rollback) return e.respond(); return failed(app, reply, 500, 'RESOLVE_FAILED', 'Could not resolve the week', e) }
     }
     try {
-      const prior = await result(db, p.data.id, p.data.n)
-      if (prior) return ReadyResponseSchema.parse({ state: await projection(db, parseState(row), JSON.parse(row.config_json)), report: JSON.parse(prior.report_json) })
-      let state = await lazyFinish(row)
-      row = await get(db, p.data.id)
-      const priorAfterDeadline = await result(db, p.data.id, p.data.n)
-      if (priorAfterDeadline) return ReadyResponseSchema.parse({ state: await projection(db, state, JSON.parse(row.config_json)), report: JSON.parse(priorAfterDeadline.report_json) })
-      if (state.phase !== 'PREPARE' || state.round !== p.data.n) return bad(reply, 409, 'WRONG_PHASE', 'Match is not preparing this round')
-      if (state.version !== b.data.expectedVersion) return bad(reply, 409, 'VERSION_CONFLICT', 'State version has changed')
-      const saved = await db.get<any>('SELECT draft_json FROM drafts WHERE match_id=? AND round=? AND company_id=?', state.matchId, state.round, state.companies[0]!.id)
-      const draft = saved ? JSON.parse(saved.draft_json).draft : null
-      const commands = draft?.round === state.round ? draft.commands : []
       const respond = await db.tx(async t => {
-        row = await get(t, state.matchId); state = parseState(row)
-        const existing = await result(t, state.matchId, state.round)
-        if (existing) return async () => ReadyResponseSchema.parse({ state: await projection(db, state, JSON.parse(row.config_json)), report: JSON.parse(existing.report_json) })
-        if (state.phase !== 'PREPARE' || state.version !== b.data.expectedVersion) throw new Rollback(() => bad(reply, 409, 'VERSION_CONFLICT', 'State has changed'))
-        const finalized = await finish(t, row, state, deps.loadContent(state.contentVersion), commands)
-        const out = ReadyResponseSchema.parse({ state: await projection(t, finalized.state, JSON.parse(row.config_json)), report: finalized.report }) // before COMMIT: a bad response aborts the round
+        row = await get(t, p.data.id)
+        let state = await lazyFinish(t, row)
+        const prior = await result(t, p.data.id, p.data.n)
+        let report: WeeklyReport
+        if (prior) report = JSON.parse(prior.report_json)
+        else {
+          // Commit any deadline resolution before returning a phase/version error.
+          if (state.phase !== 'PREPARE' || state.round !== p.data.n) return () => bad(reply, 409, 'WRONG_PHASE', 'Match is not preparing this round')
+          if (state.version !== b.data.expectedVersion) return () => bad(reply, 409, 'VERSION_CONFLICT', 'State version has changed')
+          const finalized = await finish(t, row, state, deps.loadContent(state.contentVersion), await pveCommands(t, state))
+          state = finalized.state; report = finalized.report
+        }
+        const out = ReadyResponseSchema.parse({ state: await projection(t, state, JSON.parse(row.config_json)), report }) // before COMMIT: a bad response aborts the round
         return () => out
       })
-      return await respond()
+      return respond()
     } catch (e) { if (e instanceof Rollback) return e.respond(); return failed(app, reply, 500, 'RESOLVE_FAILED', 'Could not resolve the week', e) }
   })
   app.post('/api/matches/:id/rounds/:n/ack', async (req, reply) => {
@@ -593,26 +591,26 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         return respond()
       } catch (e) { if (e instanceof Rollback) return e.respond(); return failed(app, reply, 500, 'RESOLVE_FAILED', 'Could not resolve the week', e) }
     }
-    const originalState = parseState(row), companyId = originalState.companies[0]!.id
-    const prev = await db.get<any>('SELECT * FROM drafts WHERE match_id=? AND round=? AND company_id=?', p.data.id, p.data.n, companyId)
-    if (prev?.idempotency_key === b.data.idempotencyKey) {
-      if (stableJson(JSON.parse(prev.draft_json).draft) !== stableJson(b.data)) return bad(reply, 409, 'IDEMPOTENCY_MISMATCH', 'Idempotency key was already used for a different draft')
-      return JSON.parse(prev.draft_json).response
-    }
-    const state = await lazyFinish(row) // a new draft after the deadline must not slip in
-    if (state.phase !== 'PREPARE' || p.data.n !== state.round || b.data.round !== p.data.n) return bad(reply, 409, 'WRONG_PHASE', 'Draft is not for the current prepare round')
-    if (b.data.expectedVersion !== state.version) return bad(reply, 409, 'VERSION_CONFLICT', 'State version has changed')
-    const checked = deps.engine.validateCommands(state, companyId, b.data.commands, deps.loadContent(state.contentVersion), JSON.parse(row.config_json))
-    const response = PutDraftResponseSchema.parse({ draft: b.data, version: state.version + 1, accepted: checked.accepted.map(c => c.command), rejected: checked.rejected })
     try {
-      return await db.tx(async t => {
-        const current = parseState(await get(t, p.data.id)); if (current.phase !== 'PREPARE' || current.round !== p.data.n || current.version !== b.data.expectedVersion) throw new Rollback(() => bad(reply, 409, 'VERSION_CONFLICT', 'State version has changed'))
-        const next = { ...current, version: current.version + 1 }
+      const respond = await db.tx(async t => {
+        const currentRow = await get(t, p.data.id), state = await lazyFinish(t, currentRow), companyId = state.companies[0]!.id
+        const prev = await t.get<any>('SELECT * FROM drafts WHERE match_id=? AND round=? AND company_id=?', p.data.id, p.data.n, companyId)
+        if (prev?.idempotency_key === b.data.idempotencyKey) {
+          if (stableJson(JSON.parse(prev.draft_json).draft) !== stableJson(b.data)) return () => bad(reply, 409, 'IDEMPOTENCY_MISMATCH', 'Idempotency key was already used for a different draft')
+          const response = JSON.parse(prev.draft_json).response; return () => response
+        }
+        // A late draft must not roll back the resolution using the previously saved draft.
+        if (state.phase !== 'PREPARE' || p.data.n !== state.round || b.data.round !== p.data.n) return () => bad(reply, 409, 'WRONG_PHASE', 'Draft is not for the current prepare round')
+        if (b.data.expectedVersion !== state.version) return () => bad(reply, 409, 'VERSION_CONFLICT', 'State version has changed')
+        const checked = deps.engine.validateCommands(state, companyId, b.data.commands, deps.loadContent(state.contentVersion), JSON.parse(currentRow.config_json))
+        const response = PutDraftResponseSchema.parse({ draft: b.data, version: state.version + 1, accepted: checked.accepted.map(c => c.command), rejected: checked.rejected })
+        const next = { ...state, version: state.version + 1 }
         await t.run('INSERT INTO drafts VALUES(?,?,?,?,?,?) ON CONFLICT(match_id,round,company_id) DO UPDATE SET draft_json=excluded.draft_json,idempotency_key=excluded.idempotency_key,version=excluded.version', p.data.id, p.data.n, companyId, JSON.stringify({ draft: b.data, response }), b.data.idempotencyKey, next.version)
         await updateState(t, next)
-        return response
+        return () => response
       })
-    } catch (e) { if (e instanceof Rollback) return e.respond(); return failed(app, reply, 500, 'WRITE_FAILED', 'Could not save the draft', e) }
+      return respond()
+    } catch (e) { return failed(app, reply, 500, 'WRITE_FAILED', 'Could not save the draft', e) }
   })
   return app
 }
