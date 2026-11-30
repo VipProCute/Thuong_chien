@@ -4,7 +4,7 @@ import type { Command, Content, GetStateResponse, WeeklyReport } from '@tc/contr
 import type { DraftStatus } from '../api/draft.ts'
 
 /** Content the player may see: no hidden cohort demand or envelopes (GDD §10.1, no oracle). */
-export type PublicContent = Omit<Content, 'cohorts' | 'market' | 'events'>
+export type PublicContent = Omit<Content, 'cohorts' | 'market' | 'events' | 'eventRules'>
 
 export type Route = 'setup' | 'dms' | 'erp' | 'hrms' | 'report'
 
