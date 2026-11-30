@@ -7,6 +7,7 @@ import { MarketNewsSchema, WeeklyReportSchema } from './report.ts'
 
 export const EmailSchema = z.string().trim().toLowerCase().max(254).email()
 export const AuthRequestSchema = z.strictObject({ email: EmailSchema })
+export const AuthConfirmRequestSchema = z.strictObject({ token: z.string().length(43).regex(/^[A-Za-z0-9_-]{43}$/) })
 export const AccountViewSchema = z.strictObject({ email: EmailSchema })
 export const MeResponseSchema = z.strictObject({ account: AccountViewSchema })
 export const LoginResultSchema = z.enum(['ok', 'expired', 'used', 'invalid'])

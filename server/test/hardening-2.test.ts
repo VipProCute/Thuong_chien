@@ -25,7 +25,7 @@ const plan = { contentVersion: 'an-phu-m1', regionId: 'industrial', categoryId: 
 
 it('uses only exact host-prefixed owner cookies in production', async () => {
   vi.stubEnv('NODE_ENV', 'production')
-  const app = build()
+  const app = build({ publicUrl: 'https://game.example' })
   const created = await app.inject({ method: 'POST', url: '/api/matches', payload: { contentVersion: 'an-phu-m1' } })
   expect(created.statusCode).toBe(200)
   const cookie = String(created.headers['set-cookie'])

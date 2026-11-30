@@ -8,6 +8,7 @@ import { loadContent } from '@tc/content'
 import type { MatchConfig, MatchState, ValidatedCommand } from '@tc/contracts'
 import { isBalanced } from '@tc/contracts'
 import { buildServer } from '../src/app.ts'
+import { verifyRoundIntegrity } from '../src/state-digest.ts'
 
 const dirs: string[] = []
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
@@ -80,10 +81,12 @@ describe('round persistence', () => {
           expect(hasNpcCommand(body)).toBe(false)
         }
 
-        const result = db.prepare('SELECT state_hash,commands_json,prepare_state_json FROM round_results WHERE match_id=? AND round=?').get(h.id, week) as any
+        const result = db.prepare('SELECT state_hash,state_digest,commands_json,prepare_state_json FROM round_results WHERE match_id=? AND round=?').get(h.id, week) as any
         const storedCommands = JSON.parse(result.commands_json) as ValidatedCommand[]
         const prepareState = JSON.parse(result.prepare_state_json) as MatchState
-        expect(engine.resolveWeek(prepareState, storedCommands, config, loadContent('an-phu-m1')).stateHash).toBe(result.state_hash)
+        const replay = engine.resolveWeek(prepareState, storedCommands, config, loadContent('an-phu-m1'))
+        expect(result.state_digest).toMatch(/^sha256:[a-f0-9]{64}$/)
+        verifyRoundIntegrity(result, replay)
         const ledgerRows = db.prepare('SELECT entry_json FROM ledger_entries WHERE match_id=? AND round=?').all(h.id, week) as { entry_json: string }[]
         const entries = ledgerRows.map(row => JSON.parse(row.entry_json))
         expect(entries.every(isBalanced)).toBe(true)
@@ -95,6 +98,24 @@ describe('round persistence', () => {
           current = next.json().state
         }
       }
+    } finally { db.close(); await h.app.close() }
+  })
+
+  it('verifies persisted state on report reads while keeping legacy rows readable', async () => {
+    const dbPath = newDbPath('tc-state-digest-')
+    const h = await startMatch(dbPath)
+    const db = new DatabaseSync(dbPath)
+    try {
+      const ready = await h.app.inject({ method: 'POST', url: `/api/matches/${h.id}/rounds/1/ready`, headers: { cookie: h.cookie }, payload: { expectedVersion: h.state.version, idempotencyKey: 'digest-ready' } })
+      expect(ready.statusCode).toBe(200)
+      db.prepare('UPDATE round_results SET resolved_state_json=? WHERE match_id=? AND round=1').run('{}', h.id)
+      const tampered = await h.app.inject({ method: 'GET', url: `/api/matches/${h.id}/rounds/1/report`, headers: { cookie: h.cookie } })
+      expect(tampered.statusCode).toBe(500)
+      expect(tampered.json().error.code).toBe('REPORT_INTEGRITY')
+
+      db.prepare('UPDATE round_results SET state_digest=NULL WHERE match_id=? AND round=1').run(h.id)
+      const legacy = await h.app.inject({ method: 'GET', url: `/api/matches/${h.id}/rounds/1/report`, headers: { cookie: h.cookie } })
+      expect(legacy.statusCode).toBe(200)
     } finally { db.close(); await h.app.close() }
   })
 

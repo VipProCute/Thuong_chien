@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LoginScreenProps } from './LoginScreen.tsx'
 
 const mocks = vi.hoisted(() => ({
-  requestLogin: vi.fn(), getMe: vi.fn(), props: null as LoginScreenProps | null,
+  requestLogin: vi.fn(), getMe: vi.fn(), inspectLogin: vi.fn(), confirmLogin: vi.fn(), props: null as LoginScreenProps | null,
   state: [] as unknown[], stateIndex: 0,
 }))
 
@@ -26,7 +26,7 @@ vi.mock('react', async importOriginal => {
 })
 vi.mock('../../api/client.ts', async importOriginal => {
   const actual = await importOriginal<typeof import('../../api/client.ts')>()
-  return { ...actual, requestLogin: mocks.requestLogin, getMe: mocks.getMe }
+  return { ...actual, requestLogin: mocks.requestLogin, getMe: mocks.getMe, inspectLogin: mocks.inspectLogin, confirmLogin: mocks.confirmLogin }
 })
 vi.mock('./LoginScreen.tsx', async importOriginal => {
   const actual = await importOriginal<typeof import('./LoginScreen.tsx')>()
@@ -49,6 +49,8 @@ describe('LoginGate', () => {
   beforeEach(() => {
     mocks.requestLogin.mockReset().mockResolvedValue(undefined)
     mocks.getMe.mockReset()
+    mocks.inspectLogin.mockReset().mockResolvedValue({ email: 'a**@example.com' })
+    mocks.confirmLogin.mockReset()
     mocks.props = null
     mocks.state = []
     mocks.stateIndex = 0
@@ -76,6 +78,20 @@ describe('LoginGate', () => {
     render('http://localhost/?login=ok')
     await vi.waitFor(() => expect(mocks.getMe).toHaveBeenCalled())
     expect(render('http://localhost/?login=ok')).toContain('Đã đăng nhập: anh@example.com')
+  })
+
+  it('inspects the link without confirming it and displays the masked email', async () => {
+    expect(render('http://localhost/?confirm=secret')).toContain('Đang kiểm tra liên kết')
+    await vi.waitFor(() => expect(mocks.inspectLogin).toHaveBeenCalledWith('secret'))
+    expect(render('http://localhost/?confirm=secret')).toContain('Đăng nhập Thương Chiến Online với a**@example.com?')
+    expect(mocks.confirmLogin).not.toHaveBeenCalled()
+  })
+
+  it.each([[403, 'Mở liên kết trên đúng trình duyệt'], [400, 'Liên kết không còn hiệu lực'], [500, 'Không thể kiểm tra liên kết']] as const)('shows inspection error %s', async (status, copy) => {
+    const { ApiError } = await import('../../api/client.ts')
+    mocks.inspectLogin.mockRejectedValue(new ApiError(status, 'FAIL', 'failed'))
+    render('http://localhost/?confirm=secret')
+    await vi.waitFor(() => expect(render('http://localhost/?confirm=secret')).toContain(copy))
   })
 
   it('passes API login-limit errors to the screen', async () => {
