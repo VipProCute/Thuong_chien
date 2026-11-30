@@ -43,26 +43,48 @@ At reference prices all offers weigh 1,000,000, so no-buy takes `w0 / (1 + w0)` 
 
 ## Parameters and sources
 
-| Parameter | Value / source | Basis |
+Values below describe the current content, not the superseded T56 provisional calibration. Every numeric choice without empirical calibration is an **assumption**. Line references are to `docs/seed-rationale.md`. The first table covers every content field read directly by `sellOutDay` / `outletReorderDay`; the second distinguishes runner-supplied inputs and constants from model-owned content parameters.
+
+| Content parameter read by the model | Current value / interpretation | Source |
 |---|---|---|
-| Consumer β | `cohort.priceSensitivityBps / 10,000` | Cohort content; seeded from GDD §4.13, documented in `docs/seed-rationale.md`; no extra category β multiplier |
-| Consumer price reference | `sku.shelfPriceVnd` | Validated SKU content, reference prices in seed rationale |
-| Supplier price reference | `sku.wholesalePriceVnd` | Validated SKU content, reference prices in seed rationale |
-| Offer utility | `-β × ln(max(price, 1) / reference)` | PLAN-MARKET §3.1; 1 VND comparison floor is a numerical assumption, not a checkout price floor |
-| Weight scale / bounds | 1,000,000; min 1, max 1,000,000,000 | Quantisation and overflow-guard assumptions (T56); exponent capped at `ln(1000)` before exponentiation |
-| Flat reach / SKU aggregation | One weight per distinct outlet/SKU/seller/price offer; λ = 1 | M1 approximation (assumption), same as v1 |
-| No-buy weight | `content.market.categories[].noBuyWeightBps`; missing row/block = 0 | T56 assumption: 2,500 for C01/C07/C06/C16, giving 20% no-buy at reference; see seed rationale |
-| Supplier β | `content.market.categories[].supplierBetaBps / 10,000`; missing row/block = 1 | T56 assumptions: C01 = 3, C07 = 2, C06/C16 = 2.5; see seed rationale |
-| Local price/capacity | `content.market.localSupply` | Runner-owned, finite daily packs per SKU at price bps of SKU reference; all provisional numbers and cohort-demand derivation in seed rationale (assumptions) |
-| Demand, wallets, packing | `cohort.count × weeklyDemandUnits[category]`, `cohort.count × weeklyEnvelopeVnd[category]`, `sku.pack.standardUnits` | Content, per-household interpretation from GDD §4.2/§4.3 and market seam |
-| Days/week | 7 | GDD §4.3 |
-| Stock-out splits: same outlet / other outlet / defer / lost | C01: 55/30/5/10; C07: 45/31/15/9; C06: 40/30/10/20; C16: 40/35/20/5; other categories use C07 | GDD §4.13; unknown-category fallback is an assumption inherited from v1 |
-| Target cover / sales window | 14 days capped by `sku.expiryDays`; `min(absoluteDay, 7)` history days | GDD §4.10/§4.3; no dated sales in seam |
-| Trial target | 1 pack per outlet/SKU | Assumption inherited from v1 |
-| Shelf capacity / credit / storage | Outlet content, less pending stock/wholesale reservations; runner deducts invoices | Validated content, GDD §4.1/§4.6/§4.10 |
-| Outlet cost markup | C01 15%, C07 9%, C06 15%, C16 18%; fallback 15% | GDD §4.13; C07 midpoint and fallback assumptions inherited from v1 |
-| Shelf-price rounding | Nearest 100 VND, half up | Assumption inherited from v1; bigint intermediates and overflow rejection |
-| Integer allocations | Largest remainder; supplied RNG rotates equal remainders | GDD §4.2; safe integer quantities and money required by contracts |
+| `cohorts[].id`, `.clusterId`; `outlets[].id`, `.clusterId`; `categories[].id`; `skus[].id`, `.categoryId` | Stable IDs, cluster reach, category grouping and deterministic ID iteration; map coordinates and public profiles do not affect choice | GDD §4.1/§4.2; assumption: flat within-cluster reach |
+| `cohorts[].count` | Industrial gate/dorm 2500/2100; residential cohorts 2500 each | seed rationale lines 127–128; assumption, quarter-size active catchments |
+| `cohorts[].weeklyDemandUnits[category]` | Per-household standard units/week: industrial C01 8, C07 6–7, C06 3–4, C16 12–14; residential 8 / 4 / 5–6 / 18 | GDD §4.2/§4.13; seed rationale lines 67–68 |
+| `cohorts[].weeklyEnvelopeVnd[category]` | Per-household VND/week, multiplied by count; one shared category wallet | GDD §4.2; seed rationale lines 69–70; assumption |
+| `cohorts[].priceSensitivityBps` | Fallback consumer β = 10 (`100000 / 10000`) in all four cohorts | seed rationale lines 129–130; assumption, utility coefficient rather than measured elasticity |
+| `cohorts[].priceSensitivityByCategoryBps[category]` | Overrides fallback, does not multiply it: industrial C06 β9; residential C01 β8; others β10 | seed rationale lines 338–341; assumption |
+| `skus[].shelfPriceVnd` | Consumer anchored-price reference, positive integer VND | GDD §4.6/§4.13; seed rationale lines 34–57 |
+| `skus[].wholesalePriceVnd` | Supplier anchored-price reference, positive integer VND | GDD §4.6/§12.3; seed rationale lines 34–57 |
+| `skus[].pack.standardUnits` | Units/pack: C01 (1,3,6), C07 (1,1,30), C06 (1,4,1), C16 (16,40,25); controls packing and substitution conversion | GDD §4.6; seed rationale line 458; assumption for concrete pack mix |
+| `skus[].expiryDays` | Cap outlet target cover at product shelf life | GDD §4.6/§4.10; assumption: content-specific shelf lives |
+| `categories[].storage`, `outlets[].storage` | Chilled SKU reorders require chilled outlets; ambient reorders accept either storage | GDD §4.6; seed rationale line 33; assumption: storage mix |
+| `outlets[].shelfCapacityPacks` | Shared stock + open-order capacity in packs, 6400–12000 after T57 | GDD §4.1; seed rationale lines 131–134; assumption: ×8 headroom |
+| `outlets[].creditLimitVnd` | Shared wholesale credit; runner passes available credit net of receivables | GDD §4.10; seed rationale lines 135–139; assumption: 128M–320M headroom |
+| `market.categories[].categoryId`, `.noBuyWeightBps` | C01 12000; C07 2500; C06 10000; C16 2500. Missing row/block = 0 | seed rationale lines 151–152, 464–471; assumption. At reference, outside share is `w0/(1+w0)`, not a fixed realised share |
+| `market.categories[].supplierBetaBps` | C01 30000; C07 10000; C06/C16 25000; missing row/block = 10000 | seed rationale lines 153, 465–471; assumption |
+| `market.categories[].outletMarkupBps` | Optional wholesale-cost markup; absent uses C01 1500, C07 900, C06 1500, C16 1800; unknown category 1500 | GDD §4.13; assumption: C07 midpoint and legacy fallback; T78 retains legacy markup (seed rationale lines 338–345) |
+
+| Runner input / model constant | Value / interpretation | Source |
+|---|---|---|
+| Offer utility | `-β × ln(max(price, 1) / reference)`; reference offer weight 1000000 | GDD §4.2 price utility; assumption: absolute anchoring and 1 VND numerical comparison floor |
+| Weight scale / bounds | Scale 1000000, min 1, max 1000000000; exponent capped at `ln(1000)` | assumption: quantisation / overflow guard |
+| Flat reach / SKU aggregation | One weight per distinct outlet/SKU/seller/price offer, λ = 1 | assumption: flat offer model, not two-tier outlet choice |
+| Outside-choice weight | `floor(noBuyWeightBps × offerCount × 1000000 / 10000)`; includes zero-stock offers; not deferred | assumption: reference-share outside choice |
+| Days/week / outlet cover / sales window | 7 days; target 14 days capped by expiry; history divisor `min(day, 7)` | GDD §4.3/§4.10; assumption: undated recent-sales window |
+| Trial target | 1 pack per outlet/SKU with no recent sales | assumption |
+| Stock-out split: same outlet / other / defer / lost | C01 55/30/5/10; C07 45/31/15/9; C06 40/30/10/20; C16 40/35/20/5; unknown category uses C07 | GDD §4.13; assumption: unknown-category fallback |
+| Retry / substitution limits | Retry tomorrow once; same category/cluster; whole standard-unit-equivalent groups; unaffordable demand is lost | GDD §4.2; assumption: bounded retry and integer substitution |
+| Shelf-price rounding | Nearest 100 VND, half up, bigint intermediate; safe-integer VND/packs, overflow rejected | assumption; GDD §4.2 integer money/units |
+| Integer allocation / RNG | Largest remainder; supplied seeded RNG rotates equal remainders; sorted IDs fix traversal | GDD §4.2; assumption: deterministic tie-break |
+| Shelf snapshot, supplier offers, recent sales, open orders, carry | Day, outlet/SKU/seller IDs, shelf packs/prices, wholesale offer prices, sales packs and open-order packs/prices; wallet, daily/packing remainders, deferred packs | GDD §4.2/§4.10; assumption: numeric carry seam. Dynamic state, not additional fitted parameters |
+| `market.localSupply[].clusterId`, `.categoryId`, `.priceBps`, `.dailyPacksPerSku` (runner-owned) | Finite local shelves per SKU/day; default price 8000, residential C01 8500 and in-flight residential C06 9300; capacities by cluster/category | seed rationale lines 154–158, 342–345, 450–452; assumption. T82's 9300 is explicitly unaccepted, not calibrated evidence |
+| `scenarioStarts`, `MatchConfig.startWeekOfYear`, `seasons[].fromWeek/toWeek/scope/effects` (runner-owned) | Starts [44,1,14,30]; 52-week inclusive/wrapping calendar; effect targets demand/budget/sensitivity supplied as bps | GDD §4.2 seasonal demand; seed rationale lines 513, 521–532; assumption: fixed holiday/pay calendar |
+| `events[].scope/weight/phases[].weeks/effects`, `eventRules.firstWeek/gapWeeks/warningAccuracyBps` (runner-owned) | Nine weighted definitions; first round 4; gaps 3–5; warning accuracy parameter 7000; public news is not a direct buyer-model input | GDD §8.1/§8.4; seed rationale lines 514–516, 536–550; assumption: concrete effects and frequency |
+| Demand/budget/sensitivity modifiers, `modifierClampBps` (runner-owned) | Neutral 10000; multiply overlapping effects then clamp 5000–20000; demand scales units, budget initial wallet, sensitivity effective β | GDD §8.1; seed rationale lines 517, 532; assumption: bounds and multiplicative composition |
+| Supply effects (runner-owned) | supplierCost/leadTime/deliveryCapacity/logistics alter incoming stock, costs and deliveries, not the logit formula | GDD §8.1/§8.4; seed rationale lines 545, 549–550; assumption: effect magnitudes |
+| Other upstream scenario constraints (not read by the model) | Supplier cost/MOQ/lead time; pack capacity units; starting stock/cash/warehouse/outlets/workforce; wages/rent/logistics; receivable days constrain runner stock/credit | GDD §4.1/§4.6/§4.10; seed rationale lines 32, 58–62, 73–83, 123–150; assumption for concrete calibration |
+
+T65 sensitivity measurements use the unchanged `logit-v2`, events on, paired seeds, the industrial/C07 G2 plan at price 100% and cover 14. The news arm changes cover by a fixed ±7 days using only targeted public WARNING/EVENT direction; MIXED and seasons are ignored, opposite signs cancel, and steps do not stack. A local observation adapter reproduces the server's owner projection (`newsFor` at the current round, capped at eight items); only that public news enters the strategy, never the schedule. Report-only fallback is tested but not used for the gate, since reports omit warnings and can retain an ending event. β ±20% scales every effective category coefficient through category overrides, since the fallback schema caps at β10. Demand ±20% rebases five households as one (`count / 5`, per-household demand ×4 or ×6, envelope ×5, matching regional household totals). Only aggregate demand changes, by exactly ±20%; aggregate wallets and β are unchanged. This relies on An Phú cohort counts being divisible by five (schema validation rejects unsupported counts), and on the current engine using counts only in demand/wallet products. G4.2 reports the median across paired seeds of `max(variantShare/baseShare, baseShare/variantShare)` at W12; 0/0 is 1 and a single zero is infinite. This task does not test B-5's additional λ/price perturbations. Until the shared runner accepts an events flag, its standard CSV/manifest are labelled events-off controls; the CLI summary writes the actual six events-on arms to `events-on.csv` and `events-on-manifest.json` in the same result directory.
 
 ## Known limits and validation
 
