@@ -2,15 +2,41 @@ import { z } from 'zod'
 import { CategoryIdSchema, IdSchema, MatchIdSchema, RegionIdSchema } from './ids.ts'
 import { CommandSchema, DraftSchema, RoundSchema, VersionSchema } from './commands.ts'
 import { ContentSchema, ContentVersionSchema, WeekOfYearSchema } from './content.ts'
-import { CompanySchema, GtOrderSchema, InventoryLotSchema, LedgerBalancesSchema, MatchStateSchema, PayableSchema, PublicCompanySignalSchema, PurchaseOrderSchema, ReceivableSchema } from './state.ts'
+import { CompanySchema, EpochMsSchema, GtOrderSchema, InventoryLotSchema, LedgerBalancesSchema, MatchStateSchema, PayableSchema, PublicCompanySignalSchema, PurchaseOrderSchema, ReceivableSchema } from './state.ts'
 import { MarketNewsSchema, WeeklyReportSchema } from './report.ts'
+
+export const InviteCodeSchema = z.string().regex(/^[A-HJ-NP-Z2-9]{8}$/)
+export const DisplayNameSchema = z.string().trim().min(1).max(40)
+export const RoomStatusSchema = z.enum(['LOBBY', 'SETUP', 'ACTIVE', 'FINISHED'])
+export const RoomSeatViewSchema = z.strictObject({ name: DisplayNameSchema, ready: z.boolean(), connected: z.boolean(), you: z.boolean() })
+export const RoomViewSchema = z.strictObject({
+  matchId: MatchIdSchema, status: RoomStatusSchema, isHost: z.boolean(), seats: z.array(RoomSeatViewSchema).min(1).max(8),
+  inviteCode: InviteCodeSchema.optional(), reportDeadline: EpochMsSchema.optional(),
+}).superRefine((room, ctx) => {
+  if (room.seats.filter(seat => seat.you).length !== 1) ctx.addIssue({ code: 'custom', message: 'Exactly one seat must be yours', path: ['seats'] })
+  if (room.inviteCode !== undefined && !room.isHost) ctx.addIssue({ code: 'custom', message: 'Only the host may see the invite code', path: ['inviteCode'] })
+})
+export const CreateRoomRequestSchema = z.strictObject({ contentVersion: ContentVersionSchema, displayName: DisplayNameSchema })
+export const JoinRoomRequestSchema = z.strictObject({ inviteCode: InviteCodeSchema, displayName: DisplayNameSchema })
+export const RoomResponseSchema = z.strictObject({ room: RoomViewSchema })
+export const ReportAckRequestSchema = z.strictObject({ round: RoundSchema })
+export type InviteCode = z.infer<typeof InviteCodeSchema>
+export type DisplayName = z.infer<typeof DisplayNameSchema>
+export type RoomStatus = z.infer<typeof RoomStatusSchema>
+export type RoomSeatView = z.infer<typeof RoomSeatViewSchema>
+export type RoomView = z.infer<typeof RoomViewSchema>
+export type CreateRoomRequest = z.infer<typeof CreateRoomRequestSchema>
+export type JoinRoomRequest = z.infer<typeof JoinRoomRequestSchema>
+export type RoomResponse = z.infer<typeof RoomResponseSchema>
+export type ReportAckRequest = z.infer<typeof ReportAckRequestSchema>
 
 // This is an owner projection, never the engine's all-company snapshot or secret MatchConfig.
 export const OwnerMatchStateSchema = z.strictObject({
   matchId: MatchStateSchema.shape.matchId, contentVersion: MatchStateSchema.shape.contentVersion,
   round: MatchStateSchema.shape.round, phase: MatchStateSchema.shape.phase,
   phaseDeadline: MatchStateSchema.shape.phaseDeadline, version: MatchStateSchema.shape.version,
-  company: CompanySchema, competitors: z.array(PublicCompanySignalSchema).max(3),
+  company: CompanySchema, competitors: z.array(PublicCompanySignalSchema).max(7),
+  room: RoomViewSchema.optional(),
   inventoryLots: z.array(InventoryLotSchema), purchaseOrders: z.array(PurchaseOrderSchema),
   gtOrders: z.array(GtOrderSchema), receivables: z.array(ReceivableSchema), payables: z.array(PayableSchema),
   ledgerBalances: LedgerBalancesSchema,

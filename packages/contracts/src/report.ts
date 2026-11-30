@@ -29,7 +29,7 @@ export const WeeklyReportSchema = z.strictObject({
   alerts: z.array(AlertSchema).max(3), clusterSku: z.array(ClusterSkuReportSchema),
   revenue: MoneyVndSchema, shelfValueSold: MoneyVndSchema,
   cashCollected: MoneyVndSchema, receivablesOpen: MoneyVndSchema, wages: MoneyVndSchema,
-  competitors: z.array(PublicCompanySignalSchema).max(3),
+  competitors: z.array(PublicCompanySignalSchema).max(7),
   /** True when the week could not resolve with the player's commands and was re-run without them (server fallback E12). */
   commandsDropped: z.boolean().optional(),
   marketNews: z.array(MarketNewsSchema).default([]).optional(),

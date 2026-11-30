@@ -1,4 +1,4 @@
-# contracts@0.8 — M1 interface
+# contracts@0.9 — M1 interface
 Changes require coordinator approval before consumers adopt them; no silent schema edits.
 `@tc/contracts` exports all runtime schemas and inferred types through `src/index.ts`.
 Objects are strict; public content alone strips unknown/hidden keys rather than exposing them.
@@ -17,7 +17,7 @@ Objects are strict; public content alone strips unknown/hidden keys rather than 
   Price sensitivity is positive fixed-point beta (10000 = 1); roles' daily capacity units: sales outlets, warehouse packs, admin transactions.
   Regional household/outlet totals, unique IDs and content references are validated.
 - `state.ts`: authoritative engine/persistence snapshot, not an API response.
-  `MatchConfig` freezes matchId, uint32 seed, contentVersion, 12 weeks, 30s and STANDARD_PVE.
+  `MatchConfig` freezes matchId, uint32 seed, contentVersion, 12 weeks, 30s and mode STANDARD_PVE or PVP.
   SETUP has round 0; played rounds are 1–12. Only PREPARE has a non-null server epoch-ms deadline.
   Simulation days are absolute (day 1 = first day of week 1); ledger day is 1–7 within week.
   Company policies persist; replenishment array membership enables a rule (maxSpendVnd=0 pauses buying).
@@ -35,7 +35,7 @@ Objects are strict; public content alone strips unknown/hidden keys rather than 
 - `ledger.ts`: M1 accounts, exactly one positive side per line, balanced entries and exact `isBalanced`.
   Entries include companyId to route all four companies' journals, plus globally unique txId.
 - `report.ts`: owner-specific WeeklyReport with three KPI, ≤3 actionable cluster/SKU alerts,
-  clusterSku delivered/shelfSold/warehouseStock/shelfStock/stockoutDays, wholesale revenue, shelfValueSold, cashCollected, receivablesOpen, wages, ≤3 competitors.
+  clusterSku delivered/shelfSold/warehouseStock/shelfStock/stockoutDays, wholesale revenue, shelfValueSold, cashCollected, receivablesOpen, wages, ≤7 competitors.
   Warehouse stock repeats the company SKU total across clusters: do not sum it across rows.
   Shelf counts/sell-out include only lots attributed to this distributor, not rivals' stock.
   marketShareBps is floored sell-out value share including local supply; null means zero denominator.
@@ -55,7 +55,6 @@ Objects are strict; public content alone strips unknown/hidden keys rather than 
 - `fixtures.ts`: mini An Phú (1 region, C07, 1 SKU/supplier/cluster, 3 outlets, 3 roles), seasons/events and news fixtures.
   Test economics are illustrative, not approved balance; full scenario belongs to packages/content.
   At wholesale 10000/shelf 12000: deliver60/sell40 → revenue/AR600000, sell-out480000, warehouse40/shelf20, collected0; no spoilage/returns/receipts.
-
 ## Seasons and events
 | Field | Shape / default |
 |---|---|
@@ -67,13 +66,14 @@ Objects are strict; public content alone strips unknown/hidden keys rather than 
 | Content eventRules | Optional (missing disables events even with config on); present defaults: `firstWeek:4`, `gapWeeks:{min:3,max:5}` (positive min ≤ max), `warningAccuracyBps:7000` (0–10000). |
 | News / alerts | Shared `MarketNews`: `{kind:SEASON/EVENT/WARNING,id,name≤120,text≤240,regionIds,categoryIds,weeksLeft≥0}`; report `marketNews` defaults `[]`, owner PREPARE projection optional, ≤8; `MARKET_EVENT` alert kind. |
 | PlanRequest | `events:off/on` defaults off; optional `startWeekOfYear:1–52`, `forceEventId` (dev/tester; validate event existence in the plan runner against content). |
-
+## 0.9.0 PvP
+`MatchConfig.mode` accepts PVP; state supports 8 companies, owner/report projections 7 competitors. PvE create remains unchanged.
+Strict room create/join/view/response and report-ack DTOs validate names, invite codes, seats and host-only invites; owner state has optional room. Room/owner data never enters MatchState or hashes.
 ## Ownership and changes
 Contracts owns shapes, bounds, arithmetic helpers and fixtures; content owns the two-region, four-category An Phú seed (C01/C07/C06/C16), costs, wages and balance rationale.
 sim-core owns ownership/phase/features/budget/capacity validation, deterministic economics, RNG, hashes and all-company journals;
 server owns deadline, visibility projection, concurrency, idempotency, whole-round persistence and immutable reports; web renders authoritative DTOs.
 Request changes through the coordinator with field, reason, affected callers/tests/fixtures and version/replay impact; approve together, update contracts/tests/docs first, then all consumers.
-
 ## Changes
 - 0.8.0: optional public region profiles (purchasing power, warehouse/delivery labels, 1–5 customer groups totaling 10000 bps, four 0–100 traits) and category profiles (buying pattern and known-region fit levels); old content remains valid.
 - 0.7.0: optional/default-empty season/event content and config, validated scopes/effects/calendar/rules, shared report/owner `marketNews` (with public `demandDirection` UP/DOWN/MIXED), owner `startWeekOfYear`, `MARKET_EVENT`, tester plan flags; `PublicContentSchema` stays strict: a response carrying events/cohorts/market fails to parse. Old content/state/report inputs remain valid; legacy TypeScript constructors remain valid via optional output fields with parse-time defaults.
