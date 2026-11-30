@@ -13,8 +13,10 @@ services:
         value: production
       - key: HOST
         value: 0.0.0.0
-      - key: TC_DB_PATH
-        value: /var/data/game.sqlite
+      - key: DATABASE_URL
+        fromDatabase:
+          name: tc-db
+          property: connectionString
       - key: TC_ALLOWED_ORIGINS
         value: https://tc-web.onrender.com
       - key: RESEND_API_KEY
@@ -23,10 +25,6 @@ services:
         sync: false
       - key: TC_PUBLIC_URL
         sync: false
-    disk:
-      name: tc-api-data
-      mountPath: /var/data
-      sizeGB: 1
 
   - type: static
     name: tc-web
@@ -39,3 +37,8 @@ services:
       - type: rewrite
         source: /*
         destination: /index.html
+
+databases:
+  - name: tc-db
+    region: singapore
+    plan: basic-256mb

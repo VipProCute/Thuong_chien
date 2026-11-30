@@ -1,0 +1,6 @@
+T106b PostgreSQL adapter for the server Db (pg driver)
+Scope: server/src/{db,app,rooms,main}.ts, server/test/postgres.test.ts, server/vitest.config.ts, render.yaml, docs/DEPLOY.md
+What: postgresDb on pg.Pool: ? -> $n placeholders, INT8 parsed to number, tx = BEGIN + pg_advisory_xact_lock(42) (one writer at a time, like SQLite BEGIN IMMEDIATE, across instances) + COMMIT/ROLLBACK, client released. Db has a dialect; DDL/migrations, json_extract and rowid ordering differ only where needed. main.ts uses Postgres when DATABASE_URL is set, else SQLite. render.yaml: Render PostgreSQL tc-db (Singapore) wired as DATABASE_URL; the disk is gone. Coordinator added server/vitest.config.ts (testTimeout 20 s) because real-engine tests crossed 5 s under shared CPU.
+Tests: server 20 files, 135 passed, 4 skipped (Postgres tests need TC_TEST_PG_URL); typecheck clean; PvP rounds load on SQLite 5x4x2: 0 errors (coordinator).
+Limits: NOT yet run against a real PostgreSQL (none on this machine): PvE/PvP weeks, DDL and repeat migrations, BIGINT decoding, advisory-lock serialization, rollback and client release must be verified with TC_TEST_PG_URL or on Render before go-live. SQLite saves are not migrated.
+Worker: gpt-6.1-sol · Reviewer: Claude Opus (coordinator)
