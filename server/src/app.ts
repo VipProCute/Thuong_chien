@@ -53,9 +53,11 @@ const stableJson = (value: unknown): string => {
   return JSON.stringify(value) ?? 'null'
 }
 const newId = () => randomBytes(16).toString('hex')
-const parseOwner = (header: unknown) => typeof header === 'string' ? /(?:^|;\s*)owner=([A-Za-z0-9_-]+)/.exec(header)?.[1] : undefined
-
 export function buildServer(deps: ServerDeps): FastifyInstance {
+  const production = process.env.NODE_ENV === 'production'
+  const cookieName = production ? '__Host-owner' : 'owner'
+  const parseOwner = (header: unknown) => typeof header === 'string'
+    ? new RegExp(`(?:^|;\\s*)${cookieName}=([0-9a-f]{32})(?=;|$)`).exec(header)?.[1] : undefined
   // shortcut: Render deployment needs trustProxy: 1; keep it off until deployed behind that proxy.
   const app = Fastify()
   app.addHook('onRequest', async (req, reply) => {
@@ -162,7 +164,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     return state
   }
 
-  const setOwner = (reply: any, owner: string) => reply.header('set-cookie', `owner=${owner}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`)
+  const setOwner = (reply: any, owner: string) => reply.header('set-cookie', `${cookieName}=${owner}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000${production ? '; Secure' : ''}`)
   const matchCount = (owner: string) => (db.prepare(`SELECT (SELECT COUNT(*) FROM matches WHERE owner_id=?) +
     (SELECT COUNT(*) FROM rooms WHERE host_owner_id=? AND NOT EXISTS (SELECT 1 FROM matches WHERE matches.id=rooms.match_id)) AS count`).get(owner, owner) as { count: number }).count
   const makeConfig = (id: string, version: string, mode: MatchConfig['mode'], content: Content): MatchConfig => {

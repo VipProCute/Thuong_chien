@@ -82,15 +82,15 @@ describe('PvP rooms', () => {
       const host = await create(h)
       const badCode = host.inviteCode === 'AAAAAAAA' ? 'BBBBBBBB' : 'AAAAAAAA'
       for (let i = 0; i < 10; i++) {
-        const response = await joinRoom(h, badCode, 'Guesser', 'owner=guesser')
+        const response = await joinRoom(h, badCode, 'Guesser', `owner=${'a'.repeat(32)}`)
         expect(response.statusCode).toBe(404); expect(response.json().error.code).toBe('ROOM_NOT_FOUND')
       }
-      const limited = await joinRoom(h, badCode, 'Guesser', 'owner=guesser')
+      const limited = await joinRoom(h, badCode, 'Guesser', `owner=${'a'.repeat(32)}`)
       expect(limited.statusCode).toBe(429); expect(limited.json().error.code).toBe('JOIN_LIMIT')
       const other = await joinRoom(h, badCode, 'Other', 'owner=other')
       expect(other.statusCode).toBe(404)
       h.advance(60_000)
-      const reset = await joinRoom(h, badCode, 'Guesser', 'owner=guesser')
+      const reset = await joinRoom(h, badCode, 'Guesser', `owner=${'a'.repeat(32)}`)
       expect(reset.statusCode).toBe(404); expect(reset.json().error.code).toBe('ROOM_NOT_FOUND')
     } finally { await h.app.close() }
   })

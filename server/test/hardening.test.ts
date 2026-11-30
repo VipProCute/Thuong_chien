@@ -40,7 +40,7 @@ it('limits failed joins by IP despite rotating owner cookies', async () => {
   const h = harness()
   try {
     for (let i = 0; i < 21; i++) {
-      const res = await h.app.inject({ method: 'POST', url: '/api/rooms/join', headers: { cookie: `owner=guest${i}` }, payload: guess })
+      const res = await h.app.inject({ method: 'POST', url: '/api/rooms/join', headers: { cookie: `owner=${i.toString(16).padStart(32, '0')}` }, payload: guess })
       expect(res.statusCode).toBe(i < 20 ? 404 : 429)
       if (i === 20) expect(res.json().error.code).toBe('JOIN_LIMIT')
     }
@@ -53,7 +53,7 @@ it('caps failed joins globally across IPs', async () => {
   const h = harness()
   try {
     for (let i = 0; i <= 2000; i++) {
-      const res = await h.app.inject({ method: 'POST', url: '/api/rooms/join', remoteAddress: `10.0.${Math.floor(i / 20)}.${i % 20}`, headers: { cookie: `owner=guest${i}` }, payload: guess })
+      const res = await h.app.inject({ method: 'POST', url: '/api/rooms/join', remoteAddress: `10.0.${Math.floor(i / 20)}.${i % 20}`, headers: { cookie: `owner=${i.toString(16).padStart(32, '0')}` }, payload: guess })
       expect(res.statusCode).toBe(i < 2000 ? 404 : 429)
     }
   } finally { await h.app.close() }

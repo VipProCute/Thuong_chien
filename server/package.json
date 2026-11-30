@@ -9,7 +9,7 @@
   "scripts": {
     "test": "vitest run --passWithNoTests",
     "typecheck": "tsc -p . --noEmit",
-    "dev": "node --watch src/main.ts"
+    "dev": "node --watch src/main.ts --dev-tools"
   },
   "dependencies": {
     "@tc/content": "*",
