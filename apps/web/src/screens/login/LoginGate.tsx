@@ -55,5 +55,5 @@ export default function LoginGate() {
   </main>
 
   const tokenError = result === 'expired' ? 'TOKEN_EXPIRED' : result === 'used' ? 'TOKEN_USED' : undefined
-  return <LoginScreen stage={stage} email={email} resendIn={resendIn} busy={busy} error={tokenError ? { code: tokenError } : error} onSend={onSend} onResend={onResend} onChangeEmail={onChangeEmail} />
+  return <div className="tc-stack"><a className="tc-btn tc-btn--ghost" href="/">Về trang chủ</a><LoginScreen stage={stage} email={email} resendIn={resendIn} busy={busy} error={tokenError ? { code: tokenError } : error} onSend={onSend} onResend={onResend} onChangeEmail={onChangeEmail} /></div>
 }

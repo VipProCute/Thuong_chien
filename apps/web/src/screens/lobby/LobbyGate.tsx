@@ -47,7 +47,7 @@ function RoomLobby({ roomId, busy, error, onBusyChange, onError }: {
 }) {
   const { room, error: pollError } = useRoom(roomId)
   useEffect(() => {
-    if (room?.status === 'SETUP' || room?.status === 'ACTIVE') location.assign(`?match=${encodeURIComponent(roomId)}`)
+    if (room?.status === 'SETUP' || room?.status === 'ACTIVE' || room?.status === 'FINISHED') location.assign(`?match=${encodeURIComponent(roomId)}`)
   }, [room?.status, roomId])
 
   const onStart: LobbyScreenProps['onStart'] = () => {

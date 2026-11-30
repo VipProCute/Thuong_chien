@@ -15,6 +15,7 @@ describe('lobby screen', () => {
   it('renders labelled create and join forms', () => {
     const html = render()
     for (const text of ['Tạo phòng', 'Vào phòng', 'Tên hiển thị', 'Mã mời', 'maxLength="8"']) expect(html).toContain(text)
+    expect(html).toContain('<a class="tc-btn tc-btn--ghost" href="/">Về trang chủ</a>')
   })
 
   it('shows host controls and eight seats, with identity and connection states', () => {
