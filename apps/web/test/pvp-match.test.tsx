@@ -79,6 +79,29 @@ beforeEach(() => {
 afterEach(() => { resetHooks(); vi.unstubAllGlobals() })
 
 describe('PvP MatchShell wiring', () => {
+  it('shows no setup wait panel until confirmed, then shows ready counts and keeps change enabled', async () => {
+    vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() })
+    mocks.state = { ...mocks.state!, phase: 'SETUP', round: 0, phaseDeadline: null, room: { ...mocks.state!.room!, status: 'SETUP' } }
+    expect(await load()).not.toContain('Đã chốt khu và ngành — chờ người chơi khác')
+    expect(render()).not.toContain('Đối thủ NPC')
+    mocks.state!.room!.seats[0].ready = true
+    const html = render()
+    expect(html).toContain('Đã chốt khu và ngành — chờ người chơi khác')
+    expect(html).toContain('1/2 người đang kết nối đã sẵn sàng')
+    expect(html).toContain('Đổi lựa chọn')
+    expect(html).not.toContain('Đối thủ NPC')
+  })
+
+  it('keeps PvE setup unchanged without the PvP wait panel', async () => {
+    vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() })
+    const { room: _room, ...state } = mocks.state!
+    mocks.state = { ...state, phase: 'SETUP', round: 0, phaseDeadline: null }
+    const html = await load()
+    expect(html).not.toContain('Đã chốt khu và ngành — chờ người chơi khác')
+    expect(html).toContain('Đối thủ NPC')
+    expect(html).toContain('Sẵn sàng')
+  })
+
   it('saves before Ready, shows the wait panel under the HUD, and locks drafts without hiding the timer', async () => {
     const initial = await load()
     expect(initial).not.toContain('Đã sẵn sàng — chờ người chơi khác')
