@@ -1,0 +1,223 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { DatabaseSync } from 'node:sqlite'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import * as engine from '@tc/sim-core'
+import { loadContent } from '@tc/content'
+import { GetStateResponseSchema, ReadyResponseSchema, RoomResponseSchema } from '@tc/contracts'
+import { buildServer } from '../src/app.ts'
+
+const dirs: string[] = []
+afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+const pickA = { regionId: 'industrial', categoryId: 'C07' }
+const pickB = { regionId: 'residential', categoryId: 'C01' }
+const cookieOf = (header: string | string[] | undefined) => {
+  expect(header).toBeDefined()
+  return (Array.isArray(header) ? header[0]! : header!).split(';')[0]!
+}
+
+function harness(failResolve = false) {
+  const dir = mkdtempSync(join(tmpdir(), 'tc-pvp-round-')); dirs.push(dir)
+  const dbPath = join(dir, 'test.sqlite')
+  let now = 1_800_000_000_000, resolves = 0
+  const app = buildServer({
+    engine: { ...engine, resolveWeek: (...args: Parameters<typeof engine.resolveWeek>) => {
+      resolves++
+      if (failResolve) throw new Error('private engine detail')
+      return engine.resolveWeek(...args)
+    } },
+    loadContent, dbPath, now: () => now,
+  })
+  return { app, dbPath, advance: (ms: number) => { now += ms }, resolves: () => resolves }
+}
+type Harness = ReturnType<typeof harness>
+
+async function room(h: Harness) {
+  const created = await h.app.inject({ method: 'POST', url: '/api/rooms', payload: { contentVersion: 'an-phu-m1', displayName: 'Alice' } })
+  expect(created.statusCode).toBe(200)
+  const view = RoomResponseSchema.parse(created.json()).room
+  const a = cookieOf(created.headers['set-cookie'])
+  const joined = await h.app.inject({ method: 'POST', url: '/api/rooms/join', payload: { inviteCode: view.inviteCode, displayName: 'Bob' } })
+  expect(joined.statusCode).toBe(200)
+  const b = cookieOf(joined.headers['set-cookie'])
+  const id = view.matchId
+  const started = await h.app.inject({ method: 'POST', url: `/api/rooms/${id}/start`, headers: { cookie: a } })
+  expect(started.statusCode).toBe(200)
+  return { id, a, b }
+}
+async function confirm(h: Harness, id: string, cookie: string, pick: typeof pickA) {
+  return h.app.inject({ method: 'POST', url: `/api/matches/${id}/start`, headers: { cookie }, payload: pick })
+}
+async function state(h: Harness, id: string, cookie: string) {
+  const response = await h.app.inject({ method: 'GET', url: `/api/matches/${id}/state`, headers: { cookie } })
+  expect(response.statusCode).toBe(200)
+  return GetStateResponseSchema.parse(response.json()).state
+}
+async function setup(h: Harness) {
+  const r = await room(h)
+  expect((await confirm(h, r.id, r.a, pickA)).statusCode).toBe(200)
+  expect((await confirm(h, r.id, r.b, pickB)).statusCode).toBe(200)
+  return r
+}
+async function draft(h: Harness, id: string, cookie: string, indexBps: number, key: string) {
+  const current = await state(h, id, cookie)
+  const response = await h.app.inject({ method: 'PUT', url: `/api/matches/${id}/rounds/1/draft`, headers: { cookie }, payload: {
+    round: 1, expectedVersion: current.version, idempotencyKey: key, commands: [{ type: 'SET_PRICE_INDEX', indexBps }],
+  } })
+  return response
+}
+async function ready(h: Harness, id: string, cookie: string, key: string) {
+  const current = await state(h, id, cookie)
+  return h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/1/ready`, headers: { cookie }, payload: { expectedVersion: current.version, idempotencyKey: key } })
+}
+function rows(h: Harness, sql: string, id: string) {
+  const db = new DatabaseSync(h.dbPath)
+  try { return db.prepare(sql).all(id) } finally { db.close() }
+}
+
+describe('PvP setup and rounds', () => {
+  it('keeps picks private until all connected seats confirm, including changed picks', async () => {
+    const h = harness(); try {
+      const { id, a, b } = await room(h)
+      const first = await confirm(h, id, a, pickB)
+      expect(first.statusCode).toBe(200)
+      expect(first.json().state.phase).toBe('SETUP')
+      expect((await confirm(h, id, a, pickA)).json().state.phase).toBe('SETUP')
+      const waiting = await state(h, id, b)
+      expect(waiting.phase).toBe('SETUP')
+      expect(waiting.competitors.every(c => c.regionId === null && c.categoryId === null)).toBe(true)
+      expect(waiting.room?.seats.find(s => s.name === 'Alice')?.ready).toBe(true)
+      expect(waiting.room?.seats.find(s => s.name === 'Bob')?.ready).toBe(false)
+      const second = await confirm(h, id, b, pickB)
+      expect(second.statusCode).toBe(200)
+      expect(second.json().state.phase).toBe('PREPARE')
+      expect((await state(h, id, a)).company).toMatchObject(pickA)
+      const bob = await state(h, id, b)
+      expect(bob.company).toMatchObject(pickB)
+      expect(bob.room?.status).toBe('ACTIVE')
+    } finally { await h.app.close() }
+  })
+
+  it('assigns an NPC setup pick to an unconfirmed disconnected seat', async () => {
+    const h = harness(); try {
+      const { id, a, b } = await room(h)
+      h.advance(10_001)
+      const response = await confirm(h, id, a, pickA)
+      expect(response.statusCode).toBe(200)
+      expect(response.json().state.phase).toBe('PREPARE')
+      const bob = await state(h, id, b)
+      expect(bob.company.regionId).not.toBeNull()
+      expect(bob.company.categoryId).not.toBeNull()
+      expect(bob.company.profile).toBe('PLAYER')
+    } finally { await h.app.close() }
+  })
+
+  it('locks separate drafts once and returns only the caller’s report', async () => {
+    const h = harness(); try {
+      const { id, a, b } = await setup(h)
+      for (const [cookie, price, key] of [[a, 9600, 'draft-a'], [b, 11000, 'draft-b']] as const) {
+        const response = await draft(h, id, cookie, price, key)
+        expect(response.statusCode).toBe(200)
+        expect(response.json().accepted).toContainEqual({ type: 'SET_PRICE_INDEX', indexBps: price })
+      }
+      const first = await ready(h, id, a, 'ready-a')
+      expect(first.statusCode).toBe(200)
+      expect(ReadyResponseSchema.parse(first.json()).report).toBeNull()
+      const mismatch = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/1/ready`, headers: { cookie: a }, payload: { expectedVersion: first.json().state.version + 1, idempotencyKey: 'ready-a' } })
+      expect(mismatch.statusCode).toBe(409); expect(mismatch.json().error.code).toBe('IDEMPOTENCY_MISMATCH')
+      const frozen = await draft(h, id, a, 9500, 'draft-after-ready')
+      expect(frozen.statusCode).toBe(409); expect(frozen.json().error.code).toBe('ALREADY_READY')
+      const second = await ready(h, id, b, 'ready-b')
+      expect(second.statusCode).toBe(200)
+      const bob = ReadyResponseSchema.parse(second.json())
+      expect(bob.report?.companyId).toBe('player_2')
+      const aliceRetry = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/1/ready`, headers: { cookie: a }, payload: { expectedVersion: first.json().state.version, idempotencyKey: 'ready-a' } })
+      expect(aliceRetry.statusCode).toBe(200)
+      const alice = ReadyResponseSchema.parse(aliceRetry.json())
+      expect(alice.report?.companyId).toBe('player_1')
+      for (const [cookie, report] of [[a, alice.report], [b, bob.report]] as const) {
+        const fetched = await h.app.inject({ method: 'GET', url: `/api/matches/${id}/rounds/1/report`, headers: { cookie } })
+        expect(fetched.statusCode).toBe(200); expect(fetched.json().report).toEqual(report)
+      }
+      expect((await state(h, id, a)).company.policies.priceIndexBps).toBe(9600)
+      expect((await state(h, id, b)).company.policies.priceIndexBps).toBe(11000)
+      expect(h.resolves()).toBe(1)
+      expect(rows(h, 'SELECT * FROM round_results WHERE match_id=? AND round=1', id)).toHaveLength(1)
+      expect(rows(h, 'SELECT * FROM round_reports WHERE match_id=? AND round=1', id)).toHaveLength(2)
+      const denied = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/next`, headers: { cookie: b } })
+      expect(denied.statusCode).toBe(403); expect(denied.json().error.code).toBe('NOT_HOST')
+    } finally { await h.app.close() }
+  })
+
+  it('uses NPC commands instead of an offline unready draft at the deadline', async () => {
+    const h = harness(); try {
+      const { id, a, b } = await setup(h)
+      expect((await draft(h, id, a, 9600, 'offline-draft')).statusCode).toBe(200)
+      h.advance(30_000)
+      expect((await state(h, id, b)).phase).toBe('REPORT')
+      expect((await state(h, id, a)).company.policies.priceIndexBps).not.toBe(9600)
+      expect(h.resolves()).toBe(1)
+    } finally { await h.app.close() }
+  })
+
+  it('keeps a ready seat’s committed draft when it disconnects before the deadline', async () => {
+    const h = harness(); try {
+      const { id, a, b } = await setup(h)
+      expect((await draft(h, id, a, 9600, 'committed-draft')).statusCode).toBe(200)
+      expect((await ready(h, id, a, 'committed-ready')).json().report).toBeNull()
+      h.advance(30_000)
+      expect((await state(h, id, b)).phase).toBe('REPORT')
+      expect((await state(h, id, a)).company.policies.priceIndexBps).toBe(9600)
+      expect(h.resolves()).toBe(1)
+    } finally { await h.app.close() }
+  })
+
+  it('renews the lease on state polling and rejects a draft at the deadline', async () => {
+    const h = harness(); try {
+      const { id, a, b } = await setup(h)
+      const initial = await state(h, id, a)
+      h.advance(9_000)
+      await state(h, id, b)
+      h.advance(2_000)
+      const view = await h.app.inject({ method: 'GET', url: `/api/rooms/${id}`, headers: { cookie: b } })
+      expect(view.json().room.seats.find((seat: { name: string }) => seat.name === 'Bob').connected).toBe(true)
+      h.advance(19_000)
+      const late = await h.app.inject({ method: 'PUT', url: `/api/matches/${id}/rounds/1/draft`, headers: { cookie: a }, payload: { round: 1, expectedVersion: initial.version, idempotencyKey: 'late-draft', commands: [{ type: 'SET_PRICE_INDEX', indexBps: 9600 }] } })
+      expect(late.statusCode).toBe(409)
+      expect(rows(h, 'SELECT * FROM drafts WHERE match_id=?', id)).toHaveLength(0)
+      expect(rows(h, 'SELECT * FROM round_results WHERE match_id=?', id)).toHaveLength(1)
+    } finally { await h.app.close() }
+  })
+
+  it('returns 404 to outsiders on every match route', async () => {
+    const h = harness(); try {
+      const { id } = await setup(h), cookie = 'owner=outsider'
+      const requests = [
+        { method: 'GET' as const, url: `/api/matches/${id}/state` },
+        { method: 'GET' as const, url: `/api/matches/${id}/content` },
+        { method: 'POST' as const, url: `/api/matches/${id}/start`, payload: pickA },
+        { method: 'PUT' as const, url: `/api/matches/${id}/rounds/1/draft`, payload: { round: 1, expectedVersion: 0, idempotencyKey: 'outsider-draft', commands: [] } },
+        { method: 'POST' as const, url: `/api/matches/${id}/rounds/1/ready`, payload: { expectedVersion: 0, idempotencyKey: 'outsider-ready' } },
+        { method: 'POST' as const, url: `/api/matches/${id}/next` },
+        { method: 'GET' as const, url: `/api/matches/${id}/rounds/1/report` },
+      ]
+      for (const request of requests) expect((await h.app.inject({ ...request, headers: { cookie } })).statusCode, request.url).toBe(404)
+    } finally { await h.app.close() }
+  })
+
+  it('rolls back a failed PvP resolve without retrying with dropped commands', async () => {
+    const h = harness(true); try {
+      const { id, a, b } = await setup(h)
+      expect((await draft(h, id, a, 9600, 'failure-draft')).statusCode).toBe(200)
+      expect((await ready(h, id, a, 'failure-a')).json().report).toBeNull()
+      const response = await ready(h, id, b, 'failure-b')
+      expect(response.statusCode).toBe(500); expect(response.json().error.code).toBe('RESOLVE_FAILED')
+      expect(JSON.stringify(response.json())).not.toContain('private engine detail')
+      expect(h.resolves()).toBe(1)
+      expect(rows(h, 'SELECT * FROM round_results WHERE match_id=?', id)).toHaveLength(0)
+      expect(rows(h, 'SELECT * FROM round_reports WHERE match_id=?', id)).toHaveLength(0)
+      expect((await state(h, id, b)).phase).toBe('PREPARE')
+    } finally { await h.app.close() }
+  })
+})

@@ -1,0 +1,6 @@
+T93a PvP rounds on the server: seat setup confirm, per-seat drafts, Ready barrier, private reports
+Scope: server/src/{app,rooms}.ts, server/test/pvp-round.test.ts
+What: In PVP matches every route maps cookie -> seat -> company. SETUP start = this seat confirms its pick; the match starts when every connected human has confirmed (others get NPC picks via the company-keyed setupPicks). Drafts are per seat, locked after Ready. Ready marks the seat (idempotency key + payload stored); the week resolves once when shouldResolve holds or the deadline passes (lazy, re-read inside BEGIN IMMEDIATE), with lockedInputs feeding roundCommands(map, npcControlled). Every private report is stored in round_reports and each caller only gets its own. A PvP resolve failure rolls back with a fixed error (no command-dropping retry). GET state and room both renew the heartbeat; room view ready = confirmed (SETUP) / ready (PREPARE). PvE paths unchanged.
+Tests: server 14 files, 102 passed; typecheck clean (coordinator).
+Limits: report acknowledgements and their 30 s barrier are T93b (next is host-only meanwhile); room status is not set to FINISHED yet.
+Worker: gpt-6.1-terra · Reviewer: Claude Opus (coordinator)
