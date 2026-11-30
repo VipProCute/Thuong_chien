@@ -6,10 +6,11 @@ import { join } from 'node:path'
 import { fixtureContentMini, fixtureInventoryCase } from '@tc/contracts'
 import type { MatchState, WeeklyReport } from '@tc/contracts'
 import { buildServer } from '../src/app.ts'
+import { sqliteDb, type Db } from '../src/db.ts'
 
 const dirs: string[] = []
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
-function harness(over: Record<string, unknown> = {}, throwOnCommands = false) {
+function harness(over: Record<string, unknown> = {}, throwOnCommands = false, wrapDb: (db: Db) => Db = db => db) {
   const dir = mkdtempSync(join(tmpdir(), 'tc-server-')); dirs.push(dir)
   let now = 1_800_000_000_000, resolves = 0
   const initial = structuredClone(fixtureInventoryCase.state)
@@ -32,8 +33,9 @@ function harness(over: Record<string, unknown> = {}, throwOnCommands = false) {
     ...over,
   }
   const dbPath = join(dir, 'test.sqlite')
-  const app = buildServer({ engine, loadContent: () => fixtureContentMini, dbPath, now: () => now })
-  return { app, engine, dbPath, now: (v: number) => now = v, resolves: () => resolves }
+  const db = sqliteDb(dbPath)
+  const app = buildServer({ engine, loadContent: () => fixtureContentMini, dbPath, db: wrapDb(db), now: () => now })
+  return { app, engine, db, dbPath, now: (v: number) => now = v, resolves: () => resolves }
 }
 async function createStart(h: ReturnType<typeof harness>) {
   const created = await h.app.inject({ method: 'POST', url: '/api/matches', payload: { contentVersion: fixtureContentMini.contentVersion } })
@@ -44,6 +46,11 @@ async function createStart(h: ReturnType<typeof harness>) {
   return { id, cookie, version: started.json().state.version }
 }
 const draftBody = (version: number, idempotencyKey = 'draft-one') => ({ round: 1, expectedVersion: version, idempotencyKey, commands: [{ type: 'SET_PRICE', skuId: 'noodle_cup', priceVnd: 9000 }] })
+function gate() {
+  let resolve!: () => void
+  const promise = new Promise<void>(done => { resolve = done })
+  return { promise, resolve }
+}
 
 describe('game API', () => {
   it('creates, starts, drafts, locks and returns the immutable report', async () => {
@@ -260,6 +267,126 @@ describe('game API', () => {
       const capped = await h.app.inject({ method: 'POST', url: '/api/matches', headers: { cookie }, payload: { contentVersion: fixtureContentMini.contentVersion } })
       expect(capped.statusCode).toBe(429); expect(capped.json().error.code).toBe('MATCH_LIMIT')
     } finally { await h.app.close() }
+  })
+  it.each(['/api/matches', '/api/rooms'])('ERROR R04-01 serializes concurrent match and %s creation at the owner cap', async otherUrl => {
+    const h = harness(), cookie = `owner=${'a'.repeat(32)}`
+    const match = { contentVersion: fixtureContentMini.contentVersion }
+    try {
+      for (let i = 0; i < 19; i++) {
+        expect((await h.app.inject({ method: 'POST', url: '/api/matches', headers: { cookie }, payload: match })).statusCode).toBe(200)
+      }
+      const responses = await Promise.all([
+        h.app.inject({ method: 'POST', url: '/api/matches', headers: { cookie }, payload: match }),
+        h.app.inject({ method: 'POST', url: otherUrl, headers: { cookie }, payload: otherUrl === '/api/rooms' ? { ...match, displayName: 'Host' } : match }),
+      ])
+      expect(responses.map(response => response.statusCode).sort()).toEqual([200, 429])
+      expect(responses.find(response => response.statusCode === 429)!.json().error.code).toBe('MATCH_LIMIT')
+      expect(await h.db.get(`SELECT (SELECT COUNT(*) FROM matches) + (SELECT COUNT(*) FROM rooms) AS count`)).toEqual({ count: 20 })
+    } finally { await h.app.close() }
+  })
+  it('ERROR R04-02 interleaved Ready requests return a consistent state and report snapshot week=1', async () => {
+    const captured = gate(), release = gate()
+    let pause = false
+    const h = harness({}, false, db => ({
+      ...db,
+      async get<T>(sql: string, ...args: unknown[]) {
+        const row = await db.get<T>(sql, ...args)
+        if (pause && sql === 'SELECT * FROM matches WHERE id=?') {
+          pause = false; captured.resolve(); await release.promise
+        }
+        return row
+      },
+    }))
+    try {
+      const { id, cookie, version } = await createStart(h)
+      const request = { method: 'POST' as const, url: `/api/matches/${id}/rounds/1/ready`, headers: { cookie }, payload: { expectedVersion: version, idempotencyKey: 'interleaved' } }
+      pause = true
+      const first = h.app.inject(request).then(response => response)
+      await captured.promise
+      const second = await h.app.inject(request)
+      release.resolve()
+      const resumed = await first
+      expect(second.statusCode).toBe(200); expect(resumed.statusCode).toBe(200)
+      expect(resumed.json()).toEqual(second.json())
+      expect(resumed.json().state).toMatchObject({ phase: 'REPORT', round: 1, version: version + 2 })
+      expect(resumed.json().report.round).toBe(1)
+      expect(h.resolves()).toBe(1)
+    } finally { release.resolve(); await h.app.close() }
+  })
+  it('ERROR R04-03 rejects a draft queued across the deadline and commits one resolution despite a concurrent poll week=1', async () => {
+    const queued = gate(), release = gate()
+    let pause = false
+    const h = harness({}, false, db => ({
+      ...db,
+      tx(work) {
+        if (pause) {
+          pause = false
+          void db.tx(async () => { queued.resolve(); await release.promise })
+        }
+        return db.tx(work)
+      },
+    }))
+    try {
+      const { id, cookie, version } = await createStart(h), url = `/api/matches/${id}/rounds/1/draft`
+      const saved = await h.app.inject({ method: 'PUT', url, headers: { cookie }, payload: draftBody(version, 'before-deadline') })
+      expect(saved.statusCode).toBe(200)
+      h.now(1_800_000_029_999)
+      pause = true
+      const late = h.app.inject({ method: 'PUT', url, headers: { cookie }, payload: { ...draftBody(saved.json().version, 'queued-late'), commands: [] } }).then(response => response)
+      await queued.promise
+      h.now(1_800_000_030_000)
+      const poll = h.app.inject({ method: 'GET', url: `/api/matches/${id}/state`, headers: { cookie } }).then(response => response)
+      release.resolve()
+      const [draft, state] = await Promise.all([late, poll])
+      expect(draft.statusCode).toBe(409); expect(draft.json().error.code).toBe('WRONG_PHASE')
+      expect(state.statusCode).toBe(200); expect(state.json().state.phase).toBe('REPORT')
+      expect(h.resolves()).toBe(1)
+      const persisted = await h.db.get<{ commands_json: string }>('SELECT commands_json FROM round_results WHERE match_id=? AND round=1', id)
+      expect(JSON.parse(persisted!.commands_json)).toEqual([{ companyId: 'company_player', command: draftBody(version).commands[0] }])
+      expect(await h.db.get('SELECT idempotency_key FROM drafts WHERE match_id=?', id)).toEqual({ idempotency_key: 'before-deadline' })
+      expect(await h.db.get('SELECT COUNT(*) AS count FROM round_results WHERE match_id=?', id)).toEqual({ count: 1 })
+    } finally { release.resolve(); await h.app.close() }
+  })
+  it('ERROR R04-03 queued Ready uses the latest committed draft at lock time, not commands read before the deadline week=1', async () => {
+    const queued = gate(), release = gate()
+    let before: ((t: Db) => Promise<void>) | undefined
+    const h = harness({}, false, db => ({
+      ...db,
+      tx(work) {
+        const earlier = before; before = undefined
+        if (earlier) void db.tx(earlier)
+        return db.tx(work)
+      },
+    }))
+    try {
+      const { id, cookie, version } = await createStart(h)
+      const saved = await h.app.inject({ method: 'PUT', url: `/api/matches/${id}/rounds/1/draft`, headers: { cookie }, payload: draftBody(version, 'original') })
+      expect(saved.statusCode).toBe(200)
+      h.now(1_800_000_029_999)
+      // An earlier queued save owns the lock before the deadline; Ready waits until after it.
+      before = async t => {
+        const row = await t.get<{ state_json: string }>('SELECT state_json FROM matches WHERE id=?', id)
+        const state = JSON.parse(row!.state_json), next = { ...state, version: state.version + 1 }
+        const draft = { ...draftBody(state.version, 'earlier-save'), commands: [] }
+        const response = { draft, version: next.version, accepted: [], rejected: [] }
+        await t.run('UPDATE drafts SET draft_json=?,idempotency_key=?,version=? WHERE match_id=?', JSON.stringify({ draft, response }), draft.idempotencyKey, next.version, id)
+        await t.run('UPDATE matches SET state_json=?,version=? WHERE id=?', JSON.stringify(next), next.version, id)
+        queued.resolve(); await release.promise
+      }
+      const ready = h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/1/ready`, headers: { cookie }, payload: { expectedVersion: saved.json().version, idempotencyKey: 'queued-ready' } }).then(response => response)
+      await queued.promise
+      h.now(1_800_000_030_000)
+      const poll = h.app.inject({ method: 'GET', url: `/api/matches/${id}/state`, headers: { cookie } }).then(response => response)
+      release.resolve()
+      const [resolved, state] = await Promise.all([ready, poll])
+      expect(resolved.statusCode).toBe(200); expect(resolved.json().state.phase).toBe('REPORT')
+      expect(resolved.json().report.round).toBe(1)
+      expect(state.json().state).toEqual(resolved.json().state)
+      expect(h.resolves()).toBe(1)
+      const persisted = await h.db.get<{ commands_json: string }>('SELECT commands_json FROM round_results WHERE match_id=? AND round=1', id)
+      expect(JSON.parse(persisted!.commands_json)).toEqual([])
+      expect(await h.db.get('SELECT COUNT(*) AS count FROM round_results WHERE match_id=?', id)).toEqual({ count: 1 })
+    } finally { release.resolve(); await h.app.close() }
   })
   it('new matches name logit-v2 as their market model', async () => {
     const configs: any[] = []

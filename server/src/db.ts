@@ -7,6 +7,7 @@ export interface Db {
   all<T>(sql: string, ...args: unknown[]): Promise<T[]>
   run(sql: string, ...args: unknown[]): Promise<void>
   exec(sql: string): Promise<void>
+  // Scoped tx runs inline without a savepoint; caught inner failures leave writes in the outer transaction.
   tx<T>(work: (t: Db) => Promise<T>): Promise<T>
   close(): Promise<void>
 }
@@ -52,7 +53,8 @@ export function sqliteDb(path: string): Db {
           connection.exec('COMMIT')
           return result
         } catch (error) {
-          connection.exec('ROLLBACK')
+          try { connection.exec('ROLLBACK') }
+          catch { console.error('Database rollback failed') }
           throw error
         }
       })
@@ -100,7 +102,8 @@ export function postgresDb(connectionString: string): Db {
         await client.query('COMMIT')
         return result
       } catch (error) {
-        await client.query('ROLLBACK')
+        try { await client.query('ROLLBACK') }
+        catch { console.error('Database rollback failed') }
         throw error
       } finally { client.release() }
     },

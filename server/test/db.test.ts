@@ -78,6 +78,22 @@ describe('SQLite Db', () => {
     expect(await db.all(rows)).toEqual(result)
   })
 
+  it('ERROR a caught nested failure commits inner writes with the outer transaction without a savepoint', async () => {
+    const db = await database()
+    const error = new Error('nested failure')
+    await db.tx(async t => {
+      await t.run('INSERT INTO items VALUES (?, ?)', 1, 'outer')
+      await expect(t.tx(async nested => {
+        await nested.run('INSERT INTO items VALUES (?, ?)', 2, 'inner')
+        throw error
+      })).rejects.toBe(error)
+      await t.run('INSERT INTO items VALUES (?, ?)', 3, 'continued')
+    })
+    expect(await db.all(rows)).toEqual([
+      { id: 1, name: 'outer' }, { id: 2, name: 'inner' }, { id: 3, name: 'continued' },
+    ])
+  })
+
   it('ERROR an uncaught nested failure rolls back the whole transaction', async () => {
     const db = await database()
     await expect(db.tx(async t => {
