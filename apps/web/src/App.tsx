@@ -47,12 +47,16 @@ export default function App() {
 function HomeEntry() {
   const [matches, setMatches] = useState<MyMatch[] | null>(null)
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let active = true
-    getMyMatches().then(value => { if (active) setMatches(value) }).catch(() => { if (active) setMatches(null) }).finally(() => { if (active) setLoading(false) })
+    setLoading(true)
+    setFailed(false)
+    getMyMatches().then(value => { if (active) setMatches(value) }).catch(() => { if (active) setFailed(true) }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [])
-  return <div className="tc-viewport"><div className="tc-app"><HomeScreen matches={matches} matchesLoading={loading} onPve={() => location.assign('?pve=1')} onPvp={() => location.assign('?pvp=1')} onSignIn={() => location.assign('?signin=1')} /></div></div>
+  }, [attempt])
+  return <div className="tc-viewport"><div className="tc-app tc-home-entry"><div className="tc-main"><HomeScreen matches={matches} matchesLoading={loading} matchesFailed={failed} onRetryMatches={() => setAttempt(n => n + 1)} onPve={() => location.assign('?pve=1')} onPvp={() => location.assign('?pvp=1')} onSignIn={() => location.assign('?signin=1')} /></div></div></div>
 }
 
 function GameEntry({ entry }: { entry: { matchId: string | null; lobby: boolean } }) {
@@ -87,6 +91,9 @@ function MatchShell({ matchId }: { matchId: string }) {
   const [contentError, setContentError] = useState<unknown>(null)
   const [contentAttempt, setContentAttempt] = useState(0)
   const [report, setReport] = useState<WeeklyReport | null>(null)
+  const [reportLoading, setReportLoading] = useState(false)
+  const [reportError, setReportError] = useState<unknown>(null)
+  const [reportAttempt, setReportAttempt] = useState(0)
   const [tab, setTab] = useState<Tab>('dms')
   const [focusClusterId, setFocusClusterId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -105,11 +112,14 @@ function MatchShell({ matchId }: { matchId: string }) {
   useEffect(() => {
     if (!state) return
     const round = state.phase === 'REPORT' || state.phase === 'FINISHED' ? state.round : state.round - 1
-    if (round < 1) { setReport(null); return }
+    setReport(null)
+    setReportError(null)
+    if (round < 1) { setReportLoading(false); return }
     let active = true
-    getReport(matchId, round).then(value => { if (active) setReport(value.report) }).catch(cause => { if (active) show({ title: 'Không tải được báo cáo', text: cause instanceof Error ? cause.message : 'Vui lòng thử lại.', tone: 'warn' }) })
+    setReportLoading(true)
+    getReport(matchId, round).then(value => { if (active) setReport(value.report) }).catch(cause => { if (active) { setReportError(cause); show({ title: 'Không tải được báo cáo', text: cause instanceof Error ? cause.message : 'Vui lòng thử lại.', tone: 'warn' }) } }).finally(() => { if (active) setReportLoading(false) })
     return () => { active = false }
-  }, [matchId, state?.round, state?.phase, show])
+  }, [matchId, state?.round, state?.phase, reportAttempt, show])
   useEffect(() => { setConfirmed(false) }, [state?.round, state?.phase])
   useEffect(() => {
     if (!mayShowDraftToast(state?.phase)) toasts.filter(toast => isDraftToast(toast.title)).forEach(toast => dismiss(toast.id))
@@ -175,7 +185,20 @@ function MatchShell({ matchId }: { matchId: string }) {
     close: () => setFocusClusterId(null),
   }
   const pickTab = (key: '1' | '2' | '3') => () => { const to = tabForKey(state?.phase ?? 'SETUP', key); if (to) navigate(to) }
-  useShortcuts({ '1': pickTab('1'), '2': pickTab('2'), '3': pickTab('3'), Enter: actions[shortcutMap.Enter], m: actions[shortcutMap.m], Escape: actions[shortcutMap.Escape] })
+  useShortcuts({ '1': pickTab('1'), '2': pickTab('2'), '3': pickTab('3'), m: actions[shortcutMap.m], Escape: actions[shortcutMap.Escape] })
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onEnter = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      if (event.key !== 'Enter' || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return
+      if (target?.closest?.('input, textarea, select, button, a[href], summary, [role="button"], [role="link"], [role="radio"], [role="tab"], [contenteditable]:not([contenteditable="false"])') || target?.isContentEditable) return
+      if (state?.phase !== 'PREPARE') return
+      event.preventDefault()
+      actions.ready()
+    }
+    window.addEventListener('keydown', onEnter)
+    return () => window.removeEventListener('keydown', onEnter)
+  })
 
   const retry = () => { setContentError(null); setContentAttempt(n => n + 1); void refresh().catch(() => {}) }
   if ((!state || !content) && (error || contentError)) return <div className="tc-viewport"><div className="tc-app"><main className="tc-main"><ErrorState title="Không thể tải trận đấu" text={(error || contentError) instanceof Error ? ((error || contentError) as Error).message : 'Vui lòng thử lại.'} onRetry={retry} /></main></div></div>
@@ -192,8 +215,12 @@ function MatchShell({ matchId }: { matchId: string }) {
   const readyState = state.phase !== 'PREPARE' || busy ? 'locked' : (state.room ? seatReady : confirmed) ? 'confirmed' : 'idle'
   const waiting = Boolean(state.room && ((state.phase === 'PREPARE' && seatReady) || resolving))
   const alertCount = report?.alerts.length ?? 0
+  const phaseLabel = { SETUP: 'Chọn khu', PREPARE: 'Chuẩn bị', LOCKED: 'Đã chốt', RESOLVING: 'Đang chạy', REPORT: 'Báo cáo', FINISHED: 'Kết thúc' }[state.phase]
+  const screenLabel = { setup: 'Chọn khu và ngành', dms: 'DMS · Điều hành kinh doanh', erp: 'ERP · Kho và tài chính', hrms: 'HRMS · Nhân sự', report: 'Báo cáo tuần' }[route]
   return <div className="tc-viewport"><div className="tc-app">
-    <Hud week={Math.max(1, state.round)} phase={{ SETUP: 'Chọn khu', PREPARE: 'Chuẩn bị', LOCKED: 'Đã chốt', RESOLVING: 'Đang chạy', REPORT: 'Báo cáo', FINISHED: 'Kết thúc' }[state.phase]} secondsLeft={secondsLeft} cash={report?.kpi.cash ?? state.company.cash} profit={report?.kpi.profitLastWeek ?? 0} marketShare={(report?.kpi.marketShareBps ?? 0) / 100} stockDays={report?.kpi.stockDays ?? 0} alertCount={alertCount} onAlerts={() => navigate('dms')} />
+    <style>{'@container tc (max-width: 767px) { :is(.tc-dms, .tc-hrms) .tc-stepper--sm .tc-stepper__btn { width: var(--tc-touch); min-width: var(--tc-touch); min-height: var(--tc-touch); } }'}</style>
+    <div className="tc-sr-only" role="status" aria-live="polite" aria-atomic="true">Tuần {Math.max(1, state.round)} · {phaseLabel} · {screenLabel}</div>
+    <Hud week={Math.max(1, state.round)} phase={phaseLabel} secondsLeft={secondsLeft} cash={report?.kpi.cash ?? state.company.cash} profit={report?.kpi.profitLastWeek ?? 0} marketShare={(report?.kpi.marketShareBps ?? 0) / 100} stockDays={report?.kpi.stockDays ?? 0} alertCount={alertCount} onAlerts={() => navigate('dms')} />
     {state.room && <div hidden={state.phase !== 'PREPARE' || seatReady} className="tc-page" style={{ paddingTop: 'var(--tc-space-2)', paddingBottom: 0 }}><TakeoverNotice seconds={10} /></div>}
     {operationalPhase && <div className="tc-subbar"><AppTabs active={tab} onChange={setTab} alerts={{ dms: alertCount > 0 }} /><div className="tc-subbar__end"><span className="tc-subbar__hint">Hết giờ: lệnh đã xác nhận tự chốt</span><ReadyButton state={readyState} onToggle={() => { void submit() }} /></div></div>}
     <main className={`tc-main${state.room ? ' tc-pvp-match' : ''}`} id="main">
@@ -207,7 +234,7 @@ function MatchShell({ matchId }: { matchId: string }) {
       {resolving && !state.room && <div className="tc-page" role="status">Đang chạy 7 ngày…</div>}
       {/* The report screen is separately owned; suppress its PvE-only action at the shell boundary. */}
       {state.room && <style>{'.tc-pvp-match .tc-report-next { display: none; }'}</style>}
-      {state.room && operationalPhase ? <fieldset disabled={draftLocked} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+      {route === 'report' && state.phase !== 'FINISHED' && (reportLoading || reportError) ? <div className="tc-page">{reportError ? <ErrorState title="Không tải được báo cáo" text={reportError instanceof Error ? reportError.message : 'Vui lòng thử lại.'} onRetry={() => { setReportError(null); setReportLoading(true); setReportAttempt(n => n + 1) }} /> : <LoadingState title="Đang tải báo cáo…" />}</div> : state.room && operationalPhase ? <fieldset disabled={draftLocked} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         <ScreenErrorBoundary key={route}><Screen {...props} /></ScreenErrorBoundary>
       </fieldset> : <ScreenErrorBoundary key={route}><Screen {...props} /></ScreenErrorBoundary>}
     </main>

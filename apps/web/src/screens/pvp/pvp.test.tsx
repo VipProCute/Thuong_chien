@@ -22,7 +22,10 @@ function button(node: ReactNode): { onClick(): void, disabled: boolean } | undef
   }
 }
 
-afterEach(() => { resetHooks(); vi.useRealTimers(); vi.unstubAllGlobals() })
+afterEach(({ task }) => {
+  if (task.result?.state === 'fail') console.error(`ERROR ${task.name}`)
+  resetHooks(); vi.useRealTimers(); vi.unstubAllGlobals()
+})
 
 describe('PvP waiting components', () => {
   it('shows the takeover notice and lets the player dismiss it', () => {
@@ -71,7 +74,7 @@ describe('PvP waiting components', () => {
     const onAck = vi.fn()
     const props = { seats, acknowledged: false, secondsLeft: 30, busy: false, onAck }
     const html = renderToStaticMarkup(<ReportAckBar {...props} />)
-    expect(html).toContain('1/2 người đã xem · tự sang tuần sau 0:30')
+    expect(html.replace(/<[^>]*>/g, '')).toContain('1/2 người đã xem · tự sang tuần sau 0:30')
     expect(html).toContain('Đã xem xong')
     button(ReportAckBar(props))?.onClick()
     expect(onAck).toHaveBeenCalledOnce()
@@ -79,6 +82,24 @@ describe('PvP waiting components', () => {
     expect(acknowledged).toContain('Chờ người khác xem báo cáo…')
     expect(acknowledged).not.toContain('Đã xem xong')
     expect(button(ReportAckBar({ ...props, busy: true }))?.disabled).toBe(true)
+  })
+
+  it.each(['ready', 'report'] as const)('R07-05 keeps the %s clock out of live regions and announces only counts and time thresholds', kind => {
+    const render = (secondsLeft: number, currentSeats = seats) => renderToStaticMarkup(kind === 'ready'
+      ? <ReadyWaitPanel seats={currentSeats} phase="PREPARE" secondsLeft={secondsLeft} />
+      : <ReportAckBar seats={currentSeats} acknowledged={false} secondsLeft={secondsLeft} busy={false} onAck={() => {}} />)
+    const live = (seconds: number, currentSeats = seats) => Array.from(render(seconds, currentSeats).matchAll(/<span[^>]*aria-live="polite"[^>]*>(.*?)<\/span>/g), match => match[1])
+    expect(live(30)).toHaveLength(2)
+    expect(live(30)).toEqual(live(29))
+    expect(live(10)).toEqual(live(9))
+    expect(live(5)).toEqual(live(4))
+    expect(live(10)[1]).toBe('Còn không quá 10 giây.')
+    expect(live(5)[1]).toBe('Còn không quá 5 giây.')
+    expect(live(0)[1]).toBe('Đã hết thời gian.')
+    expect(live(29, seats.map(seat => ({ ...seat, ready: true })))[0]).toContain('2/2')
+    expect(render(29)).toContain('0:29')
+    expect(live(29).join(' ')).not.toContain('0:29')
+    expect(render(29)).not.toMatch(/<p[^>]*aria-live/)
   })
 
   it('offers retry and disables it while retrying', () => {

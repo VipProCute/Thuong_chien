@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { ClusterSkuReport } from '@tc/contracts'
-import { AlertCard, Button, Card, DataTable, EmptyState, ErrorState, Money, type DataColumn } from '@tc/ui'
+import { Button, Card, DataTable, EmptyState, ErrorState, Money, type DataColumn } from '@tc/ui'
 import { nextWeek } from '../../api/client.ts'
 import type { ScreenProps } from '../types.ts'
 import { deliveryExample, moneyTone, opportunities, reportTotals } from './selectors.ts'
@@ -13,7 +13,7 @@ const share = (value: number | null) => value === null ? '—' : `${(value / 100
 
 type TableRow = ClusterSkuReport & { rowId: string; total?: boolean }
 
-export default function ReportScreen({ view, content, report, navigate, refresh }: ScreenProps) {
+export default function ReportScreen({ view, content, report, refresh }: ScreenProps) {
   const [pending, setPending] = useState(false)
   const [advanced, setAdvanced] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -60,10 +60,10 @@ export default function ReportScreen({ view, content, report, navigate, refresh 
     </div>
     <div className="tc-grid tc-grid--2">
       <section id="van-de" aria-labelledby="issues-title" className="tc-stack"><h2 className="tc-card__title" id="issues-title">{report.alerts.length} vấn đề cần xử lý</h2>
-        {report.alerts.length ? report.alerts.slice(0, 3).map((alert, i) => alert.kind === 'MARKET_EVENT' ? <MarketEventAlert key={`${alert.clusterId}-${alert.skuId}-${i}`} priority={i + 1} message={alert.message} targetId="report-market-news" hasNews={Boolean(report.marketNews?.length)} /> : <AlertCard key={`${alert.clusterId}-${alert.skuId}-${i}`} priority={(i + 1) as 1 | 2 | 3} title={alert.message} body={`${clusterName(alert.clusterId)} · ${skuName(alert.skuId)}`} action="Xem cụm ở DMS" clusterId={alert.clusterId} onOpen={clusterId => navigate('dms', { clusterId })} />) : <EmptyState title="Không có vấn đề ưu tiên" />}
+        {report.alerts.length ? report.alerts.slice(0, 3).map((alert, i) => alert.kind === 'MARKET_EVENT' ? <MarketEventAlert key={`${alert.clusterId}-${alert.skuId}-${i}`} priority={i + 1} message={alert.message} targetId="report-market-news" hasNews={Boolean(report.marketNews?.length)} /> : <article className={`tc-alert tc-alert--p${i + 1}`} key={`${alert.clusterId}-${alert.skuId}-${i}`}><span className="tc-alert__prio"><svg className="tc-icon tc-icon--sm" aria-hidden="true"><use href={`#i-${['alert', 'trend', 'cash'][i]}`} /></svg>Ưu tiên {i + 1}</span><span className="tc-alert__title">{alert.message}</span><span className="tc-alert__text">{clusterName(alert.clusterId)} · {skuName(alert.skuId)}</span><span className="tc-card__sub">Trong giai đoạn Chuẩn bị tuần sau, mở DMS để xem và điều chỉnh cụm này.</span></article>) : <EmptyState title="Không có vấn đề ưu tiên" />}
       </section>
       <section aria-labelledby="opp-title" className="tc-stack"><h2 className="tc-card__title" id="opp-title">{chances.length} cơ hội</h2>
-        {chances.length ? chances.map(row => <article className="tc-card tc-card--primary" key={`${row.clusterId}-${row.skuId}`}><div className="tc-card__body tc-stack tc-stack--sm"><div className="tc-row tc-row--between"><h3 className="tc-card__title">Xem giao {skuName(row.skuId)} ở {clusterName(row.clusterId)}</h3><span className="tc-badge tc-badge--info">Còn hàng trong kho</span></div><p className="tc-muted">Hết hàng {row.stockoutDays} ngày; kho DN còn {number(row.warehouseStock)} gói. Kiểm tra khả năng giao tại DMS.</p><div><Button size="sm" onClick={() => navigate('dms', { clusterId: row.clusterId })}>Xem cụm ở DMS</Button></div></div></article>) : <EmptyState title="Chưa có cơ hội từ dữ liệu tuần này" />}
+        {chances.length ? chances.map(row => <article className="tc-card tc-card--primary" key={`${row.clusterId}-${row.skuId}`}><div className="tc-card__body tc-stack tc-stack--sm"><div className="tc-row tc-row--between"><h3 className="tc-card__title">Xem giao {skuName(row.skuId)} ở {clusterName(row.clusterId)}</h3><span className="tc-badge tc-badge--info">Còn hàng trong kho</span></div><p className="tc-muted">Hết hàng {row.stockoutDays} ngày; kho DN còn {number(row.warehouseStock)} gói. Kiểm tra khả năng giao tại DMS.</p><p className="tc-card__sub">Trong giai đoạn Chuẩn bị tuần sau, mở DMS để xem và điều chỉnh cụm này.</p></div></article>) : <EmptyState title="Chưa có cơ hội từ dữ liệu tuần này" />}
       </section>
     </div>
     <NewsPanel id="report-market-news" title="Tin thị trường tuần tới" news={report.marketNews} content={content} />

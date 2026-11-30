@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { fixtureContentMini, fixtureInventoryCase } from '@tc/contracts'
@@ -8,6 +8,10 @@ import type { ClusterSkuReport } from '@tc/contracts'
 import { deliveryExample, matchTotals, moneyTone, opportunities, reportTotals, shelfStockChange } from '../src/screens/report/selectors.ts'
 
 const row = (overrides: Partial<ClusterSkuReport> = {}): ClusterSkuReport => ({ clusterId: 'cluster-a', skuId: 'sku-a', delivered: 60, shelfSold: 40, warehouseStock: 40, shelfStock: 20, stockoutDays: 2, ...overrides })
+
+afterEach(({ task }) => {
+  if (task.result?.state === 'fail') console.error(`ERROR ${task.name} seed=1 week=1`)
+})
 
 describe('dropped commands notice', () => {
   it('renders an alert above the KPIs only when commands were dropped', () => {
@@ -27,6 +31,26 @@ describe('dropped commands notice', () => {
     expect(html.indexOf(title)).toBeLessThan(html.indexOf('Tiền mặt cuối tuần'))
     expect(render(false)).not.toContain(title)
     expect(render()).not.toContain(title)
+  })
+})
+
+describe('R07-06 report guidance', () => {
+  it('replaces dead DMS actions for both problems and opportunities with next-preparation instructions', () => {
+    const { companies, publicSignals, ledgerBalances, ...snapshot } = fixtureInventoryCase.state
+    const state: OwnerMatchState = { ...snapshot, phase: 'REPORT', round: 1, company: companies[0], competitors: publicSignals, ledgerBalances: ledgerBalances[0] }
+    const report: WeeklyReport = { matchId: state.matchId, companyId: state.company.id, round: 1, kpi: { cash: 0, profitLastWeek: 0, marketShareBps: null },
+      alerts: [{ kind: 'STOCKOUT', clusterId: 'factory_gate', skuId: 'noodle_cup', message: 'Hết hàng' }],
+      clusterSku: [row({ clusterId: 'factory_gate', skuId: 'noodle_cup' })], revenue: 0, shelfValueSold: 0, cashCollected: 0, receivablesOpen: 0, wages: 0, competitors: [],
+    }
+    const html = renderToStaticMarkup(createElement(ReportScreen, {
+      view: { state }, content: fixtureContentMini, companyId: state.company.id, report, focusClusterId: null,
+      draft: { commands: [], status: 'idle', add() {}, undo() {}, clear() {} }, navigate() {}, refresh: async () => {},
+    }))
+    expect(html).not.toContain('Xem cụm ở DMS')
+    expect(html).not.toContain('href="#factory_gate"')
+    expect(html.match(/Trong giai đoạn Chuẩn bị tuần sau, mở DMS/g)).toHaveLength(2)
+    expect(html).toContain('tc-alert tc-alert--p1')
+    expect(html).toContain('Tuần tiếp')
   })
 })
 
