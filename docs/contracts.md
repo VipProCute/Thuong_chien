@@ -1,7 +1,7 @@
 # contracts@0.9 — M1 interface
 Changes require coordinator approval before consumers adopt them; no silent schema edits.
 `@tc/contracts` exports all runtime schemas and inferred types through `src/index.ts`.
-Objects are strict; public content alone strips unknown/hidden keys. `MyMatchesResponseSchema` (0.9.5) lists up to 20 caller-owned PvE matches and PvP seats; `AuthConfirmRequestSchema` (0.9.6) accepts a 43-character base64url login token.
+Objects are strict; public content alone strips unknown/hidden keys. `MyMatchesResponseSchema` (0.9.5) lists up to 20 caller-owned PvE matches and PvP seats; `AuthConfirmRequestSchema` (0.9.6) accepts a 43-character base64url login token; content (0.9.7) bounds event scheduling to 12 weeks and requires every category to have a SKU.
 
 ## Schema map
 - `ids.ts`: stable 1–80 character ASCII alphanumeric/underscore/hyphen IDs; first character alphanumeric.

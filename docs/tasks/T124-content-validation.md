@@ -1,0 +1,5 @@
+# T124 — validate schedulable event ranges and category SKUs (R08-07, R08-08)
+
+Owner paths (touch nothing else): `packages/contracts/src/content.ts`, `packages/contracts/package.json` (0.9.6 → 0.9.7), `docs/contracts.md` (one line), `packages/contracts/test/**`, `packages/content/test/**`. Do not edit `an-phu-m1.ts` — if An Phú fails the new checks, report exactly which rows and stop. No dependencies. Ponytail **full**. Coordinator approves this validation-only contract change.
+Read `docs/reviews/r08-repo-audit.md` R08-07 and R08-08. Reject at parse time: event windows/weeks that can never be scheduled inside a 12-week match or before `eventRules.firstWeek`, and categories with no SKU (or SKUs pointing at an unknown category), with clear messages. Tests: each invalid case rejected; An Phú and the mini fixture still parse.
+Acceptance: `npm test -w packages/contracts`, `npm test -w packages/content`, `npx vitest run --no-file-parallelism` inside `packages/sim-core` (content parse paths). Do not commit. Final report in the AGENTS.md shape.

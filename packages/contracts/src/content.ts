@@ -95,9 +95,10 @@ export const ModifierClampBpsSchema = z.strictObject({
   min: z.number().int().min(1).max(10_000), max: z.number().int().min(10_000),
 })
 export const EventRulesSchema = z.strictObject({
-  firstWeek: z.number().int().min(1).default(4),
+  firstWeek: z.number().int().min(1).max(12).default(4),
   gapWeeks: z.strictObject({ min: z.number().int().min(1), max: z.number().int().min(1) })
-    .refine(gap => gap.min <= gap.max, { message: 'Event gap min must not exceed max' }).default({ min: 3, max: 5 }),
+    .refine(gap => gap.min <= gap.max, { message: 'Event gap min must not exceed max' })
+    .refine(gap => gap.max - gap.min < 2 ** 32, { message: 'Event gap range must fit the RNG range' }).default({ min: 3, max: 5 }),
   warningAccuracyBps: BpsSchema.default(7000),
 })
 export type Effect = z.infer<typeof EffectSchema>
@@ -163,7 +164,10 @@ export const ContentSchema = z.strictObject({
     if (region.open && actual < content.startingOutletCount) fail('Not enough starting outlets in open region')
   }
   if (!content.regions.some(region => region.open)) fail('At least one region must be open')
-  for (const sku of content.skus) if (!categories.has(sku.categoryId)) fail('Unknown SKU category')
+  for (const category of content.categories) {
+    if (!content.skus.some(sku => sku.categoryId === category.id)) fail(`Category ${category.id} must have at least one SKU`)
+  }
+  for (const sku of content.skus) if (!categories.has(sku.categoryId)) fail(`Unknown SKU category ${sku.categoryId}`)
   for (const supplier of content.suppliers) {
     unique(supplier.offers.map(offer => offer.skuId), 'supplier offers')
     for (const offer of supplier.offers) if (!skus.has(offer.skuId)) fail('Unknown supplier SKU')

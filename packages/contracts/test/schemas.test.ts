@@ -76,6 +76,7 @@ const invalidContent: [string, (content: Content) => void][] = [
   ['no open region', c => { c.regions[0].open = false }],
   ['too few starting partners', c => { c.startingOutletCount = 4 }],
   ['unknown SKU category', c => { c.skus[0].categoryId = 'missing' }],
+  ['category without SKU', c => { c.categories.push({ ...c.categories[0], id: 'C99' }) }],
   ['unknown supplier SKU', c => { c.suppliers[0].offers[0].skuId = 'missing' }],
   ['duplicate supplier offer', c => { c.suppliers[0].offers.push(c.suppliers[0].offers[0]) }],
   ['unknown cohort region', c => { c.cohorts[0].regionId = 'missing' }],
@@ -96,6 +97,20 @@ for (const [name, mutate] of invalidContent) {
     expect(ContentSchema.safeParse(content).success).toBe(false)
   })
 }
+it('explains missing category SKUs and unknown SKU categories', () => {
+  const missing = structuredClone(fixtureContentMini)
+  missing.categories.push({ ...missing.categories[0], id: 'C99' })
+  const missingResult = ContentSchema.safeParse(missing)
+  expect(missingResult.success).toBe(false)
+  if (!missingResult.success) expect(missingResult.error.issues.map(issue => issue.message)).toContain('Category C99 must have at least one SKU')
+
+  const unknown = structuredClone(fixtureContentMini)
+  unknown.skus[0].categoryId = 'missing'
+  const unknownResult = ContentSchema.safeParse(unknown)
+  expect(unknownResult.success).toBe(false)
+  if (!unknownResult.success) expect(unknownResult.error.issues.map(issue => issue.message)).toContain('Unknown SKU category missing')
+})
+
 it('bounds IDs and supports map/category/UUID identifiers', () => {
   for (const id of ['an_phu', 'C07', 'match-01', '123e4567-e89b-12d3-a456-426614174000']) expect(IdSchema.parse(id)).toBe(id)
   for (const id of ['', '../file', 'has space', 'x'.repeat(81)]) expect(IdSchema.safeParse(id).success).toBe(false)

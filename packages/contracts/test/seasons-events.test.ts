@@ -52,6 +52,7 @@ describe('0.7.0 seasons and events', () => {
   it('defaults event rules only when present, and accepts probability endpoints', () => {
     const defaults = { firstWeek: 4, gapWeeks: { min: 3, max: 5 }, warningAccuracyBps: 7000 }
     expect(EventRulesSchema.parse({})).toEqual(defaults)
+    expect(EventRulesSchema.parse({ gapWeeks: { min: 1, max: 4_294_967_296 } }).gapWeeks.max).toBe(4_294_967_296)
     expect(ContentSchema.parse({ ...fixtureContentMini, eventRules: {} }).eventRules).toEqual(defaults)
     for (const warningAccuracyBps of [0, 10_000]) {
       const rules = { firstWeek: 1, gapWeeks: { min: 1, max: 1 }, warningAccuracyBps }
@@ -103,8 +104,9 @@ describe('0.7.0 seasons and events', () => {
   it('keeps phase and rule objects strict', () => {
     expect(EventPhaseSchema.safeParse({ ...event.phases[0], extra: true }).success).toBe(false)
     for (const patch of [
-      { firstWeek: 0 }, { firstWeek: 1.5 }, { gapWeeks: { min: 5, max: 3 } },
+      { firstWeek: 0 }, { firstWeek: 1.5 }, { firstWeek: 13 }, { gapWeeks: { min: 5, max: 3 } },
       { gapWeeks: { min: 0, max: 3 } }, { gapWeeks: { min: 3, max: 3.5 } },
+      { gapWeeks: { min: 1, max: 4_294_967_297 } },
       { warningAccuracyBps: -1 }, { warningAccuracyBps: 10_001 }, { warningAccuracyBps: 0.5 }, { extra: true },
     ]) expect(EventRulesSchema.safeParse(patch).success).toBe(false)
   })
