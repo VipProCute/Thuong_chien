@@ -97,7 +97,8 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       CREATE TABLE IF NOT EXISTS drafts(match_id TEXT NOT NULL, round ${integer} NOT NULL, company_id TEXT NOT NULL, draft_json TEXT NOT NULL, idempotency_key TEXT NOT NULL, version ${integer} NOT NULL, PRIMARY KEY(match_id,round,company_id));
       CREATE TABLE IF NOT EXISTS round_results(match_id TEXT NOT NULL, round ${integer} NOT NULL, report_json TEXT NOT NULL, state_hash TEXT NOT NULL, UNIQUE(match_id,round));
       CREATE TABLE IF NOT EXISTS ledger_entries(match_id TEXT NOT NULL, tx_id TEXT NOT NULL, round ${integer} NOT NULL, company_id TEXT NOT NULL, entry_json TEXT NOT NULL, PRIMARY KEY(match_id,tx_id));
-      CREATE TABLE IF NOT EXISTS round_reports(match_id TEXT NOT NULL, round ${integer} NOT NULL, company_id TEXT NOT NULL, report_json TEXT NOT NULL, UNIQUE(match_id,round,company_id));`)
+      CREATE TABLE IF NOT EXISTS round_reports(match_id TEXT NOT NULL, round ${integer} NOT NULL, company_id TEXT NOT NULL, report_json TEXT NOT NULL, UNIQUE(match_id,round,company_id));
+      CREATE TABLE IF NOT EXISTS ready_requests(match_id TEXT NOT NULL, round ${integer} NOT NULL, company_id TEXT NOT NULL, idempotency_key TEXT NOT NULL, payload_json TEXT NOT NULL, PRIMARY KEY(match_id,round,company_id,idempotency_key));`)
     const addColumns = async (table: string, columns: string[]) => {
       const existing = postgres ? new Set<string>() : new Set((await db.all<{ name: string }>(`PRAGMA table_info(${table})`)).map(column => column.name))
       for (const column of columns) {
@@ -105,6 +106,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       }
     }
     await addColumns('room_seats', ['setup_pick_json TEXT', `ready_round ${integer}`, 'ready_key TEXT', 'ready_payload TEXT', `ack_round ${integer}`])
+    await db.run(`INSERT INTO ready_requests SELECT match_id,ready_round,company_id,ready_key,ready_payload FROM room_seats
+      WHERE ready_round IS NOT NULL AND ready_key IS NOT NULL AND ready_payload IS NOT NULL
+      ON CONFLICT(match_id,round,company_id,idempotency_key) DO NOTHING`)
     // The report deadline belongs to the room, not the engine's PREPARE-only deadline.
     await addColumns('rooms', [`report_deadline ${integer}`])
     const mode = postgres ? "(config_json::json->>'mode')" : "json_extract(config_json, '$.mode')"
@@ -196,6 +200,18 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     await db.run('UPDATE rooms SET report_deadline=?, status=? WHERE match_id=?', next.phase === 'REPORT' ? now + 30_000 : null, next.phase === 'FINISHED' ? 'FINISHED' : 'ACTIVE', state.matchId)
     return next
   }
+  const heartbeat = (db: Db, id: string, companyId: string, now: number) => db.run('UPDATE room_seats SET last_seen_at=? WHERE match_id=? AND company_id=?', now, id, companyId)
+  const finalizeSetup = async (db: Db, row: any, state: MatchState, now: number) => {
+    const seats = await db.all<any>('SELECT * FROM room_seats WHERE match_id=?', state.matchId)
+    if (seats.some(seat => isConnected(seat.last_seen_at, now) && !seat.setup_pick_json)) return state
+    const cfg: MatchConfig = JSON.parse(row.config_json), content = deps.loadContent(state.contentVersion)
+    const picks = new Map<string, { regionId: string; categoryId: string }>()
+    for (const seat of seats) if (seat.setup_pick_json) picks.set(seat.company_id, JSON.parse(seat.setup_pick_json))
+    const next = deps.engine.startMatch(state, deps.engine.setupPicks(state, cfg, content, picks), content, now + cfg.prepareSeconds * 1000)
+    await updateState(db, next)
+    await db.run("UPDATE rooms SET status='ACTIVE' WHERE match_id=?", state.matchId)
+    return next
+  }
   const advanceReport = async (db: Db, state: MatchState, now: number) => {
     const room = (await db.get<{ report_deadline: number | null }>('SELECT report_deadline FROM rooms WHERE match_id=?', state.matchId))!
     const seats = await db.all<{ company_id: string; ack_round: number | null; last_seen_at: number }>('SELECT company_id,ack_round,last_seen_at FROM room_seats WHERE match_id=?', state.matchId)
@@ -206,30 +222,28 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     await db.run('UPDATE rooms SET report_deadline=NULL WHERE match_id=?', state.matchId)
     return next
   }
+  // Reads renew presence before evaluating barriers, under the same transaction.
+  const readPvp = async (db: Db, row: any, companyId: string, now: number) => {
+    const state = parseState(row)
+    await heartbeat(db, state.matchId, companyId, now)
+    if (state.phase === 'SETUP') return finalizeSetup(db, row, state, now)
+    if (state.phase === 'REPORT') return advanceReport(db, state, now)
+    if (state.phase === 'PREPARE' && state.phaseDeadline !== null && now >= state.phaseDeadline) return finishPvp(db, row, state, now)
+    return state
+  }
   const lazyFinish = async (row: any) => {
     let state = parseState(row)
     if (state.phase === 'PREPARE' && state.phaseDeadline !== null && deps.now() >= state.phaseDeadline) {
       await db.tx(async t => {
         row = await get(t, state.matchId); state = parseState(row)
         if (state.phase === 'PREPARE' && state.phaseDeadline !== null && deps.now() >= state.phaseDeadline) {
-          if (JSON.parse(row.config_json).mode === 'PVP') await finishPvp(t, row, state, deps.now())
-          else {
-            const saved = await t.get<any>('SELECT draft_json FROM drafts WHERE match_id=? AND round=? AND company_id=?', state.matchId, state.round, state.companies[0]!.id)
-            const draft = saved ? JSON.parse(saved.draft_json).draft : null
-            const commands = draft?.round === state.round ? draft.commands : []
-            await finish(t, row, state, deps.loadContent(state.contentVersion), commands)
-          }
+          const saved = await t.get<any>('SELECT draft_json FROM drafts WHERE match_id=? AND round=? AND company_id=?', state.matchId, state.round, state.companies[0]!.id)
+          const draft = saved ? JSON.parse(saved.draft_json).draft : null
+          const commands = draft?.round === state.round ? draft.commands : []
+          await finish(t, row, state, deps.loadContent(state.contentVersion), commands)
         }
       })
       return parseState(await get(db, state.matchId))
-    }
-    if (state.phase === 'REPORT' && JSON.parse(row.config_json).mode === 'PVP') {
-      await db.tx(async t => {
-        state = parseState(await get(t, state.matchId))
-        const now = deps.now()
-        const room = (await t.get<{ report_deadline: number | null }>('SELECT report_deadline FROM rooms WHERE match_id=?', state.matchId))!
-        if (state.phase === 'REPORT' && room.report_deadline !== null && now >= room.report_deadline) state = await advanceReport(t, state, now)
-      })
     }
     return state
   }
@@ -315,10 +329,17 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   app.get('/api/rooms/:id', async (req, reply) => {
     const p = MatchParamsSchema.safeParse(req.params)
     if (!p.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
-    const owner = parseOwner(req.headers.cookie), now = deps.now()
-    if (!owner || !await roomView(db, p.data.id, owner, now)) return bad(reply, 404, 'NOT_FOUND', 'Room not found')
-    await db.run('UPDATE room_seats SET last_seen_at=? WHERE match_id=? AND owner_id=?', now, p.data.id, owner)
-    return roomView(db, p.data.id, owner, now)
+    const owner = parseOwner(req.headers.cookie)
+    try {
+      return await db.tx(async t => {
+        const seat = owner && await t.get<{ company_id: string }>('SELECT company_id FROM room_seats WHERE match_id=? AND owner_id=?', p.data.id, owner)
+        if (!seat) throw new Rollback(() => bad(reply, 404, 'NOT_FOUND', 'Room not found'))
+        const row = await get(t, p.data.id), now = deps.now()
+        if (row) await readPvp(t, row, seat.company_id, now)
+        else await heartbeat(t, p.data.id, seat.company_id, now)
+        return roomView(t, p.data.id, owner!, now)
+      })
+    } catch (e) { if (e instanceof Rollback) return e.respond(); return failed(app, reply, 500, 'RESOLVE_FAILED', 'Could not resolve the week', e) }
   })
   app.post('/api/rooms/:id/start', async (req, reply) => {
     const p = MatchParamsSchema.safeParse(req.params)
@@ -351,20 +372,14 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     if (JSON.parse(row.config_json).mode === 'PVP') {
       try {
         return await db.tx(async t => {
-          const current = await get(t, p.data.id), state = parseState(current), cfg: MatchConfig = JSON.parse(current.config_json), companyId = await companyFor(t, req, p.data.id)
+          const current = await get(t, p.data.id), state = parseState(current), cfg: MatchConfig = JSON.parse(current.config_json), companyId = await companyFor(t, req, p.data.id), now = deps.now()
+          await heartbeat(t, p.data.id, companyId, now)
           let next = state
           if (state.phase === 'SETUP') {
-            const content = deps.loadContent(state.contentVersion), now = deps.now()
+            const content = deps.loadContent(state.contentVersion)
             if (!content.regions.some(region => region.id === body.data.regionId && region.open) || !content.categories.some(category => category.id === body.data.categoryId)) throw new Error('Invalid pick')
             await t.run('UPDATE room_seats SET setup_pick_json=? WHERE match_id=? AND company_id=?', JSON.stringify(body.data), p.data.id, companyId)
-            const seats = await t.all<any>('SELECT * FROM room_seats WHERE match_id=?', p.data.id)
-            if (seats.every(seat => !isConnected(seat.last_seen_at, now) || seat.setup_pick_json)) {
-              const picks = new Map<string, { regionId: string; categoryId: string }>()
-              for (const seat of seats) if (seat.setup_pick_json) picks.set(seat.company_id, JSON.parse(seat.setup_pick_json))
-              next = deps.engine.startMatch(state, deps.engine.setupPicks(state, cfg, content, picks), content, now + cfg.prepareSeconds * 1000)
-              await updateState(t, next)
-              await t.run("UPDATE rooms SET status='ACTIVE' WHERE match_id=?", p.data.id)
-            }
+            next = await finalizeSetup(t, current, state, now)
           }
           return StartMatchResponseSchema.parse({ state: await projection(t, next, cfg, companyId) })
         })
@@ -388,9 +403,15 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     const p = MatchParamsSchema.safeParse(req.params); if (!p.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
     const row = await owned(req, reply, p.data.id); if (!row) return
     const cfg: MatchConfig = JSON.parse(row.config_json)
-    const companyId = cfg.mode === 'PVP' ? await companyFor(db, req, p.data.id) : undefined
-    if (companyId) await db.run('UPDATE room_seats SET last_seen_at=? WHERE match_id=? AND company_id=?', deps.now(), p.data.id, companyId)
-    try { const state = await lazyFinish(row); return GetStateResponseSchema.parse({ state: await projection(db, state, cfg, companyId) }) } catch (e) { return failed(app, reply, 500, 'RESOLVE_FAILED', 'Could not resolve the week', e) }
+    try {
+      if (cfg.mode === 'PVP') return await db.tx(async t => {
+        const current = await get(t, p.data.id), companyId = await companyFor(t, req, p.data.id)
+        const state = await readPvp(t, current, companyId, deps.now())
+        return GetStateResponseSchema.parse({ state: await projection(t, state, cfg, companyId) })
+      })
+      const state = await lazyFinish(row)
+      return GetStateResponseSchema.parse({ state: await projection(db, state, cfg) })
+    } catch (e) { return failed(app, reply, 500, 'RESOLVE_FAILED', 'Could not resolve the week', e) }
   })
   app.get('/api/matches/:id/content', async (req, reply) => {
     const p = MatchParamsSchema.safeParse(req.params); if (!p.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
@@ -412,10 +433,13 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
           let state = parseState(row)
           const cfg: MatchConfig = JSON.parse(row.config_json), companyId = await companyFor(t, req, p.data.id), now = deps.now()
           const seat = await t.get<any>('SELECT * FROM room_seats WHERE match_id=? AND company_id=?', p.data.id, companyId)
-          if (seat.ready_round === p.data.n && seat.ready_key === b.data.idempotencyKey && seat.ready_payload !== stableJson(b.data)) {
+          const request = await t.get<{ payload_json: string }>('SELECT payload_json FROM ready_requests WHERE match_id=? AND round=? AND company_id=? AND idempotency_key=?', p.data.id, p.data.n, companyId, b.data.idempotencyKey)
+          if (request && request.payload_json !== stableJson(b.data)) {
             throw new Rollback(() => bad(reply, 409, 'IDEMPOTENCY_MISMATCH', 'Idempotency key was already used for a different request'))
           }
+          // Deadline locks inputs before a late action can renew presence or commit Ready.
           if (state.phase === 'PREPARE' && state.phaseDeadline !== null && now >= state.phaseDeadline) state = await finishPvp(t, row, state, now)
+          await heartbeat(t, p.data.id, companyId, now)
           const prior = await privateReport(t, p.data.id, p.data.n, companyId)
           if (!prior) {
             if (state.phase !== 'PREPARE' || state.round !== p.data.n) throw new Rollback(() => bad(reply, 409, 'WRONG_PHASE', 'Match is not preparing this round'))
@@ -425,6 +449,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
             }
             if (shouldResolve(await pvpSeats(t, state, now), state.phaseDeadline!, now)) state = await finishPvp(t, row, state, now)
           }
+          await t.run('INSERT INTO ready_requests VALUES(?,?,?,?,?) ON CONFLICT(match_id,round,company_id,idempotency_key) DO NOTHING', p.data.id, p.data.n, companyId, b.data.idempotencyKey, stableJson(b.data))
           return ReadyResponseSchema.parse({ state: await projection(t, state, cfg, companyId), report: await privateReport(t, p.data.id, p.data.n, companyId) })
         })
       } catch (e) { if (e instanceof Rollback) return e.respond(); return failed(app, reply, 500, 'RESOLVE_FAILED', 'Could not resolve the week', e) }
@@ -462,8 +487,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       return await db.tx(async t => {
         const row = await get(t, p.data.id), cfg: MatchConfig = JSON.parse(row.config_json), companyId = await companyFor(t, req, p.data.id), now = deps.now()
         let state = parseState(row)
+        await heartbeat(t, p.data.id, companyId, now)
         if (state.phase === 'REPORT' && state.round === p.data.n) {
-          await t.run('UPDATE room_seats SET ack_round=?,last_seen_at=? WHERE match_id=? AND company_id=?', state.round, now, p.data.id, companyId)
+          await t.run('UPDATE room_seats SET ack_round=? WHERE match_id=? AND company_id=?', state.round, p.data.id, companyId)
           state = await advanceReport(t, state, now)
         } else if (state.phase === 'FINISHED') {
           await t.run("UPDATE rooms SET status='FINISHED' WHERE match_id=?", p.data.id)
@@ -499,9 +525,15 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     const p = RoundParamsSchema.safeParse(req.params); if (!p.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
     const row = await owned(req, reply, p.data.id); if (!row) return
     if (JSON.parse(row.config_json).mode === 'PVP') {
-      const report = await privateReport(db, p.data.id, p.data.n, await companyFor(db, req, p.data.id))
-      if (!report) return bad(reply, 404, 'NOT_FOUND', 'Report not found')
-      return GetReportResponseSchema.parse({ report })
+      try {
+        const response = await db.tx(async t => {
+          const current = await get(t, p.data.id), companyId = await companyFor(t, req, p.data.id)
+          await readPvp(t, current, companyId, deps.now())
+          const report = await privateReport(t, p.data.id, p.data.n, companyId)
+          return report ? GetReportResponseSchema.parse({ report }) : undefined
+        })
+        return response ?? bad(reply, 404, 'NOT_FOUND', 'Report not found')
+      } catch (e) { return failed(app, reply, 500, 'RESOLVE_FAILED', 'Could not resolve the week', e) }
     }
     const saved = await result(db, p.data.id, p.data.n)
     if (!saved) return bad(reply, 404, 'NOT_FOUND', 'Report not found')
@@ -546,12 +578,14 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
           const prev = await t.get<any>('SELECT * FROM drafts WHERE match_id=? AND round=? AND company_id=?', p.data.id, p.data.n, companyId)
           if (prev?.idempotency_key === b.data.idempotencyKey) {
             if (stableJson(JSON.parse(prev.draft_json).draft) !== stableJson(b.data)) throw new Rollback(() => bad(reply, 409, 'IDEMPOTENCY_MISMATCH', 'Idempotency key was already used for a different draft'))
+            await heartbeat(t, p.data.id, companyId, deps.now())
             const response = JSON.parse(prev.draft_json).response; return () => response
           }
           if (state.phase !== 'PREPARE' || p.data.n !== state.round || b.data.round !== p.data.n) throw new Rollback(() => bad(reply, 409, 'WRONG_PHASE', 'Draft is not for the current prepare round'))
           if (b.data.expectedVersion !== state.version) throw new Rollback(() => bad(reply, 409, 'VERSION_CONFLICT', 'State version has changed'))
           const checked = deps.engine.validateCommands(state, companyId, b.data.commands, deps.loadContent(state.contentVersion), JSON.parse(currentRow.config_json))
           if (await expire()) return () => bad(reply, 409, 'WRONG_PHASE', 'Draft is not for the current prepare round')
+          await heartbeat(t, p.data.id, companyId, deps.now())
           const response = PutDraftResponseSchema.parse({ draft: b.data, version: state.version, accepted: checked.accepted.map(c => c.command), rejected: checked.rejected })
           await t.run('INSERT INTO drafts VALUES(?,?,?,?,?,?) ON CONFLICT(match_id,round,company_id) DO UPDATE SET draft_json=excluded.draft_json,idempotency_key=excluded.idempotency_key,version=excluded.version', p.data.id, p.data.n, companyId, JSON.stringify({ draft: b.data, response }), b.data.idempotencyKey, state.version)
           return () => response

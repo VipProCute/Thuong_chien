@@ -22,6 +22,7 @@ export const RoomSeatViewSchema = z.strictObject({ name: DisplayNameSchema, read
 export const RoomViewSchema = z.strictObject({
   matchId: MatchIdSchema, status: RoomStatusSchema, isHost: z.boolean(), seats: z.array(RoomSeatViewSchema).min(1).max(8),
   inviteCode: InviteCodeSchema.optional(), reportDeadline: EpochMsSchema.optional(),
+  yourPick: z.strictObject({ regionId: RegionIdSchema, categoryId: CategoryIdSchema }).optional(),
 }).superRefine((room, ctx) => {
   if (room.seats.filter(seat => seat.you).length !== 1) ctx.addIssue({ code: 'custom', message: 'Exactly one seat must be yours', path: ['seats'] })
   if (room.inviteCode !== undefined && !room.isHost) ctx.addIssue({ code: 'custom', message: 'Only the host may see the invite code', path: ['inviteCode'] })

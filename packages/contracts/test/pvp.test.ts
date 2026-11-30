@@ -61,6 +61,27 @@ it('validates room seat identity, bounds, secrets and deadline', () => {
   ]) expect(RoomViewSchema.safeParse({ ...room, ...patch }).success).toBe(false)
 })
 
+it('preserves legacy room outputs and accepts the optional owner setup pick', () => {
+  expect(RoomViewSchema.parse(room)).toEqual(room)
+  expect(RoomResponseSchema.parse({ room })).toEqual({ room })
+  expect(OwnerMatchStateSchema.parse({ ...owner, room })).toEqual({ ...owner, room })
+  const setupRoom = { ...room, status: 'SETUP', yourPick: { regionId: 'an_phu', categoryId: 'C07' } }
+  expect(RoomViewSchema.parse(setupRoom)).toEqual(setupRoom)
+  expect(RoomResponseSchema.parse({ room: setupRoom })).toEqual({ room: setupRoom })
+  expect(OwnerMatchStateSchema.parse({ ...owner, room: setupRoom }).room).toEqual(setupRoom)
+})
+
+it('validates both setup pick IDs and rejects extra pick fields', () => {
+  for (const yourPick of [
+    null, {}, { regionId: 'an_phu' }, { categoryId: 'C07' },
+    { regionId: '', categoryId: 'C07' }, { regionId: 'an phu', categoryId: 'C07' },
+    { regionId: 'x'.repeat(81), categoryId: 'C07' }, { regionId: 1, categoryId: 'C07' },
+    { regionId: 'an_phu', categoryId: '' }, { regionId: 'an_phu', categoryId: 'C 07' },
+    { regionId: 'an_phu', categoryId: 'x'.repeat(81) }, { regionId: 'an_phu', categoryId: 7 },
+    { regionId: 'an_phu', categoryId: 'C07', companyId: 'other' },
+  ]) expect(RoomViewSchema.safeParse({ ...room, status: 'SETUP', yourPick }).success).toBe(false)
+})
+
 it('validates room request, response and acknowledgement boundaries', () => {
   for (const code of ['ABCDEFGH', '23456789', 'JKLMNPQR']) expect(InviteCodeSchema.safeParse(code).success).toBe(true)
   for (const code of ['ABCDEFGO', 'ABCDEFG0', 'ABCDEFGI', 'ABCDEFG1', 'abcdefgh', 'ABCDEFG']) expect(InviteCodeSchema.safeParse(code).success).toBe(false)
