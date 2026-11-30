@@ -8,7 +8,7 @@ import { buildServer } from './app.ts'
 import { runPlanInWorker } from './plan-worker.ts'
 
 const loadContent = (content as { loadContent: (version: string) => import('@tc/contracts').Content }).loadContent
-const dbPath = resolve(dirname(fileURLToPath(import.meta.url)), '../data/game.sqlite')
+const dbPath = process.env.TC_DB_PATH ?? resolve(dirname(fileURLToPath(import.meta.url)), '../data/game.sqlite')
 mkdirSync(dirname(dbPath), { recursive: true })
 const devTools = process.env.TC_DEV_TOOLS === '1' || process.env.NODE_ENV !== 'production'
 const app = buildServer({ engine, loadContent, dbPath, now: () => Date.now(), devTools, runPlan: runPlanInWorker })
