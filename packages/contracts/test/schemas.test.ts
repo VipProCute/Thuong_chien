@@ -103,7 +103,7 @@ it('bounds IDs and supports map/category/UUID identifiers', () => {
 it('defaults and bounds M1 match configuration', () => {
   const { weeks: _weeks, prepareSeconds: _seconds, ...minimal } = fixtureMatchConfig
   expect(MatchConfigSchema.parse(minimal)).toEqual(fixtureMatchConfig)
-  for (const patch of [{ weeks: 52 }, { prepareSeconds: 60 }, { seed: -1 }, { seed: 2 ** 32 }, { seed: 0.5 }, { mode: 'PVP' }]) {
+  for (const patch of [{ weeks: 52 }, { prepareSeconds: 60 }, { seed: -1 }, { seed: 2 ** 32 }, { seed: 0.5 }, { mode: 'COOP' }]) {
     expect(MatchConfigSchema.safeParse({ ...fixtureMatchConfig, ...patch }).success).toBe(false)
   }
 })

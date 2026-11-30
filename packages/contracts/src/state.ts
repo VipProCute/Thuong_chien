@@ -9,7 +9,7 @@ export const SeedSchema = z.number().int().min(0).max(0xffff_ffff)
 export const EventsModeSchema = z.enum(['off', 'on'])
 export const MatchConfigSchema = z.strictObject({
   matchId: MatchIdSchema, seed: SeedSchema, contentVersion: ContentVersionSchema,
-  weeks: z.literal(12).default(12), prepareSeconds: z.literal(30).default(30), mode: z.literal('STANDARD_PVE'),
+  weeks: z.literal(12).default(12), prepareSeconds: z.literal(30).default(30), mode: z.enum(['STANDARD_PVE', 'PVP']),
   // Missing = 'logit-v1' forever (old saves); new matches write the id explicitly when the default model changes.
   marketModel: IdSchema.optional(),
   // Missing = 'rules-v1' forever; explicit models opt into company-history tracking.
@@ -119,7 +119,7 @@ export const MatchStateSchema = z.strictObject({
   matchId: MatchIdSchema, contentVersion: ContentVersionSchema,
   round: z.number().int().min(0).max(12), phase: PhaseSchema,
   phaseDeadline: EpochMsSchema.nullable(), version: VersionSchema,
-  companies: z.array(CompanySchema).min(1).max(4), inventoryLots: z.array(InventoryLotSchema),
+  companies: z.array(CompanySchema).min(1).max(8), inventoryLots: z.array(InventoryLotSchema),
   purchaseOrders: z.array(PurchaseOrderSchema), gtOrders: z.array(GtOrderSchema),
   receivables: z.array(ReceivableSchema), payables: z.array(PayableSchema),
   ledgerBalances: z.array(LedgerBalancesSchema), publicSignals: z.array(PublicCompanySignalSchema),
