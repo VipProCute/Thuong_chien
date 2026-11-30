@@ -4,7 +4,7 @@ import type { Company, Content, MatchConfig, MatchState } from '@tc/contracts'
 export type SetupPlayer = Pick<Company, 'id' | 'name' | 'profile'>
 export type SetupPick = { companyId: string; regionId: string; categoryId: string }
 
-const PlayersSchema = CompanySchema.pick({ id: true, name: true, profile: true }).array().min(1).max(4)
+const PlayersSchema = CompanySchema.pick({ id: true, name: true, profile: true }).array().min(1).max(8)
 const PicksSchema = CompanySchema.pick({ regionId: true, categoryId: true }).extend({ companyId: CompanySchema.shape.id, regionId: CompanySchema.shape.regionId.unwrap(), categoryId: CompanySchema.shape.categoryId.unwrap() }).array()
 
 export function createInitialState(config: MatchConfig, content: Content, players: SetupPlayer[]): MatchState {

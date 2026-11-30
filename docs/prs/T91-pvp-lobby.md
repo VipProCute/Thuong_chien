@@ -1,0 +1,6 @@
+T91 PvP lobby and seat membership (server) + /api/health
+Scope: server/src/app.ts, server/src/rooms.ts, server/test/rooms.test.ts, packages/sim-core/src/setup.ts (player limit 4 -> 8 only)
+What: rooms and room_seats tables; POST /api/rooms (host seat, 8-char invite, counts toward the match cap), POST /api/rooms/join (idempotent, ROOM_FULL/ROOM_CLOSED/ROOM_NOT_FOUND, 10 failed joins per owner per minute), GET /api/rooms/:id (member only, heartbeat, invite for host only), POST /api/rooms/:id/start (host only, creates a PVP match with one PLAYER per seat and NPCs to 8). GET state serves each member its own company and 7 competitors; SETUP hides seats. Join looks rooms up by sha256 of the code. Coordinator raised the engine player limit to 8 instead of the worker's two-batch workaround, and added GET /api/health for Render.
+Tests: server 84/84 (coordinator, with in-flight work present); PvP lobby load test 10 rooms x 8 players -> 0 errors, 0 failed checks; browser smoke create -> start -> match hand-off.
+Limits: invite code stored plain for the host view (shortcut comment); join limiter is per owner cookie only (R01 F02); setup confirm, Ready and reports per seat come in T93.
+Worker: gpt-6.1-terra · Reviewer: Claude Opus (coordinator), gpt-6.1-sol (R01)
