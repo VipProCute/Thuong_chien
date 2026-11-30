@@ -34,7 +34,9 @@ export default function ErpScreen({ view, content, draft, report }: ScreenProps)
   const candidate: Command | null = sku && supplier && effectiveQty > 0 ? { type: 'PLACE_PO', skuId: sku.id, supplierId: supplier.id, qty: effectiveQty } : null
   const preview = candidate ? [...draft.commands.filter(command => command !== existing), candidate] : draft.commands
   const draftTotal = draftPoTotal(draft.commands, content.suppliers)
-  const afterDraft = cashAfterDraft(state.company.cash, preview, content.suppliers)
+  const savedPoCount = draft.commands.filter(command => command.type === 'PLACE_PO').length
+  const savedAfterDraft = cashAfterDraft(state.company.cash, draft.commands, content.suppliers)
+  const previewAfterCandidate = cashAfterDraft(state.company.cash, preview, content.suppliers)
   const receivables = outstandingTotal(state.receivables)
   const payables = outstandingTotal(state.payables)
   const currentDay = (state.round - 1) * 7
@@ -78,13 +80,14 @@ export default function ErpScreen({ view, content, draft, report }: ScreenProps)
     </div>
     <div className="tc-layout tc-layout--wide-rail"><div className="tc-layout__main">
       <section className="tc-card" aria-labelledby="cf-title">
-        <header className="tc-card__head"><div><h2 className="tc-card__title" id="cf-title">Dòng tiền tuần {state.round} (dự kiến)</h2><p className="tc-card__sub">Thanh dài theo số tiền, so với tiền mặt đầu tuần</p></div><Badge tone="primary">Tính từ bản nháp</Badge></header>
+        <header className="tc-card__head"><div><h2 className="tc-card__title" id="cf-title">Dòng tiền tuần {state.round} (dự kiến)</h2><p className="tc-card__sub">Thanh dài theo số tiền, so với tiền mặt đầu tuần</p></div><Badge tone="primary">PO nháp đã lưu</Badge></header>
         <div className="tc-card__body tc-stack">
           <Trait label="Tiền đầu tuần" pct={100} value={formatVnd(cash)} />
-          <Trait label={`− Mua hàng (${draftPos.length} PO)`} pct={cash > 0 ? (draftTotal ?? 0) / cash * 100 : 0} tone="warn" value={draftTotal === null ? '—' : formatVnd(-draftTotal)} />
+          <Trait label={`− Mua hàng (${savedPoCount} PO)`} pct={cash > 0 ? (draftTotal ?? 0) / cash * 100 : 0} tone="warn" value={draftTotal === null ? '—' : formatVnd(-draftTotal)} />
           <Trait label="− Lương" pct={cash > 0 ? wageBill / cash * 100 : 0} tone="warn" value={formatVnd(-wageBill)} />
           <hr className="tc-divider" />
-          <Trait label="Còn lại sau nháp" strong pct={cash > 0 && afterDraft !== null ? (afterDraft - wageBill) / cash * 100 : 0} value={afterDraft === null ? 'Không rõ' : formatVnd(afterDraft - wageBill)} />
+          <Trait label="Còn lại sau PO nháp đã lưu" strong pct={cash > 0 && savedAfterDraft !== null ? (savedAfterDraft - wageBill) / cash * 100 : 0} value={savedAfterDraft === null ? 'Không rõ' : formatVnd(savedAfterDraft - wageBill)} />
+          {candidate && <div className="tc-row tc-row--between"><span>Ước tính nếu thêm PO đang soạn <Badge tone="warn">Chưa lưu</Badge></span><strong>{previewAfterCandidate === null ? 'Không rõ' : formatVnd(previewAfterCandidate - wageBill)}</strong></div>}
           <div className="tc-suggest"><svg className="tc-icon" aria-hidden="true"><use href="#i-info" /></svg><span className="tc-grow">Lãi không phải là tiền: hàng đã giao nhưng chưa thu chưa vào tiền mặt.{report && <> Lãi tuần trước: <strong><Money value={report.kpi.profitLastWeek} signed /></strong>.</>} Thu từ tạp hóa, vận chuyển và thuê kho chưa có trong dữ liệu dự kiến.</span></div>
         </div>
       </section>
@@ -94,7 +97,7 @@ export default function ErpScreen({ view, content, draft, report }: ScreenProps)
           {poRows.length === 0 ? <EmptyState title="Chưa có đơn mua hàng" text="Soạn PO ở cột bên phải để nhập hàng cho tuần sau." /> : <div className="tc-table-wrap"><table className="tc-table tc-table--nowrap">
             <caption className="tc-sr-only">Danh sách đơn mua hàng</caption>
             <thead><tr><th scope="col">Mã PO</th><th scope="col">SKU</th><th scope="col">Nguồn cung</th><th scope="col" className="tc-num">Số lượng</th><th scope="col" className="tc-num">Giá vốn</th><th scope="col" className="tc-num" aria-sort={sortDir}><button type="button" className="tc-table__sort" onClick={() => setSortDir(sortDir === 'ascending' ? 'descending' : 'ascending')}>Thành tiền<svg className="tc-icon" aria-hidden="true"><use href="#i-sort" /></svg></button></th><th scope="col" className="tc-num">Hàng về</th><th scope="col">Trạng thái</th></tr></thead>
-            <tbody>{poRows.map(po => <tr key={po.key} className={po.status === 'edit' ? 'tc-table__row--focus' : undefined}><td className="tc-strong">{po.id}</td><td className="tc-table__sku">{po.sku}</td><td>{po.supplier}</td><td className="tc-num">{po.qty}</td><td className="tc-num">{po.unitCost === null ? '—' : <Money value={po.unitCost} />}</td><td className="tc-num">{po.total === null ? '—' : <Money value={po.total} />}</td><td className="tc-num">{po.eta}</td><td>{po.status === 'edit' ? <Badge tone="warn">Nháp · đang sửa</Badge> : po.status === 'draft' ? <Badge>Nháp</Badge> : <Badge tone="info">Đang về</Badge>}</td></tr>)}</tbody>
+            <tbody>{poRows.map(po => <tr key={po.key} className={po.status === 'edit' ? 'tc-table__row--focus' : undefined}><td className="tc-strong">{po.id}</td><td className="tc-table__sku">{po.sku}</td><td>{po.supplier}</td><td className="tc-num">{po.qty}</td><td className="tc-num">{po.unitCost === null ? '—' : <Money value={po.unitCost} />}</td><td className="tc-num">{po.total === null ? '—' : <Money value={po.total} />}</td><td className="tc-num">{po.eta}</td><td>{po.status === 'edit' ? <Badge tone="warn">Chưa lưu</Badge> : po.status === 'draft' ? <Badge>Nháp</Badge> : <Badge tone="info">Đang về</Badge>}</td></tr>)}</tbody>
             <tfoot><tr className="tc-table__foot"><td colSpan={5}>Tổng PO nháp</td><td className="tc-num">{draftTotal === null ? '—' : <Money value={draftTotal} />}</td><td colSpan={2} /></tr></tfoot>
           </table></div>}
         </div>
@@ -108,13 +111,13 @@ export default function ErpScreen({ view, content, draft, report }: ScreenProps)
         ]} />
       </Card>
     </div><aside className="tc-layout__rail" aria-label="Công cụ ERP">
-      <Card tone="primary" title={sku ? `Soạn PO · ${sku.name}` : 'Soạn PO'} actions={existing && <Badge tone="warn">PO nháp</Badge>} footer={<><Button variant="plain" onClick={() => draft.undo()} disabled={!editable || !draft.commands.length}><svg className="tc-icon" aria-hidden="true"><use href="#i-undo" /></svg>Hoàn tác</Button><Button variant="primary" disabled={!editable || !candidate || !offer || offer.moq > MAX_COMMAND_QTY || afterDraft === null} onClick={() => { if (candidate) draft.add(candidate) }}>Cập nhật nháp</Button></>}>
+      <Card tone="primary" title={sku ? `Soạn PO · ${sku.name}` : 'Soạn PO'} actions={existing && <Badge tone="warn">PO nháp</Badge>} footer={<><Button variant="plain" onClick={() => draft.undo()} disabled={!editable || !draft.commands.length}><svg className="tc-icon" aria-hidden="true"><use href="#i-undo" /></svg>Hoàn tác</Button><Button variant="primary" disabled={!editable || !candidate || !offer || offer.moq > MAX_COMMAND_QTY || previewAfterCandidate === null} onClick={() => { if (candidate) draft.add(candidate) }}>Cập nhật nháp</Button></>}>
         <div className="tc-stack">
           <div className="tc-field"><label className="tc-field__label" htmlFor="po-sku">SKU</label><select className="tc-select" id="po-sku" value={sku?.id ?? ''} disabled={!editable || !sku} onChange={event => { setSelectedSku(event.target.value); setSelectedSupplier(''); setQty(0) }}>{!sku && <option value="">Không có SKU</option>}{skus.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
           <div className="tc-field"><label className="tc-field__label" htmlFor="po-src">Nguồn cung (một nguồn mỗi PO)</label><select className="tc-select" id="po-src" value={supplier?.id ?? ''} disabled={!editable || !supplier} onChange={event => { setSelectedSupplier(event.target.value); setQty(0) }}>{!supplier && <option value="">Không có nguồn cung</option>}{suppliers.map(item => { const itemOffer = item.offers.find(row => row.skuId === sku?.id)!; return <option key={item.id} value={item.id}>{item.name} · {formatVnd(itemOffer.unitCostVnd)} · về sau {itemOffer.leadTimeDays} ngày</option> })}</select></div>
           <div className="tc-field"><span className="tc-field__label">Số lượng nhanh (kho còn {warehouseQty.toLocaleString('vi-VN')})</span><Segmented label="Số lượng nhanh" disabled={!editable || !offer || moq > MAX_COMMAND_QTY} value={String(presets.indexOf(effectiveQty))} onChange={value => setQty(presets[Number(value)] ?? 0)} options={['Không nhập', 'Đủ 1 tuần', 'Đủ 2 tuần'].map((label, index) => ({ value: String(index), label, sub: presets[index]?.toLocaleString('vi-VN') }))} /></div>
           <div className="tc-field"><span className="tc-field__label">Số lượng chính xác · tối thiểu {moq.toLocaleString('vi-VN')}</span><Stepper label={`Số lượng ${sku?.name ?? 'PO'}`} value={effectiveQty} min={0} max={MAX_COMMAND_QTY} step={moq} unit={sku?.pack.label} disabled={!editable || !offer || moq > MAX_COMMAND_QTY} onChange={value => setQty(clampQty(value, moq))} /></div>
-          <dl className="tc-kv"><dt>Giá vốn</dt><dd>{offer ? <Money value={offer.unitCostVnd} /> : '—'}</dd><dt>Thành tiền</dt><dd>{candidate && offer && Number.isSafeInteger(candidate.qty * offer.unitCostVnd) ? <Money value={candidate.qty * offer.unitCostVnd} /> : '—'}</dd><dt>Hàng về</dt><dd>{offer ? `sau ${offer.leadTimeDays} ngày` : '—'}</dd><dt className="tc-kv__total">Tiền mặt còn sau mọi PO nháp</dt><dd className="tc-kv__total">{afterDraft === null ? 'Không rõ' : <Money value={afterDraft} />}</dd></dl>
+          <dl className="tc-kv"><dt>Giá vốn</dt><dd>{offer ? <Money value={offer.unitCostVnd} /> : '—'}</dd><dt>Thành tiền</dt><dd>{candidate && offer && Number.isSafeInteger(candidate.qty * offer.unitCostVnd) ? <Money value={candidate.qty * offer.unitCostVnd} /> : '—'}</dd><dt>Hàng về</dt><dd>{offer ? `sau ${offer.leadTimeDays} ngày` : '—'}</dd><dt className="tc-kv__total">{candidate ? <>Tiền mặt sau PO đang soạn <Badge tone="warn">Chưa lưu</Badge></> : 'Tiền mặt còn sau PO nháp đã lưu'}</dt><dd className="tc-kv__total">{previewAfterCandidate === null ? 'Không rõ' : <Money value={previewAfterCandidate} />}</dd></dl>
         </div>
       </Card>
       <Card title="Điểm hòa vốn"><p className="tc-card__sub">Chưa có dữ liệu chi phí cố định và biên gộp để tính điểm hòa vốn.{report && <> Doanh thu tuần trước: <Money value={report.revenue} />.</>}</p></Card>
