@@ -1,0 +1,5 @@
+D05 Beta plan (B0–B5, ~95 tasks) + common rules for Beta tasks + B0 contract briefs
+Scope: docs/PLAN-BETA.md, docs/tasks/{D05-plan-beta,BETA-COMMON,T202,T203,T204,T205}.md
+What: gpt-6.1-sol's plan from the GDD: present state vs Beta per area, milestones B0 (freeze interfaces) → B1 (52-week loop, market memory, scoring, 7 NPC profiles) → B2 (S3 shop) → B3 (S4 families, channels, risk) → B4 (20 industries, regions, sector switching) → B5 (balance, acceptance, release), task rows T200–T294 with owner paths, size, dependencies, proof and contract/golden flags, serial R chain, Modal evidence plan, risks and cut order. Its 90-working-day serial calendar is superseded by the coordinator's parallel dispatch (PMO): contracts T202–T205 run in parallel as new files, T206 wires them.
+Coordinator decisions on its open questions: old 12-week saves keep replaying through optional fields (no migration); public UI uses fictional vendor names (GDD Q20) until the user has written permission; risk/edge-case choices go to docs/contracts-beta/*.md for review.
+Tests: none (docs only).
