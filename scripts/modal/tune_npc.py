@@ -7,6 +7,7 @@ The code shipped is `git archive $TC_REF` (default HEAD), never the working tree
 half-edited files cannot leak into a run. Checkpoints and logs live on the Modal Volume `tc-tune-npc`:
     python -m modal volume ls tc-tune-npc
     python -m modal volume get tc-tune-npc run-<sha>-<label>.log .   # one log per --label: parallel runs never share a file
+    python -m modal run --detach scripts/modal/tune_npc.py --label pg --cmd "sh scripts/modal/pg-test.sh" --cores 4 --budget-usd 0.2
     python -m modal app stop -y <app-id>   # stop early; the checkpoint stays on the volume
 The cap: Modal bills requested cores and memory per second, so timeout = budget / hourly rate.
 """
@@ -37,6 +38,7 @@ else:
 
 image = (
     modal.Image.from_registry("node:25.0.0-bookworm-slim", add_python="3.12")
+    .apt_install("postgresql")  # for scripts/modal/pg-test.sh
     .add_local_dir(TREE, SRC, copy=True)
     .run_commands(f"cd {SRC} && npm ci --ignore-scripts --no-audit --no-fund")
 )
