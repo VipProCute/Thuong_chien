@@ -57,6 +57,7 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
         const offer = content.suppliers.find(item => item.id === command.supplierId)?.offers.find(item => item.skuId === command.skuId)
         if (!offer) reason = 'Nhà cung cấp không bán SKU này'
         else if (command.qty < offer.moq) reason = 'Chưa đạt số lượng tối thiểu'
+        else if (config?.stateRules === 'v2' && BigInt(command.qty) * BigInt(content.skus.find(sku => sku.id === command.skuId)!.pack.capacityUnits) > BigInt(company.warehouseCapacityUnits)) reason = 'Số lượng đơn hàng vượt tổng sức chứa kho'
         else {
           const categoryId = content.skus.find(sku => sku.id === command.skuId)!.categoryId
           const costBps = supply?.get(`${company.regionId}:${categoryId}`)?.supplierCostBps ?? 10000

@@ -99,13 +99,17 @@ describe('real M1 API flow', () => {
       const ready = await app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/1/ready`, headers: { cookie }, payload: { expectedVersion: draft.json().version, idempotencyKey: 'r' } })
       expect(ready.statusCode).toBe(200)
       const own = ready.json().state
-      expect(own.payables.some((x: any) => x.purchaseOrderId === 'po_1_1' && x.amountVnd === 60 * 7200)).toBe(true) // PO placed, received and invoiced in week 1
       expect(own.company.workforce.some((g: any) => g.role === 'sales' && g.headcount === 3)).toBe(true)
       const db = new DatabaseSync(dbPath)
+      // PO placed, received and invoiced in week 1. Since T115 (stateRules v2) a settled payable leaves the state, so check the ledger.
+      const playerEntries = (db.prepare('SELECT entry_json FROM ledger_entries WHERE match_id=? AND company_id=?').all(id, own.company.id) as any[]).map(r => JSON.parse(r.entry_json))
+      expect(playerEntries.some((e: any) => e.lines.some((l: any) => l.debit === 60 * 7200))).toBe(true)
       const full = JSON.parse((db.prepare('SELECT state_json FROM matches WHERE id=?').get(id) as any).state_json)
+      const npcLedger = (db.prepare("SELECT entry_json FROM ledger_entries WHERE match_id=? AND company_id LIKE 'npc_%'").all(id) as any[]).map(r => JSON.parse(r.entry_json))
       db.close()
       // NPC commands were accepted too: some NPC hired (a new workforce group) or has a PO/invoice (seed is random, so accept any)
       const npcActed = full.companies.slice(1).some((c: any) => c.workforce.length > 3) || [...full.payables, ...full.purchaseOrders].some((x: any) => x.companyId.startsWith('npc_'))
+        || npcLedger.some((e: any) => e.lines.some((l: any) => (l.account === 'inventory' || l.account === 'hiring') && l.debit > 0)) // settled rows leave the state since T115
       expect(npcActed).toBe(true)
     } finally { await app.close() }
   })

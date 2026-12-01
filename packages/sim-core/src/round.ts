@@ -149,6 +149,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
     const key = `${clusterId}|${skuId}`
     let a = activity.get(key); if (!a) { a = { clusterId, skuId, requestedPacks: 0, deliveryLimitedPacks: 0, capacityLimitedPacks: 0, stockoutOutletCount: 0 }; activity.set(key, a) } return a
   }
+  const cancelledPos = new Map<string, { skuId: string; count: number }>()
   const rng = createRng(seedFor(config.seed, 'market', state.round))
   let carry: MarketCarry = state.marketCarry ?? {}
   const history = [...state.recentSales]
@@ -166,7 +167,17 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
       const company = companies.get(po.companyId)!, sku = skus.get(po.skuId)!
       if (!company.regionId) throw new Error('Company has no region')
       const used = state.inventoryLots.filter(l => l.location.kind === 'WAREHOUSE' && l.location.companyId === company.id).reduce((s, l) => checked(s + product(l.qty, skus.get(l.skuId)!.pack.capacityUnits)), 0)
-      if (checked(used + product(po.qty, sku.pack.capacityUnits)) > company.warehouseCapacityUnits) continue
+      if (config.stateRules === 'v2'
+        ? BigInt(used) + BigInt(po.qty) * BigInt(sku.pack.capacityUnits) > BigInt(company.warehouseCapacityUnits)
+        : checked(used + product(po.qty, sku.pack.capacityUnits)) > company.warehouseCapacityUnits) {
+        // Allow one weekly cycle to free room; POs are unpaid until receipt, so cancellation has no ledger effect.
+        if (config.stateRules === 'v2' && day >= po.etaDay + 7) {
+          state.purchaseOrders = state.purchaseOrders.filter(p => p !== po)
+          const cancelled = cancelledPos.get(company.id)
+          cancelledPos.set(company.id, { skuId: cancelled?.skuId ?? po.skuId, count: checked((cancelled?.count ?? 0) + 1) })
+        }
+        continue
+      }
       const amount = product(po.qty, po.unitCostVnd), payableId = id('payable')
       state.inventoryLots = receive(state.inventoryLots, { id: id('lot'), skuId: po.skuId, owner: { kind: 'COMPANY', companyId: company.id }, location: { kind: 'WAREHOUSE', companyId: company.id, regionId: company.regionId }, supplierCompanyId: null, qty: po.qty, unitCostVnd: po.unitCostVnd, costRemainderVnd: 0, receivedDay: day, expiryDay: day + sku.expiryDays })
       state.payables.push({ id: payableId, companyId: company.id, supplierId: po.supplierId, purchaseOrderId: po.id, amountVnd: amount, outstandingVnd: amount, dueDay: day })
@@ -357,6 +368,10 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
       const company = companies.get(ap.companyId)!, amount = Math.min(company.cash, ap.outstandingVnd)
       company.cash -= amount; ap.outstandingVnd -= amount; post(weekday, paySupplier(company.id, amount), 'Trả nhà cung cấp')
     }
+    if (config.stateRules === 'v2') {
+      state.receivables = state.receivables.filter(ar => ar.outstandingVnd > 0)
+      state.payables = state.payables.filter(ap => ap.outstandingVnd > 0)
+    }
   }
   for (const company of state.companies) {
     const due = company.workforce.filter(g => g.effectiveDay <= firstDay + 6).reduce((s, g) => checked(s + product(g.headcount, g.weeklyWageVnd)), 0)
@@ -410,7 +425,12 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
     const companyEntries = ledger.filter(e => e.companyId === companyId)
     const profit = companyEntries.flatMap(e => e.lines).reduce((s, l) => ['revenue', 'cogs', 'wages', 'logistics', 'rent', 'spoilage', 'hiring', 'severance'].includes(l.account) ? s + l.credit - l.debit : s, 0)
     if (!Number.isSafeInteger(profit)) throw new RangeError('Profit overflow')
-    return { matchId: state.matchId, companyId, round: state.round, kpi: { cash: company.cash, profitLastWeek: profit, marketShareBps: share(companyId), stockDays }, alerts: buildAlerts({ state, content, companyId, day: firstDay + 6, clusterSku, activity: [...activity.values()], wageShortfall, marketEvents: activeNews }), marketNews, clusterSku, revenue, shelfValueSold: soldValue(companyId), cashCollected, receivablesOpen: state.receivables.filter(r => r.companyId === companyId).reduce((s, r) => checked(s + r.outstandingVnd), 0), wages, competitors: state.publicSignals.filter(s => s.companyId !== companyId) }
+    const alerts = buildAlerts({ state, content, companyId, day: firstDay + 6, clusterSku, activity: [...activity.values()], wageShortfall, marketEvents: activeNews })
+    const cancelled = cancelledPos.get(companyId)
+    if (cancelled) alerts.unshift({ kind: 'CAPACITY', skuId: cancelled.skuId,
+      clusterId: content.clusters.find(cluster => cluster.regionId === company.regionId)!.id,
+      message: `Đã hủy ${cancelled.count} đơn nhập hàng: kho vẫn thiếu chỗ sau 7 ngày quá ETA; chưa thanh toán` })
+    return { matchId: state.matchId, companyId, round: state.round, kpi: { cash: company.cash, profitLastWeek: profit, marketShareBps: share(companyId), stockDays }, alerts: alerts.slice(0, 3), marketNews, clusterSku, revenue, shelfValueSold: soldValue(companyId), cashCollected, receivablesOpen: state.receivables.filter(r => r.companyId === companyId).reduce((s, r) => checked(s + r.outstandingVnd), 0), wages, competitors: state.publicSignals.filter(s => s.companyId !== companyId) }
   }
   const reports = players.map(company => buildReport(company.id))
   state.version = checked(state.version + 1); state.phase = state.round === config.weeks ? 'FINISHED' : 'REPORT'; state.phaseDeadline = null

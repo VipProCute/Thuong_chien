@@ -9,6 +9,7 @@ export const SeedSchema = z.number().int().min(0).max(0xffff_ffff)
 export const EventsModeSchema = z.enum(['off', 'on'])
 export const CapacityRuleSchema = z.enum(['company-order', 'neutral'])
 export const PriceMathSchema = z.enum(['float', 'integer'])
+export const StateRulesSchema = z.enum(['v2'])
 export const MatchConfigSchema = z.strictObject({
   matchId: MatchIdSchema, seed: SeedSchema, contentVersion: ContentVersionSchema,
   weeks: z.literal(12).default(12), prepareSeconds: z.literal(30).default(30), mode: z.enum(['STANDARD_PVE', 'PVP']),
@@ -18,6 +19,8 @@ export const MatchConfigSchema = z.strictObject({
   capacityRule: CapacityRuleSchema.optional(),
   // Missing = float forever; only new matches opt into cross-runtime integer weights.
   priceMath: PriceMathSchema.optional(),
+  // Missing = legacy forever; only new matches cancel blocked POs and prune settled invoices.
+  stateRules: StateRulesSchema.optional(),
   // Missing = 'rules-v1' forever; explicit models opt into company-history tracking.
   npcModel: IdSchema.optional(),
   startWeekOfYear: WeekOfYearSchema.optional(),

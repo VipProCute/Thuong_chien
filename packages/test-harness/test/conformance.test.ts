@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { loadContent } from '@tc/content'
-import { fixtureContentSeasonsEvents } from '@tc/contracts'
+import { fixtureContentMini, fixtureContentSeasonsEvents } from '@tc/contracts'
 import { createRng, marketModels, type MarketModel, type ReorderInput, type SellOutInput, type ShelfSale, type ShelfStock } from '@tc/sim-core'
 import { matchConfig, runMatch } from '../src/match.ts'
 import { checkInvariants } from '../src/invariants.ts'
@@ -206,7 +206,54 @@ const neutralGoldens: Record<string, string[][]> = {
   ],
 }
 
+const stateV2Goldens: Record<string, string[][]> = {
+  'logit-v1': [
+    ['74c86262', '2f8ab07f', 'a45fc53f', '56611807', '31ea320c', '8f006b28', '3e82d5e3', '5df26c1f', '7f30f33d', 'f1a1b773', '700c0c32', '3d2769aa'],
+    ['b4bdb929', 'be10314d', 'c011b7d8', 'caf7eeca', '64323650', '11f06d86', 'f24d8888', 'bb357905', '7b3e6f13', 'eaba4706', '35e6ae05', '653fbe26'],
+    ['f2f38aee', '6fbd55e9', '717d772f', '56f18d35', 'ddafffa8', 'f73f3f5e', 'c0cc6378', '3a6fbd74', '224a1ab6', '2214c9bf', 'e5254eab', 'cda3e83a'],
+  ],
+  'logit-v2': [
+    ['e7b4edd1', '64fa35fd', '6174f9d5', '2cf109a1', 'f040ca1d', 'e5f7a25d', '3f43600b', '74b8b2e2', '6b83631f', '610d2746', 'ec8bb374', '683410e5'],
+    ['3a2ac956', 'e2f2d098', '07e5b504', '9ea78790', '0697e5fd', '5ec5966b', '52e62b9b', '0fbed5d5', '2c128bee', 'ef958275', 'ffa303cc', 'e56841c7'],
+    ['723d00a6', '5227a099', 'd2fae458', '07c043d3', '952923eb', '921800b2', 'dbbba2e7', '30a42b3e', '382b5abe', '3cfa94f9', '08bef41e', 'fa89ed7b'],
+  ],
+}
+
 describe('market model selection and compatibility', () => {
+  it('ERROR state-rules-config seed=1 week=1: new matches select v2, null replays an absent field', () => {
+    expect(matchConfig(1, content).stateRules).toBe('v2')
+    expect(matchConfig(1, content, undefined, undefined, undefined, undefined, undefined, null)).not.toHaveProperty('stateRules')
+    expect(() => runMatch({ seed: 1, weeks: 1, content, stateRules: 'v1' as 'v2' })).toThrow()
+  })
+
+  it('ERROR cancellation-invariants seed=1 week=2: cancelled POs are not received stock and accounting remains exact', () => {
+    const content = structuredClone(fixtureContentMini)
+    content.startingWarehouseCapacityUnits = 100
+    for (const outlet of content.outlets) outlet.creditLimitVnd = 0
+    const model: MarketModel = { ...marketModels['logit-v1'], id: 'no-trade',
+      sellOutDay: () => ({ sales: [], unmet: [], carry: {} }), outletReorderDay: () => [] }
+    const match = runMatch({ seed: 1, weeks: 2, content, model: model.id, models: { [model.id]: model },
+      player: { policy: state => state.round === 1 ? [{ type: 'PLACE_PO', supplierId: 'noodle_supplier', skuId: 'noodle_cup', qty: 10 }] : [] } })
+    expect(match.states[1].purchaseOrders).toHaveLength(1)
+    expect(match.states[2].purchaseOrders).toEqual([])
+    expect(match.reports[1].alerts.some(alert => alert.kind === 'CAPACITY')).toBe(true)
+    expect(checkInvariants(match)).toEqual([])
+    const corrupted = { ...match, states: structuredClone(match.states) }
+    corrupted.states[2].inventoryLots[0].qty--
+    expect(checkInvariants(corrupted).some(error => error.startsWith('ERROR inventory-ledger'))).toBe(true)
+  })
+
+  for (const model of [undefined, 'logit-v1', 'logit-v2']) {
+    it.each([1, 2, 3])(`ERROR state-v2-golden-${model ?? 'default'} seed=%i week=12: pinned hashes and open invoices`, seed => {
+      const match = runMatch({ seed, weeks: 12, content, model })
+      expect(match.stateHashes, `ERROR state-v2-golden-${model ?? 'default'} seed=${seed} week=12`).toEqual(stateV2Goldens[model ?? 'logit-v2'][seed - 1])
+      expect(checkInvariants(match)).toEqual([])
+      for (const state of match.states.slice(1)) {
+        expect([...state.receivables, ...state.payables].every(row => row.outstandingVnd > 0)).toBe(true)
+      }
+    }, 60_000)
+  }
+
   it('ERROR price-math-config seed=1 week=1: defaults to integer and validates explicit legacy mode', () => {
     expect(matchConfig(1, content).priceMath).toBe('integer')
     expect(matchConfig(1, content, undefined, undefined, undefined, undefined, 'float').priceMath).toBe('float')
@@ -221,7 +268,7 @@ describe('market model selection and compatibility', () => {
 
   for (const priceMath of ['float', 'integer'] as const) for (const model of [undefined, 'logit-v1', 'logit-v2']) {
     it.each([1, 2, 3])(`ERROR neutral-${priceMath}-golden-${model ?? 'default'} seed=%i week=12: pinned hashes`, seed => {
-      const match = runMatch({ seed, weeks: 12, content, model, priceMath })
+      const match = runMatch({ seed, weeks: 12, content, model, priceMath, stateRules: null })
       expect(match.stateHashes, `ERROR neutral-${priceMath}-golden-${model ?? 'default'} seed=${seed} week=12`).toEqual(neutralGoldens[model ?? 'logit-v2'][seed - 1])
       expect(match.stateHashes).toHaveLength(12)
       expect(checkInvariants(match)).toEqual([])
@@ -231,7 +278,7 @@ describe('market model selection and compatibility', () => {
   // No model = the default (logit-v2 since the G1 switch); logit-v1 stays pinned for old saves.
   for (const [model, golden] of [[undefined, goldenV2], ['logit-v2', goldenV2], ['logit-v1', goldenHashes]] as const) {
     it.each([1, 2, 3])(`ERROR golden-${model ?? 'default'} seed=%i week=12: pinned hashes`, seed => {
-      const match = runMatch({ seed, weeks: 12, content, capacityRule: 'company-order', priceMath: 'float', ...(model === undefined ? {} : { model }) })
+      const match = runMatch({ seed, weeks: 12, content, capacityRule: 'company-order', priceMath: 'float', stateRules: null, ...(model === undefined ? {} : { model }) })
       expect(match.stateHashes, `ERROR golden-length seed=${seed} week=12`).toHaveLength(12)
       golden[seed - 1].forEach((hash, index) => {
         expect(match.stateHashes[index], `ERROR golden-${model ?? 'missing'} seed=${seed} week=${index + 1}`).toBe(hash)
@@ -284,7 +331,7 @@ describe('market model selection and compatibility', () => {
     } }
     const match = runMatch({ seed: 1, weeks: 1, content, models: { 'logit-v2': model } })
     expect(calls).toBe(7)
-    expect(match.stateHashes).toEqual([neutralGoldens['logit-v2'][0][0]])
+    expect(match.stateHashes).toEqual([stateV2Goldens['logit-v2'][0][0]])
     expect(match.rerun().stateHashes).toEqual(match.stateHashes)
     expect(calls).toBe(14)
   })

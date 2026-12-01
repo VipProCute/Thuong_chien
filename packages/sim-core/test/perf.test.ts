@@ -13,7 +13,7 @@ describe('resolveWeek performance and indexed paths', () => {
   it('ERROR perf-logit-v2 seed=1 week=12: full match stays below 4 s with unchanged hashes', () => {
     // ~1.9 s alone, ~2.7 s inside the serial suite on this laptop; 4 s still catches a 2x regression
     const start = performance.now()
-    const match = runMatch({ seed: 1, weeks: 12, content, model: 'logit-v2', capacityRule: 'company-order', priceMath: 'float' })
+    const match = runMatch({ seed: 1, weeks: 12, content, model: 'logit-v2', capacityRule: 'company-order', priceMath: 'float', stateRules: null })
     const elapsed = performance.now() - start
     expect(elapsed, 'ERROR perf-logit-v2 seed=1 week=12').toBeLessThan(4000)
     goldenV2.forEach((hash, i) => expect(match.stateHashes[i], `ERROR perf-hash seed=1 week=${i + 1}`).toBe(hash))
@@ -21,8 +21,8 @@ describe('resolveWeek performance and indexed paths', () => {
   })
 
   it('ERROR perf-neutral-logit-v2 seed=1 week=12: integer math stays below 4 s with pinned hashes', () => {
-    // T114 integer math reproduces the existing float pins; no golden values changed.
-    const golden = ['4d8c8d04', '99a45a5b', 'e6ea6d7e', '90795c37', 'e2570fe7', '7cf40fba', 'd9591079', '5f9f32d2', '2cef116a', '5913ad90', 'aaa6a4c1', '43b89eb9']
+    // T115 pins new-match state rules; the legacy performance case above keeps its original hashes.
+    const golden = ['e7b4edd1', '64fa35fd', '6174f9d5', '2cf109a1', 'f040ca1d', 'e5f7a25d', '3f43600b', '74b8b2e2', '6b83631f', '610d2746', 'ec8bb374', '683410e5']
     const start = performance.now()
     const match = runMatch({ seed: 1, weeks: 12, content, model: 'logit-v2' })
     expect(performance.now() - start, 'ERROR perf-neutral-logit-v2 seed=1 week=12').toBeLessThan(4000)

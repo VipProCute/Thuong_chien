@@ -9,6 +9,10 @@ export function checkInvariants(result: MatchResult): string[] {
   for (const entry of result.ledger) if (!isBalanced(entry)) fail('ledger', entry.week, `tx=${entry.txId} company=${entry.companyId}`)
   const shelfPrices = new Map<string, number>()
   for (const [index, state] of result.states.entries()) {
+    if (result.stateRules === 'v2' && index > 0) {
+      if ([...state.receivables, ...state.payables].some(row => row.outstandingVnd === 0)) fail('settled-invoices', index)
+      if (state.purchaseOrders.some(po => po.etaDay + 7 <= index * 7)) fail('stuck-po', index)
+    }
     for (const value of Object.values(state.marketCarry ?? {})) if (!Number.isSafeInteger(value)) fail('market-carry', index)
     for (const lot of state.inventoryLots) if (lot.location.kind === 'SHELF') {
       const price = shelfPrices.get(lot.id)
@@ -32,7 +36,7 @@ export function checkInvariants(result: MatchResult): string[] {
     fail('history', 0)
     return errors
   }
-  const config = matchConfig(result.seed, result.content, result.model, result.npc, result.events, result.capacityRule, result.priceMath)
+  const config = matchConfig(result.seed, result.content, result.model, result.npc, result.events, result.capacityRule, result.priceMath, result.stateRules ?? null)
   if (result.startWeekOfYear !== undefined) config.startWeekOfYear = result.startWeekOfYear
   const schedule = eventSchedule(config, result.content)
   const resolveWeek = makeResolveWeek(result.models ?? marketModels)
@@ -50,6 +54,14 @@ export function checkInvariants(result: MatchResult): string[] {
         if (cash < 0n || cash > BigInt(Number.MAX_SAFE_INTEGER)) fail('cash', week, `company=${company.id} tx=${entry.txId}`)
       }
       if (cash !== BigInt(finalCash)) fail('cash-ledger', week, `company=${company.id}`)
+      if (result.stateRules === 'v2') {
+        const balances = end.ledgerBalances.find(row => row.companyId === company.id)!.balances
+        const inventory = end.inventoryLots.filter(lot => lot.location.kind === 'WAREHOUSE' && lot.location.companyId === company.id)
+          .reduce((sum, lot) => sum + BigInt(lot.qty) * BigInt(lot.unitCostVnd) + BigInt(lot.costRemainderVnd), 0n)
+        if (inventory !== BigInt(balances.inventory)) fail('inventory-ledger', week, `company=${company.id}`)
+        if (end.receivables.filter(row => row.companyId === company.id).reduce((sum, row) => sum + BigInt(row.outstandingVnd), 0n) !== BigInt(balances.receivable)) fail('receivable-ledger', week, `company=${company.id}`)
+        if (end.payables.filter(row => row.companyId === company.id).reduce((sum, row) => sum + BigInt(row.outstandingVnd), 0n) !== -BigInt(balances.payable)) fail('payable-ledger', week, `company=${company.id}`)
+      }
       let report: WeeklyReport = result.reports[index]
       if (company.profile !== 'PLAYER') {
         // Reassign only the reporting seat; validated commands and all economics stay unchanged.
@@ -80,8 +92,11 @@ export function checkInvariants(result: MatchResult): string[] {
         // shortcut: midweek expiry is bounded, not observed; upgrade when public quantity movements exist.
         const maxExpired = openingLots.filter(lot => lot.expiryDay < lastDay).reduce((sum, lot) => sum + lot.qty, 0)
           + (firstDay + sku.expiryDays < lastDay ? received : 0)
+        // shortcut: PO removals have no movement record; bound possible v2 cancellations until receipt/cancellation quantities are exposed.
+        const maxCancelled = result.stateRules === 'v2' ? start.purchaseOrders.filter(po => po.companyId === company.id && po.skuId === sku.id
+          && po.etaDay + 7 <= lastDay && !end.purchaseOrders.some(pending => pending.id === po.id)).reduce((sum, po) => sum + po.qty, 0) : 0
         const loss = opening + received - sold - closing
-        if (received < 0 || loss < knownExpired || loss > maxExpired) {
+        if (received < 0 || loss < knownExpired || loss > maxExpired + maxCancelled) {
           fail('inventory', week, `company=${company.id} sku=${sku.id} start=${opening} received=${received} sold=${sold} onHand=${closing} loss=${loss} expired=[${knownExpired},${maxExpired}]`)
         }
       }
