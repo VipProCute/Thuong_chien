@@ -10,10 +10,10 @@ const goldenV2 = ['a406d54e', '21559189', '20463404', '89dda0c5', 'd6bb34ed', 'a
 const noTrade = { ...marketModels['logit-v1'], sellOutDay: () => ({ sales: [], unmet: [], carry: {} }), outletReorderDay: () => [] }
 // T207: seed 1, logit-v2, utility-v1, events on, start week 44, 52 weeks.
 const golden52 = [
-  '8869f497', 'b680efe1', '20088fed', 'aaed6465', '37d68940', 'de41e8b8', 'bec99e57', 'f3cbb781', '2b242c96', 'd418b126', '4b965f9d', '9db09488', '4ca1dd2b',
-  '3a472916', 'f410ca7b', '6476d6b1', '3445a217', 'c4ce2aef', 'b4d10eda', '533c6380', '3a164da1', '1c385ed0', 'cd11ccc5', 'cf1d3235', '24354d56', 'e49b0898',
-  '4eb1b666', '1f92fe89', '53bf970d', 'adbb0a69', '4a194f71', 'edb84340', '4061adf0', '10ab82b4', '8852d8e3', '7c8e6167', '59c2f00b', '55d6649b', '2877cbde',
-  'a417cab0', '75d0c6f5', 'ae337166', '8651fa60', 'cdd2373f', 'e0809385', '102d8d95', 'c3c0a148', 'e8e18214', '59655381', '45b31ade', '09cab518', '98dc5a6e',
+  'fca20b92', '219a79b3', '6acb5999', 'e4036dbf', 'b9c4e9a4', '05be91d7', 'c625d45a', 'c7b00b23', 'fea55ed9', 'dd6bd81f', '9df0d0ee', '14ec37c5', '95c4fe4a',
+  '1fd7d75c', '084b15e2', 'e772cda1', 'a6d81a37', '72a29558', '57f0e367', '64aa28b4', '4430b876', '5ee289d4', '9872a974', 'a135c5ce', 'fe5eaafb', '13253664',
+  '21cd4df1', 'f8283ecc', 'abf15a36', '8059eb0e', 'e7e4acb5', '9becb8e7', 'a443f885', 'e546d90e', 'fb02a75f', '6aad9b22', '159d2576', '7e9adf75', '82fa0e59',
+  '6164c919', '22b45d76', '791c5090', 'a7a87524', '62dd97d2', '1784f07e', '386ab637', '84a46a1b', 'df9576e7', '6ad56aa2', '4f977fe0', '7a0586a2', 'f40e854b',
 ]
 
 // Seed 1, utility-v1, events on, calendar start week 44 unless overridden, for the given duration (T208: runMatch stores config.weeks).

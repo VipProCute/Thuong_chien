@@ -2,14 +2,14 @@ import { CommandSchema, MAX_COMMAND_QTY, mulDivFloor, type Command, type Company
 import { availableCash } from '../validate.ts'
 import { newsBelief } from './news.ts'
 
-// T80 simulated annealing (seeds 1–10, 90 iterations, best energy 0.032); news params are T62 defaults.
+// T261 Modal round 2: 300 iterations × 25 seeds, energy 0.0001; pre-T114/T115 logit-v2, current-engine strength to re-measure.
 export const NPC_PARAMS = {
-  COST_LEADER: { priorElasticity: -2.5, shareWeight: 400, marginWeight: 0, lowPriceWeight: 500_000, cashPenaltyWeight: 2, carryingWeight: 0.05, tau: 400_000, safetyWeeks: 2, paybackWeeks: 6,
-    setupOutletWeight: 100, setupMarginWeight: 200, setupCreditWeight: 0, setupRentWeight: 1, setupNoise: 2_000_000, newsTrust: 0.2, warningCoverDays: 3 },
-  COVERAGE_BUILDER: { priorElasticity: -2, shareWeight: 500, marginWeight: 0, lowPriceWeight: 500_000, cashPenaltyWeight: 2, carryingWeight: 0.05, tau: 1_100_000, safetyWeeks: 4, paybackWeeks: 8,
-    setupOutletWeight: 100, setupMarginWeight: 200, setupCreditWeight: 0.01, setupRentWeight: 1, setupNoise: 0, newsTrust: 0.25, warningCoverDays: 2 },
-  DIGITAL_OPTIMIZER: { priorElasticity: -1.5, shareWeight: 300, marginWeight: 100, lowPriceWeight: 0, cashPenaltyWeight: 3, carryingWeight: 0.1, tau: 250_000, safetyWeeks: 4, paybackWeeks: 3,
-    setupOutletWeight: 100, setupMarginWeight: 900, setupCreditWeight: 0, setupRentWeight: 0.7, setupNoise: 1_000_000, newsTrust: 0.15, warningCoverDays: 1 },
+  COST_LEADER: { priorElasticity: -1.5, shareWeight: 1300, marginWeight: 400, lowPriceWeight: 500_000, cashPenaltyWeight: 3, carryingWeight: 0, tau: 800_000, safetyWeeks: 5, paybackWeeks: 5,
+    setupOutletWeight: 300, setupMarginWeight: 400, setupCreditWeight: 0.02, setupRentWeight: 0.4, setupNoise: 3_000_000, newsTrust: 0.35, warningCoverDays: 1 },
+  COVERAGE_BUILDER: { priorElasticity: -2, shareWeight: 200, marginWeight: 200, lowPriceWeight: 500_000, cashPenaltyWeight: 3, carryingWeight: 0, tau: 1_100_000, safetyWeeks: 4, paybackWeeks: 8,
+    setupOutletWeight: 300, setupMarginWeight: 200, setupCreditWeight: 0.01, setupRentWeight: 0.7, setupNoise: 1_000_000, newsTrust: 0.2, warningCoverDays: 2 },
+  DIGITAL_OPTIMIZER: { priorElasticity: -1, shareWeight: 0, marginWeight: 300, lowPriceWeight: 1_000_000, cashPenaltyWeight: 5, carryingWeight: 0.05, tau: 250_000, safetyWeeks: 3, paybackWeeks: 5,
+    setupOutletWeight: 300, setupMarginWeight: 1100, setupCreditWeight: 0.01, setupRentWeight: 0.7, setupNoise: 2_000_000, newsTrust: 0.15, warningCoverDays: 0 },
 } as const
 export type NpcProfile = Exclude<Company['profile'], 'PLAYER'>
 export type NpcParameters = { [K in keyof typeof NPC_PARAMS.COST_LEADER]: number }

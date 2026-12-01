@@ -136,7 +136,7 @@ Setup score = compatible outlets × (nonnegative public supplier margin + shareW
 - `npm test -w packages/sim-core`: latest run `Tests  3 failed | 501 passed (504)`. T79 fairness passed; failures were the two tuned-content/default-equivalence tests and the 1.5-second match timing assertion (1.636 seconds). Other work added tests during this shared-worktree session.
 - Both package typechecks passed on final recheck. An intervening harness typecheck caught a transient concurrent out-of-scope `sim-core/src/validate.ts:61` error (`supply` possibly undefined); it was absent on repeat without a T80 edit there. Full annealing execution remains blocked by tool permission, not by a claimed successful run.
 
-## Frozen θ (coordinator, 2026-11-28)
+## Frozen θ, round 1 (coordinator, 2026-11-28; superseded by T261)
 Run: `npm run tune-npc -w packages/test-harness -- --iterations 200`, stopped at iteration 90 because the best energy stayed at 0.032 from iteration 40 (seeds 1–10, T57 content). That θ is now in `NPC_PARAMS`; the news parameters are the T62 defaults.
 
 Check on 50 seeds with T78 content (`npm run experiment -w packages/test-harness -- npc-strength`, about 93 min, energy 0.158):
@@ -251,3 +251,50 @@ Use the **same total budget**, not the number of remaining iterations. A four-it
 Initial loaded timing (25 seeds, original eight-seat workers): **1,610.279 seconds/evaluation**, with **95.27% whole-machine CPU busy**, during confirmed concurrent T112 gate experiments and harness validation. Training events-off content SHA256: `a74845115547498c0515a237f44554b6f5040c2920d1e2b3f04c0539b984b5b6`; energy **0.0194**. Linear projection for 300 proposals plus the initial evaluation is **134.64 hours under that load**, excluding final verification and cache savings. This is not a clean performance baseline or a speedup claim; a quiet old/new timing pair is still pending coordination with T112. The ≤8-hour target is a measured throughput goal, not permission to reduce the seed/plan budget or skip engine validation. No new θ is frozen by this tooling task; the strength gate remains skipped.
 
 **On Modal (coordinator, 2026-12-01).** `scripts/modal/tune_npc.py` ships `git archive` of a ref (never the working tree) to Modal CPUs and keeps the checkpoint and log on the volume `tc-tune-npc`; the timeout is derived from a dollar cap (Function CPU 0.0473 USD/core/h, memory 0.008 USD/GiB/h). Quiet measurements: old 8-seat evaluator on 8 cores, 2 seeds: 27 s/evaluation; T127 evaluator on 32 cores / 64 threads, 25 seeds: 95 s (first, with worker start), then 75 s and 68 s. With 96 jobs, 64 threads run two waves; 48 cores / 96 threads should run one wave (~35 s/evaluation), i.e. ~3 hours and ~8 USD for 300 iterations × 25 seeds.
+
+## Frozen θ, round 2 (T261, 2026-12-01)
+
+The coordinator's Modal run completed **300 iterations × 25 training seeds**, with best training energy **0.0001**. Training events-off content SHA256: `a74845115547498c0515a237f44554b6f5040c2920d1e2b3f04c0539b984b5b6`. The final source reload reported content SHA256 prefix `8747d607…`; the task supplies only this prefix, not the full final digest. These results supersede the incomplete local T111 attempts and round-1 freeze above.
+
+The following three profiles are frozen in `NPC_PARAMS`. `utility-v1` uses them directly; `utility-v2` reuses them and derives its four additional profiles from the same anchors without changing its policy code.
+
+| Parameter | Cost leader | Coverage builder | Digital optimizer |
+|---|---:|---:|---:|
+| `priorElasticity` | −1.5 | −2 | −1 |
+| `shareWeight` | 1,300 | 200 | 0 |
+| `marginWeight` | 400 | 200 | 300 |
+| `lowPriceWeight` | 500,000 | 500,000 | 1,000,000 |
+| `cashPenaltyWeight` | 3 | 3 | 5 |
+| `carryingWeight` | 0 | 0 | 0.05 |
+| `tau` | 800,000 | 1,100,000 | 250,000 |
+| `safetyWeeks` | 5 | 4 | 3 |
+| `paybackWeeks` | 5 | 8 | 5 |
+| `setupOutletWeight` | 300 | 300 | 300 |
+| `setupMarginWeight` | 400 | 200 | 1,100 |
+| `setupCreditWeight` | 0.02 | 0.01 | 0.01 |
+| `setupRentWeight` | 0.4 | 0.7 | 0.7 |
+| `setupNoise` | 3,000,000 | 1,000,000 | 2,000,000 |
+| `newsTrust` | 0.35 | 0.2 | 0.15 |
+| `warningCoverDays` | 1 | 2 | 0 |
+
+### Coordinator-reported 50-seed check on the training engine
+
+| Measure | Round-2 frozen θ | Target | Result |
+|---|---:|---:|---|
+| Sensible player wins | 25.5% | 20–40% | PASS |
+| Best G2-grid plan wins | 37.5% | ≤60% | PASS |
+| Cost leader wins | 18.5% | 15–40% | PASS |
+| Coverage builder wins | 36.75% | 15–40% | PASS |
+| Digital optimizer wins | 19.25% | 15–40% | PASS |
+| NPC bankruptcy | 0% | ≤2% | PASS |
+| Maximum plan median net margin | 22.6% | ≤25% | PASS |
+
+**Not current-engine acceptance evidence.** Training and the reported check used the **12-week logit-v2 engine before T114 integer price math and T115 state rules**. They do not establish strength on today's engine, accepted content, or the 52-week logit-v3/utility-v2 Beta preset. The coordinator must re-measure `npc-strength`, G2 and G4 on Modal. Keep the strength gate skipped until that independent verification passes; no tuning or gate experiment was rerun locally for T261. Re-pinning utility-NPC replay hashes records the new policy's deterministic outputs, not a new balance result. Rules-v1/legacy golden arrays must remain unchanged.
+
+### T261 local verification
+
+- Sim-core, `npx vitest run --no-file-parallelism test/npc test/perf.test.ts`: `Tests  2 failed | 366 passed (368)`. The re-pinned utility-v1 52-week performance golden passes. Both failures are the DIGITAL_OPTIMIZER warning-purchase assertion at `test/npc/news.test.ts:92` (rules-v1 and utility-v1): it requires strictly more purchased packs even though the supplied round-2 `warningCoverDays` is zero. Those non-golden assertions are outside T261's edit scope and remain unchanged; the required run is **not a pass**.
+- Sim-core, `npx vitest run --no-file-parallelism test/per-seat-round.test.ts test/company-history.test.ts test/events-wiring.test.ts test/per-company-reports.test.ts`: `Tests  79 passed (79)`. Only the utility-v1 two-week array was re-pinned; rules-v1 and legacy replay arrays pass unchanged.
+- Harness, `npx vitest run test/conformance.test.ts -t 'ERROR (beta-golden|tech-golden)'`: `Tests  6 passed | 306 skipped (312)`; `Duration  415.05s`. All six re-pinned 52-week utility-v2 arrays pass, including the an-phu-beta tech lifecycle matches.
+- Harness, final `npx vitest run test/conformance.test.ts`: `Test Files  1 passed (1)`; `Tests  272 passed | 40 skipped (312)`; `Duration  669.03s`. The earlier stopped conformance attempts produced no completed summary and are not acceptance evidence.
+- `npm run typecheck -w packages/sim-core` and `npm run typecheck -w packages/test-harness`: both exit 0 on final recheck. An initial sim-core typecheck failed in unrelated `test/channels-sites.test.ts:117–118`; concurrent owner changes resolved those errors, not T261.
