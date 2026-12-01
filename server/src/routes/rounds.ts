@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import {
-  GetReportResponseSchema, MatchParamsSchema, NextWeekQuerySchema, NextWeekResponseSchema,
+  GetReportResponseSchema, GetStateResponseSchema, MatchParamsSchema, NextWeekQuerySchema, NextWeekResponseSchema,
   PutDraftRequestSchema, PutDraftResponseSchema, ReadyRequestSchema, ReadyResponseSchema,
   ReportAckRequestSchema, RoundParamsSchema,
 } from '@tc/contracts'
@@ -9,6 +9,7 @@ import type { ServerDeps } from '../app.ts'
 import type { Db } from '../db.ts'
 import { shouldResolve, type SeatState } from '../pvp-barrier.ts'
 import { stableJson } from '../state-digest.ts'
+import { previewTechDraft } from '../tech.ts'
 
 export function registerRounds(app: FastifyInstance, ctx: {
   deps: ServerDeps
@@ -154,6 +155,29 @@ export function registerRounds(app: FastifyInstance, ctx: {
       verifySavedResult(saved)
       return GetReportResponseSchema.parse({ report: JSON.parse(saved.report_json) })
     } catch (e) { return failed(app, reply, 500, 'REPORT_INTEGRITY', 'Could not verify the saved report', e) }
+  })
+  // Tech/cash overlay only: no upkeep, next shop, NPC decisions or simulation days run in a preview.
+  app.get('/api/matches/:id/rounds/:n/draft/preview', async (req, reply) => {
+    const p = RoundParamsSchema.safeParse(req.params)
+    if (!p.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')
+    const row = await owned(req, reply, p.data.id); if (!row) return
+    reply.header('Cache-Control', 'no-store')
+    try {
+      const respond = await db.tx(async t => {
+        const current = await get(t, p.data.id), cfg: MatchConfig = JSON.parse(current.config_json)
+        const companyId = cfg.mode === 'PVP' ? await companyFor(t, req, p.data.id) : parseState(current).companies[0]!.id
+        const state = cfg.mode === 'PVP' ? await readPvp(t, current, companyId, deps.now()) : await lazyFinish(t, current)
+        if (state.phase !== 'PREPARE' || state.round !== p.data.n) return () => bad(reply, 409, 'WRONG_PHASE', 'Draft is not for the current prepare round')
+        const saved = await t.get<{ draft_json: string }>('SELECT draft_json FROM drafts WHERE match_id=? AND round=? AND company_id=?', p.data.id, p.data.n, companyId)
+        const commands = saved ? PutDraftRequestSchema.parse(JSON.parse(saved.draft_json).draft).commands : []
+        const content = deps.loadContent(state.contentVersion)
+        const checked = deps.engine.validateCommands(state, companyId, commands, content, cfg)
+        const preview = previewTechDraft(state, cfg, content, companyId, checked.accepted)
+        const response = GetStateResponseSchema.parse({ state: await projection(t, preview, cfg, companyId) })
+        return () => response
+      })
+      return respond()
+    } catch (e) { return failed(app, reply, 500, 'PREVIEW_FAILED', 'Could not preview the draft', e) }
   })
   app.put('/api/matches/:id/rounds/:n/draft', async (req, reply) => {
     const p = RoundParamsSchema.safeParse(req.params), b = PutDraftRequestSchema.safeParse(req.body)

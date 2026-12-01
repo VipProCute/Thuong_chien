@@ -8,6 +8,7 @@ import { CreateMatchResponseSchema, GetReportResponseSchema, NextWeekResponseSch
 import type { MatchConfig, MatchState, ValidatedCommand } from '@tc/contracts'
 import { buildServer } from '../src/app.ts'
 import { postgresDb, postgresSql, sqliteDb, type Db } from '../src/db.ts'
+import { stateDigest, verifyRoundIntegrity } from '../src/state-digest.ts'
 
 it('ERROR PostgreSQL placeholders are numbered per statement, including multiline SQL', () => {
   expect(postgresSql('SELECT 1')).toBe('SELECT 1')
@@ -205,6 +206,51 @@ describe.skipIf(!process.env.TC_TEST_PG_URL)('PostgreSQL Db and API', () => {
       expect(NextWeekResponseSchema.parse(ack.json()).state.phase).toBe(cookie === a ? 'REPORT' : 'PREPARE')
     }
     expect(await db.get('SELECT round, deadline FROM matches WHERE id=?', id)).toEqual({ round: 2, deadline: now + 30_000 })
+  }, 30_000)
+
+  it('round-trips Beta tech and pending drafts across PostgreSQL restarts with identical replay hashes', async () => {
+    onTestFailed(() => { console.error(`ERROR postgres-tech-restart seed=${seed} week=1`) })
+    let api = server()
+    const created = await api.inject({ method: 'POST', url: '/api/matches', payload: {} })
+    expect(created.statusCode).toBe(200)
+    const id = CreateMatchResponseSchema.parse(created.json()).state.matchId
+    const cookie = cookieOf(created.headers['set-cookie'])
+    const started = await api.inject({ method: 'POST', url: `/api/matches/${id}/start`, headers: { cookie }, payload: pick })
+    expect(started.statusCode).toBe(200)
+    const draftUrl = `/api/matches/${id}/rounds/1/draft`
+    const payload = { round: 1, expectedVersion: started.json().state.version, idempotencyKey: 'pg-tech-draft',
+      commands: [{ type: 'BUY_DIRECT_ACTIVE', productId: 'misa_dms', equip: true }, { type: 'REROLL_SHOP' }] }
+    const draft = await api.inject({ method: 'PUT', url: draftUrl, headers: { cookie }, payload })
+    expect(draft.statusCode).toBe(200)
+    expect(draft.json().rejected).toEqual([])
+    const preview = await api.inject({ method: 'GET', url: `${draftUrl}/preview`, headers: { cookie } })
+    expect(preview.statusCode).toBe(200)
+    const row = (await db.get<{ config_json: string; state_json: string }>('SELECT config_json,state_json FROM matches WHERE id=?', id))!
+    const config: MatchConfig = JSON.parse(row.config_json), before: MatchState = JSON.parse(row.state_json)
+    const content = loadContent('an-phu-beta')
+    const replay = engine.resolveWeek({ ...before, phase: 'LOCKED', phaseDeadline: null, version: before.version + 1 },
+      engine.roundCommands(before, config, content, draft.json().accepted), config, content)
+    await api.close()
+    db = postgresDb(connectionString)
+    api = server()
+    const retried = await api.inject({ method: 'PUT', url: draftUrl, headers: { cookie }, payload })
+    expect(retried.json()).toEqual(draft.json())
+    const reopenedPreview = await api.inject({ method: 'GET', url: `${draftUrl}/preview`, headers: { cookie } })
+    expect(reopenedPreview.json()).toEqual(preview.json())
+    const ready = await api.inject({ method: 'POST', url: `/api/matches/${id}/rounds/1/ready`, headers: { cookie }, payload: {
+      expectedVersion: draft.json().version, idempotencyKey: 'pg-tech-ready',
+    } })
+    expect(ready.statusCode).toBe(200)
+    const result = (await db.get<any>('SELECT * FROM round_results WHERE match_id=? AND round=1', id))!
+    verifyRoundIntegrity(result, replay)
+    const saved = JSON.parse((await db.get<{ state_json: string }>('SELECT state_json FROM matches WHERE id=?', id))!.state_json) as MatchState
+    expect(saved.techState).toEqual(replay.state.techState)
+    await api.close()
+    db = postgresDb(connectionString)
+    api = server()
+    const loaded = await api.inject({ method: 'GET', url: `/api/matches/${id}/state`, headers: { cookie } })
+    expect(loaded.json().state).toEqual(ready.json().state)
+    expect(stateDigest(JSON.parse((await db.get<{ state_json: string }>('SELECT state_json FROM matches WHERE id=?', id))!.state_json))).toBe(stateDigest(saved))
   }, 30_000)
 
   it('ERROR serializes writer transactions across pools and async yields', async () => {

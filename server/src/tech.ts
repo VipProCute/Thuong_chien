@@ -1,0 +1,63 @@
+import { TechCommandSchema, TechFeatureSchema, TechOwnerProjectionSchema } from '@tc/contracts'
+import type { Content, MatchConfig, MatchState, TechOwnerProjection, ValidatedCommand } from '@tc/contracts'
+import { applyTechCommand, techEffects } from '@tc/sim-core'
+
+/** Explicit allowlist: no match-wide slices or future engine-only fields cross the owner boundary. */
+export function techOwnerProjection(state: MatchState, config: MatchConfig, content: Content, companyId: string): TechOwnerProjection | undefined {
+  const own = state.techState?.companies.find(company => company.companyId === companyId)
+  if (!own || !content.tech || !state.techState) return undefined
+  const company: TechOwnerProjection['company'] = {
+    companyId: own.companyId, capacityLevel: own.capacityLevel, capacityUpgradeWeek: own.capacityUpgradeWeek,
+    everOwnedActiveFamilies: own.everOwnedActiveFamilies.slice(),
+    products: own.products.map(product => ({
+      productId: product.productId, familyId: product.familyId, vendorId: product.vendorId, stars: product.stars,
+      purchasePaymentsVnd: product.purchasePaymentsVnd.slice(), equipped: product.equipped,
+      lastUpkeepWeek: product.lastUpkeepWeek, suspendedFromWeek: product.suspendedFromWeek,
+      arrears: product.arrears.map(arrear => ({ payableId: arrear.payableId, week: arrear.week, outstandingVnd: arrear.outstandingVnd })),
+    })),
+    shop: {
+      week: own.shop.week, rerollsUsed: own.shop.rerollsUsed, lockedForWeek: own.shop.lockedForWeek,
+      focusProductId: own.shop.focusProductId, focusMisses: own.shop.focusMisses,
+      offers: own.shop.offers.map(offer => {
+        const generation = { offerId: offer.offerId, slot: offer.slot, generatedWeek: offer.generatedWeek, refreshIndex: offer.refreshIndex }
+        return offer.status === 'EMPTY' ? { ...generation, status: offer.status, reason: offer.reason }
+          : { ...generation, status: offer.status, productId: offer.productId, targetStars: offer.targetStars, priceVnd: offer.priceVnd }
+      }),
+    },
+  }
+  const resolved = techEffects({ seed: config.seed, content: content.tech, durationWeeks: state.techState.durationWeeks }, company)
+  return TechOwnerProjectionSchema.parse({ company,
+    features: TechFeatureSchema.options.map(feature => ({ feature, enabled:
+      ['dms.basic', 'erp.manual', 'hrms.manual'].includes(feature) || resolved.activeProducts.some(product => {
+        const family = content.tech!.families.find(family => family.id === product.familyId)!
+        return family.kind === 'ACTIVE' && family.stars.slice(0, product.stars).some(star => star.features.includes(feature))
+      }),
+    })),
+    vendors: resolved.vendors.map(vendor => ({ vendorId: vendor.vendorId, count: vendor.count, activeThreshold: vendor.activeThreshold,
+      effects: vendor.effects.map(effect => ({
+        metric: effect.metric, scope: effect.scope, operation: effect.operation, value: effect.value, cap: effect.cap, source: effect.source,
+        requires: { equippedFamilyIds: effect.requires.equippedFamilyIds.map(family => family),
+          minHistoryWeeks: effect.requires.minHistoryWeeks, minPaidActiveApps: effect.requires.minPaidActiveApps },
+      })),
+    })),
+  })
+}
+
+/** Replay only engine-accepted tech actions; reservations validate spending but are not cash payments. */
+export function previewTechDraft(state: MatchState, config: MatchConfig, content: Content, companyId: string,
+  commands: ValidatedCommand[]): MatchState {
+  const own = state.companies.find(company => company.id === companyId)!
+  let tech = state.techState?.companies.find(company => company.companyId === companyId)
+  if (!tech || !state.techState || !content.tech) return state
+  let cash = own.cash
+  const ctx = { seed: config.seed, content: content.tech, durationWeeks: state.techState.durationWeeks }
+  for (const { command } of commands) {
+    const parsed = TechCommandSchema.safeParse(command)
+    if (!parsed.success) continue
+    const step = applyTechCommand(ctx, tech, parsed.data, cash)
+    tech = step.company
+    cash = step.cashVnd
+  }
+  return { ...state, companies: state.companies.map(company => company.id === companyId ? { ...company, cash } : company),
+    techState: { ...state.techState, companies: state.techState.companies.map(company => company.companyId === companyId ? tech! : company) } }
+}

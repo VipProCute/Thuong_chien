@@ -29,7 +29,7 @@ export function registerRooms(app: FastifyInstance, ctx: {
   const { deps, db, creations, joinOwners, joinIps, joinGlobal, bad, failed, parseOwner, setOwner, newId, matchCount, MAX_MATCHES_PER_OWNER, Rollback, get, readPvp, heartbeat, makeConfig } = ctx
 
   app.post('/api/rooms', async (req, reply) => {
-    const body = CreateRoomRequestSchema.safeParse(req.body)
+    const body = CreateRoomRequestSchema.extend({ contentVersion: CreateRoomRequestSchema.shape.contentVersion.default('an-phu-beta') }).safeParse(req.body)
     if (!body.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid body')
     if (!creations.hit(req.ip, deps.now())) return bad(reply, 429, 'MATCH_LIMIT', 'Match limit reached')
     const owner = parseOwner(req.headers.cookie) ?? newId()

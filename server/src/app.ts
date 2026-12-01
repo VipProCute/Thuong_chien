@@ -12,6 +12,7 @@ import type { Command, Company, Content, LedgerEntry, MatchConfig, MatchState, P
 import type { ResolveWeek, ValidateCommands } from '@tc/contracts'
 import { createRng, seedFor, eventSchedule, newsFor, type roundCommands, type setupPicks } from '@tc/sim-core'
 import { roomView } from './rooms.ts'
+import { techOwnerProjection } from './tech.ts'
 import { createLimiter } from './limits.ts'
 import type { Mailer } from './auth.ts'
 import { ensureAuthTables, purgeExpired, createHourlyPurger } from './auth-store.ts'
@@ -149,11 +150,13 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     const saved = state.phase === 'FINISHED' ? await result(db, state.matchId, state.round) : undefined
     if (saved) verifySavedResult(saved)
     const finalResult = saved ? WeeklyReportSchema.parse(JSON.parse(saved.report_json)).finalResult : undefined
+    const tech = techOwnerProjection(state, cfg, content, companyId)
     return OwnerMatchStateSchema.parse({
       matchId: state.matchId, contentVersion: state.contentVersion, round: state.round, phase: state.phase,
       phaseDeadline: state.phaseDeadline, version: state.version, company: own,
       ...(cfg.weeks === undefined ? {} : { weeks: cfg.weeks }),
       ...(finalResult === undefined ? {} : { finalResult }),
+      ...(tech === undefined ? {} : { tech }),
       ...(cfg.startWeekOfYear === undefined ? {} : { startWeekOfYear: cfg.startWeekOfYear }),
       ...(cfg.mode === 'PVP' ? { room: (await roomView(db, state.matchId, (await db.get<{ owner_id: string }>('SELECT owner_id FROM room_seats WHERE match_id=? AND company_id=?', state.matchId, companyId))!.owner_id, deps.now()))!.room } : {}),
       marketNews: state.round === 0 ? [] : newsFor(cfg, content, eventSchedule(cfg, content), state.round).slice(0, 8),
