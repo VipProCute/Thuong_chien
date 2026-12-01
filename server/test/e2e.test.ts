@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, onTestFailed } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -12,13 +12,18 @@ const dirs: string[] = []
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
 
 describe('real M1 API flow', () => {
-  it('plays twelve weeks and lazily finalizes an expired week exactly once', async () => {
+  it.each([12, 52] as const)('plays %i weeks and lazily finalizes an expired week exactly once', async weeks => {
     const dir = mkdtempSync(join(tmpdir(), 'tc-e2e-'))
     dirs.push(dir)
     let now = 1_800_000_000_000
-    const app = buildServer({ engine, loadContent, dbPath: join(dir, 'e2e.sqlite'), now: () => now })
+    let seed = 0, week = 0
+    onTestFailed(({ task }) => { console.error(`ERROR ${task.name} seed=${seed} week=${week}`) })
+    const app = buildServer({ engine: { ...engine,
+      createInitialState: (...args) => { seed = args[0].seed; return engine.createInitialState(...args) },
+      resolveWeek: (...args) => { week = args[0].round; return engine.resolveWeek(...args) },
+    }, loadContent, dbPath: join(dir, 'e2e.sqlite'), now: () => now })
     try {
-      const created = await app.inject({ method: 'POST', url: '/api/matches', payload: { contentVersion: 'an-phu-m1', mode: 'STANDARD_PVE' } })
+      const created = await app.inject({ method: 'POST', url: '/api/matches', payload: { contentVersion: 'an-phu-m1', mode: 'STANDARD_PVE', ...(weeks === 12 ? { weeks } : {}) } })
       expect(created.statusCode).toBe(200)
       const cookie = String(created.headers['set-cookie']).split(';')[0]!
       const matchId = created.json().state.matchId as string
@@ -31,7 +36,7 @@ describe('real M1 API flow', () => {
       let prevReceivablesOpen = 0
       let totalRevenue = 0
       let totalCashCollected = 0
-      for (let week = 1; week <= 12; week++) {
+      for (let week = 1; week <= weeks; week++) {
         const current = await app.inject({ method: 'GET', url: `/api/matches/${matchId}/state`, headers: { cookie } })
         state = current.json().state
         expect(state.phase).toBe('PREPARE')
@@ -56,7 +61,7 @@ describe('real M1 API flow', () => {
           now = state.phaseDeadline + 1
           const finalized = await app.inject({ method: 'GET', url: `/api/matches/${matchId}/state`, headers: { cookie } })
           state = finalized.json().state
-          expect(state.phase).toBe(week === 12 ? 'FINISHED' : 'REPORT')
+          expect(state.phase).toBe(week === weeks ? 'FINISHED' : 'REPORT')
           const repeated = await app.inject({ method: 'GET', url: `/api/matches/${matchId}/state`, headers: { cookie } })
           expect(repeated.json()).toEqual(finalized.json())
         }
@@ -73,7 +78,7 @@ describe('real M1 API flow', () => {
         totalCashCollected += report.cashCollected
         expect(report.receivablesOpen + totalCashCollected).toBe(totalRevenue)
 
-        if (week < 12) {
+        if (week < weeks) {
           const next = await app.inject({ method: 'POST', url: `/api/matches/${matchId}/next`, headers: { cookie } })
           expect(next.statusCode).toBe(200)
           state = next.json().state
@@ -83,7 +88,7 @@ describe('real M1 API flow', () => {
       }
       expect(state.phase).toBe('FINISHED')
     } finally { await app.close() }
-  }, 30_000) // 12 real weeks: ~3 s alone, over 5 s when the CPU is shared
+  }, 60_000)
   it('applies the player draft and NPC commands in the real engine', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'tc-e2e-')); dirs.push(dir)
     const dbPath = join(dir, 'cmd.sqlite')

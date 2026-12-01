@@ -20,7 +20,7 @@ export function registerMatches(app: FastifyInstance, ctx: {
   parseOwner: (header: unknown) => string | undefined
   newId: () => string
   matchCount: (db: Db, owner: string) => Promise<number>
-  makeConfig: (id: string, version: string, mode: MatchConfig['mode'], content: Content) => MatchConfig
+  makeConfig: (id: string, version: string, mode: MatchConfig['mode'], content: Content, weeks?: MatchConfig['weeks']) => MatchConfig
   projection: (db: Db, state: MatchState, cfg: MatchConfig, companyId?: string) => Promise<OwnerMatchState>
   setOwner: (reply: any, owner: string) => any
   owned: (req: any, reply: any, id: string) => Promise<any>
@@ -61,7 +61,7 @@ export function registerMatches(app: FastifyInstance, ctx: {
       const response = await db.tx(async t => {
         if (await matchCount(t, owner) >= MAX_MATCHES_PER_OWNER) throw new Rollback(() => bad(reply, 429, 'MATCH_LIMIT', 'Match limit reached'))
         const content = deps.loadContent(parsed.data.contentVersion), id = newId()
-        const config = makeConfig(id, parsed.data.contentVersion, parsed.data.mode, content)
+        const config = makeConfig(id, parsed.data.contentVersion, parsed.data.mode, content, parsed.data.weeks)
         const state = deps.engine.createInitialState(config, content, [
           { id: 'player', name: 'Doanh nghiệp của bạn', profile: 'PLAYER' },
           { id: 'npc_cost', name: 'Nhà bán giá tốt', profile: 'COST_LEADER' },

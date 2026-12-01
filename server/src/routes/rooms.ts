@@ -24,7 +24,7 @@ export function registerRooms(app: FastifyInstance, ctx: {
   get: (db: Db, id: string) => Promise<any>
   readPvp: (db: Db, row: any, companyId: string, now: number) => Promise<MatchState>
   heartbeat: (db: Db, id: string, companyId: string, now: number) => Promise<void>
-  makeConfig: (id: string, version: string, mode: MatchConfig['mode'], content: Content) => MatchConfig
+  makeConfig: (id: string, version: string, mode: MatchConfig['mode'], content: Content, weeks?: MatchConfig['weeks']) => MatchConfig
 }) {
   const { deps, db, creations, joinOwners, joinIps, joinGlobal, bad, failed, parseOwner, setOwner, newId, matchCount, MAX_MATCHES_PER_OWNER, Rollback, get, readPvp, heartbeat, makeConfig } = ctx
 
@@ -41,7 +41,7 @@ export function registerRooms(app: FastifyInstance, ctx: {
         let code = inviteCode()
         while (await t.get('SELECT 1 FROM rooms WHERE invite_hash=?', inviteHash(code))) code = inviteCode()
         // shortcut: invite code stored plain for the host view, hash-only once auth lands
-        await t.run('INSERT INTO rooms(match_id,host_owner_id,invite_hash,host_invite,status,content_version,created_at) VALUES(?,?,?,?,?,?,?)', id, owner, inviteHash(code), code, 'LOBBY', body.data.contentVersion, now)
+        await t.run('INSERT INTO rooms(match_id,host_owner_id,invite_hash,host_invite,status,content_version,created_at,weeks) VALUES(?,?,?,?,?,?,?,?)', id, owner, inviteHash(code), code, 'LOBBY', body.data.contentVersion, now, body.data.weeks ?? 52)
         await t.run('INSERT INTO room_seats(match_id,company_id,owner_id,display_name,last_seen_at) VALUES(?,?,?,?,?)', id, 'player_1', owner, body.data.displayName, now)
         return roomView(t, id, owner, now)
       })
@@ -101,7 +101,7 @@ export function registerRooms(app: FastifyInstance, ctx: {
         if (room.status === 'SETUP') return roomView(t, p.data.id, owner, deps.now())
         if (room.status !== 'LOBBY') throw new Rollback(() => bad(reply, 409, 'ROOM_CLOSED', 'Room is closed'))
         const seats = await t.all<any>('SELECT * FROM room_seats WHERE match_id=? ORDER BY company_id', p.data.id)
-        const content = deps.loadContent(room.content_version), config = makeConfig(p.data.id, room.content_version, 'PVP', content)
+        const content = deps.loadContent(room.content_version), config = makeConfig(p.data.id, room.content_version, 'PVP', content, room.weeks ?? 12)
         const players: Pick<Company, 'id' | 'name' | 'profile'>[] = seats.map(seat => ({ id: seat.company_id, name: seat.display_name, profile: 'PLAYER' }))
         const profiles = ['COST_LEADER', 'COVERAGE_BUILDER', 'DIGITAL_OPTIMIZER'] as const
         const names = ['Nhà bán giá tốt', 'Nhà phân phối phủ rộng', 'Nhà vận hành tối ưu']

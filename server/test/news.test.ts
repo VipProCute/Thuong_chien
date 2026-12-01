@@ -42,7 +42,7 @@ async function create(data: Content = content) {
   const resolveWeek = vi.fn(engine.resolveWeek)
   const app = buildServer({ engine: { ...engine, resolveWeek }, loadContent: () => data, dbPath, now: () => now })
   apps.push(app)
-  const created = await app.inject({ method: 'POST', url: '/api/matches', payload: { contentVersion: data.contentVersion } })
+  const created = await app.inject({ method: 'POST', url: '/api/matches', payload: { contentVersion: data.contentVersion, weeks: 12 } })
   expect(created.statusCode, 'ERROR news-create').toBe(200)
   const cookie = String(created.headers['set-cookie']).split(';')[0]!
   const id = created.json().state.matchId as string

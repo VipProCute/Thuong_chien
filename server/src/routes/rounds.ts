@@ -120,7 +120,7 @@ export function registerRounds(app: FastifyInstance, ctx: {
       const { next, config } = await db.tx(async t => {
         const row = await get(t, p.data.id), state = parseState(row)
         if (q.data.round !== undefined && state.round > q.data.round) throw new Rollback(async () => NextWeekResponseSchema.parse({ state: await projection(db, state, JSON.parse(row.config_json)) }))
-        if (state.phase !== 'REPORT' || state.round >= 12) throw new Rollback(() => bad(reply, 409, 'WRONG_PHASE', 'Match is not ready to start another week'))
+        if (state.phase !== 'REPORT' || state.round >= (JSON.parse(row.config_json) as MatchConfig).weeks) throw new Rollback(() => bad(reply, 409, 'WRONG_PHASE', 'Match is not ready to start another week'))
         const next = { ...state, round: state.round + 1, phase: 'PREPARE' as const, phaseDeadline: deps.now() + 30_000, version: state.version + 1 }
         await updateState(t, next)
         return { next, config: JSON.parse(row.config_json) as MatchConfig }

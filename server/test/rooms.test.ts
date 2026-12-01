@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, onTestFailed } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -33,6 +33,37 @@ async function joinRoom(h: ReturnType<typeof harness>, inviteCode: string, displ
 }
 
 describe('PvP rooms', () => {
+  it.each([undefined, 12, 26, 52, 'legacy'] as const)('preserves lobby duration %s through restart and setup', async weeks => {
+    onTestFailed(({ task }) => { console.error(`ERROR ${task.name} week=0`) })
+    const h = harness()
+    let reopened: ReturnType<typeof buildServer> | undefined
+    try {
+      const created = await h.app.inject({ method: 'POST', url: '/api/rooms', payload: { contentVersion: 'an-phu-m1', displayName: 'Host', ...(typeof weeks === 'number' ? { weeks } : {}) } })
+      expect(created.statusCode).toBe(200)
+      const room = RoomResponseSchema.parse(created.json()).room, cookie = cookieOf(created.headers['set-cookie'])
+      expect(room.weeks).toBe(typeof weeks === 'number' ? weeks : 52)
+      await h.app.close()
+      if (weeks === 'legacy') {
+        const db = new DatabaseSync(h.dbPath)
+        try { db.exec('ALTER TABLE rooms DROP COLUMN weeks') } finally { db.close() }
+      }
+      reopened = buildServer({ engine, loadContent, dbPath: h.dbPath, now: () => 1_800_000_000_000 })
+      const view = await reopened.inject({ method: 'GET', url: `/api/rooms/${room.matchId}`, headers: { cookie } })
+      expect(view.statusCode).toBe(200)
+      expect(view.json().room.weeks).toBe(weeks === 'legacy' ? undefined : room.weeks)
+      const started = await reopened.inject({ method: 'POST', url: `/api/rooms/${room.matchId}/start`, headers: { cookie } })
+      expect(started.statusCode).toBe(200)
+      const expectedWeeks = weeks === 'legacy' ? 12 : room.weeks
+      expect(started.json().room.weeks).toBe(expectedWeeks)
+      const state = await reopened.inject({ method: 'GET', url: `/api/matches/${room.matchId}/state`, headers: { cookie } })
+      expect(state.json().state).toMatchObject({ weeks: expectedWeeks, room: { weeks: expectedWeeks } })
+      const db = new DatabaseSync(h.dbPath)
+      try {
+        const row = db.prepare('SELECT config_json FROM matches WHERE id=?').get(room.matchId) as { config_json: string }
+        expect(JSON.parse(row.config_json)).toMatchObject({ weeks: expectedWeeks, stateRules: 'v2' })
+      } finally { db.close() }
+    } finally { if (reopened) await reopened.close(); else await h.app.close() }
+  })
   it('shows each member their own seat and only the host the invite', async () => {
     const h = harness(); try {
       const host = await create(h)
