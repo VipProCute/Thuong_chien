@@ -1,9 +1,9 @@
 import { z } from 'zod'
 import {
-  BpsSchema, CommandSchema, CompanyIdSchema, CompanySchema, ContentSchema, GtOrderSchema,
-  IdSchema, MoneyVndSchema, OutletIdSchema, PhaseSchema, QtySchema, RegionIdSchema,
-  SimulationDaySchema, SkuIdSchema, TechStarsSchema, mulDivFloor,
-  type Company, type Content,
+  BpsSchema, CommandSchema, CompanyIdSchema, CompanySchema, ContentSchema, CreditLimitsSchema, GtOrderSchema,
+  IdSchema, MoneyVndSchema, OutletIdSchema, PhaseSchema, QtySchema, ReceivableSchema, RegionIdSchema,
+  RoundSchema, SimulationDaySchema, SkuIdSchema, TechStarsSchema, mulDivFloor,
+  type Company, type Content, type LedgerEntry,
 } from '@tc/contracts'
 
 const AssignmentSchema = z.strictObject({ regionId: RegionIdSchema, headcount: QtySchema.max(10_000) })
@@ -18,14 +18,32 @@ const ExpansionSchema = ExpansionTermsSchema.safeExtend({
 }).refine(value => value.readyDay === value.committedDay + value.leadTimeDays
   && (value.completedDay === null || value.completedDay >= value.readyDay), 'Invalid expansion timing')
 
+const SegmentSchema = z.enum(['BUDGET', 'BALANCED', 'PREMIUM'])
+const RegionPriceSchema = z.strictObject({
+  regionId: RegionIdSchema, skuId: SkuIdSchema, priceVnd: CommandSchema.options[0].shape.priceVnd,
+})
+const CreditPolicySchema = z.strictObject({ outletId: OutletIdSchema, creditLimitVnd: MoneyVndSchema })
+const CampaignTermsSchema = z.strictObject({
+  id: IdSchema, txId: IdSchema, kind: z.enum(['PROMOTION', 'MARKETING']),
+  regionId: RegionIdSchema, skuId: SkuIdSchema, segment: SegmentSchema.nullable(),
+  costVnd: MoneyVndSchema.positive(), dailyProspects: QtySchema, durationDays: SimulationDaySchema.positive(),
+})
+const CampaignSchema = CampaignTermsSchema.extend({ committedDay: SimulationDaySchema, endDay: SimulationDaySchema })
+  .refine(row => row.endDay === row.committedDay + row.durationDays, 'Invalid campaign timing')
+
 // Family-local opt-in shapes until the coordinator adds the missing shared commands/state slice.
 export const DmsStateSchema = z.strictObject({
   companyId: CompanyIdSchema, salesAssignments: z.array(AssignmentSchema),
   discounts: z.array(DiscountSchema), expansions: z.array(ExpansionSchema),
+  regionPrices: z.array(RegionPriceSchema).optional(), targetSegment: SegmentSchema.nullable().optional(),
+  creditPolicies: z.array(CreditPolicySchema).optional(), campaigns: z.array(CampaignSchema).optional(),
 }).superRefine((state, ctx) => {
   for (const keys of [state.salesAssignments.map(row => row.regionId),
     state.discounts.map(row => `${row.outletId}:${row.skuId}`), state.expansions.map(row => row.id),
-    state.expansions.flatMap(row => row.outletIds)]) {
+    state.expansions.flatMap(row => row.outletIds),
+    (state.regionPrices ?? []).map(row => `${row.regionId}:${row.skuId}`),
+    (state.creditPolicies ?? []).map(row => row.outletId),
+    (state.campaigns ?? []).map(row => row.id), (state.campaigns ?? []).map(row => row.txId)]) {
     if (new Set(keys).size !== keys.length) ctx.addIssue({ code: 'custom', message: 'Duplicate DMS scope or commitment' })
   }
 })
@@ -35,6 +53,11 @@ export const DmsCommandSchema = z.discriminatedUnion('type', [
     .refine(command => new Set(command.assignments.map(row => row.regionId)).size === command.assignments.length,
       'Duplicate sales region'),
   z.strictObject({ type: z.literal('SET_DISCOUNT'), ...DiscountSchema.shape }),
+  z.strictObject({ type: z.literal('SET_REGION_PRICE'), ...RegionPriceSchema.shape }),
+  z.strictObject({ type: z.literal('SET_TARGET_SEGMENT'), segment: SegmentSchema.nullable() }),
+  z.strictObject({ type: z.literal('SET_DMS_CREDIT_POLICY'), ...CreditPolicySchema.shape }),
+  z.strictObject({ type: z.literal('RUN_PROMOTION'), campaignId: IdSchema, budgetVnd: CommandSchema.options[4].shape.budgetVnd }),
+  z.strictObject({ type: z.literal('RUN_MARKETING'), campaignId: IdSchema, budgetVnd: CommandSchema.options[4].shape.budgetVnd }),
 ])
 const ContextSchema = z.strictObject({
   company: CompanySchema, dms: DmsStateSchema, content: ContentSchema, day: SimulationDaySchema,
@@ -44,7 +67,7 @@ const ContextSchema = z.strictObject({
 const DraftSchema = ContextSchema.extend({
   phase: PhaseSchema, commands: z.array(z.unknown()).max(50), reservedCashVnd: MoneyVndSchema,
   // Authoritative content/quote inputs, never client-supplied prices, staffing or activation times.
-  expansionTerms: z.array(ExpansionTermsSchema),
+  expansionTerms: z.array(ExpansionTermsSchema), campaignTerms: z.array(CampaignTermsSchema).optional(),
 })
 export type DmsState = z.infer<typeof DmsStateSchema>
 export type DmsCommand = z.infer<typeof DmsCommandSchema>
@@ -55,7 +78,11 @@ export type DmsValidation = {
   rejected: { command: unknown; reason: string }[]
   reservedCashVnd: number
 }
-export type DmsTransition = { company: Company; dms: DmsState; chargedCostVnd: number }
+// shortcut: shared ledger lacks marketing; coordinator must add this expense account before round wiring.
+export type DmsCampaignPosting = Omit<LedgerEntry, 'lines'> & {
+  lines: { account: 'marketing' | 'cash'; debit: number; credit: number }[]
+}
+export type DmsTransition = { company: Company; dms: DmsState; chargedCostVnd: number; entries?: DmsCampaignPosting[] }
 
 function checked(value: bigint): number {
   if (value < 0n || value > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError('DMS arithmetic overflow')
@@ -81,6 +108,12 @@ function checkContext({ company, dms, content, day }: Context): void {
     || dms.salesAssignments.some(row => !content.regions.some(region => region.id === row.regionId))
     || dms.discounts.some(row => !company.partnerOutletIds.includes(row.outletId)
       || !content.skus.some(sku => sku.id === row.skuId))) throw new Error('Unknown DMS scope')
+  if ((dms.regionPrices ?? []).some(row => !content.regions.some(region => region.id === row.regionId)
+    || !content.skus.some(sku => sku.id === row.skuId))
+    || (dms.creditPolicies ?? []).some(row => !company.partnerOutletIds.includes(row.outletId))
+    || (dms.campaigns ?? []).some(row => row.committedDay > day
+      || !content.regions.some(region => region.id === row.regionId)
+      || !content.skus.some(sku => sku.id === row.skuId))) throw new Error('Invalid DMS 2★ scope or commitment')
   for (const project of dms.expansions) {
     if (project.committedDay > day || (project.completedDay !== null && project.completedDay > day)
       || project.outletIds.some(id => regionForOutlet(content, id) !== project.regionId)
@@ -103,6 +136,9 @@ function evaluate(input: DmsInput): DmsValidation & DmsTransition {
     || new Set(input.expansionTerms.map(row => row.id)).size !== input.expansionTerms.length) {
     throw new Error('Ambiguous expansion terms')
   }
+  const campaignTerms = input.campaignTerms ?? []
+  if (new Set(campaignTerms.map(row => row.id)).size !== campaignTerms.length
+    || new Set(campaignTerms.map(row => row.txId)).size !== campaignTerms.length) throw new Error('Ambiguous campaign terms')
   const company = structuredClone(input.company), dms = structuredClone(input.dms)
   const context = { ...input, company, dms }
   const result: DmsValidation & DmsTransition = {
@@ -115,10 +151,52 @@ function evaluate(input: DmsInput): DmsValidation & DmsTransition {
     if (reason || !parsed.success) { result.rejected.push({ command: raw, reason }); continue }
     const command = parsed.data
     if (command.type !== 'EXPAND_OUTLETS' && input.activeDmsStars === null) reason = 'Requires active DMS 1★'
+    if (!reason && ['SET_REGION_PRICE', 'SET_TARGET_SEGMENT', 'SET_DMS_CREDIT_POLICY', 'RUN_PROMOTION', 'RUN_MARKETING'].includes(command.type)
+      && (input.activeDmsStars ?? 0) < 2) reason = 'Requires active DMS 2★'
     if (!reason && 'skuId' in command && !input.content.skus.some(sku => sku.id === command.skuId && sku.categoryId === company.categoryId)) {
       reason = 'SKU does not belong to the company sector'
     }
     if (!reason) switch (command.type) {
+      case 'SET_REGION_PRICE':
+        if (!input.content.regions.some(row => row.id === command.regionId && row.open)) reason = 'Regional price requires an open region'
+        else dms.regionPrices = [...(dms.regionPrices ?? []).filter(row => row.regionId !== command.regionId || row.skuId !== command.skuId),
+          { regionId: command.regionId, skuId: command.skuId, priceVnd: command.priceVnd }]
+        break
+      case 'SET_TARGET_SEGMENT':
+        dms.targetSegment = command.segment
+        break
+      case 'SET_DMS_CREDIT_POLICY':
+        if (!company.partnerOutletIds.includes(command.outletId)) reason = 'Credit policy requires an existing partner outlet'
+        else if (command.creditLimitVnd > input.content.outlets.find(row => row.id === command.outletId)!.creditLimitVnd) reason = 'Credit policy exceeds the outlet credit ceiling'
+        else dms.creditPolicies = [...(dms.creditPolicies ?? []).filter(row => row.outletId !== command.outletId),
+          { outletId: command.outletId, creditLimitVnd: command.creditLimitVnd }]
+        break
+      case 'RUN_PROMOTION':
+      case 'RUN_MARKETING': {
+        const terms = campaignTerms.find(row => row.id === command.campaignId)
+        const kind = command.type === 'RUN_PROMOTION' ? 'PROMOTION' : 'MARKETING'
+        if (!terms || terms.kind !== kind) reason = 'Missing authoritative campaign terms'
+        else if (!input.content.skus.some(row => row.id === terms.skuId && row.categoryId === company.categoryId)
+          || !input.content.regions.some(row => row.id === terms.regionId && row.open)) reason = 'Invalid campaign scope'
+        else if (terms.segment !== (dms.targetSegment ?? null)) reason = 'Campaign audience does not match the target segment'
+        else if ((dms.campaigns ?? []).some(row => row.id === terms.id || row.txId === terms.txId)) reason = 'Campaign already committed or transaction id reused'
+        else if (input.day < 1 || input.day > 52 * 7) reason = 'Campaign requires a match day'
+        else if (terms.costVnd > command.budgetVnd) reason = 'Campaign exceeds its budget'
+        else if (terms.costVnd > company.cash - input.reservedCashVnd) reason = 'Insufficient unreserved cash'
+        else {
+          const endDay = SimulationDaySchema.parse(checked(BigInt(input.day) + BigInt(terms.durationDays)))
+          company.cash -= terms.costVnd
+          result.chargedCostVnd = checked(BigInt(result.chargedCostVnd) + BigInt(terms.costVnd))
+          result.reservedCashVnd = result.chargedCostVnd
+          dms.campaigns = [...(dms.campaigns ?? []), { ...terms, committedDay: input.day, endDay }]
+          result.entries = [...(result.entries ?? []), {
+            txId: terms.txId, companyId: company.id, week: RoundSchema.parse(Math.ceil(input.day / 7)),
+            day: (input.day - 1) % 7 + 1, cause: `dms.${kind.toLowerCase()}`,
+            lines: [{ account: 'marketing', debit: terms.costVnd, credit: 0 }, { account: 'cash', debit: 0, credit: terms.costVnd }],
+          }]
+        }
+        break
+      }
       case 'SET_PRICE':
         company.policies.prices = [...company.policies.prices.filter(row => row.skuId !== command.skuId),
           { skuId: command.skuId, priceVnd: command.priceVnd }]
@@ -172,17 +250,18 @@ function evaluate(input: DmsInput): DmsValidation & DmsTransition {
   return result
 }
 
-/** Preview reserves accepted expansion costs without changing any caller-owned slice. */
+/** Preview reserves accepted expansion/campaign costs without changing any caller-owned slice. */
 export function validateDmsCommands(input: DmsInput): DmsValidation {
   const { accepted, rejected, reservedCashVnd } = evaluate(DraftSchema.parse(input))
   return { accepted, rejected, reservedCashVnd }
 }
 
-/** Revalidate the final draft; persist these slices and the cost ledger entry atomically at lock. */
+/** Revalidate at lock; persist slices, campaign postings and the expansion cost entry atomically. */
 export function applyDmsCommands(input: DmsInput): DmsTransition {
   const result = evaluate(DraftSchema.parse(input))
   if (result.rejected.length) throw new Error(`DMS draft rejected: ${result.rejected.map(row => row.reason).join('; ')}`)
-  return { company: result.company, dms: result.dms, chargedCostVnd: result.chargedCostVnd }
+  return { company: result.company, dms: result.dms, chargedCostVnd: result.chargedCostVnd,
+    ...(result.entries ? { entries: result.entries } : {}) }
 }
 
 /** Signed expansion terms survive loss of software; reaching readyDay never creates stock or revenue. */
@@ -205,7 +284,7 @@ const PriceInputSchema = ContextSchema.extend({
 })
 /** GT price only: discounts change the next net wholesale offer, not GT shelf prices or signed invoices. */
 export function resolveDmsPrice(input: z.infer<typeof PriceInputSchema>): {
-  unitPriceVnd: number; source: 'SIGNED' | 'SKU' | 'GENERIC'; discountBps: number
+  unitPriceVnd: number; source: 'SIGNED' | 'REGION' | 'SKU' | 'GENERIC'; discountBps: number
 } {
   const context = PriceInputSchema.parse(input)
   checkContext(context)
@@ -218,11 +297,13 @@ export function resolveDmsPrice(input: z.infer<typeof PriceInputSchema>): {
     return { unitPriceVnd: signedOrder.wholesalePriceVnd, source: 'SIGNED', discountBps: 0 }
   }
   if (sku.categoryId !== company.categoryId) throw new Error('SKU does not belong to the company sector')
+  const regional = (activeDmsStars ?? 0) < 2 ? undefined : dms.regionPrices?.find(row => row.skuId === skuId
+    && row.regionId === regionForOutlet(content, outletId))
   const override = activeDmsStars === null ? undefined : company.policies.prices.find(row => row.skuId === skuId)
-  // Match the existing generic quote's 100-VND tick; new SKU overrides retain integer-VND precision.
-  const gross = override?.priceVnd ?? Math.floor(mulDivFloor(sku.wholesalePriceVnd, company.policies.priceIndexBps, 10_000) / 100) * 100
+  // Match the existing generic quote's 100-VND tick; new overrides retain integer-VND precision.
+  const gross = regional?.priceVnd ?? override?.priceVnd ?? Math.floor(mulDivFloor(sku.wholesalePriceVnd, company.policies.priceIndexBps, 10_000) / 100) * 100
   const discountBps = activeDmsStars === null ? 0 : dms.discounts.find(row => row.outletId === outletId && row.skuId === skuId)?.discountBps ?? 0
-  return { unitPriceVnd: mulDivFloor(gross, 10_000 - discountBps, 10_000), source: override ? 'SKU' : 'GENERIC', discountBps }
+  return { unitPriceVnd: mulDivFloor(gross, 10_000 - discountBps, 10_000), source: regional ? 'REGION' : override ? 'SKU' : 'GENERIC', discountBps }
 }
 
 /** Null region is one shared manual pool, not a full copy of capacity for every region. */
@@ -244,4 +325,57 @@ export function getDmsSalesCapacity(input: z.infer<typeof ContextSchema>): {
     const headcount = Math.max(0, row.headcount - pendingSales(context.dms, row.regionId))
     return { regionId: row.regionId, headcount, outletsPerDay: checked(BigInt(headcount) * BigInt(perSales)) }
   })
+}
+
+/** Targeting guides reach, never removes non-target households or changes their wallets. */
+export function getDmsTargetSegment(input: z.infer<typeof ContextSchema>): z.infer<typeof SegmentSchema> | null {
+  const context = ContextSchema.parse(input)
+  checkContext(context)
+  return (context.activeDmsStars ?? 0) >= 2 ? context.dms.targetSegment ?? null : null
+}
+
+const ReachInputSchema = ContextSchema.extend({
+  regionId: RegionIdSchema, skuId: SkuIdSchema, segment: SegmentSchema,
+  // Authoritative remaining prospects in this shared market bucket, not an extra pool per company/channel.
+  availableProspects: QtySchema,
+})
+/** Promotions use the GDD's paid-awareness option, not a second price/demand multiplier. */
+export function getDmsCampaignReach(input: z.infer<typeof ReachInputSchema>): number {
+  const context = ReachInputSchema.parse(input)
+  checkContext(context)
+  const target = context.dms.targetSegment ?? null
+  if (!context.content.skus.some(row => row.id === context.skuId && row.categoryId === context.company.categoryId)
+    || !context.content.regions.some(row => row.id === context.regionId)) throw new Error('Unknown campaign audience scope')
+  if ((context.activeDmsStars ?? 0) < 2 || (target !== null && target !== context.segment)) return 0
+  const prospects = (context.dms.campaigns ?? []).filter(row => row.regionId === context.regionId
+    && row.skuId === context.skuId && (row.segment === null || row.segment === context.segment)
+    && row.committedDay <= context.day && context.day < row.endDay)
+    .reduce((total, row) => total + BigInt(row.dailyProspects), 0n)
+  return Number(prospects < BigInt(context.availableProspects) ? prospects : BigInt(context.availableProspects))
+}
+
+const CreditInputSchema = ContextSchema.extend({
+  outletId: OutletIdSchema, creditLimits: CreditLimitsSchema.nullable(), receivables: z.array(ReceivableSchema),
+  reservedCredits: z.array(z.strictObject({
+    id: IdSchema, companyId: CompanyIdSchema, outletId: OutletIdSchema, amountVnd: MoneyVndSchema,
+  })).optional(),
+})
+/** New orders only: signed invoices stay payable even after a limit cut or downgrade. */
+export function getDmsCreditHeadroom(input: z.infer<typeof CreditInputSchema>): number {
+  const context = CreditInputSchema.parse(input)
+  checkContext(context)
+  const { company, dms, content, activeDmsStars, outletId, creditLimits, receivables } = context
+  const outlet = content.outlets.find(row => row.id === outletId)
+  if (!outlet || !company.partnerOutletIds.includes(outletId)) throw new Error('Credit requires a known partner outlet')
+  const exposures = [...receivables.map(row => ({ ...row, amountVnd: row.outstandingVnd })), ...(context.reservedCredits ?? [])]
+  if (new Set(exposures.map(row => row.id)).size !== exposures.length) throw new Error('Duplicate DMS credit exposure')
+  const ownLimit = (activeDmsStars ?? 0) < 2 ? outlet.creditLimitVnd
+    : dms.creditPolicies?.find(row => row.outletId === outletId)?.creditLimitVnd ?? outlet.creditLimitVnd
+  const total = (rows: typeof exposures) => checked(rows.reduce((sum, row) => sum + BigInt(row.amountVnd), 0n))
+  const own = exposures.filter(row => row.companyId === company.id)
+  return Math.max(0, Math.min(
+    ownLimit - total(own.filter(row => row.outletId === outletId)),
+    outlet.creditLimitVnd - total(exposures.filter(row => row.outletId === outletId)),
+    creditLimits === null ? Number.MAX_SAFE_INTEGER : creditLimits.receivableLimitVnd - total(own),
+  ))
 }

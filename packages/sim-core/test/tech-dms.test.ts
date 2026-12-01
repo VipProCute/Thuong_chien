@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { fixtureContentMini, fixtureInventoryCase, type Content } from '@tc/contracts'
 import {
   advanceDmsExpansions, applyDmsCommands, DmsCommandSchema, DmsStateSchema,
-  getDmsSalesCapacity, resolveDmsPrice, validateDmsCommands, type DmsInput,
+  getDmsCampaignReach, getDmsCreditHeadroom, getDmsSalesCapacity, getDmsTargetSegment,
+  resolveDmsPrice, validateDmsCommands, type DmsInput,
 } from '../src/tech/dms.ts'
 
 // Synthetic costs, staffing and delays test mechanics only; none are Beta balance defaults.
@@ -115,7 +116,7 @@ describe('DMS 1-star standalone features', () => {
     { type: 'SET_DISCOUNT', skuId: 'noodle_cup', outletId: 'gt_factory_01', discountBps: 0.5 },
     { type: 'SET_SALES_ASSIGNMENT', assignments: [{ regionId: 'industrial', headcount: 0.5 }] },
     { type: 'SET_SALES_ASSIGNMENT', assignments: [{ regionId: 'industrial', headcount: 1 }, { regionId: 'industrial', headcount: 1 }] },
-    { type: 'SET_REGION_PRICE', skuId: 'noodle_cup', priceVnd: 9000, regionId: 'industrial' },
+    { type: 'SET_SEGMENT_PRICE', skuId: 'noodle_cup', priceVnd: 9000, segment: 'BUDGET' },
     { type: 'SET_PRICE', skuId: 'noodle_cup', priceVnd: 9000, cash: 100 },
     null,
   ])('ERROR strict input boundary rejects %j seed=1 week=2', command => {
@@ -302,6 +303,283 @@ describe('DMS 1-star standalone features', () => {
     const duplicate = input()
     duplicate.dms.discounts = [{ outletId: 'gt_factory_01', skuId: 'noodle_cup', discountBps: 1 },
       { outletId: 'gt_factory_01', skuId: 'noodle_cup', discountBps: 2 }]
+    expect(DmsStateSchema.safeParse(duplicate.dms).success).toBe(false)
+  })
+})
+
+function context(value: DmsInput) {
+  const { company, dms, content, day, activeDmsStars } = value
+  return { company, dms, content, day, activeDmsStars }
+}
+function twoStarInput(): DmsInput {
+  return { ...input(), activeDmsStars: 2, campaignTerms: [
+    { id: 'promo', txId: 'promo_tx', kind: 'PROMOTION', regionId: 'industrial', skuId: 'noodle_cup',
+      segment: null, costVnd: 101, dailyProspects: 7, durationDays: 7 },
+    { id: 'marketing', txId: 'marketing_tx', kind: 'MARKETING', regionId: 'industrial', skuId: 'noodle_cup',
+      segment: null, costVnd: 203, dailyProspects: 11, durationDays: 14 },
+  ] }
+}
+const regionPrice = { type: 'SET_REGION_PRICE', regionId: 'industrial', skuId: 'noodle_cup', priceVnd: 10_103 }
+const target = { type: 'SET_TARGET_SEGMENT', segment: 'BUDGET' }
+const creditPolicy = { type: 'SET_DMS_CREDIT_POLICY', outletId: 'gt_factory_01', creditLimitVnd: 1000 }
+const promo = { type: 'RUN_PROMOTION', campaignId: 'promo', budgetVnd: 101 }
+const marketing = { type: 'RUN_MARKETING', campaignId: 'marketing', budgetVnd: 203 }
+function reach(value: DmsInput, availableProspects = 100, segment: 'BUDGET' | 'BALANCED' | 'PREMIUM' = 'BALANCED') {
+  return getDmsCampaignReach({ ...context(value), skuId: 'noodle_cup', regionId: 'industrial', segment, availableProspects })
+}
+function credit(value: DmsInput) {
+  return { ...context(value), outletId: 'gt_factory_01', creditLimits: null, receivables: [] }
+}
+
+describe('DMS 2-star standalone features', () => {
+  it('ERROR absent 2-star fields keep legacy serialized slices unchanged seed=1 week=2', () => {
+    const value = input()
+    const before = JSON.stringify(value)
+    expect(JSON.stringify(DmsStateSchema.parse(value.dms))).toBe(JSON.stringify(value.dms))
+    const next = applyDmsCommands(value)
+    expect(JSON.stringify(next)).toBe(JSON.stringify({ company: value.company, dms: value.dms, chargedCostVnd: 0 }))
+    expect(getDmsTargetSegment(context(value))).toBeNull()
+    expect(reach(value)).toBe(0)
+    expect(getDmsCreditHeadroom(credit(value))).toBe(10_000_000)
+    expect(JSON.stringify(value)).toBe(before)
+  })
+
+  it.each(['BUDGET', 'BALANCED', 'PREMIUM', null] as const)(
+    'ERROR segment %s replaces rather than stacks targeting seed=1 week=2', segment => {
+      const value = twoStarInput()
+      value.commands = [target, { type: 'SET_TARGET_SEGMENT', segment }]
+      const next = apply(value)
+      expect(getDmsTargetSegment(context(next))).toBe(segment)
+      expect(next.company).toEqual(value.company)
+    },
+  )
+
+  it.each([2, 3] as const)('ERROR %s-star regional precedence and integer net prices seed=1 week=2', stars => {
+    const value = twoStarInput()
+    value.activeDmsStars = stars
+    value.company.partnerOutletIds.push('gt_home_0')
+    value.commands = [{ type: 'SET_PRICE', skuId: 'noodle_cup', priceVnd: 8001 }, regionPrice,
+      { type: 'SET_DISCOUNT', skuId: 'noodle_cup', outletId: 'gt_factory_01', discountBps: 333 }]
+    const next = apply(value)
+    expect(price(next)).toEqual({ source: 'REGION', unitPriceVnd: 9766, discountBps: 333 })
+    expect(price(next, 'noodle_cup', 'gt_home_0')).toEqual({ source: 'SKU', unitPriceVnd: 8001, discountBps: 0 })
+    expect(price(next, 'noodle_large').source).toBe('GENERIC')
+    next.commands = [{ ...regionPrice, priceVnd: 0 }]
+    const free = apply(next)
+    expect(price(free).unitPriceVnd).toBe(0)
+    expect(free.dms.regionPrices).toHaveLength(1)
+    next.activeDmsStars = 1
+    expect(price(next)).toEqual({ source: 'SKU', unitPriceVnd: 7734, discountBps: 333 })
+    next.activeDmsStars = null
+    expect(price(next).source).toBe('GENERIC')
+    expect(next.dms.regionPrices).toEqual([{ regionId: 'industrial', skuId: 'noodle_cup', priceVnd: 10_103 }])
+    const signedOrder = structuredClone(fixtureInventoryCase.state.gtOrders[0])
+    expect(resolveDmsPrice({ ...context(next), skuId: 'noodle_cup', outletId: 'gt_factory_01', signedOrder }))
+      .toEqual({ source: 'SIGNED', unitPriceVnd: 10_000, discountBps: 0 })
+    next.activeDmsStars = 2
+    expect(price(next).source).toBe('REGION')
+  })
+
+  it.each([regionPrice, target, creditPolicy, promo, marketing])(
+    'ERROR 2-star command $type final rights and PREPARE seed=1 week=2', command => {
+      const value = twoStarInput()
+      value.commands = [command]
+      expect(validateDmsCommands(value).accepted).toEqual([command])
+      value.activeDmsStars = 1
+      expect(validateDmsCommands(value).rejected[0].reason).toContain('2★')
+      expect(() => applyDmsCommands(value)).toThrow('2★')
+      value.activeDmsStars = null
+      expect(validateDmsCommands(value).rejected).toHaveLength(1)
+      value.activeDmsStars = 2
+      value.phase = 'LOCKED'
+      expect(validateDmsCommands(value).rejected[0].reason).toContain('PREPARE')
+    },
+  )
+
+  it('ERROR campaigns spend once with balanced expenses, no revenue or minted wallets seed=1 week=2', () => {
+    const value = twoStarInput()
+    value.commands = [promo, marketing]
+    const before = structuredClone(value)
+    expect(validateDmsCommands(value)).toMatchObject({ rejected: [], reservedCashVnd: 304 })
+    const result = applyDmsCommands(value)
+    expect(result.chargedCostVnd).toBe(304)
+    expect(result.company.cash).toBe(value.company.cash - 304)
+    expect(result.entries).toEqual([
+      { txId: 'promo_tx', companyId: value.company.id, week: 1, day: 7, cause: 'dms.promotion',
+        lines: [{ account: 'marketing', debit: 101, credit: 0 }, { account: 'cash', debit: 0, credit: 101 }] },
+      { txId: 'marketing_tx', companyId: value.company.id, week: 1, day: 7, cause: 'dms.marketing',
+        lines: [{ account: 'marketing', debit: 203, credit: 0 }, { account: 'cash', debit: 0, credit: 203 }] },
+    ])
+    for (const entry of result.entries!) {
+      expect(entry.lines.reduce((sum, line) => sum + line.debit - line.credit, 0)).toBe(0)
+    }
+    const next = { ...value, ...result, commands: [] }
+    expect(price(next)).toEqual(price(value))
+    expect(next.company.policies).toEqual(value.company.policies)
+    expect(next.company.workforce).toEqual(value.company.workforce)
+    expect(value).toEqual(before)
+    expect(applyDmsCommands(value)).toEqual(result)
+    expect(applyDmsCommands({ ...context(next), expansionTerms: [], commands: [], reservedCashVnd: 0, phase: 'PREPARE' }).entries).toBeUndefined()
+    expect(validateDmsCommands({ ...value, company: result.company, dms: result.dms }).rejected).toHaveLength(2)
+  })
+
+  it('ERROR bounded same-pool campaign reach, expiry, targeting and downgrade seed=1 week=2', () => {
+    const value = twoStarInput()
+    value.commands = [promo, marketing]
+    const next = apply(value)
+    const before = structuredClone(next)
+    expect(reach(next)).toBe(18)
+    expect(reach(next, 9)).toBe(9)
+    expect(reach(next, 0)).toBe(0)
+    expect(getDmsCampaignReach({ ...context(next), skuId: 'noodle_large', regionId: 'industrial', segment: 'BALANCED', availableProspects: 100 })).toBe(0)
+    expect(getDmsCampaignReach({ ...context(next), skuId: 'noodle_cup', regionId: 'residential', segment: 'BALANCED', availableProspects: 100 })).toBe(0)
+    expect(reach({ ...next, day: 14 })).toBe(11)
+    expect(reach({ ...next, day: 21 })).toBe(0)
+    expect(reach({ ...next, activeDmsStars: 1 })).toBe(0)
+    expect(reach({ ...next, activeDmsStars: null })).toBe(0)
+    expect(next).toEqual(before)
+    value.campaignTerms![0].segment = 'BUDGET'
+    value.commands = [target, promo]
+    const targeted = apply(value)
+    expect(getDmsTargetSegment(context(targeted))).toBe('BUDGET')
+    expect(reach(targeted, 100, 'BUDGET')).toBe(7)
+    expect(reach(targeted, 100, 'PREMIUM')).toBe(0)
+    expect(getDmsTargetSegment(context({ ...targeted, activeDmsStars: 1 }))).toBeNull()
+    targeted.commands = [{ type: 'SET_TARGET_SEGMENT', segment: null }]
+    const cleared = apply(targeted)
+    expect(getDmsTargetSegment(context(cleared))).toBeNull()
+    expect(reach(cleared, 100, 'PREMIUM')).toBe(0)
+    expect(reach(cleared, 100, 'BUDGET')).toBe(7)
+    value.commands = [promo]
+    expect(validateDmsCommands(value).rejected[0].reason).toContain('audience')
+  })
+
+  it('ERROR campaigns and expansions share cash reservations without partial application seed=1 week=2', () => {
+    const value = twoStarInput()
+    value.company.cash = 405
+    value.reservedCashVnd = 1
+    value.commands = [expandHome, promo, marketing]
+    const before = structuredClone(value)
+    expect(validateDmsCommands(value)).toMatchObject({ reservedCashVnd: 202, rejected: [{ command: marketing, reason: 'Insufficient unreserved cash' }] })
+    expect(() => applyDmsCommands(value)).toThrow('cash')
+    expect(value).toEqual(before)
+    value.reservedCashVnd = 0
+    expect(applyDmsCommands(value).company.cash).toBe(0)
+    value.commands = [promo, promo]
+    expect(validateDmsCommands(value)).toMatchObject({ reservedCashVnd: 101, rejected: [{ command: promo, reason: 'Campaign already committed or transaction id reused' }] })
+  })
+
+  it('ERROR credit limits respect outlet wallets, company exposure and pending orders seed=1 week=2', () => {
+    const value = twoStarInput()
+    value.content.outlets[0].creditLimitVnd = 2000
+    value.commands = [creditPolicy]
+    const next = apply(value)
+    const receivables = [
+      { id: 'own', companyId: value.company.id, outletId: 'gt_factory_01', invoiceId: 'inv1', amountVnd: 600, outstandingVnd: 400, dueDay: 14 },
+      { id: 'rival', companyId: 'rival', outletId: 'gt_factory_01', invoiceId: 'inv2', amountVnd: 1300, outstandingVnd: 1300, dueDay: 14 },
+      { id: 'elsewhere', companyId: value.company.id, outletId: 'gt_factory_02', invoiceId: 'inv3', amountVnd: 200, outstandingVnd: 200, dueDay: 14 },
+    ]
+    const query = { ...credit(next), receivables }
+    const before = structuredClone(query)
+    expect(getDmsCreditHeadroom(query)).toBe(300)
+    expect(getDmsCreditHeadroom({ ...query, creditLimits: { receivableLimitVnd: 700, payableLimitVnd: 0 } })).toBe(100)
+    expect(getDmsCreditHeadroom({ ...query, reservedCredits: [{ id: 'pending', companyId: value.company.id, outletId: 'gt_factory_01', amountVnd: 250 }] })).toBe(50)
+    expect(getDmsCreditHeadroom({ ...query, reservedCredits: [{ id: 'pending', companyId: 'rival', outletId: 'gt_factory_01', amountVnd: 301 }] })).toBe(0)
+    next.commands = [{ ...creditPolicy, creditLimitVnd: 100 }]
+    const cut = apply(next)
+    expect(getDmsCreditHeadroom({ ...credit(cut), receivables })).toBe(0)
+    expect(getDmsCreditHeadroom({ ...credit(cut), receivables, activeDmsStars: 1 })).toBe(300)
+    expect(getDmsCreditHeadroom({ ...credit(cut), receivables, activeDmsStars: null })).toBe(300)
+    expect(getDmsCreditHeadroom({ ...credit(cut), receivables, creditLimits: { receivableLimitVnd: 100, payableLimitVnd: 0 }, activeDmsStars: 1 })).toBe(0)
+    expect(cut.dms.creditPolicies).toEqual([{ outletId: 'gt_factory_01', creditLimitVnd: 100 }])
+    expect(query).toEqual(before)
+    expect(() => getDmsCreditHeadroom({ ...query, reservedCredits: [{ id: 'own', companyId: value.company.id, outletId: 'gt_factory_01', amountVnd: 1 }] })).toThrow('Duplicate')
+    expect(() => getDmsCreditHeadroom({ ...query, outletId: 'gt_home_0' })).toThrow('partner')
+  })
+
+  it.each([
+    { ...regionPrice, regionId: 'missing' }, { ...regionPrice, skuId: 'water' },
+    { ...creditPolicy, outletId: 'gt_home_0' }, { ...creditPolicy, creditLimitVnd: 10_000_001 },
+    { ...promo, budgetVnd: 100 }, { ...promo, campaignId: 'marketing' }, { ...marketing, campaignId: 'missing' },
+  ])('ERROR invalid 2-star scope or quote %j seed=1 week=2', command => {
+    const value = twoStarInput()
+    value.commands = [command]
+    expect(validateDmsCommands(value).accepted).toEqual([])
+    expect(() => applyDmsCommands(value)).toThrow('DMS draft rejected')
+  })
+
+  it.each([
+    { ...regionPrice, priceVnd: 0.5 }, { ...regionPrice, priceVnd: Number.MAX_SAFE_INTEGER + 1 },
+    { ...target, segment: 'unknown' }, { ...creditPolicy, creditLimitVnd: -1 },
+    { ...creditPolicy, creditLimitVnd: 0.5 }, { ...promo, budgetVnd: -1 },
+    { ...marketing, budgetVnd: Number.MAX_SAFE_INTEGER + 1 }, { ...promo, dailyProspects: 1_000_000 },
+  ])('ERROR strict 2-star command boundary %j seed=1 week=2', command => {
+    expect(DmsCommandSchema.safeParse(command).success).toBe(false)
+  })
+
+  it('ERROR zero credit blocks new debt without cash changes or erased policy seed=1 week=2', () => {
+    const value = twoStarInput()
+    value.commands = [creditPolicy, { ...creditPolicy, creditLimitVnd: 0 }]
+    const next = apply(value)
+    expect(next.dms.creditPolicies).toHaveLength(1)
+    expect(getDmsCreditHeadroom(credit(next))).toBe(0)
+    expect(next.company).toEqual(value.company)
+    expect(getDmsCreditHeadroom({ ...credit(next), activeDmsStars: 1 })).toBe(10_000_000)
+    expect(getDmsCreditHeadroom(credit(next))).toBe(0)
+  })
+
+  it('ERROR persisted 2-star scopes and campaign identities fail closed seed=1 week=2', () => {
+    const value = twoStarInput()
+    value.commands = [promo]
+    const next = apply(value)
+    const badScope = structuredClone(next)
+    badScope.dms.campaigns![0].skuId = 'missing'
+    expect(() => reach(badScope)).toThrow('scope')
+    const future = structuredClone(next)
+    future.dms.campaigns![0].committedDay += 1
+    future.dms.campaigns![0].endDay += 1
+    expect(() => reach(future)).toThrow('commitment')
+    const duplicate = structuredClone(next)
+    duplicate.dms.campaigns!.push({ ...duplicate.dms.campaigns![0], id: 'different' })
+    expect(DmsStateSchema.safeParse(duplicate.dms).success).toBe(false)
+    next.campaignTerms![1].txId = 'promo_tx'
+    next.campaignTerms = [next.campaignTerms![1]]
+    next.commands = [marketing]
+    expect(validateDmsCommands(next).rejected[0].reason).toContain('transaction id')
+    const huge = twoStarInput()
+    huge.campaignTerms!.forEach(row => { row.dailyProspects = Number.MAX_SAFE_INTEGER })
+    huge.commands = [promo, marketing]
+    expect(reach(apply(huge), Number.MAX_SAFE_INTEGER)).toBe(Number.MAX_SAFE_INTEGER)
+  })
+
+  it('ERROR malformed campaign data and credit overflow fail closed seed=1 week=2', () => {
+    const value = twoStarInput()
+    value.commands = [promo]
+    value.campaignTerms![0].dailyProspects = 0.5
+    expect(() => applyDmsCommands(value)).toThrow()
+    value.campaignTerms![0].dailyProspects = 1
+    value.campaignTerms![1].txId = 'promo_tx'
+    expect(() => validateDmsCommands(value)).toThrow('Ambiguous')
+    value.campaignTerms![1].txId = 'marketing_tx'
+    value.campaignTerms![0].durationDays = 10_000
+    expect(() => applyDmsCommands(value)).toThrow()
+    value.campaignTerms![0].durationDays = 7
+    value.campaignTerms![0].skuId = 'water'
+    expect(validateDmsCommands(value).rejected[0].reason).toContain('scope')
+    value.campaignTerms![0].skuId = 'noodle_cup'
+    value.content.regions[0].open = false
+    expect(validateDmsCommands(value).rejected).toHaveLength(1)
+    value.content.regions[0].open = true
+    value.day = 0
+    expect(validateDmsCommands(value).rejected[0].reason).toContain('match day')
+    const huge = Number.MAX_SAFE_INTEGER
+    expect(() => getDmsCreditHeadroom({ ...credit(twoStarInput()), reservedCredits: [
+      { id: 'one', companyId: value.company.id, outletId: 'gt_factory_01', amountVnd: huge },
+      { id: 'two', companyId: value.company.id, outletId: 'gt_factory_01', amountVnd: 1 },
+    ] })).toThrow('overflow')
+    expect(() => reach(twoStarInput(), -1)).toThrow()
+    const duplicate = twoStarInput()
+    duplicate.dms.regionPrices = [regionPrice, regionPrice].map(({ type: _type, ...row }) => row)
     expect(DmsStateSchema.safeParse(duplicate.dms).success).toBe(false)
   })
 })
