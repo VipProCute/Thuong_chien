@@ -8,10 +8,11 @@ const week = (n: number, profit: PlanStat): PlanWeek => ({ week: n, profit, cash
 
 describe('tester plan helpers', () => {
   it('sends calendar and event flags, omitting the override when events are off', () => {
-    const form = { regionId: 'industrial', categoryId: 'C07', percent: 100, coverDays: 10, limited: false, limit: 100, sales: 0, warehouse: 0, admin: 0, seeds: '50', weeks: 12, events: false, startWeekOfYear: 52, forceEventId: ' rain ' }
+    const form = { contentVersion: 'an-phu-m1', regionId: 'industrial', categoryId: 'C07', percent: 100, coverDays: 10, limited: false, limit: 100, sales: 0, warehouse: 0, admin: 0, seeds: '50', weeks: 12, events: false, startWeekOfYear: 52, forceEventId: ' rain ' }
     expect(PlanRequestSchema.parse(toRequest(form))).toMatchObject({ events: 'off', startWeekOfYear: 52 })
     expect(toRequest(form).forceEventId).toBeUndefined()
     expect(toRequest({ ...form, events: true })).toMatchObject({ events: 'on', forceEventId: 'rain' })
+    expect(PlanRequestSchema.parse(toRequest({ ...form, contentVersion: 'an-phu-beta', weeks: 52 }))).toMatchObject({ contentVersion: 'an-phu-beta', weeks: 52 })
   })
   it('converts percent and bps both ways within the schema bounds', () => {
     expect(percentToBps(95)).toBe(9500)
@@ -22,9 +23,9 @@ describe('tester plan helpers', () => {
   })
   it('summarises a plan, preferring names over ids', () => {
     const request = PlanRequestSchema.parse({ contentVersion: 'an-phu-m1', regionId: 'residential', categoryId: 'dairy', hire: { sales: 2, warehouse: 1 } })
-    expect(planLabel(request)).toBe('residential · dairy · giá 100% · phủ 10 ngày · giao không giới hạn · tuyển +3')
+    expect(planLabel(request)).toBe('an-phu-m1 · 12 tuần · residential · dairy · giá 100% · phủ 10 ngày · giao không giới hạn · tuyển +3')
     expect(planLabel({ ...request, priceIndexBps: 9500, deliveryLimitPerDay: 500, hire: { sales: 0, warehouse: 0, admin: 0 } }, { region: 'Khu dân cư', category: 'Sữa' }))
-      .toBe('Khu dân cư · Sữa · giá 95% · phủ 10 ngày · giao ≤ 500/ngày · không tuyển')
+      .toBe('an-phu-m1 · 12 tuần · Khu dân cư · Sữa · giá 95% · phủ 10 ngày · giao ≤ 500/ngày · không tuyển')
   })
   it('builds the median line and a closed p10–p90 band', () => {
     const geometry = chartGeometry([week(1, stat(0, -100, 100)), week(2, stat(50, 0, 200))], 100, 100, 10, 10)

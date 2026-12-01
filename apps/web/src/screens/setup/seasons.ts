@@ -9,11 +9,11 @@ export function effectPhrase(effect: Effect, categoryNames: string[] = []): stri
   return `${targets[effect.target]} ${effect.bps > 10000 ? 'tăng' : effect.bps < 10000 ? 'giảm' : 'không đổi'}`
 }
 
-export function seasonBands(seasons: Season[], startWeekOfYear?: number) {
+export function seasonBands(seasons: Season[], startWeekOfYear?: number, weeks = 12) {
   if (startWeekOfYear === undefined) return []
   return seasons.flatMap(season => {
     const bands: { season: Season; start: number; end: number }[] = []
-    for (let index = 0; index < 12; index++) {
+    for (let index = 0; index < weeks; index++) {
       const week = (startWeekOfYear - 1 + index) % 52 + 1
       const active = season.fromWeek <= season.toWeek
         ? week >= season.fromWeek && week <= season.toWeek

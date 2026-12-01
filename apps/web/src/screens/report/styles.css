@@ -1,3 +1,5 @@
+.tc-report-history { padding-bottom: 0; }
+.tc-report-history .tc-field { width: 100%; max-width: 24rem; }
 .tc-report-warning { background: var(--tc-attn-soft); }
 .tc-report-warning:hover { box-shadow: var(--tc-shadow-sm); transform: none; }
 .tc-report-rivals { padding: 0; list-style: none; }

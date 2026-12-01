@@ -99,6 +99,23 @@ afterEach(({ task }) => {
   resetHooks(); vi.unstubAllGlobals()
 })
 
+describe('duration-aware shell', () => {
+  it.each([12, 52] as const)('ERROR HUD duration seed=1 week=13: uses %i stored weeks', async weeks => {
+    mocks.state = { ...mocks.state!, weeks, round: weeks === 52 ? 13 : 1 }
+    const html = await load()
+    expect(html).toContain(`tc-hud__week-total\">/${weeks}</span>`)
+    expect(html.includes('Lịch mùa vụ 52 tuần')).toBe(weeks === 52)
+  })
+
+  it('ERROR create-beta seed=1 week=0: starts normal PvE with 52-week Beta', async () => {
+    vi.stubGlobal('location', { href: 'http://localhost/?pve=1' })
+    mocks.createMatch.mockResolvedValue({ state: mocks.state })
+    vi.stubGlobal('history', { state: null, replaceState: vi.fn() })
+    await load()
+    expect(mocks.createMatch).toHaveBeenCalledWith({ contentVersion: 'an-phu-beta', weeks: 52, mode: 'STANDARD_PVE' })
+  })
+})
+
 describe('accessibility shell regressions', () => {
   it('R07-01 preserves Enter on interactive descendants and commits only from a neutral preparation target', async () => {
     await load()
@@ -353,7 +370,7 @@ describe('PvP MatchShell wiring', () => {
     vi.stubGlobal('location', { href: 'http://localhost/?pve=1' })
     mocks.createMatch.mockReturnValue(new Promise(() => {}))
     render()
-    expect(mocks.createMatch).toHaveBeenCalledExactlyOnceWith({ contentVersion: 'an-phu-m1', mode: 'STANDARD_PVE' })
+    expect(mocks.createMatch).toHaveBeenCalledExactlyOnceWith({ contentVersion: 'an-phu-beta', weeks: 52, mode: 'STANDARD_PVE' })
   })
 
   it('keeps PvE drafts unkeyed by seat and the original next-week report action', async () => {

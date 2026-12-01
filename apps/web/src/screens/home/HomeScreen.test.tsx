@@ -26,8 +26,8 @@ describe('HomeScreen', () => {
     const screen = HomeScreen({ onPve, onPvp, onSignIn })
     const html = renderToStaticMarkup(screen)
     expect(html).toContain('Thương Chiến Online')
-    expect(html).toContain('Điều hành nhà phân phối hàng tiêu dùng trong 12 tuần.')
-    expect(html).toContain('1 người + 3 NPC')
+    expect(html).toContain('Điều hành nhà phân phối hàng tiêu dùng trong 52 tuần.')
+    expect(html).toContain('1 người + 7 NPC')
     expect(html).toContain('2–8 người · mã mời')
     expect(html).toContain('Không bắt buộc khi chơi thử')
     const actions = buttons(screen)
@@ -42,9 +42,16 @@ describe('HomeScreen', () => {
     const html = renderHome([match()])
     expect(html).toContain('Tiếp tục trận')
     expect(html).toContain('Chơi với máy')
-    expect(html).toContain('Tuần 4/12 · Chuẩn bị')
+    expect(html).toContain('Tuần 4 · Chuẩn bị')
     expect(html).toContain('href="?match=match-123"')
     expect(html).toContain('Tiếp tục</a>')
+  })
+
+  it('ERROR saved-match-duration seed=1 week=52: never guesses a 12-week denominator for late matches', () => {
+    const html = renderHome([match({ round: 13 }), match({ matchId: 'beta-finished', phase: 'FINISHED', round: 52 })])
+    expect(html).toContain('Tuần 13 · Chuẩn bị')
+    expect(html).toContain('Tuần 52 · Kết thúc')
+    expect(html).not.toContain('/12')
   })
 
   it('puts finished matches under the disclosure', () => {

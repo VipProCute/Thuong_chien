@@ -14,7 +14,7 @@ const columns: DataColumn<WeeklyReport>[] = [
   { key: 'alerts', header: 'Số cảnh báo', align: 'right', render: row => row.alerts.length },
 ]
 
-export default function MatchSummary({ matchId, startingCash }: { matchId: string; startingCash: number }) {
+export default function MatchSummary({ matchId, startingCash, weeks }: { matchId: string; startingCash: number; weeks: number }) {
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<{ reports: WeeklyReport[]; totals: ReturnType<typeof matchTotals> } | null>(null)
   const [error, setError] = useState<unknown>(null)
@@ -23,7 +23,7 @@ export default function MatchSummary({ matchId, startingCash }: { matchId: strin
     let active = true
     setResult(null)
     setError(null)
-    Promise.all(Array.from({ length: 12 }, (_, index) => getReport(matchId, index + 1)))
+    Promise.all(Array.from({ length: weeks }, (_, index) => getReport(matchId, index + 1)))
       .then(values => {
         const reports = values.map(value => value.report)
         const totals = matchTotals(reports, startingCash)
@@ -31,13 +31,13 @@ export default function MatchSummary({ matchId, startingCash }: { matchId: strin
       })
       .catch(cause => { if (active) setError(cause) })
     return () => { active = false }
-  }, [matchId, startingCash, attempt])
+  }, [matchId, startingCash, weeks, attempt])
 
   return <div className="tc-page">
-    <div className="tc-page__head"><div><h1 className="tc-page__title">Tổng kết trận đấu</h1><p className="tc-page__sub">12 tuần đã kết thúc. Đây là kết quả toàn trận đã chốt.</p></div><span className="tc-badge tc-badge--ok">Đã chốt · không đổi khi tải lại</span></div>
-    {error ? <ErrorState title="Không thể tải tổng kết trận đấu" text={error instanceof Error ? error.message : 'Vui lòng thử lại.'} onRetry={() => setAttempt(value => value + 1)} /> : !result ? <LoadingState title="Đang tải báo cáo 12 tuần…" /> : <>
+    <div className="tc-page__head"><div><h1 className="tc-page__title">Tổng kết trận đấu</h1><p className="tc-page__sub">{weeks} tuần đã kết thúc. Đây là kết quả toàn trận đã chốt.</p></div><span className="tc-badge tc-badge--ok">Đã chốt · không đổi khi tải lại</span></div>
+    {error ? <ErrorState title="Không thể tải tổng kết trận đấu" text={error instanceof Error ? error.message : 'Vui lòng thử lại.'} onRetry={() => { setError(null); setResult(null); setAttempt(value => value + 1) }} /> : !result ? <LoadingState title={`Đang tải báo cáo ${weeks} tuần…`} /> : <>
       <div className="tc-grid tc-grid--3">
-        <div className={`tc-kpi tc-kpi--lg tc-kpi--${moneyTone(result.totals.profit)}`}><span className="tc-kpi__label">Tổng lợi nhuận 12 tuần</span><span className={`tc-kpi__value ${result.totals.profit < 0 ? 'tc-delta--bad' : ''}`}><Money value={result.totals.profit} signed /></span></div>
+        <div className={`tc-kpi tc-kpi--lg tc-kpi--${moneyTone(result.totals.profit)}`}><span className="tc-kpi__label">Tổng lợi nhuận {weeks} tuần</span><span className={`tc-kpi__value ${result.totals.profit < 0 ? 'tc-delta--bad' : ''}`}><Money value={result.totals.profit} signed /></span></div>
         <div className="tc-kpi tc-kpi--lg"><span className="tc-kpi__label">Tiền mặt cuối trận</span><span className="tc-kpi__value"><Money value={result.totals.last!.kpi.cash} /></span><span className={`tc-delta tc-delta--${result.totals.cashDelta < 0 ? 'bad' : result.totals.cashDelta > 0 ? 'good' : 'neutral'}`}><Money value={result.totals.cashDelta} signed /> so với tiền mặt ban đầu</span></div>
         <div className="tc-kpi tc-kpi--lg"><span className="tc-kpi__label">Thị phần tuần cuối</span><span className="tc-kpi__value">{share(result.totals.last!.kpi.marketShareBps)}</span></div>
       </div>

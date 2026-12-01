@@ -44,6 +44,23 @@ describe('setup public facts', () => {
     expect(pve).toContain('checked="" value="C07"')
   })
 
+  it.each([12, 52] as const)('ERROR setup-duration seed=1 week=1: renders %i weeks without stale copy', weeks => {
+    const { companies, publicSignals, ledgerBalances, ...snapshot } = fixtureInventoryCase.state
+    const state = { ...snapshot, weeks, startWeekOfYear: 1, company: { ...companies[0], regionId: 'industrial' }, competitors: publicSignals, ledgerBalances: ledgerBalances[0] }
+    const content = { ...fixtureContentMini, seasons: [{ id: 'late-season', name: 'Mùa cuối năm', fromWeek: 50, toWeek: 52, scope: {}, effects: [] }] }
+    const html = renderToStaticMarkup(createElement(SetupScreen, {
+      view: { state }, content, companyId: state.company.id, report: null, focusClusterId: null,
+      draft: { commands: [], status: 'idle', add() {}, undo() {}, clear() {} }, navigate() {}, refresh: async () => {},
+    }))
+    expect(html).toContain(`bản chơi thử ${weeks} tuần`)
+    if (weeks === 52) {
+      expect(html).toContain('aria-label="Tuần 52, sắp tới, Mùa cuối năm"')
+      expect(html).toContain('Lộ trình mùa giải')
+      expect(html).not.toContain('12 tuần')
+      expect(html).not.toContain('tc-season__weeks')
+    } else expect(html).not.toContain('s52-quarters')
+  })
+
   it('translates levels and preserves fractional shares', () => {
     expect(['LOW', 'MID', 'HIGH', undefined].map(level => levelLabel(level as 'LOW' | 'MID' | 'HIGH' | undefined))).toEqual(['Thấp', 'Trung bình', 'Cao', '—'])
     expect(levelLabel('MID', true)).toBe('TB')

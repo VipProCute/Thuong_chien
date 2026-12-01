@@ -27,7 +27,7 @@ export default function LobbyGate() {
 
   if (!roomId) {
     const onCreate: LobbyScreenProps['onCreate'] = name => {
-      void perform(async () => (await createRoom({ contentVersion: 'an-phu-m1', displayName: name })).room.matchId)
+      void perform(async () => (await createRoom({ contentVersion: 'an-phu-beta', weeks: 52, displayName: name })).room.matchId)
     }
     const onJoin: LobbyScreenProps['onJoin'] = (name, code) => {
       void perform(async () => (await joinRoom({ inviteCode: code, displayName: name })).room.matchId)
