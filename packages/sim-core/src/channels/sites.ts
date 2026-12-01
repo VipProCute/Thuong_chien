@@ -1,0 +1,173 @@
+import { z } from 'zod'
+import {
+  ChannelOpeningRulesSchema, CompanyIdSchema, IdSchema, LedgerEntrySchema, MatchChannelStateSchema,
+  MoneyVndSchema, OpenRetailSiteCommandSchema, QtySchema, RegionIdSchema, RetailSiteContentSchema,
+} from '@tc/contracts'
+import type { LedgerEntry, MatchChannelState, RetailSiteState } from '@tc/contracts'
+import { createRng, seedFor } from '../rng/index.ts'
+
+const WeekSchema = z.number().int().min(1).max(52)
+const StarSchema = z.number().int().min(0).max(3).nullable()
+const HandlingSchema = RetailSiteContentSchema.shape.permittedHandling.element
+
+// Gate facts come from the authoritative locked-week resolver; this module never reads technology state itself.
+const CompanyGateSchema = z.strictObject({
+  companyId: CompanyIdSchema,
+  activeStars: z.strictObject({ DMS: StarSchema, ERP: StarSchema, TMS: StarSchema }),
+  cashVnd: MoneyVndSchema, // cash not already reserved elsewhere
+  staffAvailable: QtySchema, staffRequired: QtySchema, // staff per site is to measure: explicit input
+  requiredHandling: z.array(HandlingSchema).max(4),
+})
+const BidSchema = OpenRetailSiteCommandSchema.omit({ type: true }).extend({ companyId: CompanyIdSchema })
+
+export type SiteRejection =
+  | 'UNKNOWN_SITE' | 'REGION_CLOSED' | 'SITE_TAKEN' | 'RENT_ABOVE_CEILING'
+  | 'TECH_GATE' | 'FUNDS' | 'STAFF' | 'STORAGE'
+export type SiteOpeningInput = {
+  seed: number; week: number
+  rules: z.input<typeof ChannelOpeningRulesSchema>
+  sites: readonly z.input<typeof RetailSiteContentSchema>[]
+  openRegionIds: readonly string[]
+  state: MatchChannelState
+  companies: readonly z.input<typeof CompanyGateSchema>[]
+  bids: readonly z.input<typeof BidSchema>[]
+}
+export type SiteOpeningResult = {
+  state: MatchChannelState; entries: LedgerEntry[]
+  signed: { companyId: string; siteId: string; weeklyRentVnd: number; activationWeek: number }[]
+  rejected: { companyId: string; siteId: string; reason: SiteRejection }[]
+  // Contest losers: the whole reservation (opening capex) goes back to the company.
+  released: { companyId: string; siteId: string; amountVnd: number }[]
+}
+
+function safe(value: bigint): number {
+  if (value < 0n || value > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError('Site arithmetic overflow')
+  return Number(value)
+}
+const byKey = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+
+/**
+ * Resolves one lock's OPEN_RETAIL_SITE bids. Gates (DMS2+ERP2+TMS2, funds, staff, storage) apply to new openings only.
+ * Uncontested sites sign at the catalogue rent; a contested site goes to the highest committed rent
+ * (seed-rotated on ties) and the winner signs at its own committed rent (first price).
+ */
+export function resolveSiteOpenings(input: SiteOpeningInput): SiteOpeningResult {
+  const seed = z.number().int().parse(input.seed)
+  const week = WeekSchema.parse(input.week)
+  const need = ChannelOpeningRulesSchema.parse(input.rules).ownedStore.requiredActiveStars
+  const sites = new Map(input.sites.map(s => RetailSiteContentSchema.parse(s)).map(s => [s.id, s]))
+  if (sites.size !== input.sites.length) throw new Error('Duplicate site id')
+  const regions = new Set(input.openRegionIds.map(r => RegionIdSchema.parse(r)))
+  const state = MatchChannelStateSchema.parse(input.state)
+  const gates = new Map(input.companies.map(c => CompanyGateSchema.parse(c)).map(c => [c.companyId, c]))
+  const taken = new Set(state.companies.flatMap(c => c.retailSites.filter(s => s.status !== 'CLOSED').map(s => s.siteId)))
+  const bids = input.bids.map(b => BidSchema.parse(b)).sort((a, b) => byKey(a.siteId, b.siteId) || byKey(a.companyId, b.companyId))
+  if (new Set(bids.map(b => `${b.companyId}:${b.siteId}`)).size !== bids.length) throw new Error('Duplicate site bid')
+
+  const rejected: SiteOpeningResult['rejected'] = []
+  const reserved = new Map<string, bigint>()
+  const valid: (typeof bids[number] & { site: ReturnType<typeof RetailSiteContentSchema.parse> })[] = []
+  for (const bid of bids) {
+    const site = sites.get(bid.siteId)
+    const gate = gates.get(bid.companyId)
+    const company = state.companies.find(c => c.companyId === bid.companyId)
+    if (!gate || !company) throw new Error('Unknown bidding company')
+    const reject = (reason: SiteRejection) => { rejected.push({ companyId: bid.companyId, siteId: bid.siteId, reason }) }
+    if (!site) { reject('UNKNOWN_SITE'); continue }
+    if (!regions.has(site.regionId)) { reject('REGION_CLOSED'); continue }
+    if (taken.has(site.id)) { reject('SITE_TAKEN'); continue }
+    if (bid.maxWeeklyRentVnd < site.weeklyRentVnd) { reject('RENT_ABOVE_CEILING'); continue }
+    if ((['DMS', 'ERP', 'TMS'] as const).some(f => (gate.activeStars[f] ?? 0) < need[f])) { reject('TECH_GATE'); continue }
+    if (gate.staffAvailable < gate.staffRequired) { reject('STAFF'); continue }
+    if (gate.requiredHandling.some(h => !site.permittedHandling.includes(h))) { reject('STORAGE'); continue }
+    const total = (reserved.get(bid.companyId) ?? 0n) + BigInt(site.openingCostVnd)
+    if (total > BigInt(gate.cashVnd)) { reject('FUNDS'); continue }
+    reserved.set(bid.companyId, total)
+    valid.push({ ...bid, site })
+  }
+
+  const signed: SiteOpeningResult['signed'] = []
+  const released: SiteOpeningResult['released'] = []
+  const entries: LedgerEntry[] = []
+  const added = new Map<string, RetailSiteState[]>()
+  for (const siteId of [...new Set(valid.map(b => b.siteId))]) {
+    const contenders = valid.filter(b => b.siteId === siteId)
+    const top = Math.max(...contenders.map(b => b.maxWeeklyRentVnd))
+    const tied = contenders.filter(b => b.maxWeeklyRentVnd === top) // already companyId-sorted
+    const winner = contenders.length === 1 ? contenders[0]
+      : tied[createRng(seedFor(seed, `site-contest:${siteId}`, week)).nextInt(tied.length)]
+    const site = winner.site
+    const rent = contenders.length === 1 ? site.weeklyRentVnd : winner.maxWeeklyRentVnd
+    const fixed = safe(BigInt(site.weeklyFixedCashCostVnd) - BigInt(site.weeklyRentVnd) + BigInt(rent))
+    added.set(winner.companyId, [...(added.get(winner.companyId) ?? []), {
+      siteId, companyId: winner.companyId, status: 'BUILDING', signedWeek: week, activationWeek: week + 1,
+      closedWeek: null, openingCostVnd: site.openingCostVnd, weeklyRentVnd: rent, weeklyFixedCashCostVnd: fixed,
+    }])
+    signed.push({ companyId: winner.companyId, siteId, weeklyRentVnd: rent, activationWeek: week + 1 })
+    // shortcut: the ledger has no fixed-asset account (contracts 0.10.0), so capex is booked to `rent`; switch when one exists.
+    if (site.openingCostVnd > 0) {
+      entries.push(LedgerEntrySchema.parse({
+        txId: IdSchema.parse(`site-open-${winner.companyId}-${siteId}-w${week}`), companyId: winner.companyId, week, day: 1,
+        cause: 'Retail site opening capex',
+        lines: [{ account: 'rent', debit: site.openingCostVnd, credit: 0 }, { account: 'cash', debit: 0, credit: site.openingCostVnd }],
+      }))
+    }
+    for (const loser of contenders) {
+      if (loser !== winner) released.push({ companyId: loser.companyId, siteId, amountVnd: loser.site.openingCostVnd })
+    }
+  }
+  return {
+    state: MatchChannelStateSchema.parse({
+      companies: state.companies.map(c => added.has(c.companyId) ? { ...c, retailSites: [...c.retailSites, ...added.get(c.companyId)!] } : c),
+    }),
+    entries, signed, rejected, released,
+  }
+}
+
+/** BUILDING sites whose activation week has arrived become OPEN. Needs no technology: downgrades never close sites. */
+export function activateSites(input: MatchChannelState, week: number): MatchChannelState {
+  const state = MatchChannelStateSchema.parse(input)
+  const w = z.number().int().min(1).max(53).parse(week)
+  return MatchChannelStateSchema.parse({
+    companies: state.companies.map(c => ({
+      ...c, retailSites: c.retailSites.map(s => s.status === 'BUILDING' && s.activationWeek <= w ? { ...s, status: 'OPEN' as const } : s),
+    })),
+  })
+}
+
+/** Rent posts once; only the rest of the fixed cost is booked as other fixed (shortcut: `wages` stands in until the ledger has one). */
+export function weeklySiteCosts(input: MatchChannelState, week: number): LedgerEntry[] {
+  const state = MatchChannelStateSchema.parse(input)
+  const w = WeekSchema.parse(week)
+  return state.companies.flatMap(c => {
+    const open = c.retailSites.filter(s => s.status === 'OPEN' && s.activationWeek <= w)
+    const rent = open.reduce((sum, s) => sum + BigInt(s.weeklyRentVnd), 0n)
+    const other = open.reduce((sum, s) => sum + BigInt(s.weeklyFixedCashCostVnd) - BigInt(s.weeklyRentVnd), 0n)
+    const total = rent + other
+    if (total === 0n) return []
+    const lines = [
+      ...(rent > 0n ? [{ account: 'rent' as const, debit: safe(rent), credit: 0 }] : []),
+      ...(other > 0n ? [{ account: 'wages' as const, debit: safe(other), credit: 0 }] : []),
+      { account: 'cash' as const, debit: 0, credit: safe(total) },
+    ]
+    return [LedgerEntrySchema.parse({
+      txId: IdSchema.parse(`site-fixed-${c.companyId}-w${w}`), companyId: c.companyId, week: w, day: 1,
+      cause: 'Retail site weekly fixed cost', lines,
+    })]
+  })
+}
+
+/** Closing keeps stock and debt visible: refuse while own shelf lots remain at the site. */
+export function closeSite(input: MatchChannelState, companyId: string, siteId: string, week: number): MatchChannelState {
+  const state = MatchChannelStateSchema.parse(input)
+  const w = WeekSchema.parse(week)
+  const company = state.companies.find(c => c.companyId === companyId)
+  const site = company?.retailSites.find(s => s.siteId === siteId)
+  if (!company || !site || site.status === 'CLOSED') throw new Error('Site is not owned or already closed')
+  if (company.ownedShelfLots.some(l => l.location.siteId === siteId && l.qty > 0)) throw new Error('Site still holds stock')
+  return MatchChannelStateSchema.parse({
+    companies: state.companies.map(c => c !== company ? c : {
+      ...c, retailSites: c.retailSites.map(s => s === site ? { ...s, status: 'CLOSED' as const, closedWeek: Math.max(w, s.signedWeek) } : s),
+    }),
+  })
+}
