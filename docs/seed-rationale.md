@@ -604,3 +604,1152 @@ Public profiles are display-only labels; none of the hidden cohort, outlet, loca
 | `categories[*].publicProfile.regionFit` | Rank T78 default-plan 12-week median profits across the eight open region/category seats: top three HIGH, bottom three LOW, remaining two MID. Locked regions are LOW placeholders, not measured T78 seats. |
 
 The locked-region LOW / zero-trait values indicate missing simulation data, not a forecast that those markets are weak; replace those placeholders when cohorts and supply are authored for those regions.
+
+## Beta: Industries C11–C20 goods, suppliers and categories
+
+T251 exports `betaIndustries11To20` from `packages/content/src/beta-industries-11-20.ts`: one object with `categories`, `skus`, and `suppliers`. It is not registered in the loader or package index. M1 data, IDs, content versions and goldens are unchanged.
+
+Source: [V02 exact game inputs](content-beta/values-C11-C20.md), §§2–4, under [decisions U02/U04/U07](content-beta/decisions.md). Public anchors are in [research-anchors.md](content-beta/research-anchors.md); promotional/proxy caveats remain. All encoded prices are game assumptions, even when their scale has a public anchor. These are not observed supplier terms, storage advice or balance acceptance.
+
+Category names and storage follow GDD §4.6/§15: C14 is `frozen`, C15 is `fresh`, all others are `ambient`. Goods and pack names are generic Vietnamese translations of V02. The `sup_beta_<lowercase category>_<cheap|balanced|fast>` IDs and “Nguồn … An Phú” names are fictional game assumptions, one supplier per category/profile, not actual vendor identities or exclusivity claims.
+
+Category standard-unit labels summarize V02 §2, always **within the named use group only**. C11 uses 50 g portions; C12 20 g; C13 10 g; C14/C15 100 g (all game-assumption serving increments). C16 uses washes by task; C17/C18 use task-specific doses; C19 uses pieces/sheets; C20 rolls/sheets. “Theo công dụng” does not make unlike uses interchangeable. No unsupplied `choice` brand, mix or quality coefficients were invented.
+
+Each line below documents one field value and its reason. Money is integer VND per sale pack; MOQs count integer packs; capacity is abstract game space. References to V02 include its one-line reason, not a claim of measured market data.
+
+### Category unit labels
+
+| Field | Value | Source and one-line reason |
+|---|---|---|
+| `C11.standardUnit` | `phần 50g theo công dụng` | assumption: V02 §2 fish/meat/bean counting increment, with separate uses. |
+| `C12.standardUnit` | `phần 20g theo công dụng` | assumption: V02 §2 edible portions, not interchangeable snack/gift utility. |
+| `C13.standardUnit` | `phần 10g theo công dụng` | assumption: V02 §2 snack portions within each use group. |
+| `C14.standardUnit` | `phần 100g theo công dụng` | assumption: V02 §2 frozen-meal counting increment, not serving advice. |
+| `C15.standardUnit` | `phần 100g theo công dụng` | assumption: V02 §2 fresh quantities remain specific to leaves/tomatoes/oranges. |
+| `C16.standardUnit` | `lần giặt theo công dụng` | assumption: V02 §2 M1 wash counts; softener cannot replace detergent. |
+| `C17.standardUnit` | `liều theo công dụng` | assumption: V02 §2 doses differ by cleaning task. |
+| `C18.standardUnit` | `liều theo công dụng` | assumption: V02 §2 shampoo and body wash have distinct dose units. |
+| `C19.standardUnit` | `miếng/tờ theo công dụng` | anchor: V02 §2 pack counts, gated by diaper size or wipe use. |
+| `C20.standardUnit` | `cuộn/tờ theo công dụng` | anchor plus assumption: V02 §2 roll/sheet counts stay use-specific. |
+
+### SKU packs and economics
+
+| Field | Value | Source and one-line reason |
+|---|---|---|
+| `C11-01.pack.label` | `hộp 150g` | anchor: V02 §2 fish-can range, generic pack. |
+| `C11-01.pack.standardUnits` | `3` | assumption: V02 §2 fish-only 50 g portions. |
+| `C11-01.pack.capacityUnits` | `1` | assumption: V02 §2 M1 single-pack footprint. |
+| `C11-01.expiryDays` | `730` | assumption: V02 §2 long-life pantry horizon. |
+| `C11-01.wholesalePriceVnd` | `18000` | assumption: V02 §3 derive wholesale from generic shelf scale. |
+| `C11-01.shelfPriceVnd` | `21600` | anchor: V02 §3 mid-low canned-fish shelf scale; game price. |
+| `C11-02.pack.label` | `hộp 200g` | assumption: V02 §2 compact pantry meal. |
+| `C11-02.pack.standardUnits` | `4` | assumption: V02 §2 separate meat-only portions. |
+| `C11-02.pack.capacityUnits` | `1` | assumption: V02 §2 M1 single-pack footprint. |
+| `C11-02.expiryDays` | `730` | assumption: V02 §2 same long-life pantry horizon as fish. |
+| `C11-02.wholesalePriceVnd` | `32000` | assumption: V02 §3 larger premium meat can. |
+| `C11-02.shelfPriceVnd` | `38400` | assumption: V02 §3 wholesale-based pantry markup. |
+| `C11-03.pack.label` | `hộp 400g` | assumption: V02 §2 family pantry pack. |
+| `C11-03.pack.standardUnits` | `8` | assumption: V02 §2 bean-only family portions. |
+| `C11-03.pack.capacityUnits` | `2` | assumption: V02 §2 M1 small-bulk handling comparator. |
+| `C11-03.expiryDays` | `730` | assumption: V02 §2 same long-life pantry horizon as fish. |
+| `C11-03.wholesalePriceVnd` | `20000` | assumption: V02 §3 larger bean pack discounts per portion. |
+| `C11-03.shelfPriceVnd` | `24000` | assumption: V02 §3 wholesale-based pantry markup. |
+| `C12-01.pack.label` | `gói 120g` | anchor: V02 §2 rounded generic biscuit packet. |
+| `C12-01.pack.standardUnits` | `6` | assumption: V02 §2 everyday biscuit portions. |
+| `C12-01.pack.capacityUnits` | `1` | assumption: V02 §2 M1 single-pack footprint. |
+| `C12-01.expiryDays` | `180` | assumption: V02 §2 M1 packaged-noodle horizon pending label. |
+| `C12-01.wholesalePriceVnd` | `15000` | assumption: V02 §3 derive from anchored shelf scale. |
+| `C12-01.shelfPriceVnd` | `18000` | anchor: V02 §3 near-size biscuit packet; generic game price. |
+| `C12-02.pack.label` | `túi 200g` | assumption: V02 §2 small sharing bag. |
+| `C12-02.pack.standardUnits` | `10` | assumption: V02 §2 candy portions, separate from gift use. |
+| `C12-02.pack.capacityUnits` | `1` | assumption: V02 §2 M1 single-pack footprint. |
+| `C12-02.expiryDays` | `365` | assumption: V02 §2 conservative M1 ambient-water horizon. |
+| `C12-02.wholesalePriceVnd` | `20000` | assumption: V02 §3 shared snack-price scale. |
+| `C12-02.shelfPriceVnd` | `24000` | assumption: V02 §3 everyday-snack markup. |
+| `C12-03.pack.label` | `hộp quà 700g` | anchor: V02 §2 approximate gift tin rounded to generic pack. |
+| `C12-03.pack.standardUnits` | `35` | assumption: V02 §2 edible portions, separate gift utility. |
+| `C12-03.pack.capacityUnits` | `6` | assumption: V02 §2 fragile bulky gift packaging. |
+| `C12-03.expiryDays` | `180` | assumption: V02 §2 same biscuit horizon; season end is not expiry. |
+| `C12-03.wholesalePriceVnd` | `224000` | assumption: V02 §3 derive from approximate gift shelf scale. |
+| `C12-03.shelfPriceVnd` | `280000` | anchor: V02 §3 low-confidence approximate gift-tin scale. |
+| `C13-01.pack.label` | `gói 50g` | anchor: V02 §2 small potato-snack bag. |
+| `C13-01.pack.standardUnits` | `5` | assumption: V02 §2 snack portions. |
+| `C13-01.pack.capacityUnits` | `2` | assumption: V02 §2 air-filled bag needs extra space. |
+| `C13-01.expiryDays` | `180` | assumption: V02 §2 M1 packaged-noodle horizon. |
+| `C13-01.wholesalePriceVnd` | `10000` | assumption: V02 §3 derive from snack shelf scale. |
+| `C13-01.shelfPriceVnd` | `12000` | anchor: V02 §3 observed small-bag scale, generic game price. |
+| `C13-02.pack.label` | `gói 80g` | assumption: V02 §2 small cracker pack near M1 noodle size. |
+| `C13-02.pack.standardUnits` | `8` | assumption: V02 §2 cracker-only portions. |
+| `C13-02.pack.capacityUnits` | `2` | assumption: V02 §2 same bulky-bag handling as potato snack. |
+| `C13-02.expiryDays` | `180` | assumption: V02 §2 same packaged-snack horizon. |
+| `C13-02.wholesalePriceVnd` | `12000` | assumption: V02 §3 larger bag than potato snack. |
+| `C13-02.shelfPriceVnd` | `14400` | assumption: V02 §3 snack markup, no direct cracker anchor. |
+| `C13-03.pack.label` | `gói 100g` | assumption: V02 §2 small dense premium snack. |
+| `C13-03.pack.standardUnits` | `10` | assumption: V02 §2 nut-only portions. |
+| `C13-03.pack.capacityUnits` | `1` | assumption: V02 §2 dense single-pack footprint. |
+| `C13-03.expiryDays` | `180` | assumption: V02 §2 avoid unanchored multi-year nut life. |
+| `C13-03.wholesalePriceVnd` | `24000` | assumption: V02 §3 higher ingredient-value snack. |
+| `C13-03.shelfPriceVnd` | `28800` | assumption: V02 §3 snack markup, no direct nut anchor. |
+| `C14-01.pack.label` | `túi 500g` | assumption: V02 §2 frozen meal bag near spring-roll scale. |
+| `C14-01.pack.standardUnits` | `5` | assumption: V02 §2 dumpling portions. |
+| `C14-01.pack.capacityUnits` | `3` | assumption: V02 §2 protective cold-pack handling. |
+| `C14-01.expiryDays` | `180` | anchor plus assumption: V02 §2 conservative frozen-guidance horizon, not retail label. |
+| `C14-01.wholesalePriceVnd` | `60000` | assumption: V02 §3 near anchored spring-roll meal scale. |
+| `C14-01.shelfPriceVnd` | `72000` | assumption: V02 §3 below spring-roll anchor; product mismatch unmeasured. |
+| `C14-02.pack.label` | `túi 400g` | anchor: V02 §2 spring-roll bag. |
+| `C14-02.pack.standardUnits` | `4` | assumption: V02 §2 spring-roll portions. |
+| `C14-02.pack.capacityUnits` | `3` | assumption: V02 §2 same frozen handling allowance. |
+| `C14-02.expiryDays` | `180` | assumption: V02 §2 same conservative frozen-meal horizon. |
+| `C14-02.wholesalePriceVnd` | `64000` | assumption: V02 §3 derive from near-anchor shelf scale. |
+| `C14-02.shelfPriceVnd` | `76800` | anchor: V02 §3 generic price below listing, ignoring multi-buy promotion. |
+| `C14-03.pack.label` | `túi 500g` | assumption: V02 §2 same frozen-meal pack scale. |
+| `C14-03.pack.standardUnits` | `5` | assumption: V02 §2 fish-ball portions. |
+| `C14-03.pack.capacityUnits` | `3` | assumption: V02 §2 same frozen handling allowance. |
+| `C14-03.expiryDays` | `180` | assumption: V02 §2 same conservative frozen-meal horizon. |
+| `C14-03.wholesalePriceVnd` | `40000` | assumption: V02 §3 cheaper frozen meal ingredient. |
+| `C14-03.shelfPriceVnd` | `48000` | assumption: V02 §3 frozen markup, no fish-ball anchor. |
+| `C15-01.pack.label` | `túi 300g` | assumption: V02 §2 small short-life fresh lot. |
+| `C15-01.pack.standardUnits` | `3` | assumption: V02 §2 leaf-only portions. |
+| `C15-01.pack.capacityUnits` | `2` | assumption: V02 §2 protect light bulky leaves. |
+| `C15-01.expiryDays` | `3` | assumption: V02 §2 fragile replenishment horizon, not safety advice. |
+| `C15-01.wholesalePriceVnd` | `12000` | assumption: V02 §3 small-lot outlay near M1 noodle cup. |
+| `C15-01.shelfPriceVnd` | `15000` | assumption: V02 §3 fresh-waste markup; no produce anchor. |
+| `C15-02.pack.label` | `khay 500g` | assumption: V02 §2 household cooking lot. |
+| `C15-02.pack.standardUnits` | `5` | assumption: V02 §2 tomato-only cooking quantities. |
+| `C15-02.pack.capacityUnits` | `2` | assumption: V02 §2 protected small-lot handling. |
+| `C15-02.expiryDays` | `7` | assumption: V02 §2 one game week, less fragile than leaves. |
+| `C15-02.wholesalePriceVnd` | `20000` | assumption: V02 §3 larger fresh cooking lot. |
+| `C15-02.shelfPriceVnd` | `25000` | assumption: V02 §3 fresh-waste markup; no tomato anchor. |
+| `C15-03.pack.label` | `túi cam 1kg` | assumption: V02 §2 one specified fruit, not all fruit. |
+| `C15-03.pack.standardUnits` | `10` | assumption: V02 §2 orange-only portions. |
+| `C15-03.pack.capacityUnits` | `4` | assumption: V02 §2 M1 large-pouch comparator plus fresh handling. |
+| `C15-03.expiryDays` | `10` | assumption: V02 §2 oranges keep longer than leaves, unmeasured. |
+| `C15-03.wholesalePriceVnd` | `36000` | assumption: V02 §3 larger stock-up fruit bag. |
+| `C15-03.shelfPriceVnd` | `45000` | assumption: V02 §3 fresh-waste markup; no fruit anchor. |
+| `C16-01.pack.label` | `gói 800g` | assumption: V02 §2 retain exact M1 powder pack. |
+| `C16-01.pack.standardUnits` | `16` | assumption: V02 §2 retain M1 powder wash conversion. |
+| `C16-01.pack.capacityUnits` | `2` | assumption: V02 §2 retain exact M1 footprint. |
+| `C16-01.expiryDays` | `730` | assumption: V02 §2 retain exact M1 expiry. |
+| `C16-01.wholesalePriceVnd` | `25000` | assumption: V02 §3 retain exact M1 wholesale. |
+| `C16-01.shelfPriceVnd` | `31000` | assumption: V02 §3 retain M1 reference, not runtime retail. |
+| `C16-02.pack.label` | `túi 2kg` | assumption: V02 §2 retain M1 pack, not different branded listing. |
+| `C16-02.pack.standardUnits` | `40` | assumption: V02 §2 retain M1 liquid wash conversion. |
+| `C16-02.pack.capacityUnits` | `4` | assumption: V02 §2 retain exact M1 footprint. |
+| `C16-02.expiryDays` | `730` | assumption: V02 §2 retain exact M1 expiry. |
+| `C16-02.wholesalePriceVnd` | `65000` | assumption: V02 §3 retain exact M1 wholesale. |
+| `C16-02.shelfPriceVnd` | `80000` | assumption: V02 §3 retain M1 reference, not runtime retail. |
+| `C16-03.pack.label` | `chai 1L` | assumption: V02 §2 retain exact M1 softener bottle. |
+| `C16-03.pack.standardUnits` | `25` | assumption: V02 §2 treated washes, not extra detergent demand. |
+| `C16-03.pack.capacityUnits` | `2` | assumption: V02 §2 retain exact M1 footprint. |
+| `C16-03.expiryDays` | `730` | assumption: V02 §2 retain exact M1 expiry. |
+| `C16-03.wholesalePriceVnd` | `38000` | assumption: V02 §3 retain exact M1 wholesale. |
+| `C16-03.shelfPriceVnd` | `48000` | assumption: V02 §3 retain M1 reference, no softener price anchor. |
+| `C17-01.pack.label` | `chai 1.9L` | anchor: V02 §2 dishwashing bottle scale. |
+| `C17-01.pack.standardUnits` | `38` | assumption: V02 §2 dishwashing doses, not cleaning advice. |
+| `C17-01.pack.capacityUnits` | `4` | assumption: V02 §2 M1 large-pouch footprint comparator. |
+| `C17-01.expiryDays` | `730` | assumption: V02 §2 M1 laundry long-life horizon. |
+| `C17-01.wholesalePriceVnd` | `47000` | assumption: V02 §3 wholesale chosen near observed shelf scale. |
+| `C17-01.shelfPriceVnd` | `55460` | anchor: V02 §3 exact game price near dishwashing listing. |
+| `C17-02.pack.label` | `chai 1L` | assumption: V02 §2 M1 softener bottle-size comparator. |
+| `C17-02.pack.standardUnits` | `10` | assumption: V02 §2 floor-only doses. |
+| `C17-02.pack.capacityUnits` | `2` | assumption: V02 §2 M1 bottle footprint. |
+| `C17-02.expiryDays` | `730` | assumption: V02 §2 M1 laundry long-life horizon. |
+| `C17-02.wholesalePriceVnd` | `30000` | assumption: V02 §3 lower-value household cleaning use. |
+| `C17-02.shelfPriceVnd` | `35400` | assumption: V02 §3 household markup, no floor-cleaner anchor. |
+| `C17-03.pack.label` | `chai 500ml` | assumption: V02 §2 task-specific small spray bottle. |
+| `C17-03.pack.standardUnits` | `20` | assumption: V02 §2 kitchen-only doses. |
+| `C17-03.pack.capacityUnits` | `1` | assumption: V02 §2 M1 small-bottle footprint. |
+| `C17-03.expiryDays` | `730` | assumption: V02 §2 M1 laundry long-life horizon. |
+| `C17-03.wholesalePriceVnd` | `40000` | assumption: V02 §3 task-specific premium per volume. |
+| `C17-03.shelfPriceVnd` | `47200` | assumption: V02 §3 household markup, no kitchen-cleaner anchor. |
+| `C18-01.pack.label` | `gói 6ml` | assumption: V02 §2 one trial wash. |
+| `C18-01.pack.standardUnits` | `1` | assumption: V02 §2 shampoo-only game wash. |
+| `C18-01.pack.capacityUnits` | `1` | assumption: V02 §2 conservative minimum integer footprint. |
+| `C18-01.expiryDays` | `730` | assumption: V02 §2 M1 laundry long-life horizon. |
+| `C18-01.wholesalePriceVnd` | `1600` | assumption: V02 §3 low upfront trial outlay. |
+| `C18-01.shelfPriceVnd` | `2000` | assumption: V02 §3 trial premium per dose versus bottle. |
+| `C18-02.pack.label` | `chai 600ml` | anchor: V02 §2 shampoo bottle scale. |
+| `C18-02.pack.standardUnits` | `100` | assumption: V02 §2 same game dose as sachet. |
+| `C18-02.pack.capacityUnits` | `2` | assumption: V02 §2 bottle space rounded upward. |
+| `C18-02.expiryDays` | `730` | assumption: V02 §2 M1 laundry long-life horizon. |
+| `C18-02.wholesalePriceVnd` | `112000` | assumption: V02 §3 derive from near-anchor shelf scale. |
+| `C18-02.shelfPriceVnd` | `140000` | anchor: V02 §3 rounded generic shampoo price. |
+| `C18-03.pack.label` | `chai 800g` | anchor: V02 §2 body-wash bottle scale. |
+| `C18-03.pack.standardUnits` | `80` | assumption: V02 §2 body-wash-only doses. |
+| `C18-03.pack.capacityUnits` | `2` | assumption: V02 §2 M1 powder-pack footprint comparator. |
+| `C18-03.expiryDays` | `730` | assumption: V02 §2 M1 laundry long-life horizon. |
+| `C18-03.wholesalePriceVnd` | `84000` | assumption: V02 §3 derive from anchored shelf scale. |
+| `C18-03.shelfPriceVnd` | `105000` | anchor: V02 §3 body-wash listing scale, generic game price. |
+| `C19-01.pack.label` | `gói cỡ S 60 miếng` | anchor: V02 §2 unambiguous small-size piece-count listing. |
+| `C19-01.pack.standardUnits` | `60` | anchor: V02 §2 pieces in correct-size pack. |
+| `C19-01.pack.capacityUnits` | `12` | assumption: V02 §2 bulky absorbent-pack space. |
+| `C19-01.expiryDays` | `730` | assumption: V02 §2 M1 long-life horizon pending product label. |
+| `C19-01.wholesalePriceVnd` | `144000` | assumption: V02 §3 derive from near-anchor shelf scale. |
+| `C19-01.shelfPriceVnd` | `172800` | anchor: V02 §3 rounded generic small-diaper price. |
+| `C19-02.pack.label` | `gói cỡ L 88 miếng` | anchor: V02 §2 large-size piece-count listing. |
+| `C19-02.pack.standardUnits` | `88` | anchor: V02 §2 separate correct-size eligibility. |
+| `C19-02.pack.capacityUnits` | `18` | assumption: V02 §2 scale small-diaper footprint upward by count. |
+| `C19-02.expiryDays` | `730` | assumption: V02 §2 same unmeasured hygiene-pack horizon. |
+| `C19-02.wholesalePriceVnd` | `324000` | assumption: V02 §3 derive from near-anchor shelf scale. |
+| `C19-02.shelfPriceVnd` | `388800` | anchor: V02 §3 exact game price near large-diaper listing. |
+| `C19-03.pack.label` | `gói 80 tờ` | anchor: V02 §2 baby-wipe sheet-count listing. |
+| `C19-03.pack.standardUnits` | `80` | anchor: V02 §2 wipe sheets, never diaper replacement. |
+| `C19-03.pack.capacityUnits` | `2` | assumption: V02 §2 compact wet-pack handling. |
+| `C19-03.expiryDays` | `730` | assumption: V02 §2 unopened-pack horizon, not measured wipe stability. |
+| `C19-03.wholesalePriceVnd` | `27000` | assumption: V02 §3 derive from near-anchor shelf scale. |
+| `C19-03.shelfPriceVnd` | `32400` | anchor: V02 §3 rounded generic wipe price. |
+| `C20-01.pack.label` | `lốc 6 cuộn` | anchor: V02 §2 toilet-paper roll-count listings. |
+| `C20-01.pack.standardUnits` | `6` | anchor: V02 §2 rolls, no invented sheets per roll. |
+| `C20-01.pack.capacityUnits` | `10` | assumption: V02 §2 low-density paper costs extra space. |
+| `C20-01.expiryDays` | `730` | assumption: V02 §2 game inventory-aging cap, not natural paper expiry. |
+| `C20-01.wholesalePriceVnd` | `45000` | assumption: V02 §3 derive from mid-range shelf scale. |
+| `C20-01.shelfPriceVnd` | `53100` | anchor: V02 §3 mid-range generic multi-roll price. |
+| `C20-02.pack.label` | `hộp 180 tờ` | anchor: V02 §2 facial-tissue sheet-count listing. |
+| `C20-02.pack.standardUnits` | `180` | anchor: V02 §2 facial sheets, separate from toilet/kitchen uses. |
+| `C20-02.pack.capacityUnits` | `3` | assumption: V02 §2 bulky-box footprint. |
+| `C20-02.expiryDays` | `730` | assumption: V02 §2 same game inventory-aging cap. |
+| `C20-02.wholesalePriceVnd` | `20000` | assumption: V02 §3 derive from near-anchor shelf scale. |
+| `C20-02.shelfPriceVnd` | `23600` | anchor: V02 §3 generic price below tissue listing. |
+| `C20-03.pack.label` | `cuộn 100 tờ` | assumption: V02 §2 one kitchen roll, no direct anchor. |
+| `C20-03.pack.standardUnits` | `100` | assumption: V02 §2 kitchen-only sheet count. |
+| `C20-03.pack.capacityUnits` | `3` | assumption: V02 §2 same bulky-paper handling allowance. |
+| `C20-03.expiryDays` | `730` | assumption: V02 §2 same game inventory-aging cap. |
+| `C20-03.wholesalePriceVnd` | `16000` | assumption: V02 §3 lower-outlay kitchen roll. |
+| `C20-03.shelfPriceVnd` | `18880` | assumption: V02 §3 household markup, no kitchen-paper anchor. |
+
+### Supplier offers
+
+All offers are V02 §4 game assumptions, not actual supplier quotations. Cheap/balanced/fast costs follow its standard wholesale fractions except the explicitly retained M1 C16 cheap costs. MOQ values use its per-SKU base-lot reasons and bulk/small-lot multipliers. Ambient, frozen and fresh lead profiles preserve distinct handling. Daily capacity, credit and reliability are **to measure**, not implied infinite supply.
+
+| Field | Value | Source and one-line reason |
+|---|---|---|
+| `sup_beta_c11_cheap.C11-01.unitCostVnd` | `12960` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c11_cheap.C11-01.moq` | `48` | assumption: V02 §4 compact-can bulk lot. |
+| `sup_beta_c11_cheap.C11-01.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
+| `sup_beta_c11_balanced.C11-01.unitCostVnd` | `13680` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c11_balanced.C11-01.moq` | `24` | assumption: V02 §4 compact-can base case. |
+| `sup_beta_c11_balanced.C11-01.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
+| `sup_beta_c11_fast.C11-01.unitCostVnd` | `14400` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c11_fast.C11-01.moq` | `12` | assumption: V02 §4 half base case. |
+| `sup_beta_c11_fast.C11-01.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
+| `sup_beta_c11_cheap.C11-02.unitCostVnd` | `23040` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c11_cheap.C11-02.moq` | `24` | assumption: V02 §4 dearer-meat bulk lot. |
+| `sup_beta_c11_cheap.C11-02.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
+| `sup_beta_c11_balanced.C11-02.unitCostVnd` | `24320` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c11_balanced.C11-02.moq` | `12` | assumption: V02 §4 dearer-meat base lot. |
+| `sup_beta_c11_balanced.C11-02.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
+| `sup_beta_c11_fast.C11-02.unitCostVnd` | `25600` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c11_fast.C11-02.moq` | `6` | assumption: V02 §4 half base lot. |
+| `sup_beta_c11_fast.C11-02.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
+| `sup_beta_c11_cheap.C11-03.unitCostVnd` | `14400` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c11_cheap.C11-03.moq` | `24` | assumption: V02 §4 larger-can bulk lot. |
+| `sup_beta_c11_cheap.C11-03.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
+| `sup_beta_c11_balanced.C11-03.unitCostVnd` | `15200` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c11_balanced.C11-03.moq` | `12` | assumption: V02 §4 larger-can base lot. |
+| `sup_beta_c11_balanced.C11-03.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
+| `sup_beta_c11_fast.C11-03.unitCostVnd` | `16000` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c11_fast.C11-03.moq` | `6` | assumption: V02 §4 half base lot. |
+| `sup_beta_c11_fast.C11-03.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
+| `sup_beta_c12_cheap.C12-01.unitCostVnd` | `10800` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c12_cheap.C12-01.moq` | `48` | assumption: V02 §4 small-snack bulk case. |
+| `sup_beta_c12_cheap.C12-01.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
+| `sup_beta_c12_balanced.C12-01.unitCostVnd` | `11400` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c12_balanced.C12-01.moq` | `24` | assumption: V02 §4 small-snack base case. |
+| `sup_beta_c12_balanced.C12-01.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
+| `sup_beta_c12_fast.C12-01.unitCostVnd` | `12000` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c12_fast.C12-01.moq` | `12` | assumption: V02 §4 half base case. |
+| `sup_beta_c12_fast.C12-01.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
+| `sup_beta_c12_cheap.C12-02.unitCostVnd` | `14400` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c12_cheap.C12-02.moq` | `48` | assumption: V02 §4 same sharing-snack bulk case. |
+| `sup_beta_c12_cheap.C12-02.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
+| `sup_beta_c12_balanced.C12-02.unitCostVnd` | `15200` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c12_balanced.C12-02.moq` | `24` | assumption: V02 §4 same small-snack base case. |
+| `sup_beta_c12_balanced.C12-02.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
+| `sup_beta_c12_fast.C12-02.unitCostVnd` | `16000` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c12_fast.C12-02.moq` | `12` | assumption: V02 §4 half base case. |
+| `sup_beta_c12_fast.C12-02.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
+| `sup_beta_c12_cheap.C12-03.unitCostVnd` | `161280` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c12_cheap.C12-03.moq` | `12` | assumption: V02 §4 expensive gift bulk lot limits exposure. |
+| `sup_beta_c12_cheap.C12-03.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
+| `sup_beta_c12_balanced.C12-03.unitCostVnd` | `170240` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c12_balanced.C12-03.moq` | `6` | assumption: V02 §4 small high-value gift base lot. |
+| `sup_beta_c12_balanced.C12-03.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
+| `sup_beta_c12_fast.C12-03.unitCostVnd` | `179200` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c12_fast.C12-03.moq` | `3` | assumption: V02 §4 half gift base lot. |
+| `sup_beta_c12_fast.C12-03.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
+| `sup_beta_c13_cheap.C13-01.unitCostVnd` | `7200` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c13_cheap.C13-01.moq` | `48` | assumption: V02 §4 small-snack bulk case. |
+| `sup_beta_c13_cheap.C13-01.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
+| `sup_beta_c13_balanced.C13-01.unitCostVnd` | `7600` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c13_balanced.C13-01.moq` | `24` | assumption: V02 §4 small-snack base case. |
+| `sup_beta_c13_balanced.C13-01.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
+| `sup_beta_c13_fast.C13-01.unitCostVnd` | `8000` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c13_fast.C13-01.moq` | `12` | assumption: V02 §4 half base case. |
+| `sup_beta_c13_fast.C13-01.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
+| `sup_beta_c13_cheap.C13-02.unitCostVnd` | `8640` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c13_cheap.C13-02.moq` | `48` | assumption: V02 §4 same snack bulk case. |
+| `sup_beta_c13_cheap.C13-02.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
+| `sup_beta_c13_balanced.C13-02.unitCostVnd` | `9120` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c13_balanced.C13-02.moq` | `24` | assumption: V02 §4 same snack base case. |
+| `sup_beta_c13_balanced.C13-02.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
+| `sup_beta_c13_fast.C13-02.unitCostVnd` | `9600` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c13_fast.C13-02.moq` | `12` | assumption: V02 §4 half base case. |
+| `sup_beta_c13_fast.C13-02.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
+| `sup_beta_c13_cheap.C13-03.unitCostVnd` | `17280` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c13_cheap.C13-03.moq` | `24` | assumption: V02 §4 premium-nut bulk lot. |
+| `sup_beta_c13_cheap.C13-03.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
+| `sup_beta_c13_balanced.C13-03.unitCostVnd` | `18240` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c13_balanced.C13-03.moq` | `12` | assumption: V02 §4 smaller high-value nut lot. |
+| `sup_beta_c13_balanced.C13-03.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
+| `sup_beta_c13_fast.C13-03.unitCostVnd` | `19200` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c13_fast.C13-03.moq` | `6` | assumption: V02 §4 half nut base lot. |
+| `sup_beta_c13_fast.C13-03.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
+| `sup_beta_c14_cheap.C14-01.unitCostVnd` | `43200` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c14_cheap.C14-01.moq` | `24` | assumption: V02 §4 frozen bulk lot limits equipment exposure. |
+| `sup_beta_c14_cheap.C14-01.leadTimeDays` | `3` | assumption: V02 §4 frozen cheap route. |
+| `sup_beta_c14_balanced.C14-01.unitCostVnd` | `45600` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c14_balanced.C14-01.moq` | `12` | assumption: V02 §4 small frozen base lot. |
+| `sup_beta_c14_balanced.C14-01.leadTimeDays` | `2` | assumption: V02 §4 frozen balanced route. |
+| `sup_beta_c14_fast.C14-01.unitCostVnd` | `48000` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c14_fast.C14-01.moq` | `6` | assumption: V02 §4 half frozen base lot. |
+| `sup_beta_c14_fast.C14-01.leadTimeDays` | `1` | assumption: V02 §4 frozen fast route. |
+| `sup_beta_c14_cheap.C14-02.unitCostVnd` | `46080` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c14_cheap.C14-02.moq` | `24` | assumption: V02 §4 same frozen-meal bulk lot. |
+| `sup_beta_c14_cheap.C14-02.leadTimeDays` | `3` | assumption: V02 §4 frozen cheap route. |
+| `sup_beta_c14_balanced.C14-02.unitCostVnd` | `48640` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c14_balanced.C14-02.moq` | `12` | assumption: V02 §4 same frozen-meal base lot. |
+| `sup_beta_c14_balanced.C14-02.leadTimeDays` | `2` | assumption: V02 §4 frozen balanced route. |
+| `sup_beta_c14_fast.C14-02.unitCostVnd` | `51200` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c14_fast.C14-02.moq` | `6` | assumption: V02 §4 half frozen base lot. |
+| `sup_beta_c14_fast.C14-02.leadTimeDays` | `1` | assumption: V02 §4 frozen fast route. |
+| `sup_beta_c14_cheap.C14-03.unitCostVnd` | `28800` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c14_cheap.C14-03.moq` | `24` | assumption: V02 §4 same frozen-meal bulk lot. |
+| `sup_beta_c14_cheap.C14-03.leadTimeDays` | `3` | assumption: V02 §4 frozen cheap route. |
+| `sup_beta_c14_balanced.C14-03.unitCostVnd` | `30400` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c14_balanced.C14-03.moq` | `12` | assumption: V02 §4 same frozen-meal base lot. |
+| `sup_beta_c14_balanced.C14-03.leadTimeDays` | `2` | assumption: V02 §4 frozen balanced route. |
+| `sup_beta_c14_fast.C14-03.unitCostVnd` | `32000` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c14_fast.C14-03.moq` | `6` | assumption: V02 §4 half frozen base lot. |
+| `sup_beta_c14_fast.C14-03.leadTimeDays` | `1` | assumption: V02 §4 frozen fast route. |
+| `sup_beta_c15_cheap.C15-01.unitCostVnd` | `8640` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c15_cheap.C15-01.moq` | `12` | assumption: V02 §4 short-life leaf bulk micro-lot. |
+| `sup_beta_c15_cheap.C15-01.leadTimeDays` | `2` | assumption: V02 §4 fresh cheap route, fragile arrival. |
+| `sup_beta_c15_balanced.C15-01.unitCostVnd` | `9120` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c15_balanced.C15-01.moq` | `6` | assumption: V02 §4 short-life leaf base micro-lot. |
+| `sup_beta_c15_balanced.C15-01.leadTimeDays` | `1` | assumption: V02 §4 fresh balanced route. |
+| `sup_beta_c15_fast.C15-01.unitCostVnd` | `9600` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c15_fast.C15-01.moq` | `3` | assumption: V02 §4 half leaf base lot. |
+| `sup_beta_c15_fast.C15-01.leadTimeDays` | `0` | assumption: V02 §4 fresh same-day local supply. |
+| `sup_beta_c15_cheap.C15-02.unitCostVnd` | `14400` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c15_cheap.C15-02.moq` | `16` | assumption: V02 §4 longer-lived tomato bulk lot. |
+| `sup_beta_c15_cheap.C15-02.leadTimeDays` | `2` | assumption: V02 §4 fresh cheap route. |
+| `sup_beta_c15_balanced.C15-02.unitCostVnd` | `15200` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c15_balanced.C15-02.moq` | `8` | assumption: V02 §4 longer-lived tomato base lot. |
+| `sup_beta_c15_balanced.C15-02.leadTimeDays` | `1` | assumption: V02 §4 fresh balanced route. |
+| `sup_beta_c15_fast.C15-02.unitCostVnd` | `16000` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c15_fast.C15-02.moq` | `4` | assumption: V02 §4 half tomato base lot. |
+| `sup_beta_c15_fast.C15-02.leadTimeDays` | `0` | assumption: V02 §4 fresh same-day local supply. |
+| `sup_beta_c15_cheap.C15-03.unitCostVnd` | `25920` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c15_cheap.C15-03.moq` | `12` | assumption: V02 §4 bulky fruit bulk lot. |
+| `sup_beta_c15_cheap.C15-03.leadTimeDays` | `2` | assumption: V02 §4 fresh cheap route. |
+| `sup_beta_c15_balanced.C15-03.unitCostVnd` | `27360` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c15_balanced.C15-03.moq` | `6` | assumption: V02 §4 bulky fruit base lot. |
+| `sup_beta_c15_balanced.C15-03.leadTimeDays` | `1` | assumption: V02 §4 fresh balanced route. |
+| `sup_beta_c15_fast.C15-03.unitCostVnd` | `28800` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c15_fast.C15-03.moq` | `3` | assumption: V02 §4 half fruit base lot. |
+| `sup_beta_c15_fast.C15-03.leadTimeDays` | `0` | assumption: V02 §4 fresh same-day local supply. |
+| `sup_beta_c16_cheap.C16-01.unitCostVnd` | `19000` | assumption: V02 §4 retain cheapest M1 powder cost. |
+| `sup_beta_c16_cheap.C16-01.moq` | `40` | assumption: V02 §4 double M1-based powder lot. |
+| `sup_beta_c16_cheap.C16-01.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route, not M1 lead. |
+| `sup_beta_c16_balanced.C16-01.unitCostVnd` | `20000` | assumption: V02 §4 alternate-source balanced cost. |
+| `sup_beta_c16_balanced.C16-01.moq` | `20` | assumption: V02 §4 retain M1 base powder MOQ. |
+| `sup_beta_c16_balanced.C16-01.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
+| `sup_beta_c16_fast.C16-01.unitCostVnd` | `21000` | assumption: V02 §4 alternate-source fast premium. |
+| `sup_beta_c16_fast.C16-01.moq` | `10` | assumption: V02 §4 half powder base lot. |
+| `sup_beta_c16_fast.C16-01.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
+| `sup_beta_c16_cheap.C16-02.unitCostVnd` | `50000` | assumption: V02 §4 retain cheapest M1 liquid cost. |
+| `sup_beta_c16_cheap.C16-02.moq` | `32` | assumption: V02 §4 double even-rounded liquid lot. |
+| `sup_beta_c16_cheap.C16-02.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route, not M1 lead. |
+| `sup_beta_c16_balanced.C16-02.unitCostVnd` | `52000` | assumption: V02 §4 alternate-source balanced cost. |
+| `sup_beta_c16_balanced.C16-02.moq` | `16` | assumption: V02 §4 round M1 lot to even count. |
+| `sup_beta_c16_balanced.C16-02.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
+| `sup_beta_c16_fast.C16-02.unitCostVnd` | `54600` | assumption: V02 §4 alternate-source fast premium. |
+| `sup_beta_c16_fast.C16-02.moq` | `8` | assumption: V02 §4 half even liquid base lot. |
+| `sup_beta_c16_fast.C16-02.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
+| `sup_beta_c16_cheap.C16-03.unitCostVnd` | `29000` | assumption: V02 §4 retain cheapest M1 softener cost. |
+| `sup_beta_c16_cheap.C16-03.moq` | `40` | assumption: V02 §4 double M1-based softener lot. |
+| `sup_beta_c16_cheap.C16-03.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route, not M1 lead. |
+| `sup_beta_c16_balanced.C16-03.unitCostVnd` | `30400` | assumption: V02 §4 alternate-source balanced cost. |
+| `sup_beta_c16_balanced.C16-03.moq` | `20` | assumption: V02 §4 retain M1 softener base MOQ. |
+| `sup_beta_c16_balanced.C16-03.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
+| `sup_beta_c16_fast.C16-03.unitCostVnd` | `31920` | assumption: V02 §4 alternate-source fast premium. |
+| `sup_beta_c16_fast.C16-03.moq` | `10` | assumption: V02 §4 half softener base lot. |
+| `sup_beta_c16_fast.C16-03.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
+| `sup_beta_c17_cheap.C17-01.unitCostVnd` | `33840` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c17_cheap.C17-01.moq` | `24` | assumption: V02 §4 large dishwashing-bottle bulk lot. |
+| `sup_beta_c17_cheap.C17-01.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
+| `sup_beta_c17_balanced.C17-01.unitCostVnd` | `35720` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c17_balanced.C17-01.moq` | `12` | assumption: V02 §4 large-bottle even handling lot. |
+| `sup_beta_c17_balanced.C17-01.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
+| `sup_beta_c17_fast.C17-01.unitCostVnd` | `37600` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c17_fast.C17-01.moq` | `6` | assumption: V02 §4 half dishwashing base lot. |
+| `sup_beta_c17_fast.C17-01.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
+| `sup_beta_c17_cheap.C17-02.unitCostVnd` | `21600` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c17_cheap.C17-02.moq` | `40` | assumption: V02 §4 M1 bottle-based bulk lot. |
+| `sup_beta_c17_cheap.C17-02.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
+| `sup_beta_c17_balanced.C17-02.unitCostVnd` | `22800` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c17_balanced.C17-02.moq` | `20` | assumption: V02 §4 M1 softener-size base lot. |
+| `sup_beta_c17_balanced.C17-02.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
+| `sup_beta_c17_fast.C17-02.unitCostVnd` | `24000` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c17_fast.C17-02.moq` | `10` | assumption: V02 §4 half floor-cleaner base lot. |
+| `sup_beta_c17_fast.C17-02.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
+| `sup_beta_c17_cheap.C17-03.unitCostVnd` | `28800` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c17_cheap.C17-03.moq` | `24` | assumption: V02 §4 narrower task-specific bulk lot. |
+| `sup_beta_c17_cheap.C17-03.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
+| `sup_beta_c17_balanced.C17-03.unitCostVnd` | `30400` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c17_balanced.C17-03.moq` | `12` | assumption: V02 §4 narrower task-specific base lot. |
+| `sup_beta_c17_balanced.C17-03.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
+| `sup_beta_c17_fast.C17-03.unitCostVnd` | `32000` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c17_fast.C17-03.moq` | `6` | assumption: V02 §4 half kitchen-cleaner base lot. |
+| `sup_beta_c17_fast.C17-03.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
+| `sup_beta_c18_cheap.C18-01.unitCostVnd` | `1152` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c18_cheap.C18-01.moq` | `200` | assumption: V02 §4 tiny-trial-sachet bulk lot. |
+| `sup_beta_c18_cheap.C18-01.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
+| `sup_beta_c18_balanced.C18-01.unitCostVnd` | `1216` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c18_balanced.C18-01.moq` | `100` | assumption: V02 §4 M1 noodle-packet scale base lot. |
+| `sup_beta_c18_balanced.C18-01.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
+| `sup_beta_c18_fast.C18-01.unitCostVnd` | `1280` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c18_fast.C18-01.moq` | `50` | assumption: V02 §4 half sachet base lot. |
+| `sup_beta_c18_fast.C18-01.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
+| `sup_beta_c18_cheap.C18-02.unitCostVnd` | `80640` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c18_cheap.C18-02.moq` | `24` | assumption: V02 §4 expensive personal-care bottle bulk lot. |
+| `sup_beta_c18_cheap.C18-02.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
+| `sup_beta_c18_balanced.C18-02.unitCostVnd` | `85120` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c18_balanced.C18-02.moq` | `12` | assumption: V02 §4 expensive bottle base lot below laundry. |
+| `sup_beta_c18_balanced.C18-02.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
+| `sup_beta_c18_fast.C18-02.unitCostVnd` | `89600` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c18_fast.C18-02.moq` | `6` | assumption: V02 §4 half shampoo-bottle base lot. |
+| `sup_beta_c18_fast.C18-02.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
+| `sup_beta_c18_cheap.C18-03.unitCostVnd` | `60480` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c18_cheap.C18-03.moq` | `24` | assumption: V02 §4 same personal-care bottle bulk lot. |
+| `sup_beta_c18_cheap.C18-03.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
+| `sup_beta_c18_balanced.C18-03.unitCostVnd` | `63840` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c18_balanced.C18-03.moq` | `12` | assumption: V02 §4 same personal-care bottle base lot. |
+| `sup_beta_c18_balanced.C18-03.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
+| `sup_beta_c18_fast.C18-03.unitCostVnd` | `67200` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c18_fast.C18-03.moq` | `6` | assumption: V02 §4 half body-wash base lot. |
+| `sup_beta_c18_fast.C18-03.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
+| `sup_beta_c19_cheap.C19-01.unitCostVnd` | `103680` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c19_cheap.C19-01.moq` | `12` | assumption: V02 §4 bulky correct-size diaper bulk lot. |
+| `sup_beta_c19_cheap.C19-01.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
+| `sup_beta_c19_balanced.C19-01.unitCostVnd` | `109440` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c19_balanced.C19-01.moq` | `6` | assumption: V02 §4 small bulky-diaper base lot. |
+| `sup_beta_c19_balanced.C19-01.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
+| `sup_beta_c19_fast.C19-01.unitCostVnd` | `115200` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c19_fast.C19-01.moq` | `3` | assumption: V02 §4 half small-diaper base lot. |
+| `sup_beta_c19_fast.C19-01.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
+| `sup_beta_c19_cheap.C19-02.unitCostVnd` | `233280` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c19_cheap.C19-02.moq` | `8` | assumption: V02 §4 dearer bulkier diaper bulk lot. |
+| `sup_beta_c19_cheap.C19-02.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
+| `sup_beta_c19_balanced.C19-02.unitCostVnd` | `246240` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c19_balanced.C19-02.moq` | `4` | assumption: V02 §4 dearer bulkier diaper base lot. |
+| `sup_beta_c19_balanced.C19-02.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
+| `sup_beta_c19_fast.C19-02.unitCostVnd` | `259200` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c19_fast.C19-02.moq` | `2` | assumption: V02 §4 half large-diaper base lot. |
+| `sup_beta_c19_fast.C19-02.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
+| `sup_beta_c19_cheap.C19-03.unitCostVnd` | `19440` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c19_cheap.C19-03.moq` | `48` | assumption: V02 §4 compact wipe-pack bulk case. |
+| `sup_beta_c19_cheap.C19-03.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
+| `sup_beta_c19_balanced.C19-03.unitCostVnd` | `20520` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c19_balanced.C19-03.moq` | `24` | assumption: V02 §4 compact wipe base case near M1 yogurt. |
+| `sup_beta_c19_balanced.C19-03.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
+| `sup_beta_c19_fast.C19-03.unitCostVnd` | `21600` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c19_fast.C19-03.moq` | `12` | assumption: V02 §4 half wipe base case. |
+| `sup_beta_c19_fast.C19-03.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
+| `sup_beta_c20_cheap.C20-01.unitCostVnd` | `32400` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c20_cheap.C20-01.moq` | `16` | assumption: V02 §4 bulky roll-pack bulk lot. |
+| `sup_beta_c20_cheap.C20-01.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
+| `sup_beta_c20_balanced.C20-01.unitCostVnd` | `34200` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c20_balanced.C20-01.moq` | `8` | assumption: V02 §4 bulky paper base lot below M1 cartons. |
+| `sup_beta_c20_balanced.C20-01.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
+| `sup_beta_c20_fast.C20-01.unitCostVnd` | `36000` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c20_fast.C20-01.moq` | `4` | assumption: V02 §4 half toilet-paper base lot. |
+| `sup_beta_c20_fast.C20-01.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
+| `sup_beta_c20_cheap.C20-02.unitCostVnd` | `14400` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c20_cheap.C20-02.moq` | `24` | assumption: V02 §4 bulky tissue-box bulk lot. |
+| `sup_beta_c20_cheap.C20-02.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
+| `sup_beta_c20_balanced.C20-02.unitCostVnd` | `15200` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c20_balanced.C20-02.moq` | `12` | assumption: V02 §4 bulky box base lot below compact M1 packs. |
+| `sup_beta_c20_balanced.C20-02.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
+| `sup_beta_c20_fast.C20-02.unitCostVnd` | `16000` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c20_fast.C20-02.moq` | `6` | assumption: V02 §4 half tissue-box base lot. |
+| `sup_beta_c20_fast.C20-02.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
+| `sup_beta_c20_cheap.C20-03.unitCostVnd` | `11520` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c20_cheap.C20-03.moq` | `24` | assumption: V02 §4 same bulky-paper bulk lot. |
+| `sup_beta_c20_cheap.C20-03.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
+| `sup_beta_c20_balanced.C20-03.unitCostVnd` | `12160` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c20_balanced.C20-03.moq` | `12` | assumption: V02 §4 same bulky-paper base lot. |
+| `sup_beta_c20_balanced.C20-03.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
+| `sup_beta_c20_fast.C20-03.unitCostVnd` | `12800` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c20_fast.C20-03.moq` | `6` | assumption: V02 §4 half kitchen-paper base lot. |
+| `sup_beta_c20_fast.C20-03.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
+
+### Integration limits and owner requests
+
+- V02 demand/eligibility/fit, price sensitivity, markup parameters, seasons, pantry and online rules are not category/SKU/supplier fields. T253 and the model/channel owners must carry them into the later Beta loader without duplicating demand or flattening unlike use groups. C12 gift/everyday seasons and freezer/child-size gates need the documented contract/model decisions.
+- V02 C16 reference shelf prices intentionally differ from retail at the retained runtime markup. This catalogue preserves that seam; B01/B02 and balance acceptance remain coordinator/Modal work.
+- Proposed Beta lot origin: age expiry from supplier origin at order creation through transit, never restart on receipt/resale. This game assumption leaves the cheap fresh-leaf route with one day on arrival. The existing engine instead creates expiry at receipt (`round.ts`: receipt day plus SKU expiry days), and the schema has no Beta lot-origin flag. Coordinator/engine owner must approve and gate the Beta convention before activation, preserving M1 replay. T251 records exact offers and changes no engine behavior.
+- Supplier daily capacity, credit, reliability and fresh-quality decay are **to measure**. No values or behavior were invented. This is not a runnable or balance-approved content version.
+- New export to wire: `betaIndustries11To20`. Coordinator/T253 combines its three arrays with T250 and region/market content; M1 stays untouched.
+
+## Beta: Five playable regions: geometry, outlets, cohorts, rents, wages
+
+T252 adds `packages/content/src/beta-regions.ts`, exporting **`betaRegionContent`** only. M1, its loader and its replay data are unchanged. This is a content fragment, **not** a loadable Beta scenario. `cohorts` contains only the contract's `id`, `regionId`, `clusterId`, `count` fields; T253 must add the complete 20-industry envelopes, demand, sensitivity and wallet matrix before `ContentSchema.parse`. Do not fill missing economics with zeros or treat the schema-integration test's four-category budgets as Beta data.
+
+Authority: `docs/content-beta/decisions.md` U01/U03/U07 overrides the older unresolved map draft: all five named regions are now open, with twelve opening outlets per company and eight companies. Geometry follows `docs/design/screens/14-setup-beta.html`; its illustrative population/rent/outlet labels are not binding calibration. Names and group archetypes come from `docs/content-beta/map.md` and M1. New public profiles are qualitative **game assumptions**, not measured rankings or forecasts; M1's two profiles remain unchanged. Central market is MID, new urban HIGH, suburban LOW; warehouse labels identify depots and imply no new capacity. Delivery notes are flavor, not route costs or enforced access restrictions.
+
+**Scaling rule (game assumption):** active M1 catchments × `(12 / 6) × (8 / 4) = 4`. Double the physical outlet count by cloning each M1 outlet once, preserving each outlet's shelf/credit/term and each household's identity mix. Outlets are shared by companies (`sim-core/src/setup.ts`), not allocated exclusively: twelve physical outlets per region allow all eight companies to start there; ninety-six physical outlets are not required. Catchments grow for both coverage and competition; per-company depot rent and the legacy wage baseline grow only with coverage (×2), not the total number of competitors. No profitability/capacity balance claim follows from this rule.
+
+Every numeric field is covered below, with wildcard paths applying the stated value/formula to every matching row. Coordinates are abstract map units, not metres; no route-distance matrix is asserted. Money is integer VND/week unless stated otherwise. Every inferred or rounded value is explicitly a **Game assumption**. Research references mean the supplied `docs/content-beta/research-anchors.md` (access date 2026-12-01), not newly verified market evidence.
+
+### Map and regional facts
+
+| Field | Value | Authority / reason |
+|---|---|---|
+| `map.version` | 1 | Source: GDD §15 map identity; preserve the existing geometry version. |
+| `map.width` | 1000 | Source: screen 14 SVG viewBox; retain M1 coordinates. |
+| `map.height` | 700 | Source: screen 14 SVG viewBox; retain M1 coordinates. |
+| `startingOutletCount` | 12 | Source: decisions U03 and GDD §15 starting_outlets. |
+| `regions.*.outletCount` | 12 | Game assumption: one shared opening network per region, no exclusive company allocation; 60 physical outlets total. |
+| `regions.industrial.households` | 18400 | Game assumption: current M1 4600 ×4, preserving its active catchment composition rather than mixing historical whole-district figures. |
+| `regions.residential.households` | 20000 | Game assumption: current M1 5000 ×4; screen 14's 21600 is illustrative, not a replacement for U01's M1 baseline. |
+| `regions.central_market.households` | 15200 | Game assumption: adopt screen 14's illustrative catchment, smaller and denser than residential; not population research. |
+| `regions.new_urban.households` | 24800 | Game assumption: adopt screen 14's illustrative apartment-heavy catchment, largest household pool. |
+| `regions.suburban.households` | 12300 | Game assumption: adopt screen 14's illustrative sparse catchment, smallest pool. |
+| `regions.industrial.weeklyRentVnd` | 2100000 | Game assumption: current M1 1050000 ×2 for coverage; research §5 industrial warehouse 8–15M/month ÷4.3 ≈1.86–3.49M/week is a rough plausibility anchor, not a fitted lease. |
+| `regions.residential.weeklyRentVnd` | 1750000 | Game assumption: current M1 875000 ×2; research §5 residential listings 4.5–12M/month ÷4.3 ≈1.05–2.79M/week bracket a shared local depot. |
+| `regions.central_market.weeklyRentVnd` | 5800000 | Game assumption: research §5 centre listing 25M/month ÷4.3 ≈5.81M, rounded to 5.8M/week; a costly central depot. |
+| `regions.new_urban.weeklyRentVnd` | 2800000 | Game assumption: research §5 upper residential listing 12M/month ÷4.3 ≈2.79M, rounded to 2.8M/week for new apartments; not the old locked-region 5.5M placeholder. |
+| `regions.suburban.weeklyRentVnd` | 1050000 | Game assumption: research §5 lower residential listing 4.5M/month ÷4.3 ≈1.047M, rounded to 1.05M/week as a cheap peripheral-depot proxy. |
+| `regions.industrial.baseWeeklyWageVndByRole.sales` | 2000000 | Game assumption: M1 1000000 ×2; 8.6M/month near research §6 entry FMCG 8–12M. |
+| `regions.industrial.baseWeeklyWageVndByRole.warehouse` | 1600000 | Game assumption: M1 800000 ×2; 6.88M/month is deliberately below research's skilled keeper 10–12M proxy, representing entry handling labor, not sourced pay. |
+| `regions.industrial.baseWeeklyWageVndByRole.admin` | 1800000 | Game assumption: M1 900000 ×2; 7.74M/month near research §6 rural average 7.9M proxy; admin-specific pay is not sourced. |
+| `regions.residential.baseWeeklyWageVndByRole.sales` | 2000000 | Game assumption: same scaled M1 baseline as industrial; research §6 provides no industrial/residential wage gap. |
+| `regions.residential.baseWeeklyWageVndByRole.warehouse` | 1600000 | Game assumption: same scaled entry-handler baseline as industrial, not a skilled-keeper salary estimate. |
+| `regions.residential.baseWeeklyWageVndByRole.admin` | 1800000 | Game assumption: same scaled M1 baseline; no invented empirical zone differential. |
+| `regions.central_market.baseWeeklyWageVndByRole.sales` | 2600000 | Game assumption: 11.18M/month within research §6 FMCG 9–12M, with central-zone premium for gameplay. |
+| `regions.central_market.baseWeeklyWageVndByRole.warehouse` | 2500000 | Game assumption: 10.75M/month within research §6 skilled keeper 10–12M proxy, central access complexity. |
+| `regions.central_market.baseWeeklyWageVndByRole.admin` | 2400000 | Game assumption: 10.32M/month near research §6 urban average 10.6M; role-specific pay not sourced. |
+| `regions.new_urban.baseWeeklyWageVndByRole.sales` | 2500000 | Game assumption: 10.75M/month within research §6 FMCG 9–12M, slightly below central-zone gameplay premium. |
+| `regions.new_urban.baseWeeklyWageVndByRole.warehouse` | 2400000 | Game assumption: 10.32M/month within research §6 skilled keeper proxy, modern-depot labor. |
+| `regions.new_urban.baseWeeklyWageVndByRole.admin` | 2300000 | Game assumption: 9.89M/month near research §6 national/urban 9–10.6M proxy; no sourced regional admin schedule. |
+| `regions.suburban.baseWeeklyWageVndByRole.sales` | 2000000 | Game assumption: 8.6M/month near research §6 entry FMCG 8–12M; cheaper peripheral labor market. |
+| `regions.suburban.baseWeeklyWageVndByRole.warehouse` | 1800000 | Game assumption: 7.74M/month near research §6 rural 7.9M proxy; above legacy entry-handling baseline for longer routes. |
+| `regions.suburban.baseWeeklyWageVndByRole.admin` | 1800000 | Game assumption: 7.74M/month near the same rural average; no empirical role split asserted. |
+| `regions.industrial.publicProfile.customerGroups.0.shareBps` | 5435 | Game assumption: retain M1 rounded factory-gate share (10000 / 18400 households). |
+| `regions.industrial.publicProfile.customerGroups.1.shareBps` | 4565 | Game assumption: retain M1 complementary dormitory share. |
+| `regions.residential.publicProfile.customerGroups.*.shareBps` | 5000 | Game assumption: retain M1's equal two-group split. |
+| `regions.central_market.publicProfile.customerGroups.0.shareBps` | 6000 | Game assumption: retain map draft/screen 14 market-shopper archetype share; households are modeled catchment equivalents, not additional visitors. |
+| `regions.central_market.publicProfile.customerGroups.1.shareBps` | 2500 | Game assumption: retain central-household archetype share. |
+| `regions.central_market.publicProfile.customerGroups.2.shareBps` | 1500 | Game assumption: retain small-trader archetype share. |
+| `regions.new_urban.publicProfile.customerGroups.0.shareBps` | 6000 | Game assumption: retain young-family archetype share. |
+| `regions.new_urban.publicProfile.customerGroups.1.shareBps` | 3000 | Game assumption: retain apartment-resident archetype share; disjoint household groups, not overlapping families. |
+| `regions.new_urban.publicProfile.customerGroups.2.shareBps` | 1000 | Game assumption: retain service-shop archetype share as household equivalents. |
+| `regions.suburban.publicProfile.customerGroups.0.shareBps` | 7000 | Game assumption: retain suburban-household archetype share. |
+| `regions.suburban.publicProfile.customerGroups.1.shareBps` | 2000 | Game assumption: retain farming-household archetype share. |
+| `regions.suburban.publicProfile.customerGroups.2.shareBps` | 1000 | Game assumption: retain roadside-shop archetype share as household equivalents. |
+| `regions.industrial.publicProfile.traits.shiftBuying` | 85 | Game assumption: retain M1 high shift-time rank. |
+| `regions.industrial.publicProfile.traits.priceSensitivity` | 55 | Game assumption: retain M1 display rank, not hidden utility coefficient. |
+| `regions.industrial.publicProfile.traits.outletDensity` | 50 | Game assumption: retain M1 relative display rank, not outlets/km². |
+| `regions.industrial.publicProfile.traits.localSupply` | 35 | Game assumption: retain M1 display rank; T253 must calibrate supply independently. |
+| `regions.residential.publicProfile.traits.shiftBuying` | 20 | Game assumption: retain M1 low shift-time rank. |
+| `regions.residential.publicProfile.traits.priceSensitivity` | 55 | Game assumption: retain M1 display rank. |
+| `regions.residential.publicProfile.traits.outletDensity` | 50 | Game assumption: retain M1 display rank, no new density measurement. |
+| `regions.residential.publicProfile.traits.localSupply` | 30 | Game assumption: retain M1 display rank. |
+| `regions.central_market.publicProfile.traits.shiftBuying` | 88 | Game assumption: screen 14 daily-buying score used as a market-session timing proxy in this existing trait; not factory shifts. |
+| `regions.central_market.publicProfile.traits.priceSensitivity` | 75 | Game assumption: screen 14 high bargaining/price-awareness rank. |
+| `regions.central_market.publicProfile.traits.outletDensity` | 95 | Game assumption: screen 14 compact central-market rank despite equal physical outlet counts. |
+| `regions.central_market.publicProfile.traits.localSupply` | 78 | Game assumption: screen 14 strong local-market competition rank, not measured supply share. |
+| `regions.new_urban.publicProfile.traits.shiftBuying` | 60 | Game assumption: screen 14 daily-buying score used as a recurring apartment-delivery timing proxy. |
+| `regions.new_urban.publicProfile.traits.priceSensitivity` | 35 | Game assumption: screen 14 convenience-oriented family rank. |
+| `regions.new_urban.publicProfile.traits.outletDensity` | 50 | Game assumption: screen 14 mid-density rank. |
+| `regions.new_urban.publicProfile.traits.localSupply` | 25 | Game assumption: screen 14 lower local-alternative rank. |
+| `regions.suburban.publicProfile.traits.shiftBuying` | 40 | Game assumption: moderate market-day timing proxy, not industrial shift work; no measured score supplied. |
+| `regions.suburban.publicProfile.traits.priceSensitivity` | 85 | Game assumption: strong price awareness for the low-purchasing-power archetype. |
+| `regions.suburban.publicProfile.traits.outletDensity` | 35 | Game assumption: spread-out catchment, same outlet count over a larger map footprint. |
+| `regions.suburban.publicProfile.traits.localSupply` | 90 | Game assumption: strong farm/local-market alternatives, not measured share. |
+
+### Cluster anchors and outlet geometry
+
+| Field | Value | Authority / reason |
+|---|---|---|
+| `clusters.ind_factory_gate.position.x` | 625 | Source: screen 14 Nhà Máy pin; preserve M1 neighborhood. |
+| `clusters.ind_factory_gate.position.y` | 158 | Source: screen 14 Nhà Máy pin. |
+| `clusters.ind_worker_dorm.position.x` | 735 | Source: screen 14 Ký Túc Xá pin. |
+| `clusters.ind_worker_dorm.position.y` | 132 | Source: screen 14 Ký Túc Xá pin. |
+| `clusters.res_market_square.position.x` | 185 | Game assumption: M1 middle outlet anchor; retain original Chợ Dân Sinh rather than renaming/moving it to screen 14's illustrative Chợ Sáng. |
+| `clusters.res_market_square.position.y` | 220 | Game assumption: M1 middle outlet anchor, inside screen 14 residential polygon. |
+| `clusters.res_central_avenue.position.x` | 285 | Game assumption: M1 middle outlet anchor, preserve Phố Trung Tâm. |
+| `clusters.res_central_avenue.position.y` | 185 | Game assumption: M1 middle outlet anchor, inside screen 14 residential polygon. |
+| `clusters.ct_market_gate.position.x` | 560 | Source: screen 14 Cổng Chợ pin. |
+| `clusters.ct_market_gate.position.y` | 365 | Source: screen 14 Cổng Chợ pin. |
+| `clusters.ct_old_street.position.x` | 640 | Source: screen 14 Phố Cổ pin. |
+| `clusters.ct_old_street.position.y` | 355 | Source: screen 14 Phố Cổ pin. |
+| `clusters.urban_apartments.position.x` | 800 | Source: screen 14 Chung Cư A pin. |
+| `clusters.urban_apartments.position.y` | 395 | Source: screen 14 Chung Cư A pin. |
+| `clusters.urban_services.position.x` | 892 | Source: screen 14 Phố Dịch Vụ pin. |
+| `clusters.urban_services.position.y` | 392 | Source: screen 14 Phố Dịch Vụ pin. |
+| `clusters.sub_junction.position.x` | 430 | Source: screen 14 Ngã Ba pin. |
+| `clusters.sub_junction.position.y` | 535 | Source: screen 14 Ngã Ba pin. |
+| `clusters.sub_country_market.position.x` | 600 | Source: screen 14 Chợ Quê pin. |
+| `clusters.sub_country_market.position.y` | 540 | Source: screen 14 Chợ Quê pin. |
+| `clusters.sub_bus_stop.position.x` | 760 | Source: screen 14 Trạm Xe pin. |
+| `clusters.sub_bus_stop.position.y` | 525 | Source: screen 14 Trạm Xe pin. |
+| `clusters.sub_highway.position.x` | 870 | Source: screen 14 Trục Quốc Lộ pin. |
+| `clusters.sub_highway.position.y` | 548 | Source: screen 14 Trục Quốc Lộ pin. |
+| `outlets.*.position.x` | Legacy outlets: unchanged M1 x; new clusters: cluster.x + ((index % 3) − 1) ×10, zero-based index | Game assumption: three columns at −10/0/+10 map units; distinct shops around each anchor, verified against actual screen polygons rather than rectangular bounds. |
+| `outlets.*.position.y` | Legacy original y unchanged, clone y = original y +20; new clusters: cluster.y + floor(index / 3) ×10 | Game assumption: two rows for six-outlet clusters, one row for three-outlet suburban clusters; offsets are display spacing, not travel times. |
+
+Two original clusters per industrial/residential region each get six outlets (three originals plus three clones). New central/urban clusters each get six; the four suburban clusters each get three. Original IDs survive, cloned IDs append `_beta`, new outlet IDs append `_01` through `_06` (or `_03`). Original M1 primary storage survives; new outlets use primary `ambient` with authoritative multi-handling flags. No real company or vendor is named in the fragment's public strings.
+
+### Shelf capacity, credit, term and storage flags
+
+| Field | Value | Authority / reason |
+|---|---|---|
+| `outlets.*.shelfCapacityPacks` | M1 originals/clones: 9600/8000/6400/12000 as on their source outlet; new central/urban: 12000; suburban: 8000 | Game assumption: preserve each legacy outlet's T57 throughput; use M1's large avenue shelf for central/urban and ordinary shelf for peripheral shops. Packs, not household demand units. |
+| `outlets.*.creditLimitVnd` | M1 originals/clones: 240000000/192000000/160000000/128000000/320000000 as on source outlet; new central/urban: 320000000; suburban: 160000000 | Game assumption: preserve T57 revolving-credit headroom per outlet; large urban versus ordinary peripheral proxy, not company starting cash or a public credit offer. |
+| `outlets.*.receivableDays` | 7 | Source: GDD §15 GT range 7–14 days; retain M1's lower-bound term rather than adding a cash-cycle variable. |
+
+Storage flags are **game assumptions**, not researched refrigerator penetration. All sixty outlets have `ambient=true` and `fresh=true` (fresh display/rapid turnover is distinct from chilled storage). Original industrial/residential `chilled` outlets and their clones support chilled; only residential chilled clones also support frozen. Industrial frozen remains absent. New central/urban outlets with index <5 support chilled (ten per region); central index <3 supports frozen (six), urban index <4 supports frozen (eight). Suburban chilled/frozen are both false: preserve the mockup's explicit unsupported C06/C14 behavior, rather than interpreting its decorative cold bar as eligibility. Counts in ambient/chilled/frozen/fresh order: industrial 12/4/0/12, residential 12/4/2/12, central 12/10/6/12, urban 12/10/8/12, suburban 12/0/0/12. Each primary storage flag is true. No cabinet-purchase path is introduced (decisions setup ruling). These flags establish eligible destinations, not proof that starting frozen/chilled networks or cold-chain capacity are balanced.
+
+### Cohort identities and counts (hidden from public content)
+
+| Field | Value | Authority / reason |
+|---|---|---|
+| `cohorts.cohort_ind_gate.count` | 10000 | Game assumption: M1 2500 ×4, same industrial factory catchment and ID. |
+| `cohorts.cohort_ind_dorm.count` | 8400 | Game assumption: M1 2100 ×4, same dormitory catchment and ID; industrial total 18400. |
+| `cohorts.cohort_res_market.count` | 10000 | Game assumption: M1 2500 ×4, same residential market catchment and ID. |
+| `cohorts.cohort_res_avenue.count` | 10000 | Game assumption: M1 2500 ×4, same avenue catchment and ID; residential total 20000. |
+| `cohorts.cohort_ct_shoppers.count` | 9120 | Game assumption: 15200 ×60%, assigned to Cổng Chợ; catchment equivalents, no double-counted tourists. |
+| `cohorts.cohort_ct_households.count` | 3800 | Game assumption: 15200 ×25%, assigned to Phố Cổ. |
+| `cohorts.cohort_ct_traders.count` | 2280 | Game assumption: 15200 ×15%, assigned to Cổng Chợ; central total 15200. |
+| `cohorts.cohort_urban_families.count` | 14880 | Game assumption: 24800 ×60%, assigned to Chung Cư A. |
+| `cohorts.cohort_urban_residents.count` | 7440 | Game assumption: 24800 ×30%, disjoint resident catchment in Chung Cư A. |
+| `cohorts.cohort_urban_services.count` | 2480 | Game assumption: 24800 ×10%, assigned to Phố Dịch Vụ; urban total 24800. |
+| `cohorts.cohort_sub_junction.count` | 4305 | Game assumption: half of 12300 ×70% suburban households, assigned to Ngã Ba. |
+| `cohorts.cohort_sub_bus_stop.count` | 4305 | Game assumption: other half of the same suburban-household group, assigned to Trạm Xe; split avoids an empty catchment. |
+| `cohorts.cohort_sub_farmers.count` | 2460 | Game assumption: 12300 ×20%, assigned to Chợ Quê. |
+| `cohorts.cohort_sub_roadside.count` | 1230 | Game assumption: 12300 ×10%, assigned to Trục Quốc Lộ; suburban total 12300. |
+
+**Limits / owner handoff:** these are uncalibrated seeds, not a measured eight-company economy. T253 must complete economics, finite local supply and seasons, retaining M1 per-household values where applicable before tuning the expanded industry matrix. Cold-network selection, demand/throughput, wages/rents and common-sector competition need coordinator-run Modal balance experiments. Logistics by route and retail-site rows remain **to measure** and belong to other tasks; this fragment adds no fake distances, sites, capacities or route-cost schema. Site owners must reference these cluster/region IDs and in-polygon coordinates. Coordinator wires the single new `betaRegionContent` export; no package version, public projection, loader or contract export is changed here.
+
+## Beta: Industries C01–C10 goods, suppliers and categories
+
+T250 adds standalone Beta data and its focused test. Sources: [V01](content-beta/values-C01-C10.md), [industries](content-beta/industries.md), [decisions](content-beta/decisions.md) U02/U04/U05/U07, GDD §§4.6/15 and M1 conventions above. **All economics are proposed game assumptions, not observed Vietnamese market statistics or accepted balance calibration.** V01 anchor confidence/limitations and its weakest-value register still apply. Legacy data, exports, versions, golden arrays and saves are unchanged.
+
+### Assembly and unresolved representation
+
+- Export requested: `betaIndustries01To10`. Its categories, skus, suppliers and seasons use existing schemas. `marketCategoryOverrides` picks existing categoryId/outletMarkupBps fields: merge into complete market rows, never substitute for required no-buy/supplier-beta inputs. `cohortOverrides` picks regionId/priceSensitivityByCategoryBps: merge into each regional cohort's category map, not supplier beta. Neither override key is a new ContentSchema field. This is not a complete playable Content; do not spread the whole object into ContentSchema.
+- Catalogue: C01–C10, three goods per category, stable category-nn SKU IDs per U02; no extra M1 noodle carton. Generic Vietnamese goods names and supplier labels `Nguồn hàng mô phỏng <category> — Tiết kiệm/Cân bằng/Giao nhanh` are fictional game labels, not procurement partners. Supplier IDs use `sup_<category>_<economy|balanced|fast>`. No real brand/vendor is copied from research.
+- Storage: C06 chilled; others ambient (V01 §3; GDD §15). C06 suppliers require chilled-capable transport/storage throughout lead time, which SupplierSchema cannot encode. Finite capacity, credit and reliability remain **to measure** by the supply owner; absence is not infinite supply or perfect reliability.
+- Comparison units/groups follow V01 §3. Category units: C01 500 ml; C02/C05 20 ml; C03/C09 `theo nhóm so sánh` because use units differ; C04 2 g cup; C06 snack portion; C07 meal; C08 100 g dry rice; C10 100 ml. Footprints are abstract, not measured freight. Sweet/black coffee, everyday/gift tea, cow/nut milk, yogurt/fermented drink, white/brown rice and each sauce/granule use remain separate. Fictional brand IDs `beta_<category>`, mixWeight 1 and qualityBps 10000 are neutral game assumptions needed to encode choice groups, not frequencies or measured brand preferences. No cross-group substitutions are supplied.
+- B01: markup on wholesale, half-up shelves to 100 VND; references align with V01, not M1's old shelves. B02: retain V01 regional beta8/9/10 category overrides. Both remain coordinator-review proposals, not accepted balance findings.
+- Seasons: H for C01/C02; N for C03; P for C05/C07/C08/C09/C10; Y for C06. Run-up excludes coffee/yogurt; heat includes only water/refreshments/yogurt; post-Tết excludes C04. Shared budget explicitly scopes these ten categories, not future C11–C20. Do not stack another copy of M1 seasons. Neutral unlisted weeks have no row; demand and budget are distinct effects.
+- **Blocked: SKU-scoped seasons.** SeasonSchema supports only category/region scopes. C04-01/C04-02 need T: 11000 / 9000 at weeks 47→3 / 4–6; C04-03 needs G: 13000 / 7000 in those windows; other weeks are neutral 10000. These exact V01 §7 game assumptions stay here, not flattened into category-wide tea effects. C04 demand encoding requires a coordinator-approved SKU/occasion mapping. C04 budget is included; absent tea demand effects mean blocked, not an approved neutral calendar.
+- V01 §§5–6 fit vectors, envelopes, fractional purchase opportunities and online eligibility remain inputs for T253/channel/model owners. Preserve use groups and aggregate exact expectations before integer allocation; never round per household or assign fractions to mixWeight. No households, wallets, opening inventory, online reach, freight or supplier-beta/no-buy values are fabricated. C04 online is disabled by U05; rare-gift affordability remains unresolved.
+
+### Numeric provenance (one row per source number; exact supplier derivations below)
+
+Paths key array entries by id, skuId, categoryId or regionId; effects use their zero-based index. Wildcards apply to all matching rows unless an explicit regional exception overrides them. Economy/fast numbers derive from the individually documented balanced numbers using the exact rules/constants below; the focused test checks provenance for all 552 exported numeric fields. Money is integer VND per sale pack; MOQ is integer sale packs; life/lead times are days. Weeks are inclusive weeks of year; 47→3 wraps annually. Each exact number below has a V01 reason or an explicit neutral representation assumption. Research anchors inform choices, not wholesale quotes.
+
+| Numeric path | Value | Source / reason |
+|---|---|---|
+| `skus.*.choice.mixWeight` | 1 | game assumption: neutral within-brand format weight; not V01 opportunity frequency. |
+| `skus.*.choice.qualityBps` | 10000 | game assumption: neutral quality; no quality premium supplied by V01. |
+| `skus.C01-01.pack.standardUnits` | 1 | game assumption: V01 §3 retains one M1 500 ml unit. |
+| `skus.C01-01.pack.capacityUnits` | 1 | game assumption: V01 §3 retains M1 minimum footprint. |
+| `skus.C01-01.expiryDays` | 365 | game assumption: V01 §3 retains M1 water life, not a verified label. |
+| `skus.C01-01.wholesalePriceVnd` | 4000 | game assumption: V01 §4 retains M1 wholesale. |
+| `skus.C01-01.shelfPriceVnd` | 4600 | game assumption: V01 §4 wholesale ×1.15 near case-derived water anchor. |
+| `skus.C01-02.pack.standardUnits` | 3 | game assumption: V01 §3 converts 1.5 L to 500 ml units. |
+| `skus.C01-02.pack.capacityUnits` | 2 | game assumption: V01 §3 retains M1 large-water footprint. |
+| `skus.C01-02.expiryDays` | 365 | game assumption: V01 §3 retains M1 ambient water life. |
+| `skus.C01-02.wholesalePriceVnd` | 8000 | game assumption: V01 §4 retains M1 large-water wholesale. |
+| `skus.C01-02.shelfPriceVnd` | 9200 | game assumption: V01 §4 wholesale ×1.15 inside case-derived anchor band. |
+| `skus.C01-03.pack.standardUnits` | 6 | game assumption: V01 §3 retains M1 six-bottle conversion. |
+| `skus.C01-03.pack.capacityUnits` | 4 | game assumption: V01 §3 retains M1 six-pack footprint. |
+| `skus.C01-03.expiryDays` | 365 | game assumption: V01 §3 bundling does not extend M1 water life. |
+| `skus.C01-03.wholesalePriceVnd` | 22000 | game assumption: V01 §4 retains M1 multipack discount. |
+| `skus.C01-03.shelfPriceVnd` | 25300 | game assumption: V01 §4 wholesale ×1.15, discounted against six singles. |
+| `skus.C02-01.pack.standardUnits` | 25 | game assumption: V01 §3 500 ml divided by 20 ml comparison quantum. |
+| `skus.C02-01.pack.capacityUnits` | 1 | game assumption: V01 §3 copies M1 small-bottle footprint. |
+| `skus.C02-01.expiryDays` | 180 | game assumption: V01 §3 sealed drink uses M1 noodle horizon, not a label. |
+| `skus.C02-01.wholesalePriceVnd` | 8000 | game assumption: V01 §4 twice M1 small-water wholesale for flavored drink. |
+| `skus.C02-01.shelfPriceVnd` | 9600 | game assumption: V01 §4 wholesale ×1.20 near soda anchor, no tea quote. |
+| `skus.C02-02.pack.standardUnits` | 16 | game assumption: V01 §3 anchored 320 ml can divided by 20 ml. |
+| `skus.C02-02.pack.capacityUnits` | 1 | game assumption: V01 §3 M1 minimum footprint for smaller can. |
+| `skus.C02-02.expiryDays` | 180 | game assumption: V01 §3 same sealed-drink horizon as bottled tea. |
+| `skus.C02-02.wholesalePriceVnd` | 8000 | game assumption: V01 §4 same flavored-refreshment wholesale as tea. |
+| `skus.C02-02.shelfPriceVnd` | 9600 | game assumption: V01 §4 wholesale ×1.20 near case-derived soda anchor. |
+| `skus.C02-03.pack.standardUnits` | 9 | game assumption: V01 §3 180 ml carton divided by 20 ml. |
+| `skus.C02-03.pack.capacityUnits` | 1 | game assumption: V01 §3 M1 minimum small-carton footprint. |
+| `skus.C02-03.expiryDays` | 180 | game assumption: V01 §3 same sealed-drink horizon as tea/soda. |
+| `skus.C02-03.wholesalePriceVnd` | 5000 | game assumption: V01 §4 1.25 × M1 small-water wholesale. |
+| `skus.C02-03.shelfPriceVnd` | 6000 | game assumption: V01 §4 wholesale ×1.20 near small-milk pricing, not juice quote. |
+| `skus.C03-01.pack.standardUnits` | 1 | game assumption: V01 §3 one preparation per anchored 16 g sachet. |
+| `skus.C03-01.pack.capacityUnits` | 1 | game assumption: V01 §3 M1 minimum sachet footprint. |
+| `skus.C03-01.expiryDays` | 365 | game assumption: V01 §3 sealed dry stock uses M1 water horizon. |
+| `skus.C03-01.wholesalePriceVnd` | 2800 | game assumption: V01 §4 0.7 × M1 small-water wholesale for low-ticket sachet. |
+| `skus.C03-01.shelfPriceVnd` | 3500 | game assumption: V01 §4 wholesale ×1.25 near instant-coffee sachet anchor. |
+| `skus.C03-02.pack.standardUnits` | 20 | game assumption: V01 §3 200 g pouch divided by 10 g preparation. |
+| `skus.C03-02.pack.capacityUnits` | 2 | game assumption: V01 §3 twice M1 minimum footprint for pouch. |
+| `skus.C03-02.expiryDays` | 180 | game assumption: V01 §3 conservative M1 noodle horizon for ground aroma. |
+| `skus.C03-02.wholesalePriceVnd` | 60000 | game assumption: V01 §4 15 × M1 small-water wholesale for multi-serving pouch. |
+| `skus.C03-02.shelfPriceVnd` | 75000 | game assumption: V01 §4 wholesale ×1.25 near instant price per preparation, not ground quote. |
+| `skus.C03-03.pack.standardUnits` | 1 | game assumption: V01 §3 one 10 g black-coffee preparation per filter bag. |
+| `skus.C03-03.pack.capacityUnits` | 1 | game assumption: V01 §3 M1 minimum filter-bag footprint. |
+| `skus.C03-03.expiryDays` | 180 | game assumption: V01 §3 same aroma-sensitive life as ground pouch. |
+| `skus.C03-03.wholesalePriceVnd` | 8000 | game assumption: V01 §4 twice M1 small-water wholesale for convenience bag. |
+| `skus.C03-03.shelfPriceVnd` | 10000 | game assumption: V01 §4 wholesale ×1.25, convenience premium without direct quote. |
+| `skus.C04-01.pack.standardUnits` | 50 | game assumption: V01 §3 100 g pouch divided by 2 g cup. |
+| `skus.C04-01.pack.capacityUnits` | 1 | game assumption: V01 §3 M1 minimum dry-tea footprint. |
+| `skus.C04-01.expiryDays` | 365 | game assumption: V01 §3 sealed tea uses M1 water inventory horizon. |
+| `skus.C04-01.wholesalePriceVnd` | 32000 | game assumption: V01 §4 eight times M1 small-water wholesale for multi-cup pouch. |
+| `skus.C04-01.shelfPriceVnd` | 40000 | game assumption: V01 §4 wholesale ×1.25, loose-cup discount versus tea-box anchor. |
+| `skus.C04-02.pack.standardUnits` | 25 | game assumption: V01 §3 anchored box of 25 bags, one bag per cup. |
+| `skus.C04-02.pack.capacityUnits` | 1 | game assumption: V01 §3 M1 minimum tea-box footprint. |
+| `skus.C04-02.expiryDays` | 365 | game assumption: V01 §3 same dry-tea life as loose pouch. |
+| `skus.C04-02.wholesalePriceVnd` | 30000 | game assumption: V01 §4 chosen for 25% markup inside tea-box anchor band. |
+| `skus.C04-02.shelfPriceVnd` | 37500 | game assumption: V01 §4 wholesale ×1.25 inside low-confidence tea-bag snippet band. |
+| `skus.C04-03.pack.standardUnits` | 100 | game assumption: V01 §3 two 100 g teas divided by 2 g gift cup; separate use group. |
+| `skus.C04-03.pack.capacityUnits` | 4 | game assumption: V01 §3 decorative volume like M1 water six-pack. |
+| `skus.C04-03.expiryDays` | 365 | game assumption: V01 §3 gift packaging does not extend dry-tea life. |
+| `skus.C04-03.wholesalePriceVnd` | 120000 | game assumption: V01 §4 3.75 × loose-tea wholesale for double tea plus gifting premium. |
+| `skus.C04-03.shelfPriceVnd` | 150000 | game assumption: V01 §4 wholesale ×1.25, not a sourced gift quote. |
+| `skus.C05-01.pack.standardUnits` | 9 | game assumption: V01 §3 anchored 180 ml UHT carton divided by 20 ml. |
+| `skus.C05-01.pack.capacityUnits` | 1 | game assumption: V01 §3 M1 minimum small-carton footprint. |
+| `skus.C05-01.expiryDays` | 180 | game assumption: V01 §3 unopened UHT uses M1 noodle horizon, not label dating. |
+| `skus.C05-01.wholesalePriceVnd` | 5000 | game assumption: V01 §4 1.25 × M1 small-water wholesale for family grocery. |
+| `skus.C05-01.shelfPriceVnd` | 5800 | game assumption: V01 §4 wholesale ×1.15 half-up to 100 VND, near promotional carton anchor. |
+| `skus.C05-02.pack.standardUnits` | 50 | game assumption: V01 §3 one liter divided by 20 ml. |
+| `skus.C05-02.pack.capacityUnits` | 2 | game assumption: V01 §3 M1 large-water footprint for larger milk carton. |
+| `skus.C05-02.expiryDays` | 180 | game assumption: V01 §3 same unopened UHT life as small carton. |
+| `skus.C05-02.wholesalePriceVnd` | 26000 | game assumption: V01 §4 small-carton scaled volume with larger-pack discount. |
+| `skus.C05-02.shelfPriceVnd` | 29900 | game assumption: V01 §4 wholesale ×1.15, lower per liter, no direct large-carton anchor. |
+| `skus.C05-03.pack.standardUnits` | 54 | game assumption: V01 §3 six 180 ml nut cartons divided by 20 ml; separate milk use. |
+| `skus.C05-03.pack.capacityUnits` | 4 | game assumption: V01 §3 bundle footprint like M1 water six-pack. |
+| `skus.C05-03.expiryDays` | 180 | game assumption: V01 §3 same sealed UHT horizon, not cold-yogurt life. |
+| `skus.C05-03.wholesalePriceVnd` | 48000 | game assumption: V01 §4 six premium nut cartons, M1 bundle-pricing logic. |
+| `skus.C05-03.shelfPriceVnd` | 55200 | game assumption: V01 §4 wholesale ×1.15, premium bundle rather than cow-milk case observation. |
+| `skus.C06-01.pack.standardUnits` | 1 | game assumption: V01 §3 retains M1 pot serving. |
+| `skus.C06-01.pack.capacityUnits` | 1 | game assumption: V01 §3 retains M1 pot footprint. |
+| `skus.C06-01.expiryDays` | 30 | game assumption: V01 §3 retains M1 chilled life below weak anchor ceiling. |
+| `skus.C06-01.wholesalePriceVnd` | 6000 | game assumption: V01 §4 retains M1 yogurt wholesale. |
+| `skus.C06-01.shelfPriceVnd` | 6900 | game assumption: V01 §4 wholesale ×1.15, not M1's inconsistent shelf benchmark. |
+| `skus.C06-02.pack.standardUnits` | 4 | game assumption: V01 §3 retains M1 four-pot conversion. |
+| `skus.C06-02.pack.capacityUnits` | 3 | game assumption: V01 §3 retains M1 chilled multipack footprint. |
+| `skus.C06-02.expiryDays` | 30 | game assumption: V01 §3 bundling does not extend chilled-pot life. |
+| `skus.C06-02.wholesalePriceVnd` | 22000 | game assumption: V01 §4 retains M1 chilled multipack wholesale/discount. |
+| `skus.C06-02.shelfPriceVnd` | 25300 | game assumption: V01 §4 wholesale ×1.15; drinkable-yogurt range is only weak comparator. |
+| `skus.C06-03.pack.standardUnits` | 1 | game assumption: V01 §3 retains M1 65 ml snack serving in separate fermented-drink group. |
+| `skus.C06-03.pack.capacityUnits` | 1 | game assumption: V01 §3 retains M1 chilled-bottle footprint. |
+| `skus.C06-03.expiryDays` | 35 | game assumption: V01 §3 retains M1, not ambient-drink proxy shelf life. |
+| `skus.C06-03.wholesalePriceVnd` | 7000 | game assumption: V01 §4 retains M1 chilled-drink wholesale. |
+| `skus.C06-03.shelfPriceVnd` | 8100 | game assumption: V01 §4 wholesale ×1.15 half-up to 100 VND; ambient proxy not a cold quote. |
+| `skus.C07-01.pack.standardUnits` | 1 | game assumption: V01 §3 retains M1 one-meal packet conversion. |
+| `skus.C07-01.pack.capacityUnits` | 1 | game assumption: V01 §3 retains M1 75 g packet footprint. |
+| `skus.C07-01.expiryDays` | 180 | game assumption: V01 §3 retains M1 near noodle shelf-life anchor. |
+| `skus.C07-01.wholesalePriceVnd` | 3600 | game assumption: V01 §4 retains M1 noodle-packet wholesale. |
+| `skus.C07-01.shelfPriceVnd` | 3900 | game assumption: V01 §4 wholesale ×1.09 half-up to 100 VND near case-derived packet anchor. |
+| `skus.C07-02.pack.standardUnits` | 1 | game assumption: V01 §3 retains M1 one-meal cup conversion. |
+| `skus.C07-02.pack.capacityUnits` | 1 | game assumption: V01 §3 retains M1 65 g cup footprint. |
+| `skus.C07-02.expiryDays` | 180 | game assumption: V01 §3 retains M1 cup horizon near noodle-life anchor. |
+| `skus.C07-02.wholesalePriceVnd` | 10000 | game assumption: V01 §4 retains M1 despite cheaper researched cup comparators. |
+| `skus.C07-02.shelfPriceVnd` | 10900 | game assumption: V01 §4 wholesale ×1.09, deliberately M1-scaled weak value. |
+| `skus.C07-03.pack.standardUnits` | 1 | game assumption: V01 §3 one phở meal, not a fourth carton SKU. |
+| `skus.C07-03.pack.capacityUnits` | 2 | game assumption: V01 §3 larger 90 g packet at twice M1 packet footprint. |
+| `skus.C07-03.expiryDays` | 180 | game assumption: V01 §3 same M1 instant-meal life, not a sourced phở label. |
+| `skus.C07-03.wholesalePriceVnd` | 6000 | game assumption: V01 §4 differentiated phở at 5/3 × M1 packet wholesale. |
+| `skus.C07-03.shelfPriceVnd` | 6500 | game assumption: V01 §4 wholesale ×1.09 half-up to 100 VND, not noodle-strand proxy price. |
+| `skus.C08-01.pack.standardUnits` | 50 | game assumption: V01 §3 GDD 5 kg bag divided by 100 g dry rice. |
+| `skus.C08-01.pack.capacityUnits` | 10 | game assumption: V01 §3 abstract 500 g per footprint unit, not freight measurement. |
+| `skus.C08-01.expiryDays` | 365 | game assumption: V01 §3 conservative M1 water horizon below weak white-rice ceiling. |
+| `skus.C08-01.wholesalePriceVnd` | 84000 | game assumption: V01 §4 chosen under thin staple markup near standard-rice anchor. |
+| `skus.C08-01.shelfPriceVnd` | 92400 | game assumption: V01 §4 wholesale ×1.10 near Jasmine 5 kg anchor, not premium rice. |
+| `skus.C08-02.pack.standardUnits` | 20 | game assumption: V01 §3 GDD 2 kg bag divided by 100 g dry rice. |
+| `skus.C08-02.pack.capacityUnits` | 4 | game assumption: V01 §3 same abstract rice mass-footprint scaling. |
+| `skus.C08-02.expiryDays` | 365 | game assumption: V01 §3 same white-rice horizon as standard bag. |
+| `skus.C08-02.wholesalePriceVnd` | 38000 | game assumption: V01 §4 standard-rice volume scaled with premium/smaller-pack surcharge. |
+| `skus.C08-02.shelfPriceVnd` | 41800 | game assumption: V01 §4 wholesale ×1.10, no direct matching 2 kg quote. |
+| `skus.C08-03.pack.standardUnits` | 10 | game assumption: V01 §3 GDD 1 kg bag divided by 100 g dry rice; separate diet use. |
+| `skus.C08-03.pack.capacityUnits` | 2 | game assumption: V01 §3 same abstract rice footprint scaling. |
+| `skus.C08-03.expiryDays` | 180 | game assumption: V01 §3 short end of weak brown-rice guidance, matching M1 noodles. |
+| `skus.C08-03.wholesalePriceVnd` | 26000 | game assumption: V01 §4 niche premium ticket, not authoritative 1 kg listing. |
+| `skus.C08-03.shelfPriceVnd` | 28600 | game assumption: V01 §4 wholesale ×1.10; marketplace proxy not a verified matching quote. |
+| `skus.C09-01.pack.standardUnits` | 65 | game assumption: V01 §3 anchored 650 ml bottle divided by 10 ml cooking dose. |
+| `skus.C09-01.pack.capacityUnits` | 2 | game assumption: V01 §3 M1 large-water bottle footprint. |
+| `skus.C09-01.expiryDays` | 365 | game assumption: V01 §3 sealed pantry condiment uses M1 water horizon, no label source. |
+| `skus.C09-01.wholesalePriceVnd` | 40000 | game assumption: V01 §4 chosen for markup near 650 ml fish-sauce anchor. |
+| `skus.C09-01.shelfPriceVnd` | 48000 | game assumption: V01 §4 wholesale ×1.20 near fish-sauce anchor. |
+| `skus.C09-02.pack.standardUnits` | 50 | game assumption: V01 §3 anchored 500 ml divided by 10 ml soy-sauce dose. |
+| `skus.C09-02.pack.capacityUnits` | 1 | game assumption: V01 §3 M1 small-water footprint. |
+| `skus.C09-02.expiryDays` | 365 | game assumption: V01 §3 same sealed pantry horizon as fish sauce. |
+| `skus.C09-02.wholesalePriceVnd` | 10000 | game assumption: V01 §4 lower mass-market choice at 2.5 × M1 small-water wholesale. |
+| `skus.C09-02.shelfPriceVnd` | 12000 | game assumption: V01 §4 wholesale ×1.20 inside broad soy-sauce anchor band. |
+| `skus.C09-03.pack.standardUnits` | 90 | game assumption: V01 §3 weak 900 g snippet pack divided by 10 g seasoning dose. |
+| `skus.C09-03.pack.capacityUnits` | 3 | game assumption: V01 §3 three times minimum footprint for pantry pouch. |
+| `skus.C09-03.expiryDays` | 365 | game assumption: V01 §3 sealed dry seasoning uses M1 water horizon, not a label. |
+| `skus.C09-03.wholesalePriceVnd` | 60000 | game assumption: V01 §4 chosen to match weak granule anchor under markup. |
+| `skus.C09-03.shelfPriceVnd` | 72000 | game assumption: V01 §4 wholesale ×1.20 at promotional snippet anchor, low confidence. |
+| `skus.C10-01.pack.standardUnits` | 4 | game assumption: V01 §3 GDD 400 ml bottle divided by 100 ml cooking unit. |
+| `skus.C10-01.pack.capacityUnits` | 1 | game assumption: V01 §3 M1 small-water footprint. |
+| `skus.C10-01.expiryDays` | 365 | game assumption: V01 §3 sealed oil uses M1 water horizon; no shelf-life anchor. |
+| `skus.C10-01.wholesalePriceVnd` | 20000 | game assumption: V01 §4 40% of liter wholesale, no invented small-pack surcharge. |
+| `skus.C10-01.shelfPriceVnd` | 22400 | game assumption: V01 §4 wholesale ×1.12 from liter choice, no small-bottle quote. |
+| `skus.C10-02.pack.standardUnits` | 10 | game assumption: V01 §3 GDD liter bottle divided by 100 ml cooking unit. |
+| `skus.C10-02.pack.capacityUnits` | 2 | game assumption: V01 §3 M1 large-water footprint. |
+| `skus.C10-02.expiryDays` | 365 | game assumption: V01 §3 same unopened oil horizon as small bottle. |
+| `skus.C10-02.wholesalePriceVnd` | 50000 | game assumption: V01 §4 chosen so markup sits inside researched liter band. |
+| `skus.C10-02.shelfPriceVnd` | 56000 | game assumption: V01 §4 wholesale ×1.12 within liter oil anchor band. |
+| `skus.C10-03.pack.standardUnits` | 20 | game assumption: V01 §3 GDD 2 L container divided by 100 ml cooking unit. |
+| `skus.C10-03.pack.capacityUnits` | 4 | game assumption: V01 §3 twice liter-bottle footprint. |
+| `skus.C10-03.expiryDays` | 365 | game assumption: V01 §3 larger oil container does not extend life. |
+| `skus.C10-03.wholesalePriceVnd` | 95000 | game assumption: V01 §4 twice liter wholesale less 5% volume discount. |
+| `skus.C10-03.shelfPriceVnd` | 106400 | game assumption: V01 §4 wholesale ×1.12 inside researched large-oil anchor band. |
+| `suppliers.sup_C01_balanced.offers.C01-01.unitCostVnd` | 2800 | game assumption: V01 §4 retains M1 T57 70% of wholesale. |
+| `suppliers.sup_C01_balanced.offers.C01-01.moq` | 50 | game assumption: V01 §4 retains M1 single-water lot. |
+| `suppliers.sup_C01_balanced.offers.C01-01.leadTimeDays` | 2 | game assumption: V01 §4 optional schedule retains M1 single-water timing. |
+| `suppliers.sup_C01_balanced.offers.C01-02.unitCostVnd` | 5600 | game assumption: V01 §4 retains M1 T57 70% of wholesale. |
+| `suppliers.sup_C01_balanced.offers.C01-02.moq` | 30 | game assumption: V01 §4 retains M1 large-water lot. |
+| `suppliers.sup_C01_balanced.offers.C01-02.leadTimeDays` | 2 | game assumption: V01 §4 optional schedule retains M1 large-water timing. |
+| `suppliers.sup_C01_balanced.offers.C01-03.unitCostVnd` | 15400 | game assumption: V01 §4 retains M1 T57 70% of wholesale. |
+| `suppliers.sup_C01_balanced.offers.C01-03.moq` | 20 | game assumption: V01 §4 retains M1 six-pack lot, not bottle count. |
+| `suppliers.sup_C01_balanced.offers.C01-03.leadTimeDays` | 3 | game assumption: V01 §4 optional schedule retains M1 six-pack timing. |
+| `suppliers.sup_C02_balanced.offers.C02-01.unitCostVnd` | 6000 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for flavored drink. |
+| `suppliers.sup_C02_balanced.offers.C02-01.moq` | 50 | game assumption: V01 §4 copies M1 small-water lot for same-volume bottle. |
+| `suppliers.sup_C02_balanced.offers.C02-01.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
+| `suppliers.sup_C02_balanced.offers.C02-02.unitCostVnd` | 6000 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for refreshment. |
+| `suppliers.sup_C02_balanced.offers.C02-02.moq` | 50 | game assumption: V01 §4 copies M1 ambient single-serve lot. |
+| `suppliers.sup_C02_balanced.offers.C02-02.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
+| `suppliers.sup_C02_balanced.offers.C02-03.unitCostVnd` | 3750 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for boxed drink. |
+| `suppliers.sup_C02_balanced.offers.C02-03.moq` | 50 | game assumption: V01 §4 M1 small-water lot for small carton. |
+| `suppliers.sup_C02_balanced.offers.C02-03.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
+| `suppliers.sup_C03_balanced.offers.C03-01.unitCostVnd` | 2100 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for sachet. |
+| `suppliers.sup_C03_balanced.offers.C03-01.moq` | 100 | game assumption: V01 §4 M1 packet lot for high-count small sachet. |
+| `suppliers.sup_C03_balanced.offers.C03-01.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
+| `suppliers.sup_C03_balanced.offers.C03-02.unitCostVnd` | 45000 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for coffee pouch. |
+| `suppliers.sup_C03_balanced.offers.C03-02.moq` | 10 | game assumption: V01 §4 M1 carton lot for higher-ticket multi-serving pouch. |
+| `suppliers.sup_C03_balanced.offers.C03-02.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
+| `suppliers.sup_C03_balanced.offers.C03-03.unitCostVnd` | 6000 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for filter bag. |
+| `suppliers.sup_C03_balanced.offers.C03-03.moq` | 40 | game assumption: V01 §4 M1 fast-cup lot for premium single preparation. |
+| `suppliers.sup_C03_balanced.offers.C03-03.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
+| `suppliers.sup_C04_balanced.offers.C04-01.unitCostVnd` | 24000 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for loose tea. |
+| `suppliers.sup_C04_balanced.offers.C04-01.moq` | 20 | game assumption: V01 §4 M1 detergent lot for multi-use pantry pouch. |
+| `suppliers.sup_C04_balanced.offers.C04-01.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
+| `suppliers.sup_C04_balanced.offers.C04-02.unitCostVnd` | 22500 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for tea box. |
+| `suppliers.sup_C04_balanced.offers.C04-02.moq` | 20 | game assumption: V01 §4 same M1 multi-use replenishment scale as loose tea. |
+| `suppliers.sup_C04_balanced.offers.C04-02.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
+| `suppliers.sup_C04_balanced.offers.C04-03.unitCostVnd` | 90000 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for tea gift. |
+| `suppliers.sup_C04_balanced.offers.C04-03.moq` | 5 | game assumption: V01 §4 M1 fast-carton lot limits seasonal high-ticket stock. |
+| `suppliers.sup_C04_balanced.offers.C04-03.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
+| `suppliers.sup_C05_balanced.offers.C05-01.unitCostVnd` | 3750 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio, not chilled yogurt. |
+| `suppliers.sup_C05_balanced.offers.C05-01.moq` | 50 | game assumption: V01 §4 M1 small-water lot for ambient cartons. |
+| `suppliers.sup_C05_balanced.offers.C05-01.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
+| `suppliers.sup_C05_balanced.offers.C05-02.unitCostVnd` | 19500 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for large carton. |
+| `suppliers.sup_C05_balanced.offers.C05-02.moq` | 20 | game assumption: V01 §4 M1 water-six-pack lot for higher-ticket stock-up. |
+| `suppliers.sup_C05_balanced.offers.C05-02.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
+| `suppliers.sup_C05_balanced.offers.C05-03.unitCostVnd` | 36000 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for nut bundle. |
+| `suppliers.sup_C05_balanced.offers.C05-03.moq` | 10 | game assumption: V01 §4 M1 carton lot for higher-ticket six-carton bundle. |
+| `suppliers.sup_C05_balanced.offers.C05-03.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
+| `suppliers.sup_C06_balanced.offers.C06-01.unitCostVnd` | 4200 | game assumption: V01 §4 retains M1 T57 70% of wholesale. |
+| `suppliers.sup_C06_balanced.offers.C06-01.moq` | 50 | game assumption: V01 §4 retains M1 chilled-pot lot. |
+| `suppliers.sup_C06_balanced.offers.C06-01.leadTimeDays` | 2 | game assumption: V01 §4 optional schedule retains M1 chilled-pot timing. |
+| `suppliers.sup_C06_balanced.offers.C06-02.unitCostVnd` | 15400 | game assumption: V01 §4 retains M1 T57 70% of wholesale. |
+| `suppliers.sup_C06_balanced.offers.C06-02.moq` | 25 | game assumption: V01 §4 retains M1 four-pot lot. |
+| `suppliers.sup_C06_balanced.offers.C06-02.leadTimeDays` | 2 | game assumption: V01 §4 optional schedule retains M1 chilled multipack timing. |
+| `suppliers.sup_C06_balanced.offers.C06-03.unitCostVnd` | 4900 | game assumption: V01 §4 retains M1 T57 70% of wholesale. |
+| `suppliers.sup_C06_balanced.offers.C06-03.moq` | 40 | game assumption: V01 §4 retains M1 chilled-drink lot. |
+| `suppliers.sup_C06_balanced.offers.C06-03.leadTimeDays` | 3 | game assumption: V01 §4 optional schedule retains M1 chilled-drink timing. |
+| `suppliers.sup_C07_balanced.offers.C07-01.unitCostVnd` | 2700 | game assumption: V01 §4 retains M1 T57 packet cost. |
+| `suppliers.sup_C07_balanced.offers.C07-01.moq` | 100 | game assumption: V01 §4 retains M1 balanced packet lot. |
+| `suppliers.sup_C07_balanced.offers.C07-01.leadTimeDays` | 3 | game assumption: V01 §4 optional schedule retains M1 packet timing. |
+| `suppliers.sup_C07_balanced.offers.C07-02.unitCostVnd` | 7200 | game assumption: V01 §4 retains M1 T57 balanced cup cost, 28% wholesale margin. |
+| `suppliers.sup_C07_balanced.offers.C07-02.moq` | 60 | game assumption: V01 §4 retains M1 balanced cup lot. |
+| `suppliers.sup_C07_balanced.offers.C07-02.leadTimeDays` | 3 | game assumption: V01 §4 optional schedule retains M1 balanced cup timing. |
+| `suppliers.sup_C07_balanced.offers.C07-03.unitCostVnd` | 4500 | game assumption: V01 §4 75% cost ratio, same gross margin as M1 packet. |
+| `suppliers.sup_C07_balanced.offers.C07-03.moq` | 80 | game assumption: V01 §4 M1 alternate packet lot for lower-volume phở. |
+| `suppliers.sup_C07_balanced.offers.C07-03.leadTimeDays` | 4 | game assumption: V01 §4 optional schedule interpolates M1 noodle offers' timing. |
+| `suppliers.sup_C08_balanced.offers.C08-01.unitCostVnd` | 63000 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio, not farm-gate quote. |
+| `suppliers.sup_C08_balanced.offers.C08-01.moq` | 5 | game assumption: V01 §4 M1 fast-carton lot for heavy/high-ticket bag. |
+| `suppliers.sup_C08_balanced.offers.C08-01.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
+| `suppliers.sup_C08_balanced.offers.C08-02.unitCostVnd` | 28500 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for fragrant rice. |
+| `suppliers.sup_C08_balanced.offers.C08-02.moq` | 10 | game assumption: V01 §4 M1 carton lot for medium rice bag. |
+| `suppliers.sup_C08_balanced.offers.C08-02.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
+| `suppliers.sup_C08_balanced.offers.C08-03.unitCostVnd` | 19500 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for niche rice. |
+| `suppliers.sup_C08_balanced.offers.C08-03.moq` | 10 | game assumption: V01 §4 M1 carton lot limits slower niche stock. |
+| `suppliers.sup_C08_balanced.offers.C08-03.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
+| `suppliers.sup_C09_balanced.offers.C09-01.unitCostVnd` | 30000 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for fish sauce. |
+| `suppliers.sup_C09_balanced.offers.C09-01.moq` | 20 | game assumption: V01 §4 M1 detergent lot for multi-use bottle. |
+| `suppliers.sup_C09_balanced.offers.C09-01.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
+| `suppliers.sup_C09_balanced.offers.C09-02.unitCostVnd` | 7500 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for soy sauce. |
+| `suppliers.sup_C09_balanced.offers.C09-02.moq` | 30 | game assumption: V01 §4 M1 large-water lot for lower-ticket bottle. |
+| `suppliers.sup_C09_balanced.offers.C09-02.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
+| `suppliers.sup_C09_balanced.offers.C09-03.unitCostVnd` | 45000 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for granules. |
+| `suppliers.sup_C09_balanced.offers.C09-03.moq` | 10 | game assumption: V01 §4 M1 carton lot for high-ticket pantry pouch. |
+| `suppliers.sup_C09_balanced.offers.C09-03.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
+| `suppliers.sup_C10_balanced.offers.C10-01.unitCostVnd` | 15000 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for small oil. |
+| `suppliers.sup_C10_balanced.offers.C10-01.moq` | 30 | game assumption: V01 §4 M1 large-water lot for small pantry bottle. |
+| `suppliers.sup_C10_balanced.offers.C10-01.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
+| `suppliers.sup_C10_balanced.offers.C10-02.unitCostVnd` | 37500 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for liter oil. |
+| `suppliers.sup_C10_balanced.offers.C10-02.moq` | 20 | game assumption: V01 §4 M1 detergent lot for multi-use oil bottle. |
+| `suppliers.sup_C10_balanced.offers.C10-02.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
+| `suppliers.sup_C10_balanced.offers.C10-03.unitCostVnd` | 71250 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for large oil. |
+| `suppliers.sup_C10_balanced.offers.C10-03.moq` | 10 | game assumption: V01 §4 M1 carton lot limits upfront cash for large container. |
+| `suppliers.sup_C10_balanced.offers.C10-03.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
+| `marketCategoryOverrides.C01.outletMarkupBps` | 1500 | game assumption: V01 §2 retains M1 water markup on wholesale. |
+| `marketCategoryOverrides.C02.outletMarkupBps` | 2000 | game assumption: V01 §2 M1 water plus 500 bps for differentiated refreshment. |
+| `marketCategoryOverrides.C03.outletMarkupBps` | 2500 | game assumption: V01 §2 M1 water plus 1000 bps for home-brewing differentiation. |
+| `marketCategoryOverrides.C04.outletMarkupBps` | 2500 | game assumption: V01 §2 same dry/gift markup as coffee. |
+| `marketCategoryOverrides.C05.outletMarkupBps` | 1500 | game assumption: V01 §2 same markup as M1 yogurt without cold chain. |
+| `marketCategoryOverrides.C06.outletMarkupBps` | 1500 | game assumption: V01 §2 retains M1 yogurt markup, not old shelf/wholesale ratio. |
+| `marketCategoryOverrides.C07.outletMarkupBps` | 900 | game assumption: V01 §2 retains M1 thin staple markup inside GDD seed band. |
+| `marketCategoryOverrides.C08.outletMarkupBps` | 1000 | game assumption: V01 §2 M1 noodles plus 100 bps for heavy-bag handling. |
+| `marketCategoryOverrides.C09.outletMarkupBps` | 2000 | game assumption: V01 §2 M1 water plus 500 bps for flavor-specific replenishment. |
+| `marketCategoryOverrides.C10.outletMarkupBps` | 1200 | game assumption: V01 §2 between M1 noodle/water markup for price-per-liter staple. |
+| `cohortOverrides.*.priceSensitivityByCategoryBps.C01` | 100000 | game assumption: V01 §2 M1 general beta10; residential exception below. |
+| `cohortOverrides.residential.priceSensitivityByCategoryBps.C01` | 80000 | game assumption: V01 §2 retains M1 T78 residential water override. |
+| `cohortOverrides.*.priceSensitivityByCategoryBps.C02` | 100000 | game assumption: V01 §2 M1 general beta10 for substitutable refreshment. |
+| `cohortOverrides.*.priceSensitivityByCategoryBps.C03` | 80000 | game assumption: V01 §2 0.8 × M1 general beta10 for habitual coffee, not measured loyalty. |
+| `cohortOverrides.*.priceSensitivityByCategoryBps.C04` | 80000 | game assumption: V01 §2 0.8 × M1 general beta10 for habitual/gift tea. |
+| `cohortOverrides.*.priceSensitivityByCategoryBps.C05` | 100000 | game assumption: V01 §2 M1 general beta10 for recurring family price comparisons. |
+| `cohortOverrides.*.priceSensitivityByCategoryBps.C06` | 100000 | game assumption: V01 §2 M1 general beta10 except industrial override below. |
+| `cohortOverrides.industrial.priceSensitivityByCategoryBps.C06` | 90000 | game assumption: V01 §2 retains M1 T78 industrial yogurt override. |
+| `cohortOverrides.*.priceSensitivityByCategoryBps.C07` | 100000 | game assumption: V01 §2 retains M1 beta10 including industrial control, not GDD beta2.5. |
+| `cohortOverrides.*.priceSensitivityByCategoryBps.C08` | 100000 | game assumption: V01 §2 M1 general beta10 for explicit price-per-kg comparison. |
+| `cohortOverrides.*.priceSensitivityByCategoryBps.C09` | 80000 | game assumption: V01 §2 0.8 × M1 general beta10 for flavor habit; unlike uses still separate. |
+| `cohortOverrides.*.priceSensitivityByCategoryBps.C10` | 100000 | game assumption: V01 §2 M1 general beta10; wallet constraints remain distinct. |
+| `seasons.beta_c01_c10_year_end_budget.fromWeek` | 47 | game assumption: V01 §7 fixed M1 T61 year-end budget start, not lunar date. |
+| `seasons.beta_c01_c10_year_end_budget.toWeek` | 3 | game assumption: V01 §7 inclusive wrapping holiday budget end. |
+| `seasons.beta_c01_c10_year_end_budget.effects.0.bps` | 11000 | game assumption: V01 §7 retains M1 year-end budget separately from demand. |
+| `seasons.beta_c01_c10_tet_run_up.fromWeek` | 47 | game assumption: V01 §7 H/P fixed M1 stocking start, all regions. |
+| `seasons.beta_c01_c10_tet_run_up.toWeek` | 3 | game assumption: V01 §7 H/P inclusive wrapping stocking end. |
+| `seasons.beta_c01_c10_tet_run_up.effects.0.bps` | 11500 | game assumption: V01 §7 copies M1 water/noodle run-up, not coffee/yogurt/tea. |
+| `seasons.beta_c01_c10_post_tet.fromWeek` | 4 | game assumption: V01 §7 H/N/P/Y shared post-Tết start. |
+| `seasons.beta_c01_c10_post_tet.toWeek` | 6 | game assumption: V01 §7 inclusive post-Tết end. |
+| `seasons.beta_c01_c10_post_tet.effects.0.bps` | 8500 | game assumption: V01 §7 retains M1 post-Tết dip; unresolved tea excluded. |
+| `seasons.beta_c01_c10_hot_season.fromWeek` | 14 | game assumption: V01 §7 H/Y fixed M1 hot-season start, not measured weather. |
+| `seasons.beta_c01_c10_hot_season.toWeek` | 30 | game assumption: V01 §7 H/Y inclusive hot-season end, same in all regions. |
+| `seasons.beta_c01_c10_hot_season.effects.0.bps` | 11500 | game assumption: V01 §7 retains M1 water/yogurt heat lift, extends to refreshment only. |
+
+Supplier derivations (V01 §4, applied separately to every documented balanced offer): economy cost = C × 96 / 100; fast cost = C × 104 / 100; economy MOQ = 2 × q; fast MOQ = ceil(q / 2); economy days = d + 2; fast days = max(1, d − 1). All selected costs yield integer VND; no rounding or alternate schedule is applied. C01/C06 retain 30% balanced gross wholesale margin; cup noodles retain 28%; most others use 25%. These are before operating costs, not evidence of net margin targets.
+
+| Derivation constant | Value | Source / reason |
+|---|---|---|
+| `economyCostPercent` | 96 | game assumption: V01 §4 four-percent discount for slower/bulk purchases. |
+| `fastCostPercent` | 104 | game assumption: V01 §4 four-percent premium for speed near M1 cup premium. |
+| `percentDenominator` | 100 | game assumption: percentage arithmetic, not an economic parameter. |
+| `economyMoqMultiplier` | 2 | game assumption: V01 §4 double lot trades cash/stock risk for lower cost. |
+| `fastMoqDivisor` | 2 | game assumption: V01 §4 halve lot, ceiling preserves positive integer packs. |
+| `economyExtraDays` | 2 | game assumption: V01 §4 optional slow schedule trades timing for cost. |
+| `fastDaysReduction` | 1 | game assumption: V01 §4 optional fast schedule shortens base by one day. |
+| `minimumFastDays` | 1 | game assumption: V01 §4 optional fast schedule has one-day floor. |
+
+## Beta: Channel, site and online seed data
+
+T238 owns `packages/content/src/beta-channels.ts`. `createBetaChannels(content)` returns **public `channels` and separate hidden `onlineReach`**, for the coordinator to attach to a new Beta content version. It never enables channels in M1 or modifies its input. The assembled result passes `ContentSchema`, including geometry and cross-reference validation. Sources: [GDD v1.3](Thuong_Chien_Online_GDD_TDD_v1.3_Final.md) §4.12 and §15, [map draft](content-beta/map.md), [risk draft](content-beta/risk.md), [decisions U01/U05/U07](content-beta/decisions.md), and [research anchors §5/§7](content-beta/research-anchors.md). These are **game seeds, not measured market economics**; balance measurements belong on Modal.
+
+### Site placement, units and nonnumeric choices
+
+- **Game assumption:** one contested owned-store site per each of the five approved regions; scarce sites give companies a reason to bid instead of replacing the entire GT network. No new GT outlets, suppliers, regions, clusters, cohorts or goods are invented here; those belong to their content owners.
+- **Game assumption:** each site's cluster is the region's lexicographically first actual cluster, at that cluster's position, or the lexicographically first outlet's position in that cluster when the cluster has no position. Co-location is a schematic catchment pin, not another GT outlet or a route-distance estimate. Missing geometry fails explicitly; no zero-coordinate fallback. All five regions must have geometry even if a region is not yet open.
+- **Game assumption:** site ids are `site_<regionId>`; public site names Cổng Xưởng, Phố Nhà, Chợ Giữa, Phố Mới and Vườn Ven are fictional. Channels use generic MARKETPLACE/D2C kinds rather than real marketplace names (S4 decisions). Public channel fields contain no vendor names. The caller must supply valid content, not untrusted vendor labels.
+- **Game assumption:** every owned site permits ambient/chilled/frozen/fresh storage; fixtures and basic cold/fresh handling are included in opening capex. This does not upgrade any GT outlet or waive regional industry setup restrictions. No extra equipment economics are silently introduced.
+- **Game assumption:** largest pack means maximum `sku.pack.standardUnits` within its category, inherited from the goods owner's standard-unit conversion; equal maxima are all LARGE. Other packs are STANDARD. This avoids guessing from SKU names, ids, or incomparable volume/capacity units. Eligibility is recomputed when the goods catalogue changes.
+- GDD §4.12/§15: C01/C02/C07/C08/C09–C13 need LARGE packs; C05 also needs LARGE packs to implement the explicit milk-by-carton fit in §4.12.409 (**game assumption:** the catalogue's largest milk pack is the carton proxy, not a measured parcel-profit threshold). Ambient C03/C16–C20 permit either pack class. C04 is disabled by U05; C06/C14/C15 and any nonambient SKU are disabled. Every actual SKU has an explicit true/false eligibility row.
+- **Game assumption:** every actual cohort/category has PLANNED and IMMEDIATE_USE reach rows. The regional planned seed is uniform across cohorts/categories with an eligible SKU, not a fitted category adoption rate. Categories without an eligible SKU have zero reach. Reach is shared online access, not an independent demand pool per marketplace/D2C, and must not be counted twice. Hidden reach is never nested in public `channels`.
+- GDD §15: GT starts available; owned stores require equipped DMS/ERP/TMS and keep existing commitments after downgrade. Marketplace has no player-owned web exposure; D2C creates web exposure. The risk draft's digital-order/web/DC targeting uses those flags; this task adds no real cyber behaviour.
+
+### Numeric channel seeds — one value and reason per row
+
+Array paths use channel kind where needed and `[*]` otherwise. All money is integer VND; capacity is integer packs; fee/reach values are bps. Rent is **included**, not added on top of the fixed cash cost. Coordinates are inherited rather than independently calibrated numbers.
+
+| Field | Value | Source / reason |
+|---|---|---|
+| `channels.openingRules.gt.receivableDays` | 7 days | GDD §15 permits 7–14; game assumption selects the short end for cash rotation, matching current M1 GT terms. |
+| `channels.openingRules.ownedStore.requiredActiveStars.DMS` | 2 stars | GDD §15 owned-store opening gate. |
+| `channels.openingRules.ownedStore.requiredActiveStars.ERP` | 2 stars | GDD §15 owned-store opening gate. |
+| `channels.openingRules.ownedStore.requiredActiveStars.TMS` | 2 stars | GDD §15 owned-store opening gate. |
+| `channels.retailSites[*].position.x` | inherited canonical map coordinate | Game assumption for co-located catchment pins; inherited from the selected cluster/outlet, validated against map width. |
+| `channels.retailSites[*].position.y` | inherited canonical map coordinate | Game assumption for co-located catchment pins; inherited from the selected cluster/outlet, validated against map height. |
+| `channels.retailSites[*].shelfCapacityPacks` | 1500 packs | game assumption — small dedicated store shelf, sized for five days at the service ceiling; not a GT shelf-capacity change. |
+| `channels.retailSites[*].dailyServiceCapacityPacks` | 300 packs/day | game assumption — modest staffed counter; separates shelf space from service throughput pending channel balance tests. |
+| `channels.retailSites[*].openingCostVnd` | 60_000_000 | GDD §15 owned-store capex seed; includes the assumed store handling equipment. |
+| `channels.retailSites[*].weeklyRentVnd` (industrial) | 1_800_000 | game assumption — about 7.74M/month using research §5's 4.3-week conversion, near the 7–8M industrial-belt small-shop asking-rent anchor; not a lease quote. |
+| `channels.retailSites[*].weeklyRentVnd` (residential) | 1_500_000 | game assumption — about 6.45M/month, inside research §5's 4.5–12M small residential-shop range. |
+| `channels.retailSites[*].weeklyRentVnd` (central_market) | 4_000_000 | game assumption — about 17.2M/month, a central-location premium but below the approximate 25M centre listing anchor for a smaller schematic store. |
+| `channels.retailSites[*].weeklyRentVnd` (new_urban) | 3_000_000 | game assumption — about 12.9M/month, a modern-location premium over the ordinary residential site, below the centre anchor. |
+| `channels.retailSites[*].weeklyRentVnd` (suburban) | 1_000_000 | game assumption — about 4.3M/month, a deliberately low-rent fringe-site proxy near the lowest residential listing; no measured suburban lease evidence. |
+| `channels.retailSites[*].weeklyFixedCashCostVnd` | 6_000_000 | GDD §15 owned-store fixed cash seed; rent is a component, the remainder covers abstract staffing/utilities. Uniform total preserves the GDD baseline; regional nonrent splits are game assumptions, not payroll estimates. |
+| `channels.retailSites[*].buildDays` | 7 days | GDD §15 owned-store build seed; opens the week after signing. |
+| `channels.onlineChannels[MARKETPLACE].requiredActiveStars.ERP` | 0 stars | GDD §4.12: manual/free ERP may open the channel. |
+| `channels.onlineChannels[MARKETPLACE].setupVnd` | 0 | GDD §4.12: no setup payment; this does not imply zero recurring/fulfilment costs. |
+| `channels.onlineChannels[MARKETPLACE].buildDays` | 0 days | GDD §4.12/§15: starts available in the opening week, with no construction wait. |
+| `channels.onlineChannels[MARKETPLACE].platformFeeBps` | 1800 bps | GDD §4.12/§15: platform commission seed on delivered gross sales. |
+| `channels.onlineChannels[MARKETPLACE].settlementDays` | 7 days | GDD §4.12/§15: platform settlement delay. |
+| `channels.onlineChannels[D2C].requiredActiveStars.DMS` | 1 star | GDD §4.12/§15: equipped DMS opening prerequisite. |
+| `channels.onlineChannels[D2C].requiredActiveStars.CRM` | 1 star | GDD §4.12/§15: equipped CRM opening prerequisite. |
+| `channels.onlineChannels[D2C].setupVnd` | 20_000_000 | GDD §4.12/§15: web setup payment. |
+| `channels.onlineChannels[D2C].buildDays` | 7 days | GDD §4.12/§15: activates the week after opening is locked. |
+| `channels.onlineChannels[D2C].weeklyFixedVnd` | 2_000_000 | GDD §4.12/§15: recurring D2C fixed expense. |
+| `channels.onlineChannels[D2C].paymentFeeBps` | 200 bps | GDD §4.12/§15: payment fee seed, separate from marketplace commission. |
+| `channels.onlineChannels[D2C].prepaidSettlementDays` | 2 days | GDD §4.12/§15: prepaid cash settlement delay. |
+| `onlineReach[*].reachBps` (industrial PLANNED) | 600 bps | GDD §4.12/§15 game assumption seed, pending calibration; uniformly applied to eligible categories/cohorts. |
+| `onlineReach[*].reachBps` (residential PLANNED) | 1200 bps | GDD §4.12/§15 game assumption seed, pending calibration; uniformly applied to eligible categories/cohorts. |
+| `onlineReach[*].reachBps` (central_market PLANNED) | 900 bps | game assumption — intermediate adoption between industrial and residential; walk-in market shoppers still dominate. |
+| `onlineReach[*].reachBps` (new_urban PLANNED) | 1600 bps | game assumption — digitally inclined apartment/young-family catchment; modest premium over residential, not survey evidence. |
+| `onlineReach[*].reachBps` (suburban PLANNED) | 400 bps | game assumption — lower access than industrial because of a dispersed catchment and parcel friction, not measured internet penetration. |
+| `onlineReach[*].reachBps` (IMMEDIATE_USE or category without an eligible SKU) | 0 bps | GDD §4.12 immediate-use exclusion; game assumption makes disabled-category reach explicitly zero rather than omitting the row. |
+
+Activation is contract state, not a new content field: GDD build durations and `RetailSiteStateSchema`/`OnlineChannelStateSchema` imply site/D2C `activationWeek = signed/openedWeek + 1`, marketplace `activationWeek = openedWeek`. The contract permits final-week commitments to record activation at week 53; this does not extend a 52-week match. No absolute activation week is invented in the seed catalogue.
+
+### Explicit unresolved economics — null means to measure, never free
+
+The contract's nullable fields retain every unknown. The GDD's combined packing/shipping worked example is **not** a reusable tariff, and research §7's carrier quotations do not determine the seller's shipping share. No null below may silently become zero or a claim that online unit economics were calibrated.
+
+| Field | Value / status | Source / reason |
+|---|---|---|
+| `channels.onlineChannels[MARKETPLACE].weeklyFixedVnd` | null — to measure | GDD specifies zero setup but no recurring marketplace fixed-cost schedule. |
+| `channels.onlineChannels[MARKETPLACE].fulfilment.packingPerOrderVnd` | null — to measure | GDD lists packing, but does not price it separately from shipping. |
+| `channels.onlineChannels[MARKETPLACE].fulfilment.sellerShippingPerOrderVnd` | null — to measure | GDD requires the seller's shipping share; parcel-rate research does not specify that share or basket weight. |
+| `channels.onlineChannels[MARKETPLACE].fulfilment.returnHandlingPerOrderVnd` | null — to measure | GDD charges return handling without a tariff. |
+| `channels.onlineChannels[MARKETPLACE].fulfilment.returnRateBps` | null — to measure | GDD supplies no observed return-rate seed. |
+| `channels.onlineChannels[MARKETPLACE].fulfilment.returnDelayDays` | null — to measure | GDD returns inventory to the warehouse without a numeric delay. |
+| `channels.onlineChannels[MARKETPLACE].fulfilment.newCustomerMarketingPerOrderVnd` | null — to measure | GDD says platform traffic is shared but does not establish a per-new-order marketing expense, including whether it is zero. |
+| `channels.onlineChannels[MARKETPLACE].fulfilment.deliveryDays` | null — to measure | GDD allows 1–3 days; no single route/channel delay is selected or fitted. |
+| `channels.onlineChannels[D2C].fulfilment.packingPerOrderVnd` | null — to measure | GDD lists packing, but does not split its worked-example combined cost. |
+| `channels.onlineChannels[D2C].fulfilment.sellerShippingPerOrderVnd` | null — to measure | GDD makes the seller pay full shipping; basket weight, route and applicable tariff remain unknown. |
+| `channels.onlineChannels[D2C].fulfilment.returnHandlingPerOrderVnd` | null — to measure | GDD requires a handling charge but supplies no tariff. |
+| `channels.onlineChannels[D2C].fulfilment.returnRateBps` | null — to measure | GDD supplies no observed return-rate seed. |
+| `channels.onlineChannels[D2C].fulfilment.returnDelayDays` | null — to measure | GDD supplies no warehouse-return transit delay. |
+| `channels.onlineChannels[D2C].fulfilment.newCustomerMarketingPerOrderVnd` | null — to measure | GDD worked-example marketing cost is not an actual acquisition schedule. |
+| `channels.onlineChannels[D2C].fulfilment.deliveryDays` | null — to measure | GDD allows 1–3 days, not a calibrated universal delivery delay. |
+| `channels.onlineChannels[D2C].cod.refusalBps` | null — to measure | GDD says COD can be refused without selecting a refusal rate. |
+| `channels.onlineChannels[D2C].cod.settlementDaysAfterDelivery` | null — to measure | GDD says COD cash arrives after delivery without specifying the remittance lag. |
+
+Known limits: no fitted delivery-wait utility penalty, category-specific reach, D2C acquisition/returning-customer model, cold-equipment cost split, or supplier/route tariff is introduced. The assembled Beta map/goods/cohort catalogue is still another owner's responsibility; tests use a clearly test-only full-size fixture and do not assert its economics as calibration. Coordinator wiring must keep hidden reach out of public projections and treat unresolved economics as unresolved, not free.
+
+## Beta: Disruption cards, hazards and insurance seed data
+
+T239 owns `packages/content/src/beta-risk.ts`. All values are **game seeds, not measured real-world probabilities or vendor efficacy**. Sources: [risk draft](content-beta/risk.md), [GDD v1.3](Thuong_Chien_Online_GDD_TDD_v1.3_Final.md) §7.3–7.5, §8.4 and §15, and [S4 decisions](content-beta/decisions.md). `betaRisk` parses with the existing `RiskContentSchema`; `betaRiskScenarioRules` is integration metadata, **not an extra ContentSchema field**. It retains known rules missing from that frozen contract. `riskToMeasure` is a separate unresolved-input register, never a numeric default. Schema validity does not establish playability or completed calibration.
+
+### Numeric seeds — one field/value per row
+
+Paths use catalogue ids instead of array indices; other arrays use zero-based indices. Money is integer VND, effects/probabilities are bps, and rounds are match weeks. Fractional expected event counts are statistical targets, not money, units or weekly probabilities.
+
+| Field | Value | Source / reason |
+|---|---|---|
+| `betaRisk.cards.channel_jam.costVnd` | `6000000` | GDD §7.5, §15:1542 — fixed card price. |
+| `betaRisk.cards.channel_jam.recoveryFeeVnd` | `4000000` | GDD §7.5, §15:1542 — separate recovery fee, not lost revenue. |
+| `betaRisk.cards.channel_jam.days` | `2` | GDD §7.5, §15:1542 — digital-channel interruption days. |
+| `betaRisk.cards.channel_jam.throughputCutBps` | `6000` | GDD §7.5, §15:1542 — affected digital throughput reduction. |
+| `betaRisk.cards.web_break.costVnd` | `6000000` | GDD §7.5, §15:1543 — fixed card price. |
+| `betaRisk.cards.web_break.recoveryFeeVnd` | `4000000` | GDD §7.5, §15:1543 — separate recovery fee. |
+| `betaRisk.cards.web_break.days` | `2` | GDD §7.5, §15:1543 — no new D2C web orders during interruption. |
+| `betaRisk.cards.malware.costVnd` | `8000000` | GDD §7.5, §15:1544 — fixed card price. |
+| `betaRisk.cards.malware.recoveryFeeVnd` | `6000000` | GDD §7.5, §15:1544 — separate recovery fee. |
+| `betaRisk.cards.malware.days` | `3` | GDD §7.5, §15:1544 — affected processing days. |
+| `betaRisk.cards.malware.capacityCutBps` | `5000` | GDD §7.5, §15:1544 — admin/warehouse order-processing reduction. |
+| `betaRisk.cards.data_lock.costVnd` | `12000000` | GDD §7.5, §15:1545 — fixed card price. |
+| `betaRisk.cards.data_lock.recoveryFeeVnd` | `10000000` | GDD §7.5, §15:1545 — separate recovery fee. |
+| `betaRisk.cards.data_lock.days` | `3` | GDD §7.5, §15:1545 — manual-mode days. |
+| `betaRisk.disruption.enabledFromRound` | `8` | GDD §7.5, §15:1531 — card unlock. |
+| `betaRisk.disruption.baseSuccessBps` | `7000` | GDD §7.5, §15:1533 — before correct-type prevention. |
+| `betaRisk.disruption.attackerCooldownRounds` | `3` | GDD §7.5, §15:1534 — minimum spacing between charged attempts. |
+| `betaRisk.disruption.attackerSpendCapBpsOfOpeningCash` | `1000` | GDD §7.5, S4 decision — 10% of start-of-this-round cash, **not match-start cash**. |
+| `betaRisk.disruption.targetShieldRounds` | `2` | GDD §7.5, §15:1536 — protection after a successful incident; integration must preserve contract shield timing. |
+| `betaRisk.disruption.maxImpactIncidentsPerTargetPerRound` | `1` | GDD §7.5, §15:1537 — excess targeting refunded before additional impact. |
+| `betaRisk.disruption.impactCapBpsOfAffectedWeeklyVolume` | `2500` | GDD §7.5, §15:1538 — affected operational bucket, not all company output. |
+| `betaRisk.disruption.trace.baseBps` | `1000` | GDD §7.5, §15:1539 — base trace probability. |
+| `betaRisk.disruption.trace.socBpsByStar.0` | `3000` | GDD §7.5, §15:1539 — target SOC at first star. |
+| `betaRisk.disruption.trace.socBpsByStar.1` | `5000` | GDD §7.5, §15:1539 — target SOC at second star. |
+| `betaRisk.disruption.trace.socBpsByStar.2` | `7000` | GDD §7.5, §15:1539 — target SOC at third star. |
+| `betaRisk.disruption.trace.fineMultiplier` | `3` | GDD §7.5, §15:1539 — card-cost multiplier paid to system, not victim. |
+| `betaRisk.disruption.trace.trustPenaltyRounds` | `2` | GDD §7.5, §15:1539 — trust penalty duration, magnitude unresolved. |
+| `betaRisk.cyber.totalWeeklyBaseHazardBps` | `15` | GDD §7.3–7.4, §15:1527 — TOTAL hazard per exposed company-week, never per threat. |
+| `betaRisk.cyber.exposureMultiplierBps.0` | `5000` | GDD §7.3 — lower exposure multiplier bound. |
+| `betaRisk.cyber.exposureMultiplierBps.1` | `20000` | GDD §7.3 — upper exposure multiplier bound. |
+| `betaRisk.cyber.earlyProtectionRounds` | `3` | GDD §7.3, §15:1528 — no destructive background incidents during opening rounds. |
+| `betaRisk.cyber.majorIncidentCooldownRounds` | `4` | GDD §7.3, §15:1529 — major damaging background-event spacing. |
+| `betaRisk.cyber.weeklyCapacityLossCapBps` | `3000` | GDD §7.3 — maximum unprotected weekly capacity loss. |
+| `betaRisk.cyber.directLossCapBpsOfPositiveEquity` | `500` | game assumption — existing T204 contract selects a 5% positive-equity ceiling from GDD §7.3's proposed alternatives; this is a ceiling, not a measured loss rate or proof of strict <5%. |
+| `betaRisk.cyber.directLossCapBpsOfOpeningCash` | `3000` | game assumption — existing T204 contract also retains GDD §7.3's 30% start-of-week cash ceiling; do not treat the two ceilings as additive budgets. |
+| `betaRisk.hazards.events.storm_flood.days.0` | `2` | GDD §8.4, §15:1556 — shortest storm duration. |
+| `betaRisk.hazards.events.storm_flood.days.1` | `4` | GDD §8.4, §15:1556 — longest storm duration. |
+| `betaRisk.hazards.events.storm_flood.routeCapacityCutBps` | `5000` | GDD §8.4, §15:1556 — exposed-route capacity reduction. |
+| `betaRisk.hazards.events.warehouse_flood.inventoryLossCapBps` | `1500` | GDD §8.4, §15:1557 — warehouse inventory-value ceiling, not guaranteed loss. |
+| `betaRisk.hazards.events.power_outage.days.0` | `1` | GDD §8.4, §15:1558 — shortest power outage. |
+| `betaRisk.hazards.events.power_outage.days.1` | `2` | GDD §8.4, §15:1558 — longest power outage. |
+| `betaRisk.hazards.events.datacenter_outage.days.0` | `1` | GDD §8.4, §15:1559 — shortest manual-mode duration. |
+| `betaRisk.hazards.events.datacenter_outage.days.1` | `3` | GDD §8.4, §15:1559 — longest manual-mode duration. |
+| `betaRisk.hazards.events.datacenter_outage.orderCapacityCutBps` | `4000` | GDD §8.4, §15:1559 — order-processing capacity reduction. |
+| `betaRisk.hazards.seasonWindowRounds` | `6` | GDD §8.4, §15:1548 — public season-window length. |
+| `betaRisk.hazards.seasonEveryRounds` | `26` | GDD §8.4, §15:1549 — one window per block; calendar placement is not selected here. |
+| `betaRisk.hazards.warningLeadRounds` | `1` | GDD §8.4, §15:1550 — warning lead time. |
+| `betaRisk.hazards.warningHitBps` | `7000` | GDD §8.4, §15:1551 — warning precision, not weekly hazard or detection sensitivity. |
+| `betaRisk.hazards.earlyProtectionRounds` | `3` | GDD §8.4, §15:1552 — natural-disaster protection. |
+| `betaRisk.hazards.majorEventCooldownRounds` | `4` | GDD §8.4, §15:1553 — company-level major-event spacing. |
+| `betaRisk.hazards.directLossCapBpsOfPositiveEquity` | `1000` | GDD §8.4, §15:1554 — direct-loss ceiling; contract uses positive equity, not an invented negative loss. |
+| `betaRisk.insurance.weeklyPremiumBpsOfAverageInventory` | `30` | GDD §8.4, §15:1560 — average inventory cost premium per week. |
+| `betaRisk.insurance.payoutBpsOfLostCost` | `8000` | GDD §8.4, §15:1560 — share of eligible lost inventory cost, never lost sales. |
+| `betaRisk.insurance.payoutDelayDays` | `14` | GDD §8.4, §15:1560 — delayed settlement. |
+| `betaRiskScenarioRules.insurance.activationDelayRounds` | `1` | S4 decision — enrolment takes effect next week, no retroactive coverage. |
+| `betaRiskScenarioRules.insurance.requiredErpStars` | `0` | GDD §8.4 — basic manual ERP action; no paid software prerequisite. |
+| `betaRiskScenarioRules.hazards.shortMatch.matchWeeks` | `12` | GDD §8.4 — fast-test scenario format, not default player setup. |
+| `betaRiskScenarioRules.hazards.shortMatch.eventCount` | `1` | GDD §8.4 — exactly one event only if the optional scenario is enabled. |
+| `betaRiskScenarioRules.hazards.shortMatch.eventRoundRange.0` | `5` | GDD §8.4 — earliest short-scenario event round. |
+| `betaRiskScenarioRules.hazards.shortMatch.eventRoundRange.1` | `10` | GDD §8.4 — latest short-scenario event round. |
+| `betaRiskScenarioRules.hazards.expectedEvents.0.matchWeeks` | `26` | GDD §8.4 — medium-match target horizon. |
+| `betaRiskScenarioRules.hazards.expectedEvents.0.range.0` | `1` | GDD §8.4 — lower expected event-count target. |
+| `betaRiskScenarioRules.hazards.expectedEvents.0.range.1` | `1.5` | GDD §8.4 — upper expected count, not a fabricated weekly rate. |
+| `betaRiskScenarioRules.hazards.expectedEvents.1.matchWeeks` | `52` | GDD §8.4 — full Beta horizon. |
+| `betaRiskScenarioRules.hazards.expectedEvents.1.range.0` | `2` | GDD §8.4 — lower expected event-count target. |
+| `betaRiskScenarioRules.hazards.expectedEvents.1.range.1` | `3` | GDD §8.4 — upper expected event-count target. |
+
+### Catalogue labels, eligibility and typed counters
+
+- Card and hazard ids exactly preserve GDD §15. Vietnamese display names describe abstract simulation incidents, not real attack instructions. `malware` uses the public label “Sự cố máy trạm” (game assumption: neutral incident wording, same mechanics). No vendor or marketplace identity is needed in these public fields.
+- GDD §7.5: `channel_jam.needs=digital_order_channel` means D2C or a paid DMS order portal; `web_break.needs=d2c_web` means D2C only and `stopsNewOrders=true`; `malware.needs=any` covers all business workstations; `data_lock.needs=vendor_app` needs at least one paid vendor app and sets `manualMode=true`, `disablesAutomation=true`.
+- GDD §7.4–7.5 and existing typed counter contract: channel jam uses Anti-DDoS impact and Cloud recovery; web disruption uses WAF prevention and SOC/SIEM recovery; malware uses EDR prevention, SOC/SIEM recovery, Backup/DR impact; data lock uses EDR prevention and Backup/DR recovery. These are family relationships, **not invented effect coefficients**. Backup's malware data protection must not reduce warehouse/admin throughput. For data lock, recovery represents reduced manual-mode downtime once, not an additional impact multiplier. Cloud's coefficient remains `to measure`; it cannot borrow an infrastructure-cost discount as recovery efficacy.
+- GDD §8.4: `warehouse_flood.scope=WAREHOUSE`; `power_outage.scope=REGION`, `affectsStorage=[chilled,frozen]`; `datacenter_outage.scope=COMPANY`, `needs=vendor_app`, `manualMode=true`, `disablesAutomation=true`, `stopsNewD2cOrders=true`. `storm_flood.scope=REGION` is a **game assumption**: choose the regional form explicitly allowed by the GDD; route-only scheduling remains an integration concern, not a duplicate catalogue id.
+- GDD §8.4: insurance `coveredHazardIds=[warehouse_flood,power_outage]`, `coversLostRevenue=false`; `hazards.tutorialEnabled=false`, `shortMatch.optionalScenario=true`. S4 decision: `cardSpendCashBasis=start_of_round`. User decision U06 overrides the GDD's deferred human PvP: full-length Beta permits human card opponents; Tutorial/Casual retain the Peace switch for hazards/cards. No match-setting default is silently enabled by importing this catalogue.
+
+### Explicit measurement register and integration limits
+
+Every entry below is exported in `riskToMeasure` with the literal value `to measure`. Missing numbers are not zero, unlimited, evenly distributed or inferred from expected totals. GDD/draft references explain why each is unresolved.
+
+| Field | Value | Reason |
+|---|---|---|
+| `riskToMeasure.hazardWeeklyProbabilitiesAndTypeWeights` | `to measure` | GDD §8.4 supplies expected totals only; per-week/type rates are absent. |
+| `riskToMeasure.seasonCalendarPlacementAndRegionRouteWeights` | `to measure` | GDD §8.4 does not locate windows or select regional/route odds. |
+| `riskToMeasure.warningFalseNegativesAndRegionalBands` | `to measure` | GDD §8.4 warning precision does not specify recall or band thresholds. |
+| `riskToMeasure.stormOutletClosureAndPantryWalletEffects` | `to measure` | GDD §8.4 supplies qualitative closure, stockpiling and wallet effects only. |
+| `riskToMeasure.warehouseFloodDamageDistributionAndDuration` | `to measure` | GDD §8.4 gives a loss ceiling, not loss distribution/duration. |
+| `riskToMeasure.elevatedStorageCostAndEffect` | `to measure` | GDD §8.4 response has no price/effect seed. |
+| `riskToMeasure.powerSpoilagePerHourAndLostTradingHours` | `to measure` | GDD §8.4 does not quantify spoilage or store hours. |
+| `riskToMeasure.generatorCostFuelAndCapacity` | `to measure` | GDD §8.4 generator economics absent. |
+| `riskToMeasure.datacenterRateRecoveryFeeAndStormWindowEligibility` | `to measure` | GDD §8.4 does not specify frequency, separate fee or season restriction. |
+| `riskToMeasure.cloudRecoveryCoefficientAndSecondaryCounterScopes` | `to measure` | GDD §7.4–7.5/§8.4 secondary relationships do not fully specify typed effects; Cloud catalogue only supplies infrastructure-cost savings. |
+| `riskToMeasure.cyberExposureFunctionAndEligibleThreatWeights` | `to measure` | GDD §7.3 gives bounds, not exposure function or allocation weights. |
+| `riskToMeasure.cyberOutageFeesAndImpactDistribution` | `to measure` | GDD §7.3 ordinary outage description does not quantify per-threat losses/fees. |
+| `riskToMeasure.publicDefenseBandThresholds` | `to measure` | GDD §7.5 thin/medium/thick count/star cutoffs absent. |
+| `riskToMeasure.traceTrustPenaltyMagnitude` | `to measure` | GDD §7.5 specifies duration but not trust decrement. |
+| `riskToMeasure.npcAggressionDefenseBandAndCashBufferFunctions` | `to measure` | GDD §7.5 supplies a score shape but no numeric policy functions. |
+| `riskToMeasure.insuranceAverageInventorySampling` | `to measure` | GDD §8.4 does not choose averaging samples; existing contracts floor integer premium/payout calculations. |
+| `riskToMeasure.insuranceDeductibleVnd` | `to measure` | S4 decision/GDD §8.4 leave deductible unresolved, not zero. |
+| `riskToMeasure.insurancePayoutCeilingVnd` | `to measure` | S4 decision/GDD §8.4 leave ceiling unresolved, not unlimited. |
+| `riskToMeasure.insuranceLapseAndCancellation` | `to measure` | S4 fixes activation only; renewal, nonpayment and cancellation semantics remain unspecified. |
+| `riskToMeasure.lossClaimAndCashReservationOrder` | `to measure` | GDD §7.4/§8.4 prohibit double loss but do not fully order overlapping loss caps, obligations and claims. |
+| `riskToMeasure.modeAndLengthDefaults` | `to measure` | U06 fixes full-length PvP permission, not every mode/length's risk defaults. |
+| `riskToMeasure.webInFlightOrders` | `to measure` | GDD §7.5 stops new web orders but does not resolve already accepted orders. |
+
+Existing callers to preserve: `ContentSchema` and `fixtureBetaContent`, card resolution (`risk/cards.ts`), background incidents (`risk/cyber.ts`), hazards (`risk/hazards.ts`), and their contract/engine fixtures. T239 changes none of them, no legacy content, no exports or package versions. Coordinator wiring must consume the sidecars deliberately, validate any promoted metadata at its trust boundary, and preserve old-save behavior. Insurance enrolment timing is a known next-week rule, **not** an unresolved threshold. Scheduling, claim handling, cross-system financial-cap ordering, secondary effect activation and balancing require their owners; this seed-only validation is not end-to-end engine proof.
