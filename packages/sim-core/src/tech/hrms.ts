@@ -14,12 +14,46 @@ const ManagerSchema = z.strictObject({
 const TrainingSchema = z.strictObject({
   startDay: SimulationDaySchema, endDay: SimulationDaySchema, capacityBonusBps: BpsSchema,
 }).refine(row => row.endDay > row.startDay, 'Training must take time')
+const ExecutiveTitleSchema = z.enum(['CFO', 'COO', 'CCO', 'CTO'])
+const AutomationActionSchema = z.enum(['HIRE', 'TRANSFER_STAFF'])
+const HeadcountSchema = QtySchema.max(MAX_COMMAND_HEADCOUNT)
+const AutoHirePolicySchema = z.strictObject({
+  targetHeadcount: HeadcountSchema, maxHiresPerWeek: HeadcountSchema.positive(),
+  executiveTitle: ExecutiveTitleSchema.nullable(),
+})
+const AllocationPolicySchema = z.strictObject({
+  targets: z.array(z.strictObject({ regionId: RegionIdSchema, targetHeadcount: HeadcountSchema })).min(2).max(5),
+  maxTransfersPerWeek: HeadcountSchema.positive(), executiveTitle: ExecutiveTitleSchema.nullable(),
+}).refine(row => new Set(row.targets.map(target => target.regionId)).size === row.targets.length, 'Duplicate allocation region')
+const DelegationScopeSchema = z.strictObject({
+  regionIds: z.array(RegionIdSchema).min(1).max(5), roles: z.array(RoleSchema).min(1).max(3),
+  actions: z.array(AutomationActionSchema).min(1).max(2), maxWeeklySpendVnd: MoneyVndSchema,
+}).refine(row => [row.regionIds, row.roles, row.actions].every(values => new Set(values).size === values.length), 'Duplicate delegation scope')
+const LeadershipSchema = z.strictObject({
+  budgets: z.array(z.strictObject({ effectiveDay: SimulationDaySchema, weeklyVnd: MoneyVndSchema.nullable() })).max(53),
+  autoHire: z.array(z.strictObject({
+    regionId: RegionIdSchema, role: RoleSchema, effectiveDay: SimulationDaySchema, policy: AutoHirePolicySchema.nullable(),
+  })).max(15 * 53),
+  allocations: z.array(z.strictObject({ role: RoleSchema, effectiveDay: SimulationDaySchema, policy: AllocationPolicySchema.nullable() })).max(3 * 53),
+  delegations: z.array(z.strictObject({
+    title: ExecutiveTitleSchema, effectiveDay: SimulationDaySchema, scope: DelegationScopeSchema.nullable(),
+  })).max(4 * 53),
+  lastAutomatedWeek: QtySchema.max(52),
+}).superRefine((state, ctx) => {
+  for (const keys of [state.budgets.map(row => `${row.effectiveDay}`),
+    state.autoHire.map(row => `${row.regionId}:${row.role}:${row.effectiveDay}`),
+    state.allocations.map(row => `${row.role}:${row.effectiveDay}`),
+    state.delegations.map(row => `${row.title}:${row.effectiveDay}`)]) {
+    if (new Set(keys).size !== keys.length) ctx.addIssue({ code: 'custom', message: 'Duplicate HRMS leadership policy' })
+  }
+})
 const GroupSchema = WorkforceGroupSchema.extend({
   regionId: RegionIdSchema, headcount: WorkforceGroupSchema.shape.headcount.positive(),
   payrollFromDay: SimulationDaySchema, expertProfileId: IdSchema.optional(), capacityBonusBps: BpsSchema.optional(),
-  manager: ManagerSchema.optional(), training: TrainingSchema.optional(),
+  manager: ManagerSchema.optional(), training: TrainingSchema.optional(), executiveProfileId: IdSchema.optional(),
 }).refine(row => row.payrollFromDay <= row.effectiveDay, 'Payroll cannot start after staff activation')
   .refine(row => !row.manager || row.headcount === 1, 'A manager is one employee')
+  .refine(row => !row.executiveProfileId || (row.headcount === 1 && !row.manager && !row.expertProfileId), 'An executive is one distinct employee')
   .refine(row => !row.training || row.training.startDay >= row.effectiveDay, 'Training cannot precede staff activation')
 const PolicySchema = z.strictObject({
   kind: z.enum(['KPI', 'RETENTION']), regionId: RegionIdSchema, role: RoleSchema,
@@ -59,7 +93,17 @@ export const HrmsAdvancedContentSchema = z.strictObject({
   })).max(100),
   churnBpsByRole: z.strictObject({ sales: BpsSchema, warehouse: BpsSchema, admin: BpsSchema }),
   capacityBonusCapBps: BpsSchema.max(6000),
+  // §3.3 leaves C-level economics to measure; optional pinned profiles, never invented defaults.
+  executiveProfiles: z.array(z.strictObject({
+    id: IdSchema, title: ExecutiveTitleSchema, role: RoleSchema,
+    hireCostVnd: MoneyVndSchema, hireDelayDays: SimulationDaySchema, weeklyWageVnd: MoneyVndSchema,
+    capacityBonusBps: BpsSchema, allowedActions: z.array(AutomationActionSchema).max(2),
+  }).refine(row => new Set(row.allowedActions).size === row.allowedActions.length, 'Duplicate executive action')).max(4).optional(),
 }).superRefine((content, ctx) => {
+  if (content.executiveProfiles && (new Set(content.executiveProfiles.map(row => row.id)).size !== content.executiveProfiles.length
+    || new Set(content.executiveProfiles.map(row => row.title)).size !== content.executiveProfiles.length)) {
+    ctx.addIssue({ code: 'custom', message: 'Duplicate executive profile or title' })
+  }
   for (const rows of [content.expertProfiles, content.trainingPrograms, content.managerRules, content.kpiPlans, content.retentionPlans]) {
     if (new Set(rows.map(row => row.id)).size !== rows.length) ctx.addIssue({ code: 'custom', message: 'Duplicate HRMS advanced content id' })
   }
@@ -69,7 +113,7 @@ const WagePolicySchema = z.strictObject({
 })
 export const HrmsStateSchema = z.strictObject({
   companyId: CompanyIdSchema, groups: z.array(GroupSchema).max(3 * MAX_COMMAND_HEADCOUNT), wagePolicies: z.array(WagePolicySchema).max(15),
-  advanced: AdvancedStateSchema.optional(),
+  advanced: AdvancedStateSchema.optional(), leadership: LeadershipSchema.optional(),
 }).superRefine((state, ctx) => {
   const keys = state.wagePolicies.map(row => `${row.regionId}:${row.role}`)
   if (new Set(keys).size !== keys.length) ctx.addIssue({ code: 'custom', message: 'Duplicate wage policy' })
@@ -98,8 +142,17 @@ const TrainSchema = z.strictObject({
 const AppointSchema = z.strictObject({ type: z.literal('APPOINT_MANAGER'), regionId: RegionIdSchema, ruleId: IdSchema })
 const KpiSchema = z.strictObject({ type: z.literal('SET_KPI'), regionId: RegionIdSchema, role: RoleSchema, planId: IdSchema.nullable() })
 const RetentionSchema = KpiSchema.extend({ type: z.literal('SET_RETENTION') })
+const ExecutiveHireSchema = z.strictObject({ type: z.literal('HIRE_EXECUTIVE'), regionId: RegionIdSchema, profileId: IdSchema })
+const BudgetSchema = z.strictObject({ type: z.literal('SET_HRMS_BUDGET'), weeklyVnd: MoneyVndSchema.nullable() })
+const AutoHireSchema = z.strictObject({
+  type: z.literal('SET_AUTO_HIRE'), regionId: RegionIdSchema, role: RoleSchema, policy: AutoHirePolicySchema.nullable(),
+})
+const AutoAllocationSchema = z.strictObject({ type: z.literal('SET_AUTO_ALLOCATION'), role: RoleSchema, policy: AllocationPolicySchema.nullable() })
+const DelegationSchema = z.strictObject({ type: z.literal('SET_HRMS_DELEGATION'), title: ExecutiveTitleSchema, scope: DelegationScopeSchema.nullable() })
+const LeadershipCommandSchema = z.discriminatedUnion('type', [ExecutiveHireSchema, BudgetSchema, AutoHireSchema, AutoAllocationSchema, DelegationSchema])
 export const HrmsCommandSchema = z.discriminatedUnion('type', [
   HireSchema, LayoffSchema, WageSchema, TransferSchema, ExpertSchema, TrainSchema, AppointSchema, KpiSchema, RetentionSchema,
+  ...LeadershipCommandSchema.options,
 ])
 
 // GDD/catalogue do not price or time transfers, hiring fees or severance: the pinned content owner must supply them.
@@ -137,7 +190,7 @@ export type HrmsDraftResult = {
   transferVnd: number
   severanceVnd: number
   payrollReservedVnd: number
-  advancedCosts?: { expertHiringVnd: number; trainingVnd: number; managerAppointmentVnd: number }
+  advancedCosts?: { expertHiringVnd: number; trainingVnd: number; managerAppointmentVnd: number; executiveHiringVnd?: number }
   policyReservedVnd?: number
   entries?: LedgerEntry[]
 }
@@ -161,6 +214,33 @@ function checkContext(input: HrmsContext): void {
   const advanced = input.state.advanced
   if ((advanced || input.state.groups.some(row => row.expertProfileId || row.capacityBonusBps !== undefined || row.manager || row.training))
     && !input.advancedContent) throw new Error('HRMS advanced content required')
+  const executives = input.state.groups.filter(row => row.executiveProfileId).map(row => {
+    const profile = input.advancedContent?.executiveProfiles?.find(profile => profile.id === row.executiveProfileId && profile.role === row.role)
+    if (!profile) throw new Error('Unknown HRMS executive profile')
+    return profile.title
+  })
+  if (new Set(executives).size !== executives.length) throw new Error('Only one executive per title')
+  const leadership = input.state.leadership
+  const leadershipRegions = [
+    ...(leadership?.autoHire.map(row => row.regionId) ?? []),
+    ...(leadership?.allocations.flatMap(row => row.policy?.targets.map(target => target.regionId) ?? []) ?? []),
+    ...(leadership?.delegations.flatMap(row => row.scope?.regionIds ?? []) ?? []),
+  ]
+  if (leadershipRegions.some(id => !input.operatingRegionIds.includes(id))) throw new Error('HRMS region is not operated by the company')
+  for (const [rows, action] of [[leadership?.autoHire ?? [], 'HIRE'], [leadership?.allocations ?? [], 'TRANSFER_STAFF']] as const) {
+    for (const row of rows) {
+      const title = row.policy?.executiveTitle
+      if (title != null && !input.advancedContent?.executiveProfiles?.some(profile => profile.title === title && profile.allowedActions.includes(action))) {
+        throw new Error('Executive profile does not permit automated action')
+      }
+    }
+  }
+  for (const delegation of leadership?.delegations ?? []) {
+    const profile = input.advancedContent?.executiveProfiles?.find(row => row.title === delegation.title)
+    if (delegation.scope && (!profile || delegation.scope.actions.some(action => !profile.allowedActions.includes(action)))) {
+      throw new Error('Executive profile does not permit delegated action')
+    }
+  }
   for (const group of input.state.groups) {
     if (group.expertProfileId && !input.advancedContent?.expertProfiles.some(row => row.id === group.expertProfileId && row.role === group.role)) {
       throw new Error('Unknown HRMS expert profile')
@@ -197,6 +277,55 @@ type AdvancedCommand = z.infer<typeof ExpertSchema | typeof TrainSchema | typeof
 
 function advancedState(state: HrmsState): NonNullable<HrmsState['advanced']> {
   return state.advanced ??= { policies: [], churnRemainders: [], lastSettledWeek: 0 }
+}
+
+function leadershipState(state: HrmsState): NonNullable<HrmsState['leadership']> {
+  return state.leadership ??= { budgets: [], autoHire: [], allocations: [], delegations: [], lastAutomatedWeek: 0 }
+}
+
+function latest<T extends { effectiveDay: number }>(rows: T[], day: number): T | undefined {
+  return rows.filter(row => row.effectiveDay <= day).sort((a, b) => b.effectiveDay - a.effectiveDay)[0]
+}
+
+function applyLeadershipCommand(input: HrmsDraftInput, command: z.infer<typeof LeadershipCommandSchema>, day: number): number {
+  if (input.activeHrmsStars !== 3) throw new Error('HRMS 3 stars required')
+  const effectiveDay = SimulationDaySchema.parse(day + 7)
+  if ('regionId' in command && !input.operatingRegionIds.includes(command.regionId)) throw new Error('HRMS region is not operated by the company')
+  if (command.type === 'HIRE_EXECUTIVE') {
+    const profile = input.advancedContent?.executiveProfiles?.find(row => row.id === command.profileId)
+    if (!profile) throw new Error('Unknown HRMS executive profile; pinned content required')
+    if (input.state.groups.some(group => input.advancedContent!.executiveProfiles!.find(row => row.id === group.executiveProfileId)?.title === profile.title)) {
+      throw new Error('Only one executive per title')
+    }
+    const eta = SimulationDaySchema.parse(effectiveDay + profile.hireDelayDays)
+    const wage = input.state.wagePolicies.find(row => row.regionId === command.regionId && row.role === profile.role)
+    input.state.groups.push({
+      regionId: command.regionId, role: profile.role, headcount: 1, executiveProfileId: profile.id,
+      capacityBonusBps: profile.capacityBonusBps, weeklyWageVnd: wage?.weeklyVnd ?? profile.weeklyWageVnd,
+      effectiveDay: eta, payrollFromDay: eta,
+    })
+    if (!input.state.advanced) advancedState(input.state).lastSettledWeek = input.round - 1
+    return profile.hireCostVnd
+  }
+  const state = leadershipState(input.state)
+  if (command.type === 'SET_HRMS_BUDGET') {
+    state.budgets = state.budgets.filter(row => row.effectiveDay !== effectiveDay)
+    state.budgets.push({ effectiveDay, weeklyVnd: command.weeklyVnd })
+  } else if (command.type === 'SET_AUTO_HIRE') {
+    state.autoHire = state.autoHire.filter(row => row.regionId !== command.regionId || row.role !== command.role || row.effectiveDay !== effectiveDay)
+    state.autoHire.push({ regionId: command.regionId, role: command.role, policy: command.policy, effectiveDay })
+  } else if (command.type === 'SET_AUTO_ALLOCATION') {
+    state.allocations = state.allocations.filter(row => row.role !== command.role || row.effectiveDay !== effectiveDay)
+    state.allocations.push({ role: command.role, policy: command.policy, effectiveDay })
+  } else {
+    const profile = input.advancedContent?.executiveProfiles?.find(row => row.title === command.title)
+    if (command.scope && (!profile || command.scope.actions.some(action => !profile.allowedActions.includes(action)))) {
+      throw new Error('Executive profile does not permit delegated action')
+    }
+    state.delegations = state.delegations.filter(row => row.title !== command.title || row.effectiveDay !== effectiveDay)
+    state.delegations.push({ title: command.title, scope: command.scope, effectiveDay })
+  }
+  return 0
 }
 
 function inTraining(group: Group, day: number): boolean {
@@ -270,7 +399,7 @@ function applyAdvancedCommand(input: HrmsDraftInput, command: AdvancedCommand, d
     let remaining = command.type === 'TRAIN_STAFF' ? command.count : 1
     const selected: Group[] = []
     for (const group of department) {
-      if (!remaining || group.effectiveDay > day || group.manager || (rule.requiresExpert && !group.expertProfileId)
+      if (!remaining || group.effectiveDay > day || group.manager || group.executiveProfileId || (rule.requiresExpert && !group.expertProfileId)
         || (group.training && group.training.endDay > day)) continue
       const count = Math.min(remaining, group.headcount)
       const split = { ...group, headcount: count }
@@ -305,7 +434,13 @@ export function createHrmsState(company: Company): HrmsState {
 
 /** Pure atomic lock preview; persist returned slices and cost postings together, once, at the shared lock boundary. */
 export function applyHrmsDraft(raw: HrmsDraftInput): HrmsDraftResult {
-  const input = DraftSchema.parse(raw)
+  return applyDraft(raw, Infinity)
+}
+
+const AutomationDraftSchema = DraftSchema.extend({ commands: z.array(HrmsCommandSchema).max(100) })
+
+function applyDraft(raw: HrmsDraftInput, automatedFrom: number): HrmsDraftResult {
+  const input = (automatedFrom === Infinity ? DraftSchema : AutomationDraftSchema).parse(raw)
   checkContext(input)
   if (input.phase !== 'PREPARE') throw new Error('HRMS commands require PREPARE')
   if (input.reservedCashVnd > input.company.cash) throw new Error('Reserved cash exceeds company cash')
@@ -313,8 +448,14 @@ export function applyHrmsDraft(raw: HrmsDraftInput): HrmsDraftResult {
   const day = (input.round - 1) * 7 + 1
   if (state.advanced && state.advanced.lastSettledWeek !== input.round - 1) throw new Error('HRMS draft must follow the last settled week')
   let hiringVnd = 0n, transferVnd = 0n, severanceVnd = 0n
-  let expertHiringVnd = 0n, trainingVnd = 0n, managerAppointmentVnd = 0n
-  for (const command of input.commands) {
+  let expertHiringVnd = 0n, trainingVnd = 0n, managerAppointmentVnd = 0n, executiveHiringVnd = 0n
+  for (const [commandIndex, command] of input.commands.entries()) {
+    if (command.type === 'HIRE_EXECUTIVE' || command.type === 'SET_HRMS_BUDGET' || command.type === 'SET_AUTO_HIRE'
+      || command.type === 'SET_AUTO_ALLOCATION' || command.type === 'SET_HRMS_DELEGATION') {
+      executiveHiringVnd += BigInt(applyLeadershipCommand(input, command, day))
+      checkCapacity(state, input.regionLimits)
+      continue
+    }
     if (command.type === 'HIRE_EXPERT' || command.type === 'TRAIN_STAFF' || command.type === 'APPOINT_MANAGER'
       || command.type === 'SET_KPI' || command.type === 'SET_RETENTION') {
       const costs = applyAdvancedCommand(input, command, day)
@@ -355,6 +496,7 @@ export function applyHrmsDraft(raw: HrmsDraftInput): HrmsDraftResult {
       // Only active staff may move or leave; pending hires cannot bypass their committed lead time.
       for (const group of state.groups) {
         if (!remaining || group.regionId !== regionId || group.role !== command.role || group.effectiveDay > day || inTraining(group, day)) continue
+        if (commandIndex >= automatedFrom && !allocatable(group, day)) continue
         const count = Math.min(remaining, group.headcount)
         group.headcount -= count
         remaining -= count
@@ -380,23 +522,143 @@ export function applyHrmsDraft(raw: HrmsDraftInput): HrmsDraftResult {
   const payrollReservedVnd = checked(state.groups.filter(row => row.payrollFromDay <= day + 6)
     .reduce((sum, row) => sum + BigInt(row.headcount) * weeklyWage(row, day + 6), 0n))
   const policyReserve = input.advancedContent ? policyCosts(input, day, undefined) : { bonusVnd: 0, retentionVnd: 0 }
-  const chargedVnd = checked(hiringVnd + transferVnd + severanceVnd + expertHiringVnd + trainingVnd + managerAppointmentVnd)
+  const chargedVnd = checked(hiringVnd + transferVnd + severanceVnd + expertHiringVnd + trainingVnd + managerAppointmentVnd + executiveHiringVnd)
   const required = checked(BigInt(chargedVnd) + BigInt(payrollReservedVnd) + BigInt(policyReserve.bonusVnd)
     + BigInt(policyReserve.retentionVnd) + BigInt(input.reservedCashVnd))
   if (input.commands.length > 0 && required > input.company.cash) throw new Error('Insufficient cash after HRMS costs, payroll and commitments')
+  const budget = latest(state.leadership?.budgets ?? [], day)?.weeklyVnd
+  if (budget != null && input.commands.some(command => !command.type.startsWith('SET_AUTO_')
+    && command.type !== 'SET_HRMS_BUDGET' && command.type !== 'SET_HRMS_DELEGATION')
+    && personnelCommitment(input, chargedVnd, day) > budget) throw new Error('HRMS personnel budget exceeded')
   checkContext(input)
   return {
     state: HrmsStateSchema.parse(state), cashVnd: input.company.cash - chargedVnd, chargedVnd,
     hiringVnd: checked(hiringVnd), transferVnd: checked(transferVnd), severanceVnd: checked(severanceVnd), payrollReservedVnd,
-    ...(input.advancedContent ? {
-      advancedCosts: { expertHiringVnd: checked(expertHiringVnd), trainingVnd: checked(trainingVnd), managerAppointmentVnd: checked(managerAppointmentVnd) },
+    ...(input.advancedContent || state.leadership ? {
+      advancedCosts: { expertHiringVnd: checked(expertHiringVnd), trainingVnd: checked(trainingVnd), managerAppointmentVnd: checked(managerAppointmentVnd),
+        ...(input.advancedContent?.executiveProfiles ? { executiveHiringVnd: checked(executiveHiringVnd) } : {}) },
       policyReservedVnd: checked(BigInt(policyReserve.bonusVnd) + BigInt(policyReserve.retentionVnd)),
       entries: hrmsPosting(state.companyId, input.round, 'lock', {
-        hiring: checked(hiringVnd + expertHiringVnd), logistics: checked(transferVnd), severance: checked(severanceVnd),
+        hiring: checked(hiringVnd + expertHiringVnd + executiveHiringVnd), logistics: checked(transferVnd), severance: checked(severanceVnd),
         wages: checked(trainingVnd + managerAppointmentVnd),
       }),
     } : {}),
   }
+}
+
+// Budget includes committed pending wages and allowances, not just this week's activation window.
+function personnelCommitment(input: HrmsContext, chargedVnd: number, day: number): number {
+  const payroll = input.state.groups.reduce((sum, row) => sum + BigInt(row.headcount)
+    * (BigInt(row.weeklyWageVnd) + BigInt(row.manager?.weeklyAllowanceVnd ?? 0)), 0n)
+  const policy = input.advancedContent ? [day, day + 7].map(at => policyCosts(input, at, undefined)) : []
+  const reserve = policy.reduce((max, row) => Math.max(max, checked(BigInt(row.bonusVnd) + BigInt(row.retentionVnd))), 0)
+  return checked(BigInt(chargedVnd) + payroll + BigInt(reserve))
+}
+
+function allocatable(group: Group, day: number): boolean {
+  return group.effectiveDay <= day && !group.manager && !group.expertProfileId && !group.executiveProfileId
+    && (!group.training || group.training.endDay <= day)
+}
+
+type AutomatedCommand = z.infer<typeof HireSchema | typeof TransferSchema>
+
+/** Lock replacement: manual draft first, then opted-in allocation/hiring; persist its combined result once. */
+export function applyHrmsAutomation(raw: HrmsDraftInput): HrmsDraftResult & { automatedCommands: AutomatedCommand[] } {
+  const input = DraftSchema.parse(raw)
+  let result = applyHrmsDraft(input)
+  const commands: AutomatedCommand[] = []
+  const day = (input.round - 1) * 7 + 1
+  const leadership = result.state.leadership
+  if (input.activeHrmsStars !== 3 || !leadership) return { ...result, automatedCommands: commands }
+  if (leadership.lastAutomatedWeek >= input.round) throw new Error('HRMS automation runs once per week')
+  const spent = new Map<string, number>()
+  const budget = latest(leadership.budgets, day)?.weeklyVnd
+
+  function scopeFor(title: z.infer<typeof ExecutiveTitleSchema> | null, action: z.infer<typeof AutomationActionSchema>, role: Group['role'], regionIds: string[]) {
+    if (title === null) return { maxWeeklySpendVnd: Number.MAX_SAFE_INTEGER }
+    const scope = latest(leadership!.delegations.filter(row => row.title === title), day)?.scope
+    const profile = input.advancedContent?.executiveProfiles?.find(row => row.title === title)
+    const executive = result.state.groups.find(row => row.executiveProfileId === profile?.id
+      && row.executiveProfileId !== undefined && row.effectiveDay <= day && !inTraining(row, day))
+    if (!scope || !profile?.allowedActions.includes(action) || !executive || !scope.actions.includes(action)
+      || !scope.roles.includes(role) || regionIds.some(id => !scope.regionIds.includes(id))) return undefined
+    return scope
+  }
+
+  function count(regionId: string, role: Group['role']): number {
+    return result.state.groups.filter(row => row.regionId === regionId && row.role === role).reduce((sum, row) => sum + row.headcount, 0)
+  }
+
+  function attempt(command: AutomatedCommand, title: z.infer<typeof ExecutiveTitleSchema> | null): number {
+    const regions = command.type === 'HIRE' ? [command.regionId!] : [command.fromRegionId, command.toRegionId]
+    const scope = scopeFor(title, command.type, command.role, regions)
+    if (!scope) return 0
+    const destination = regions.at(-1)!
+    const regionalRoom = input.regionLimits.find(row => row.regionId === destination && row.role === command.role)!.maxHeadcount - count(destination, command.role)
+    const globalRoom = MAX_COMMAND_HEADCOUNT - result.state.groups.filter(row => row.role === command.role).reduce((sum, row) => sum + row.headcount, 0)
+    let low = 0, high = Math.min(command.count, Math.max(0, regionalRoom), command.type === 'HIRE' ? Math.max(0, globalRoom) : MAX_COMMAND_HEADCOUNT)
+    let accepted: HrmsDraftResult | undefined
+    // Find the largest affordable batch without a per-employee loop or discarding a partially affordable policy.
+    while (low < high) {
+      const amount = Math.ceil((low + high) / 2)
+      let candidate: HrmsDraftResult
+      try {
+        candidate = applyDraft({ ...input, commands: [...input.commands, ...commands, { ...command, count: amount }] }, input.commands.length)
+      } catch (error) {
+        if (!(error instanceof Error) || (!error.message.startsWith('Insufficient cash') && error.message !== 'HRMS personnel budget exceeded')) throw error
+        high = amount - 1
+        continue
+      }
+      const commitment = personnelCommitment({ ...input, state: candidate.state }, candidate.chargedVnd, day)
+      const current = personnelCommitment({ ...input, state: result.state }, result.chargedVnd, day)
+      const extra = Math.max(0, commitment - current)
+      const used = title === null ? 0 : spent.get(title) ?? 0
+      if ((budget != null && commitment > budget) || commitment > input.company.cash - input.reservedCashVnd
+        || BigInt(used) + BigInt(extra) > BigInt(scope.maxWeeklySpendVnd)) {
+        high = amount - 1
+      } else {
+        low = amount
+        accepted = candidate
+      }
+    }
+    if (accepted && low > 0) {
+      const extra = Math.max(0, personnelCommitment({ ...input, state: accepted.state }, accepted.chargedVnd, day)
+        - personnelCommitment({ ...input, state: result.state }, result.chargedVnd, day))
+      if (title !== null) spent.set(title, checked(BigInt(spent.get(title) ?? 0) + BigInt(extra)))
+      result = accepted
+      commands.push({ ...command, count: low })
+    }
+    return low
+  }
+
+  // Stable role/region order; transfer existing surplus first, then hire only the remaining deficit.
+  const regions = [...input.operatingRegionIds].sort()
+  for (const role of RoleSchema.options) {
+    const policy = latest(leadership.allocations.filter(row => row.role === role), day)?.policy
+    if (!policy) continue
+    let remaining = policy.maxTransfersPerWeek
+    const targets = [...policy.targets].sort((a, b) => a.regionId < b.regionId ? -1 : a.regionId > b.regionId ? 1 : 0)
+    for (const target of targets) {
+      for (const source of targets) {
+        if (!remaining || source.regionId === target.regionId) continue
+        const available = result.state.groups.filter(row => row.regionId === source.regionId && row.role === role && allocatable(row, day))
+          .reduce((sum, row) => sum + row.headcount, 0)
+        const amount = Math.min(remaining, available, Math.max(0, count(source.regionId, role) - source.targetHeadcount),
+          Math.max(0, target.targetHeadcount - count(target.regionId, role)))
+        if (amount > 0) remaining -= attempt({ type: 'TRANSFER_STAFF', role, fromRegionId: source.regionId, toRegionId: target.regionId, count: amount }, policy.executiveTitle)
+      }
+    }
+  }
+  for (const regionId of regions) {
+    for (const role of RoleSchema.options) {
+      const policy = latest(leadership.autoHire.filter(row => row.regionId === regionId && row.role === role), day)?.policy
+      if (!policy) continue
+      const amount = Math.min(policy.maxHiresPerWeek, Math.max(0, policy.targetHeadcount - count(regionId, role)))
+      if (amount > 0) attempt({ type: 'HIRE', role, regionId, count: amount }, policy.executiveTitle)
+    }
+  }
+  result.state.leadership!.lastAutomatedWeek = input.round
+  return { ...result, automatedCommands: commands }
 }
 
 /** No license/wage buff: only explicitly hired skills, completed training and active management affect capacity. */
