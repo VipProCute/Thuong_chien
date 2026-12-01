@@ -1,6 +1,7 @@
-"""Run `npm run tune-npc` on Modal CPUs with a hard dollar cap.
+"""Run `npm run tune-npc` (or any heavy npm command) on Modal CPUs with a hard dollar cap.
 
-    python -m modal run --detach scripts/modal/tune_npc.py --iterations 300 --seeds 25 --cores 32 --budget-usd 5 [--resume]
+    python -m modal run --detach scripts/modal/tune_npc.py --iterations 300 --seeds 25 --cores 48 --budget-usd 10 [--resume]
+    python -m modal run --detach scripts/modal/tune_npc.py --cmd "npm run experiment -w packages/test-harness -- g2-balance --seeds 50" --cores 16 --budget-usd 1
 
 The code shipped is `git archive $TC_REF` (default HEAD), never the working tree, so a worker's
 half-edited files cannot leak into a run. Checkpoints and logs live on the Modal Volume `tc-tune-npc`:
@@ -44,11 +45,9 @@ app = modal.App("tc-tune-npc", image=image)
 
 
 @app.function(volumes={"/ckpt": volume}, timeout=60)
-def tune(sha: str, iterations: int, seeds: int, threads: int, resume: bool) -> int:
-    harness = f"{SRC}/packages/test-harness"
-    os.makedirs(f"{harness}/results", exist_ok=True)
-    os.symlink("/ckpt", f"{harness}/results/tune-npc")  # the tuner's checkpoint lands on the volume
-    args = ["node", "src/tune-npc.ts", "--iterations", str(iterations), "--seeds", str(seeds)] + (["--resume"] if resume else [])
+def tune(sha: str, args: list, threads: int) -> int:
+    os.makedirs("/ckpt/results", exist_ok=True)
+    os.symlink("/ckpt/results", f"{SRC}/packages/test-harness/results")  # checkpoints and experiment results land on the volume
     env = {**os.environ, "TC_THREADS": str(threads)}
     stop = threading.Event()
 
@@ -58,8 +57,8 @@ def tune(sha: str, iterations: int, seeds: int, threads: int, resume: bool) -> i
 
     threading.Thread(target=commit_loop, daemon=True).start()
     with open(f"/ckpt/run-{sha}.log", "a", encoding="utf-8") as log:
-        log.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} sha={sha} {' '.join(args[2:])} threads={threads}\n")
-        proc = subprocess.Popen(args, cwd=harness, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        log.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} sha={sha} {' '.join(args)} threads={threads}\n")
+        proc = subprocess.Popen(args, cwd=SRC, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         for line in proc.stdout:
             print(line, end="", flush=True)
             log.write(f"{time.strftime('%H:%M:%S')} {line}")
@@ -73,13 +72,14 @@ def tune(sha: str, iterations: int, seeds: int, threads: int, resume: bool) -> i
 
 @app.local_entrypoint()
 def main(iterations: int = 300, seeds: int = 25, cores: int = 32, budget_usd: float = 5.0,
-         threads: int = 0, resume: bool = False):
+         threads: int = 0, resume: bool = False, cmd: str = ""):
     if budget_usd <= 0 or budget_usd > 25:
         raise SystemExit("budget-usd must be in (0, 25]: the user's cap for one run")
     hourly = cores * CPU_USD_PER_CORE_HOUR + cores * GIB_PER_CORE * MEM_USD_PER_GIB_HOUR
     timeout = min(24 * 3600, int(budget_usd / hourly * 3600))
     threads = threads or cores * 2  # a Modal core is 2 vCPU
     print(f"sha={SHA} cores={cores} threads={threads} ${hourly:.3f}/h timeout={timeout}s (max ${budget_usd:.2f})")
-    call = tune.with_options(cpu=cores, memory=cores * GIB_PER_CORE * 1024, timeout=timeout).spawn(
-        SHA, iterations, seeds, threads, resume)
+    args = cmd.split() if cmd else ["npm", "run", "tune-npc", "-w", "packages/test-harness", "--",
+                                     "--iterations", str(iterations), "--seeds", str(seeds)] + (["--resume"] if resume else [])
+    call = tune.with_options(cpu=cores, memory=cores * GIB_PER_CORE * 1024, timeout=timeout).spawn(SHA, args, threads)
     print(f"spawned {call.object_id}; logs: python -m modal app logs tc-tune-npc")
