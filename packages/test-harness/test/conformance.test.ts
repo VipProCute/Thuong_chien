@@ -192,6 +192,7 @@ const goldenHashes = [
   ['c0462c02', '566f9d07', '3e473792', 'f1b05b12', '58477cc9', 'f53a0ed6', '6c1e7242', '2b6e70bc', '37113f7a', 'affb0586', 'ab8fa1dd', 'ef191824'],
 ]
 
+// T114: recomputed integer hashes equal float hashes for every model/seed below; pin both to the same arrays.
 const neutralGoldens: Record<string, string[][]> = {
   'logit-v1': [
     ['5e441e78', '26d4c335', 'f3bba869', 'c25e737c', '4dd809f0', 'fe456974', '6855b30e', '5121a875', '5c7cb8f7', '3a573fcd', 'dcacc079', 'ef4e0070'],
@@ -206,16 +207,22 @@ const neutralGoldens: Record<string, string[][]> = {
 }
 
 describe('market model selection and compatibility', () => {
+  it('ERROR price-math-config seed=1 week=1: defaults to integer and validates explicit legacy mode', () => {
+    expect(matchConfig(1, content).priceMath).toBe('integer')
+    expect(matchConfig(1, content, undefined, undefined, undefined, undefined, 'float').priceMath).toBe('float')
+    expect(() => runMatch({ seed: 1, weeks: 1, content, priceMath: 'unknown' as 'integer' })).toThrow()
+  })
+
   it('ERROR capacity-config seed=1 week=1: new matches select neutral, explicit legacy replays stay legacy', () => {
     expect(matchConfig(1, content).capacityRule).toBe('neutral')
     expect(matchConfig(1, content, undefined, undefined, undefined, 'company-order').capacityRule).toBe('company-order')
     expect(() => runMatch({ seed: 1, weeks: 1, content, capacityRule: 'unknown' as 'neutral' })).toThrow()
   })
 
-  for (const model of [undefined, 'logit-v1', 'logit-v2']) {
-    it.each([1, 2, 3])(`ERROR neutral-golden-${model ?? 'default'} seed=%i week=12: pinned hashes`, seed => {
-      const match = runMatch({ seed, weeks: 12, content, model })
-      expect(match.stateHashes, `ERROR neutral-golden-${model ?? 'default'} seed=${seed} week=12`).toEqual(neutralGoldens[model ?? 'logit-v2'][seed - 1])
+  for (const priceMath of ['float', 'integer'] as const) for (const model of [undefined, 'logit-v1', 'logit-v2']) {
+    it.each([1, 2, 3])(`ERROR neutral-${priceMath}-golden-${model ?? 'default'} seed=%i week=12: pinned hashes`, seed => {
+      const match = runMatch({ seed, weeks: 12, content, model, priceMath })
+      expect(match.stateHashes, `ERROR neutral-${priceMath}-golden-${model ?? 'default'} seed=${seed} week=12`).toEqual(neutralGoldens[model ?? 'logit-v2'][seed - 1])
       expect(match.stateHashes).toHaveLength(12)
       expect(checkInvariants(match)).toEqual([])
     }, 60_000)
@@ -224,7 +231,7 @@ describe('market model selection and compatibility', () => {
   // No model = the default (logit-v2 since the G1 switch); logit-v1 stays pinned for old saves.
   for (const [model, golden] of [[undefined, goldenV2], ['logit-v2', goldenV2], ['logit-v1', goldenHashes]] as const) {
     it.each([1, 2, 3])(`ERROR golden-${model ?? 'default'} seed=%i week=12: pinned hashes`, seed => {
-      const match = runMatch({ seed, weeks: 12, content, capacityRule: 'company-order', ...(model === undefined ? {} : { model }) })
+      const match = runMatch({ seed, weeks: 12, content, capacityRule: 'company-order', priceMath: 'float', ...(model === undefined ? {} : { model }) })
       expect(match.stateHashes, `ERROR golden-length seed=${seed} week=12`).toHaveLength(12)
       golden[seed - 1].forEach((hash, index) => {
         expect(match.stateHashes[index], `ERROR golden-${model ?? 'missing'} seed=${seed} week=${index + 1}`).toBe(hash)

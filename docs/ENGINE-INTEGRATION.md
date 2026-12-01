@@ -53,7 +53,7 @@ export const resolveWeek = makeResolveWeek(marketModels)
 
 ### Rules every model must keep
 1. **Pure and deterministic.** No clock, network, files, `Math.random`. Randomness only from the `rng` argument. Same input and seed give a deep-equal result; input order of shelves must not matter; inputs are never mutated.
-2. **Integers out.** Packs and VND are integers. Floats are allowed inside a utility, but quantise them before allocating (v1 rounds weights to 1/1,000,000) and split with `allocate` (largest remainder) from `market/allocation.ts`.
+2. **Integers out.** Packs and VND are integers. Split with `allocate` (largest remainder) from `market/allocation.ts`. Optional `MatchConfig.priceMath` reaches both hooks as `input.priceMath`: missing/`float` retains legacy libm utilities forever; new server/harness matches write `integer`. Built-in models then use `integerPriceWeights` with exact integer beta basis points, BigInt ln/exp at 24 decimal places, and integer rounding to 1/1,000,000 (anchored cap 1000×, floor 1). Inputs must be safe nonnegative integers, references positive; fractional beta basis points are rejected. Injected models must honour the option if they claim integer price math.
 3. **Never sell what is not there.** Per shelf: sold ≤ quantity; `shelfValueVnd = qty × shelfPriceVnd`. Only shelves in the input exist.
 4. **Never spend money that is not there.** Weekly spend of a cohort in a category ≤ its envelope (after modifiers).
 5. **Memory only through `carry`** (string key → safe integer, JSON). Drop keys that expired; size must stay bounded over 12 weeks.

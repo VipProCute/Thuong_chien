@@ -293,7 +293,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
       if (group) group.push(shelf)
       else playerShelves.set(key, [shelf])
     }
-    const result = model.sellOutDay({ day, content: marketContent, shelves: dayShelves, carry, rng, modifiers: modifiers.cohort }); carry = result.carry
+    const result = model.sellOutDay({ day, content: marketContent, shelves: dayShelves, carry, rng, priceMath: config.priceMath, modifiers: modifiers.cohort }); carry = result.carry
     const missedToday = new Set<string>() // unmet is split by branch; count each cluster x SKU once per day
     for (const miss of result.unmet) {
       if (miss.branch === 'LOST') { const d = demandRow(miss.clusterId, miss.skuId); d.lost = checked(d.lost + miss.qty) }
@@ -342,7 +342,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
     // shortcut: persisted sales carry no shelf value; the reorder seam only validates it.
     const recentSales: ShelfSale[] = history.filter(s => s.day > day - 7).map(s => ({ ...s, clusterId: outletsById.get(s.outletId)!.clusterId, shelfValueVnd: 0 }))
     const reorderContent = { ...content, outlets: content.outlets.map(outlet => ({ ...outlet, creditLimitVnd: Math.max(0, outlet.creditLimitVnd - (creditUsed.get(outlet.id) ?? 0)) })) }
-    for (const request of model.outletReorderDay({ day, content: reorderContent, shelves: shelves().filter(s => s.supplierCompanyId !== 'local'), recentSales, openOrders: state.gtOrders, offers, rng })) {
+    for (const request of model.outletReorderDay({ day, content: reorderContent, shelves: shelves().filter(s => s.supplierCompanyId !== 'local'), recentSales, openOrders: state.gtOrders, offers, rng, priceMath: config.priceMath })) {
       const outlet = outletsById.get(request.outletId)!
       state.gtOrders.push({ ...request, id: id('gt'), remainingQty: request.qty, orderedDay: day, deliveryDay: day + 1, receivableDays: outlet.receivableDays })
     }

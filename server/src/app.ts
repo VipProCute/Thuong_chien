@@ -280,7 +280,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   const makeConfig = (id: string, version: string, mode: MatchConfig['mode'], content: Content): MatchConfig => {
     const seed = randomBytes(4).readUInt32BE(), starts = content.scenarioStarts ?? []
     return { matchId: id, seed, contentVersion: version, weeks: 12, prepareSeconds: 30, mode,
-      marketModel: DEFAULT_MARKET_MODEL, npcModel: DEFAULT_NPC_MODEL, events: DEFAULT_EVENTS, capacityRule: 'neutral',
+      marketModel: DEFAULT_MARKET_MODEL, npcModel: DEFAULT_NPC_MODEL, events: DEFAULT_EVENTS, capacityRule: 'neutral', priceMath: 'integer',
       ...(starts.length ? { startWeekOfYear: starts[createRng(seedFor(seed, 'start-week', 0)).nextInt(starts.length)] } : {}) }
   }
 
