@@ -1,13 +1,19 @@
-import { TechCommandSchemas, TechMatchStateSchema } from '@tc/contracts'
-import type { Command, LedgerEntry, TechCommand, TechCompanyState, TechContent, TechMatchState } from '@tc/contracts'
+import { z } from 'zod'
+import { CompanyChannelStateSchema, CompanySchema, ContentSchema, MoneyVndSchema, TechCommandSchemas, TechMatchStateSchema } from '@tc/contracts'
+import type { Command, Company, CompanyChannelState, Content, LedgerEntry, TechCommand, TechCompanyState, TechContent, TechMatchState } from '@tc/contracts'
 import { advanceTechShop, createTechShop, lockTechShop, quoteDirectActivePurchase, quoteTechShopOffer, reconcileTechShop, rerollTechShop, setTechShopFocus, settleTechShopOffer, type TechShopInput } from './shop.ts'
 import { purchaseTechInventory, sellTechInventory, unequipTechInventory, type TechInventoryUpdate } from './inventory.ts'
 import { equipTechInventory, resolveTechEquipment, type TechEquipmentResolution } from './equipment.ts'
 import { upgradeItCapacity } from './capacity.ts'
-import { billTechUpkeep, payTechArrears, reactivateTechProducts } from './maintenance.ts'
+import { billTechUpkeep, isTechSuspended, payTechArrears, reactivateTechProducts } from './maintenance.ts'
 
 /** The one tech context a round, its validator and its tests share. */
-export type TechContext = { seed: number; content: TechContent; durationWeeks: TechMatchState['durationWeeks'] }
+export type TechContext = {
+  seed: number; content: TechContent; durationWeeks: TechMatchState['durationWeeks']
+  /** Authoritative business/channel snapshot for this company and the week being resolved, never a future draft. */
+  business?: { company: Company; content: Pick<Content, 'regions' | 'categories' | 'skus' | 'clusters' | 'outlets' | 'suppliers' | 'channels'>;
+    channels?: Pick<CompanyChannelState, 'companyId' | 'retailSites' | 'onlineChannels'> }
+}
 export type TechPosting = { cause: string; lines: LedgerEntry['lines'] }
 export type TechStep = { company: TechCompanyState; cashVnd: number; postings: TechPosting[] }
 
@@ -16,17 +22,72 @@ export const isTechCommand = (command: Command): command is TechCommand => TECH_
 /** `supplierId` of the payable behind an unpaid-upkeep arrear; its `purchaseOrderId` is the arrear's payableId. */
 export const TECH_UPKEEP_SUPPLIER = 'tech_upkeep'
 
-// shortcut: every scope the content names counts as exposed; T240 maps scopes to real business exposure (applicabilityScopeToBusinessExposureMapping is to measure).
-export const techApplicabilityKeys = (content: TechContent): string[] => [...new Set([
-  ...content.families.flatMap(family => family.applicability),
-  ...content.vendors.flatMap(vendor => vendor.thresholds.flatMap(threshold => threshold.effects.map(effect => effect.scope))),
-])].sort()
+const BusinessSchema = z.strictObject({ company: CompanySchema,
+  content: z.object({ regions: ContentSchema.shape.regions, categories: ContentSchema.shape.categories,
+    skus: ContentSchema.shape.skus, clusters: ContentSchema.shape.clusters, outlets: ContentSchema.shape.outlets,
+    suppliers: ContentSchema.shape.suppliers, channels: ContentSchema.shape.channels }),
+  channels: z.object({ companyId: CompanyChannelStateSchema.shape.companyId,
+    retailSites: CompanyChannelStateSchema.shape.retailSites, onlineChannels: CompanyChannelStateSchema.shape.onlineChannels })
+    .transform(channels => CompanyChannelStateSchema.parse({ ...channels,
+      ownedShelfLots: [], channelMix: [], onlinePrices: [], onlineOrders: [] })).optional() })
+
+/** Eligible business bases, not positive losses or incidents; absent business facts never expose catalogue scopes. */
+export function techApplicabilityKeys(content: TechContent, business?: TechContext['business'], week = 1): string[] {
+  z.number().int().min(1).max(52).parse(week)
+  if (!business) return []
+  const { company, content: data, channels } = BusinessSchema.parse(business)
+  if (channels && channels.companyId !== company.id) throw new Error('Tech channel exposure belongs to another company')
+  const region = data.regions.find(row => row.id === company.regionId && row.open)
+  const category = data.categories.find(row => row.id === company.categoryId)
+  if (!region || !category) return []
+  const skus = data.skus.filter(row => row.categoryId === category.id)
+  const openRegion = (regionId: string) => data.regions.some(row => row.id === regionId && row.open)
+  const eligibleOutlet = (outlet: Content['outlets'][number]) => {
+    const cluster = data.clusters.find(row => row.id === outlet.clusterId)
+    return cluster && openRegion(cluster.regionId) && (outlet.storageCapabilities
+      ? outlet.storageCapabilities[category.storage] : outlet.storage === category.storage)
+  }
+  const gt = data.outlets.some(outlet => company.partnerOutletIds.includes(outlet.id) && eligibleOutlet(outlet))
+  const retail = channels?.retailSites.some(row => row.status === 'OPEN' && row.activationWeek <= week
+    && data.channels?.retailSites.some(site => site.id === row.siteId && openRegion(site.regionId)
+      && site.permittedHandling.includes(category.storage))) ?? false
+  const onlineEligible = skus.some(sku => data.channels?.onlineSkuEligibility.some(row => row.skuId === sku.id
+    && row.categoryId === category.id && row.onlineAllowed))
+  const online = channels?.onlineChannels.filter(row => row.status === 'OPEN' && row.activationWeek <= week
+    && data.channels?.onlineChannels.some(channel => channel.kind === row.kind)) ?? []
+  const d2c = online.some(row => row.kind === 'D2C')
+  const sells = gt || retail || (onlineEligible && online.length > 0)
+  const warehouse = company.warehouseCapacityUnits > 0 && skus.length > 0
+  // shortcut: active admin staffing proxies endpoint/network exposure; replace when explicit IT asset facts enter the contract.
+  const endpoints = company.workforce.some(row => row.role === 'admin' && row.headcount > 0 && row.effectiveDay <= (week - 1) * 7)
+  const keys = new Set<string>(['observed_history', 'observed_data', 'forecast_residual', 'data_sync', 'data', 'recurring_it'])
+  if (endpoints) for (const key of ['admin_workload', 'variable_admin', 'endpoint', 'network', 'cyber_incidents']) keys.add(key)
+  if (warehouse) for (const key of ['process_loss', 'warehouse_pick', 'theft_loss', 'facility_investment']) keys.add(key)
+  if (retail) { keys.add('theft_loss'); keys.add('facility_investment') }
+  if (warehouse && sells) keys.add('variable_freight')
+  if (data.suppliers.some(supplier => supplier.offers.some(offer => skus.some(sku => sku.id === offer.skuId)))) keys.add('supplier_orders')
+  if (sells) { keys.add('repeat_customers'); keys.add('sales') }
+  if (data.outlets.some(eligibleOutlet)) { keys.add('prospective_outlets'); keys.add('marketing_prospects') }
+  if (gt) keys.add('controllable_collection_delay')
+  // Marketplace infrastructure is the platform's exposure, not the seller's D2C web/datacenter.
+  if (d2c) for (const key of ['digital_orders', 'web', 'digital_infrastructure', 'ordinary_infra_incidents', 'network', 'cyber_incidents', 'marketing_prospects']) keys.add(key)
+  // Counter-specific loss eligibility is checked again by the threat-local defense consumer.
+  if (keys.has('cyber_incidents')) keys.add('countered_cyber_loss')
+  const named = new Set([...content.families.flatMap(family => family.applicability),
+    ...content.vendors.flatMap(vendor => vendor.thresholds.flatMap(threshold => threshold.effects.map(effect => effect.scope)))])
+  return [...keys].filter(key => named.has(key)).sort()
+}
+
+const applicabilityKeys = (ctx: TechContext, companyId: string, week: number): string[] => {
+  if (ctx.business && ctx.business.company.id !== companyId) throw new Error('Tech business exposure belongs to another company')
+  return techApplicabilityKeys(ctx.content, ctx.business, week)
+}
 
 const shopInput = (ctx: TechContext, company: TechCompanyState): TechShopInput => ({
   seed: ctx.seed, durationWeeks: ctx.durationWeeks, content: ctx.content, companyId: company.companyId,
   products: company.products, everOwnedActiveFamilies: company.everOwnedActiveFamilies,
   // Completed match weeks only: the current week is never history yet.
-  applicabilityKeys: techApplicabilityKeys(ctx.content), historyWeeks: company.shop.week - 1,
+  applicabilityKeys: applicabilityKeys(ctx, company.companyId, company.shop.week), historyWeeks: company.shop.week - 1,
 })
 const pay = (account: 'tech_asset' | 'tech_fees', vnd: number, cause: string): TechPosting =>
   ({ cause, lines: [{ account, debit: vnd, credit: 0 }, { account: 'cash', debit: 0, credit: vnd }] })
@@ -45,7 +106,7 @@ export function createTechState(ctx: TechContext, companyIds: string[]): TechMat
   return TechMatchStateSchema.parse({ profile: ctx.content.profile, durationWeeks: ctx.durationWeeks, companies: companyIds.map(companyId => ({
     companyId, capacityLevel: 1, capacityUpgradeWeek: 0, everOwnedActiveFamilies: [], products: [],
     shop: createTechShop({ seed: ctx.seed, durationWeeks: ctx.durationWeeks, content: ctx.content, companyId, products: [],
-      everOwnedActiveFamilies: [], applicabilityKeys: techApplicabilityKeys(ctx.content), historyWeeks: 0 }, 1),
+      everOwnedActiveFamilies: [], applicabilityKeys: applicabilityKeys(ctx, companyId, 1), historyWeeks: 0 }, 1),
   })) })
 }
 
@@ -97,6 +158,29 @@ export function applyTechCommand(ctx: TechContext, company: TechCompanyState, co
   return { ...step, company: checked(ctx, step.company) }
 }
 
+function upkeepFees(ctx: TechContext, company: TechCompanyState): Record<string, number> {
+  const effects = techEffects(ctx, company).vendors.flatMap(vendor => vendor.effects).filter(effect => effect.metric === 'it_fee')
+  let numerator = 1n, denominator = 1n
+  const cap = Math.min(ctx.content.rules.caps.costReductionBps, ...effects.map(effect => effect.cap))
+  for (const effect of effects) { numerator *= BigInt(10_000 - effect.value); denominator *= 10_000n }
+  if (numerator * 10_000n < BigInt(10_000 - cap) * denominator) {
+    numerator = BigInt(10_000 - cap); denominator = 10_000n
+  }
+  let gross = 0n, previous = 0n
+  const fees: Record<string, number> = {}
+  for (const owned of company.products) {
+    if (!owned.equipped || isTechSuspended(owned, company.shop.week) || owned.lastUpkeepWeek >= company.shop.week) continue
+    const family = ctx.content.families.find(row => row.id === owned.familyId)!
+    gross += BigInt(family.stars[owned.stars - 1]!.weeklyFeeVnd)
+    MoneyVndSchema.parse(Number(gross))
+    // Prefix differences allocate the single final-VND rounding in stable billing order, without losing a VND per license.
+    const total = gross * numerator / denominator
+    fees[owned.productId] = Number(total - previous)
+    previous = total
+  }
+  return fees
+}
+
 /**
  * Lock step after the draft: lift paid-up suspensions, bill upkeep for the portfolio that takes effect next week (unpaid =
  * one arrear + suspension from next week), then generate next week's shop. The last week has no next week: nothing is billed.
@@ -106,7 +190,8 @@ export function lockTechCompany(ctx: TechContext, company: TechCompanyState, cas
   const base = { content: ctx.content, durationWeeks: ctx.durationWeeks }
   const reactivated = reactivateTechProducts({ ...base, company })
   const last = reactivated.shop.week >= ctx.durationWeeks
-  const billed = last ? { company: reactivated, cashVnd, entries: [] } : billTechUpkeep({ ...base, company: reactivated, cashVnd })
+  const billed = last ? { company: reactivated, cashVnd, entries: [] } : billTechUpkeep({ ...base, company: reactivated, cashVnd,
+    ...(ctx.business ? { feesVnd: upkeepFees(ctx, reactivated) } : {}) })
   const next = billed.company
   const shop = last ? next.shop : advanceTechShop(shopInput(ctx, next), next.shop)
   return {
@@ -119,5 +204,5 @@ export function lockTechCompany(ctx: TechContext, company: TechCompanyState, cas
 /** Equipment and vendor stacks in force for the company's current shop week (locked one week earlier). T240 applies them. */
 export function techEffects(ctx: TechContext, company: TechCompanyState): TechEquipmentResolution {
   return resolveTechEquipment({ company, content: ctx.content, durationWeeks: ctx.durationWeeks,
-    applicabilityKeys: techApplicabilityKeys(ctx.content), historyWeeks: company.shop.week - 1 })
+    applicabilityKeys: applicabilityKeys(ctx, company.companyId, company.shop.week), historyWeeks: company.shop.week - 1 })
 }

@@ -418,22 +418,22 @@ describe('Beta preset', () => {
 // T220: Beta preset on an-phu-beta with the tech shop on; the player buys DMS directly, focuses it, upgrades it and buys a WMS.
 const techGoldens: string[][] = [
   [
-    '5e641d48', '7abc3449', '59f53df3', '07e9242f', '335f4abf', 'a3e563bb', 'f60ca744', '6452e255', '6a737fa4', 'cfc7f43e', '294dd4f4', '2d4c82d2', 'e71a6a8c',
-    'cd767fa8', '67090cfb', '315c1945', '37ab22d9', '3cca6bff', '5ba7f8aa', 'f0e4e795', '66af7ef9', '8248c928', 'f14cbfa5', 'bc023146', '3e63772d', '9887c1a9',
-    '464fb820', '6bbf355b', '0302044e', '281ea6b2', '4c5cb46e', 'c514b7b2', 'fdfc466e', '3d9b3118', '8f58b26c', '41686065', 'c927d18b', '5ef31fc8', '8b205cfa',
-    'fcb7343a', '4a9ebf1a', '5bbfe0ef', '2c5d4a8a', 'd8ace30d', '9b5bfe2c', 'ec863459', '89acf04b', '81fda13f', 'a7da9432', 'be5768c0', '4673750e', 'b91aa2fa',
+    '7fcc1d57', '8032dcdb', 'fc05cd2d', 'de897c39', '94543498', '6c4a55fe', 'e91a1692', '4396cb3e', 'f21672c4', 'bddc0b76', '03526953', 'be05f0d5', '94dcd992',
+    '2fffb62a', '7bff4bf1', 'a7b82ff2', '51608831', 'a2559fef', '9f9ca2f7', '4272bef3', 'de6bcbb5', '410b1944', '65cdf7f6', '5127a10b', '8e19491a', '5386b33e',
+    '8b39da51', '2fbe5ac6', '7db4c712', 'f1c7762c', 'cda82974', 'b8c0b1ee', 'f3e604e2', '1b85e90c', 'e1681b85', 'b07d343a', '08973672', 'dd46a1df', '125f4a77',
+    '3774d0b6', '57864d13', 'eb1562ac', '9d63beb3', '3a16ec07', 'e3e3f21e', 'de7c9212', 'df422f72', 'b5660af3', '3990d81c', '6f8e7ef6', '5f25ff3f', '1037de4a',
   ],
   [
-    '2ffd3ded', '9b824638', 'aa64d330', 'ff09725d', 'e322543b', '94c4f39f', 'a8bd989f', 'a432a14c', '97611e82', '176bba95', '91e8c681', 'e1c33036', 'c466fd5b',
-    'bd01555f', 'dcad3a99', 'be545109', '164e57a1', '4aaced9c', '8f7d4dba', 'e71fc6fb', '055fc49d', '0ad6c897', 'b0fee2e2', '8e873c5a', '1fdf2836', '6d257415',
-    'ea25cc73', '23917708', '9fc89587', '27c97e04', '921e3043', '6e6e4573', '32b10f09', '6b224a6b', '7ae33b8f', 'd2a61084', 'afc28e13', 'b0980127', '8c2fbf2e',
-    '2a79fb6b', '22c5a2de', 'b207f955', 'e0ec05d2', 'efe8e830', 'c18d4395', 'd79ba399', '3a970dd7', 'f9a4ce79', 'f1cb1600', 'ff3146cb', '0cb90eda', '8aa4b9f5',
+    '71da8abb', '31a8d36e', '0733b6e6', '886b651e', '77c7e28e', 'f9fe781d', 'ba7d2150', '27a502b1', '48a68374', '4ffd357d', '041a200a', '94542b22', '94d49fb1',
+    '7c5a3273', '2fed83b8', '237acb13', '3ee88b48', '948653d9', '3cd10aae', '156cc2ae', 'bdfb1bd3', '5e247428', '2f0736ae', '8311e24e', '55e56792', '5335ad01',
+    'c66fdecf', '3413c1b9', 'a0fed3c8', '21009875', 'a39e9aa1', '3ceed297', 'cc5ee33e', 'e8faa663', '9123c59a', 'bc1644b1', 'f1ccdc95', 'a121950c', 'd6752995',
+    'ee73b19e', '6df5bf66', 'c8fb2717', 'd89eb91b', 'a27b0ae8', 'dd014663', '77004b88', '49ad0a86', '65743f0f', '8fdac35a', 'd9059579', '48ae0529', 'c7165482',
   ],
   [
-    '556de937', '182a0399', '174a9b76', 'c2132f8c', 'c0cf97a9', 'af78dd5a', '5c08a40a', 'fe5e23cf', '4edf9f64', '2d31e6fd', 'ac3ba791', '654545d5', '552d259a',
-    '83901503', '49b9fe89', '0ebdb1d7', '949c98c1', 'f10d607a', '69efb56d', '95ba5500', '21a08ab8', '53d0a9cd', '86615738', '101fe16f', '9da967bd', 'feeae441',
-    'a7c5c691', '2ec93199', 'dd8a9fe3', '11089533', '37a0b3bf', '858a070d', '7ad7282a', '67f4c415', '65d8b242', '69198b74', '0fa42e90', '362464e7', 'b6b44104',
-    '03d951fe', '4fbd1ab9', '7f073550', 'ea78e203', 'dba1cb9c', 'd71a4090', 'b2aedfd7', '5a37687a', '715d0a51', '316f180b', 'b39ee083', '40c5a122', 'e6e096c5',
+    '78ce593f', 'decb1517', 'cee9e46c', 'dd98e689', '5c95e346', '7ee6cd7c', '52a3dbb6', '31438d16', '3f3b85be', '0bde3dda', '3afa8e99', 'cb31cb68', 'be70df36',
+    '55bebb9f', 'e84eede3', 'bd8f4bb5', '56c57e6e', '83723c5e', '3254ccc7', 'fd25a565', '23313d2b', 'd53d3a38', 'b40c6593', 'd44fa268', '6463f82b', '2d77a6be',
+    'cf885e19', '3b2cbfaf', '970de79f', 'b7d10a80', '9e8014f4', 'f1a4e46f', 'e517f40e', '6174e87e', '0ecefde0', '5c3bfae9', 'b07522a8', '80fc28e2', 'f866231f',
+    '73bcb3d0', '681e18d1', '3f87161b', '279f62fb', 'bcf39ac5', '44901af6', '6cdda08e', '03de233f', 'b8f89704', 'fa77f1ed', 'e5cde81b', '79ca6b3b', '2aafef55',
   ],
 ]
 

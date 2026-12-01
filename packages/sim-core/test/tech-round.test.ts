@@ -130,7 +130,6 @@ describe('tech lifecycle in the shared round', () => {
   it('ERROR tech-focus-star3 seed=11 week=20: focus pity carries across weeks and the third star waits for week 10', () => {
     let state = opening()
     let focus = ''
-    let pityHits = 0
     let star3Week = 0
     for (let round = 1; round <= 20 && !star3Week; round++) {
       const shop = slice(state).shop
@@ -152,12 +151,20 @@ describe('tech lifecycle in the shared round', () => {
       if (owned.stars === 3) star3Week = round
       const next = slice(state).shop
       // Three real misses guarantee slot 5 next week unless the focus is not drawable yet (2★ before the 3★ week).
-      if (shop.focusMisses === 3 && !(owned.stars === 2 && next.week < 10)) {
+      expect(next.focusMisses, `ERROR focus-pity-bound seed=11 week=${next.week}`).toBeLessThanOrEqual(3)
+      if (shop.focusMisses === 3 && owned.stars < 3 && !(owned.stars === 2 && next.week < 10)) {
         expect(next.offers[4], `ERROR focus-pity seed=11 week=${next.week}`).toMatchObject({ status: 'AVAILABLE', productId: focus })
-        pityHits++
+      }
+      if (round === 1) {
+        // Exercise the guarantee from a valid persisted miss counter, not an accidental seed-specific streak.
+        const due: MatchState = { ...state, techState: { ...state.techState!, companies: state.techState!.companies.map(row =>
+          row.companyId === 'player' ? { ...row, shop: { ...row.shop, focusMisses: 3 } } : row) } }
+        const guaranteed = play(due, next.week, [])
+        expect(guaranteed.validation.rejected).toEqual([])
+        expect(slice(guaranteed.state).shop.offers[4]).toMatchObject({ status: 'AVAILABLE', productId: focus })
+        expect(slice(guaranteed.state).shop.focusMisses).toBe(0)
       }
     }
-    expect(pityHits).toBeGreaterThan(0)
     expect(star3Week).toBeGreaterThanOrEqual(10)
   })
 

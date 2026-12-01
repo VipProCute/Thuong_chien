@@ -27,6 +27,12 @@ export function createInitialState(config: MatchConfig, content: Content, player
     ledgerBalances: seats.map(player => ({ companyId: player.id, balances: Object.fromEntries(AccountSchema.options.map(account => [account, account === 'cash' ? data.startingCashVnd : account === 'equity' ? -data.startingCashVnd : 0])) })),
     // Content with a tech section (Beta content versions only) opts in: empty bench, capacity 1, week-1 shop.
     ...(data.tech ? { techState: createTechState({ seed: c.seed, content: data.tech, durationWeeks: c.weeks }, seats.map(player => player.id)) } : {}),
+    ...(data.channels ? { channelsState: { companies: seats.map(player => ({ companyId: player.id,
+      retailSites: [], onlineChannels: [], ownedShelfLots: [], channelMix: [], onlinePrices: [], onlineOrders: [] })) } } : {}),
+    ...(data.research ? { researchState: { matchId: c.matchId, throughRound: 0,
+      companies: seats.map(player => ({ companyId: player.id, throughRound: 0, history: [] })) } } : {}),
+    ...(data.finance ? { financeState: { companies: seats.map(player => ({ companyId: player.id,
+      creditLimits: null, loans: [], supplierCredits: [] })) } } : {}),
   })
 }
 
