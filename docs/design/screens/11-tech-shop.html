@@ -1,0 +1,801 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ERP · Shop công nghệ · Thương Chiến Online</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&amp;display=swap&amp;subset=vietnamese" rel="stylesheet">
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../components.css">
+<link rel="stylesheet" href="../components-tech.css">
+</head>
+<body>
+<svg class="tc-sprite" aria-hidden="true" focusable="false"><defs><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol><symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 004 0"/></symbol><symbol id="i-cash" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></symbol><symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V4M4 20h16M8 16l4-5 3 3 5-7"/></symbol><symbol id="i-box" viewBox="0 0 24 24"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></symbol><symbol id="i-truck" viewBox="0 0 24 24"><path d="M3 6h11v10H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></symbol><symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0113 0M16 5a3.5 3.5 0 010 7M18 20a6.5 6.5 0 00-3-5.5"/></symbol><symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></symbol><symbol id="i-sort" viewBox="0 0 24 24"><path d="M8 10l4-4 4 4M8 14l4 4 4-4"/></symbol><symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol><symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7L4 12l5 5"/><path d="M4 12h10a6 6 0 010 8h-3"/></symbol><symbol id="i-store" viewBox="0 0 24 24"><path d="M4 9l1.5-5h13L20 9"/><path d="M4 9a3 3 0 006 0 3 3 0 006 0 3 3 0 004 0"/><path d="M5 12v8h14v-8"/></symbol><symbol id="i-shop" viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6z"/><path d="M9 8a3 3 0 016 0"/></symbol><symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></symbol><symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol><symbol id="i-trend" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.5"/></symbol><symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol><symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/></symbol><symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-2.9-5.3 2.9 1.1-6L3.4 9.8l6-.8z"/></symbol><symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 00-14-4.5L4 9M4 4v5h5M4 13a8 8 0 0014 4.5L20 15M20 20v-5h-5"/></symbol><symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12h.01"/></symbol><symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 7h12M15 3l4 4-4 4M17 17H5M9 13l-4 4 4 4"/></symbol><symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1"/></symbol><symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol></defs></svg>
+<div class="tc-viewport">
+<div class="tc-app">
+<header class="tc-hud" aria-label="Thanh chỉ số">
+  <div class="tc-hud__row">
+    <a class="tc-hud__brand" href="01-setup-map.html" aria-label="Thương Chiến Online"><span class="tc-hud__logo" aria-hidden="true">TC</span><span class="tc-hud__brand-name">Thương Chiến<br>Online</span></a>
+    <div class="tc-hud__week"><span class="tc-hud__week-label">Tuần 3<span class="tc-hud__week-total">/12</span></span><span class="tc-badge tc-badge--phase">Chuẩn bị</span></div>
+    <div class="tc-timer tc-timer--ok" role="timer" aria-label="Còn 19 giây">
+      <svg class="tc-timer__ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="tc-timer__track" cx="22" cy="22" r="18"/><circle class="tc-timer__arc" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="41.5"/></svg>
+      <span class="tc-timer__text"><span class="tc-timer__value">0:19</span><span class="tc-timer__label">còn lại</span></span>
+    </div>
+    <dl class="tc-hud__kpis">
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Tiền mặt</dt><dd class="tc-hud-kpi__value">38,0 tr</dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Lợi nhuận<span class="tc-hide-phone"> tuần trước</span></dt><dd class="tc-hud-kpi__value">+14,2 tr<span class="tc-hud-kpi__delta tc-delta tc-delta--good tc-delta--up"><span class="tc-sr-only">tăng </span>3,4 tr</span></dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Thị phần</dt><dd class="tc-hud-kpi__value">24,5%<span class="tc-hud-kpi__delta tc-delta tc-delta--good tc-delta--up"><span class="tc-sr-only">tăng </span>1,2 đ</span></dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Tồn kho</dt><dd class="tc-hud-kpi__value">4,0 ngày</dd></div>
+    </dl>
+    <a class="tc-hud__alerts" href="02-dms-week.html#alerts" aria-label="3 cảnh báo ưu tiên"><svg class="tc-icon" aria-hidden="true"><use href="#i-bell"/></svg><span class="tc-hud__alerts-label">Cảnh báo</span><span class="tc-hud__alerts-count">3</span></a>
+  </div>
+  <div class="tc-hud__bar" aria-hidden="true"><span class="tc-hud__bar-fill tc-w-63"></span></div>
+</header>
+<div class="tc-subbar">
+  <div class="tc-tabs" role="tablist" aria-label="Ứng dụng điều hành">
+    <a class="tc-tab" role="tab" href="02-dms-week.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-chart"/></svg><span>DMS</span><kbd class="tc-kbd tc-tab__key" title="Phím tắt 1">1</kbd><span class="tc-tab__dot" role="img" aria-label="Có cảnh báo"></span></a>
+    <a class="tc-tab" role="tab" href="03-erp.html" aria-selected="true"><svg class="tc-icon" aria-hidden="true"><use href="#i-cash"/></svg><span>ERP</span><kbd class="tc-kbd tc-tab__key" title="Phím tắt 2">2</kbd></a>
+    <a class="tc-tab" role="tab" href="04-hrms.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-users"/></svg><span>HRMS</span><kbd class="tc-kbd tc-tab__key" title="Phím tắt 3">3</kbd></a>
+  </div>
+  <div class="tc-subbar__end"><span class="tc-subbar__hint">Hết giờ: lệnh đã xác nhận tự chốt</span><button type="button" class="tc-ready tc-ready--idle" aria-pressed="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-check"/></svg><span class="tc-ready__label">Sẵn sàng</span><kbd class="tc-kbd tc-ready__hint">Enter</kbd></button></div>
+</div>
+<main class="tc-main" id="main-m">
+<div class="tc-page">
+  <div class="tc-page__head">
+    <div><h1 class="tc-page__title">ERP · Shop công nghệ</h1><p class="tc-page__sub">Vòng chuẩn bị 3: 5 lượt mua bằng tiền công ty. Danh sách cố định theo vòng, tải lại hay hoàn tác không đổi offer.</p></div>
+    <div class="tc-row tc-row--wrap"><a class="tc-btn tc-btn--ghost" href="03-erp.html">← Về ERP</a><a class="tc-btn" href="12-tech-bench.html"><svg class="tc-icon " aria-hidden="true"><use href="#i-chip"/></svg>Công nghệ của tôi</a></div>
+  </div>
+<div class="tc-grid tc-grid--4 tc-grid--sm">
+    <div class="tc-kpi "><span class="tc-kpi__label">Tiền mặt</span><span class="tc-kpi__value">38,0 tr</span><span class="tc-kpi__hint">Mua trừ ngay trong bản nháp</span></div>
+    <div class="tc-kpi "><span class="tc-kpi__label">Slot trang bị</span><span class="tc-kpi__value">4/4</span><span class="tc-kpi__hint">Hết chỗ: bản mới vào kho</span></div>
+    <div class="tc-kpi "><span class="tc-kpi__label">Kho dự trữ</span><span class="tc-kpi__value">3/8</span><span class="tc-kpi__hint">Nâng cấp SKU trong kho không tốn chỗ</span></div>
+    <div class="tc-kpi "><span class="tc-kpi__label">Phí CNTT mỗi tuần</span><span class="tc-kpi__value">2,19 tr</span><span class="tc-kpi__hint">Gốc 2,3 tr, Viettel 3 giảm 5%</span></div>
+  </div>
+  
+  <section class="tc-stack" aria-labelledby="shop-m">
+    <div class="tc-shopbar">
+      <div><h2 class="tc-shopbar__title" id="shop-m">Shop vòng 3</h2><p class="tc-card__sub">Ô 1 luôn là ứng dụng chủ động (DMS, ERP, HRMS). Ô 2 đến 5 theo tier.</p></div>
+      <div class="tc-shopbar__acts"><button type="button" class="tc-btn" data-toggle aria-pressed="false"><svg class="tc-icon " aria-hidden="true"><use href="#i-lock"/></svg>Khóa shop</button><button type="button" class="tc-btn " aria-label="Đổi shop, 5 triệu, còn 2 trên 3 lượt"><svg class="tc-icon " aria-hidden="true"><use href="#i-refresh"/></svg>Đổi shop · 5 tr<span class="tc-badge">còn 2/3</span></button></div>
+      <p class="tc-shopbar__hint">Khóa giữ ô chưa mua sang vòng sau, chỉ một vòng. Đổi shop bỏ khóa và không hoàn phí.</p>
+    </div>
+    <div class="tc-offers" role="list" aria-label="Năm ô shop">
+<article class="tc-offer tc-offer--confirm" role="listitem" aria-labelledby="of-m-1-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 1</span><span class="tc-badge tc-badge--tier">Tier 2</span><span class="tc-badge tc-badge--primary">Chủ động</span></header>
+  <div class="tc-offer__id"><span class="tc-tile tc-tile--active " aria-hidden="true">ERP</span><div><h3 class="tc-offer__name" id="of-m-1-n">ERP</h3><p class="tc-offer__vendor"><strong>Viettel</strong> · Tài chính và nguồn lực</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="0 trên 3 sao, lần mua tiếp lên 1 sao"><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Bản mới 1★</span></span></div>
+  <p class="tc-offer__effect">Chia đơn nhiều nguồn, vay và trả nợ, xem chi phí theo nghiệp vụ.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,6 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Vào kho (slot đầy)</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-confirm" role="group" aria-labelledby="of-m-1-ct"><p class="tc-confirm__title" id="of-m-1-ct">Xác nhận mua ERP Viettel · 25 tr</p>
+      <dl class="tc-kv tc-kv--sm"><dt>Tiền mặt</dt><dd><span class="tc-kv__arrow">38,0 tr <svg class="tc-icon " aria-hidden="true"><use href="#i-arrow"/></svg> 13,0 tr</span></dd><dt>Chỗ</dt><dd>Vào kho 3/8 → 4/8 (slot đầy)</dd><dt>Phí/tuần</dt><dd>+0,6 tr khi trang bị</dd></dl>
+      <div class="tc-confirm__acts"><button type="button" class="tc-btn tc-btn--primary" >Mua · 25 tr</button><button type="button" class="tc-btn tc-btn--ghost" >Hủy</button></div>
+      <p class="tc-confirm__note">Hoàn tác được tới khi bấm Sẵn sàng. Tiền chỉ trừ trong bản nháp.</p></div></footer>
+</article>
+<article class="tc-offer" role="listitem" aria-labelledby="of-m-2-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 2</span><span class="tc-badge tc-badge--tier">Tier 1</span><span class="tc-badge tc-badge--primary">Chủ động</span></header>
+  <div class="tc-offer__id"><span class="tc-tile tc-tile--active " aria-hidden="true">HRMS</span><div><h3 class="tc-offer__name" id="of-m-2-n">HRMS</h3><p class="tc-offer__vendor"><strong>Viettel</strong> · Nhân sự</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="0 trên 3 sao, lần mua tiếp lên 1 sao"><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Bản mới 1★</span></span></div>
+  <p class="tc-offer__effect">Tuyển theo vai trò, đổi lương, điều chuyển nhân sự.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,4 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Vào kho (slot đầy)</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><div><span class="tc-offer__price">15 tr</span><span class="tc-offer__price-note">giá gốc</span></div><button type="button" class="tc-btn tc-btn--primary" aria-label="Mua HRMS Viettel 1 sao, 15 tr">Mua</button></div></footer>
+</article>
+<article class="tc-offer tc-offer--short" role="listitem" aria-labelledby="of-m-3-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 3</span><span class="tc-badge tc-badge--tier">Tier 2</span></header>
+  <div class="tc-offer__id"><span class="tc-tile " aria-hidden="true">WMS</span><div><h3 class="tc-offer__name" id="of-m-3-n">WMS</h3><p class="tc-offer__vendor"><strong>VNPT</strong> · Quản lý kho</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="1 trên 3 sao, lần mua tiếp lên 2 sao"><svg class="tc-icon tc-stars__s--on" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Nâng cấp 1★ <svg class="tc-icon tc-icon--arrow" aria-hidden="true"><use href="#i-arrow"/></svg> 2★</span></span></div>
+  <p class="tc-offer__effect">Giảm hao hụt xử lý 35%, tăng công suất nhặt hàng 12%.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,5 tr → 1 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Đang ở kho</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><div><span class="tc-offer__price">40 tr</span><span class="tc-offer__price-note">2 × 20 tr giá gốc</span></div></div><span class="tc-locked"><button type="button" class="tc-btn " disabled aria-disabled="true" aria-describedby="of-m-3-w">Nâng lên 2★ · 40 tr</button><span class="tc-locked__chip" id="of-m-3-w"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Thiếu 2 tr</span></span></footer>
+</article>
+<article class="tc-offer tc-offer--sold" role="listitem" aria-labelledby="of-m-4-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 4</span><span class="tc-badge tc-badge--tier">Tier 1</span><span class="tc-badge tc-badge--primary">Chủ động</span></header>
+  <div class="tc-offer__id"><span class="tc-tile tc-tile--active " aria-hidden="true">HRMS</span><div><h3 class="tc-offer__name" id="of-m-4-n">HRMS</h3><p class="tc-offer__vendor"><strong>VNPT</strong> · Nhân sự</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="0 trên 3 sao, lần mua tiếp lên 1 sao"><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Bản mới 1★</span></span></div>
+  <p class="tc-offer__effect">Tuyển theo vai trò, đổi lương, điều chuyển nhân sự.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,4 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Vào kho</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><span class="tc-badge tc-badge--ok"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-check"/></svg>Đã mua · 15 tr</span><button type="button" class="tc-btn tc-btn--ghost tc-btn--sm" aria-label="Hoàn tác mua HRMS VNPT"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-undo"/></svg>Hoàn tác</button></div><span class="tc-offer__price-note">Ô này không tự đầy lại trong vòng.</span></footer>
+</article>
+<article class="tc-offer tc-offer--focus tc-offer--short" role="listitem" aria-labelledby="of-m-5-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 5</span><span class="tc-badge tc-badge--tier">Tier 2</span><span class="tc-badge tc-badge--primary"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-target"/></svg>Mục tiêu focus</span></header>
+  <div class="tc-offer__id"><span class="tc-tile " aria-hidden="true">TMS</span><div><h3 class="tc-offer__name" id="of-m-5-n">TMS</h3><p class="tc-offer__vendor"><strong>Viettel</strong> · Quản lý vận tải</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="1 trên 3 sao, lần mua tiếp lên 2 sao"><svg class="tc-icon tc-stars__s--on" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Nâng cấp 1★ <svg class="tc-icon tc-icon--arrow" aria-hidden="true"><use href="#i-arrow"/></svg> 2★</span></span></div>
+  <p class="tc-offer__effect">Giảm cước vận tải biến đổi 20%.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,5 tr → 1 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Đang trang bị</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><div><span class="tc-offer__price">40 tr</span><span class="tc-offer__price-note">2 × 20 tr giá gốc</span></div></div><span class="tc-locked"><button type="button" class="tc-btn " disabled aria-disabled="true" aria-describedby="of-m-5-w">Nâng lên 2★ · 40 tr</button><span class="tc-locked__chip" id="of-m-5-w"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Thiếu 2 tr</span></span></footer>
+</article>
+    </div>
+  </section>
+  <div class="tc-layout tc-layout--wide-rail">
+    <div class="tc-layout__main">
+      <div class="tc-grid tc-grid--2">
+        <section class="tc-card" aria-labelledby="rules-m"><header class="tc-card__head"><div><h2 class="tc-card__title" id="rules-m">Quy tắc vòng này</h2><p class="tc-card__sub">GDD §5.7 · tỷ lệ là giá trị chỉnh</p></div></header>
+          <div class="tc-card__body tc-stack"><div class="tc-odds">
+      <div class="tc-trait"><span class="tc-trait__label">Tier 1</span><div class="tc-bar" role="img" aria-label="75 phần trăm"><span class="tc-bar__fill tc-w-75"></span></div><span class="tc-trait__value">75%</span></div>
+      <div class="tc-trait"><span class="tc-trait__label">Tier 2</span><div class="tc-bar" role="img" aria-label="25 phần trăm"><span class="tc-bar__fill tc-w-25"></span></div><span class="tc-trait__value">25%</span></div>
+      <div class="tc-trait"><span class="tc-trait__label">Tier 3, 4</span><div class="tc-bar" role="img" aria-label="chưa mở"><span class="tc-bar__fill tc-bar__fill--muted tc-w-0"></span></div><span class="tc-trait__value"><span class="tc-locked__chip" id="t3-m"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Từ vòng 5</span></span></div></div>
+            <hr class="tc-divider">
+            <div class="tc-row tc-row--between tc-row--wrap"><span><strong>Thẻ nâng lên 3★</strong><span class="tc-card__sub"> · mở từ vòng 6 (trận 12 tuần), vòng 10 (trận 26 và 52 tuần)</span></span><span class="tc-locked__chip" id="s3-m"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Chưa mở · vòng 3/6</span></div>
+            <p class="tc-card__sub">WMS · Viettel 2★ chưa vào shop vì thẻ nâng 3★ chưa mở. Đây không phải lỗi.</p>
+          </div></section>
+        <section class="tc-card" aria-labelledby="focus-t-m"><header class="tc-card__head"><div><h2 class="tc-card__title" id="focus-t-m">Định hướng build (focus)</h2><p class="tc-card__sub">Đường tới 3★ mà không biến shop thành catalog</p></div></header>
+          <div class="tc-card__body tc-stack"><div class="tc-field"><label class="tc-field__label" for="focus-m">SKU mục tiêu (chỉ SKU đã sở hữu, chưa 3★)</label><select class="tc-select" id="focus-m"><option>TMS · Viettel 1★</option><option>DMS · Viettel 1★</option><option>HRMS · MISA 1★</option><option>WMS · VNPT 1★ (kho)</option></select></div>
+       <div class="tc-row tc-row--between"><span class="tc-card__sub">Trượt liên tiếp</span><span class="tc-row"><span class="tc-pips" role="img" aria-label="1 trên 3 lần trượt"><span class="tc-pips__p tc-pips__p--on"></span><span class="tc-pips__p"></span><span class="tc-pips__p"></span></span><strong>1/3</strong></span></div>
+       <p class="tc-card__sub">Ô 5 có 25% ra SKU này. Sau 3 shop mới liên tiếp trượt, shop thứ 4 chắc chắn ra ở ô 5. Đổi mục tiêu sẽ đặt lại bộ đếm.</p></div></section>
+      </div>
+    </div>
+    <aside class="tc-layout__rail" aria-label="Giao dịch nháp">
+      <section class="tc-card" aria-labelledby="draft-m"><header class="tc-card__head"><div><h2 class="tc-card__title" id="draft-m">Giao dịch nháp vòng này</h2><p class="tc-card__sub">Phí đổi shop không hoàn, kể cả khi hoàn tác mua</p></div></header>
+        <div class="tc-card__body"><ul class="tc-draft"><li class="tc-draft__item"><span>Mua HRMS · VNPT 1★ · −15 tr</span><span class="tc-row"><button type="button" class="tc-btn tc-btn--ghost tc-btn--sm" aria-label="Hoàn tác Mua HRMS · VNPT 1★ · −15 tr">Hoàn tác</button></span></li><li class="tc-draft__item"><span>Đổi shop lần 1 · −5 tr</span><span class="tc-row"><span class="tc-locked__chip">Không hoàn</span></span></li></ul><hr class="tc-divider"><div class="tc-row tc-row--between"><span>Tổng đã chi vòng này</span><strong>20 tr</strong></div></div></section>
+      <section class="tc-card" aria-labelledby="direct-m"><header class="tc-card__head"><div><h2 class="tc-card__title" id="direct-m">Mua trực tiếp bản đầu</h2><p class="tc-card__sub">125% giá gốc · tối đa 1 lần mỗi family · không dùng để lên sao</p></div></header>
+        <div class="tc-card__body tc-stack"><div class="tc-stack tc-stack--sm"><div class="tc-row tc-row--between tc-row--wrap"><span class="tc-row"><span class="tc-tile tc-tile--active tc-tile--sm" aria-hidden="true">DMS</span><span><strong>DMS</strong><span class="tc-card__sub tc-nowrap"> · 15 tr × 125%</span></span></span><button type="button" class="tc-btn tc-btn--sm" disabled aria-disabled="true" aria-describedby="dr-m-DMS">Mua · 18,75 tr</button></div><span><span class="tc-locked__chip" id="dr-m-DMS"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Đã sở hữu bản trả phí, mua tiếp qua shop</span></span></div><hr class="tc-divider"><div class="tc-stack tc-stack--sm"><div class="tc-row tc-row--between tc-row--wrap"><span class="tc-row"><span class="tc-tile tc-tile--active tc-tile--sm" aria-hidden="true">ERP</span><span><strong>ERP</strong><span class="tc-card__sub tc-nowrap"> · 25 tr × 125%</span></span></span><button type="button" class="tc-btn tc-btn--sm" disabled aria-disabled="true" aria-describedby="dr-m-ERP">Mua · 31,25 tr</button></div><span><span class="tc-locked__chip" id="dr-m-ERP"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Đã sở hữu bản trả phí, mua tiếp qua shop</span></span></div><hr class="tc-divider"><div class="tc-stack tc-stack--sm"><div class="tc-row tc-row--between tc-row--wrap"><span class="tc-row"><span class="tc-tile tc-tile--active tc-tile--sm" aria-hidden="true">HRMS</span><span><strong>HRMS</strong><span class="tc-card__sub tc-nowrap"> · 15 tr × 125%</span></span></span><button type="button" class="tc-btn tc-btn--sm" disabled aria-disabled="true" aria-describedby="dr-m-HRMS">Mua · 18,75 tr</button></div><span><span class="tc-locked__chip" id="dr-m-HRMS"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Đã sở hữu bản trả phí, mua tiếp qua shop</span></span></div></div></section>
+    </aside>
+  </div>
+</div><p class="tc-spec-note">Mockup. <a href="#trang-thai">Cuộn xuống: điện thoại, trạng thái trống và lỗi</a>.</p>
+</main>
+<div class="tc-toast-region tc-hide-phone" role="status" aria-live="polite"><div class="tc-toast tc-toast--ok"><svg class="tc-icon " aria-hidden="true"><use href="#i-check"/></svg><div class="tc-toast__body"><strong>Đã mua HRMS · VNPT 1★ · −15 tr</strong><span>Vào kho 3/8. Hoàn tác được tới khi bấm Sẵn sàng.</span></div><button type="button" class="tc-toast__action">Hoàn tác</button></div></div>
+<div class="tc-bottom">
+  <div class="tc-dock"><button type="button" class="tc-ready tc-ready--idle" aria-pressed="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-check"/></svg><span class="tc-ready__label">Sẵn sàng</span><kbd class="tc-kbd tc-ready__hint">Enter</kbd></button></div>
+  <nav class="tc-bottomnav" role="tablist" aria-label="Ứng dụng điều hành">
+    <a class="tc-bottomnav__item" role="tab" href="02-dms-week.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-chart"/></svg><span>DMS</span><span class="tc-bottomnav__dot" role="img" aria-label="Có cảnh báo"></span></a>
+    <a class="tc-bottomnav__item" role="tab" href="03-erp.html" aria-selected="true"><svg class="tc-icon" aria-hidden="true"><use href="#i-cash"/></svg><span>ERP</span></a>
+    <a class="tc-bottomnav__item" role="tab" href="04-hrms.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-users"/></svg><span>HRMS</span></a>
+  </nav>
+</div>
+</div>
+</div>
+<section class="tc-gallery" id="trang-thai" aria-labelledby="gal-t"><div><h2 class="tc-gallery__title" id="gal-t">Điện thoại, trạng thái trống và lỗi</h2><p class="tc-gallery__lead">Cùng markup, cùng CSS: bố cục điện thoại đến từ container query của .tc-viewport (≤ 767 px). Hộp xác nhận mua nằm trong thẻ offer, không bao giờ phủ HUD, đồng hồ hay nút Sẵn sàng.</p></div><div class="tc-gallery__row"><figure class="tc-gallery__item"><figcaption class="tc-gallery__cap">Điện thoại · khóa shop, hết lượt đổi, đang xác nhận mua<small>390 px · vòng 3 · tiền 62,0 tr</small></figcaption><div class="tc-device"><div class="tc-viewport">
+<div class="tc-app">
+<header class="tc-hud" aria-label="Thanh chỉ số">
+  <div class="tc-hud__row">
+    <a class="tc-hud__brand" href="01-setup-map.html" aria-label="Thương Chiến Online"><span class="tc-hud__logo" aria-hidden="true">TC</span><span class="tc-hud__brand-name">Thương Chiến<br>Online</span></a>
+    <div class="tc-hud__week"><span class="tc-hud__week-label">Tuần 3<span class="tc-hud__week-total">/12</span></span><span class="tc-badge tc-badge--phase">Chuẩn bị</span></div>
+    <div class="tc-timer tc-timer--ok" role="timer" aria-label="Còn 19 giây">
+      <svg class="tc-timer__ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="tc-timer__track" cx="22" cy="22" r="18"/><circle class="tc-timer__arc" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="41.5"/></svg>
+      <span class="tc-timer__text"><span class="tc-timer__value">0:19</span><span class="tc-timer__label">còn lại</span></span>
+    </div>
+    <dl class="tc-hud__kpis">
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Tiền mặt</dt><dd class="tc-hud-kpi__value">62,0 tr</dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Lợi nhuận<span class="tc-hide-phone"> tuần trước</span></dt><dd class="tc-hud-kpi__value">+14,2 tr<span class="tc-hud-kpi__delta tc-delta tc-delta--good tc-delta--up"><span class="tc-sr-only">tăng </span>3,4 tr</span></dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Thị phần</dt><dd class="tc-hud-kpi__value">24,5%<span class="tc-hud-kpi__delta tc-delta tc-delta--good tc-delta--up"><span class="tc-sr-only">tăng </span>1,2 đ</span></dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Tồn kho</dt><dd class="tc-hud-kpi__value">4,0 ngày</dd></div>
+    </dl>
+    <a class="tc-hud__alerts" href="02-dms-week.html#alerts" aria-label="3 cảnh báo ưu tiên"><svg class="tc-icon" aria-hidden="true"><use href="#i-bell"/></svg><span class="tc-hud__alerts-label">Cảnh báo</span><span class="tc-hud__alerts-count">3</span></a>
+  </div>
+  <div class="tc-hud__bar" aria-hidden="true"><span class="tc-hud__bar-fill tc-w-63"></span></div>
+</header>
+<div class="tc-subbar">
+  <div class="tc-tabs" role="tablist" aria-label="Ứng dụng điều hành">
+    <a class="tc-tab" role="tab" href="02-dms-week.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-chart"/></svg><span>DMS</span><kbd class="tc-kbd tc-tab__key" title="Phím tắt 1">1</kbd><span class="tc-tab__dot" role="img" aria-label="Có cảnh báo"></span></a>
+    <a class="tc-tab" role="tab" href="03-erp.html" aria-selected="true"><svg class="tc-icon" aria-hidden="true"><use href="#i-cash"/></svg><span>ERP</span><kbd class="tc-kbd tc-tab__key" title="Phím tắt 2">2</kbd></a>
+    <a class="tc-tab" role="tab" href="04-hrms.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-users"/></svg><span>HRMS</span><kbd class="tc-kbd tc-tab__key" title="Phím tắt 3">3</kbd></a>
+  </div>
+  <div class="tc-subbar__end"><span class="tc-subbar__hint">Hết giờ: lệnh đã xác nhận tự chốt</span><button type="button" class="tc-ready tc-ready--idle" aria-pressed="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-check"/></svg><span class="tc-ready__label">Sẵn sàng</span><kbd class="tc-kbd tc-ready__hint">Enter</kbd></button></div>
+</div>
+<main class="tc-main" id="main-p1" data-scroll=".tc-shopbar">
+<div class="tc-page">
+  <div class="tc-page__head">
+    <div><h1 class="tc-page__title">ERP · Shop công nghệ</h1><p class="tc-page__sub">Vòng chuẩn bị 3: 5 lượt mua bằng tiền công ty. Danh sách cố định theo vòng, tải lại hay hoàn tác không đổi offer.</p></div>
+    <div class="tc-row tc-row--wrap"><a class="tc-btn tc-btn--ghost" href="03-erp.html">← Về ERP</a><a class="tc-btn" href="12-tech-bench.html"><svg class="tc-icon " aria-hidden="true"><use href="#i-chip"/></svg>Công nghệ của tôi</a></div>
+  </div>
+<div class="tc-grid tc-grid--4 tc-grid--sm">
+    <div class="tc-kpi "><span class="tc-kpi__label">Tiền mặt</span><span class="tc-kpi__value">62,0 tr</span><span class="tc-kpi__hint">Mua trừ ngay trong bản nháp</span></div>
+    <div class="tc-kpi "><span class="tc-kpi__label">Slot trang bị</span><span class="tc-kpi__value">4/4</span><span class="tc-kpi__hint">Hết chỗ: bản mới vào kho</span></div>
+    <div class="tc-kpi "><span class="tc-kpi__label">Kho dự trữ</span><span class="tc-kpi__value">3/8</span><span class="tc-kpi__hint">Nâng cấp SKU trong kho không tốn chỗ</span></div>
+    <div class="tc-kpi "><span class="tc-kpi__label">Phí CNTT mỗi tuần</span><span class="tc-kpi__value">2,19 tr</span><span class="tc-kpi__hint">Gốc 2,3 tr, Viettel 3 giảm 5%</span></div>
+  </div>
+  
+  <section class="tc-stack" aria-labelledby="shop-p1">
+    <div class="tc-shopbar">
+      <div><h2 class="tc-shopbar__title" id="shop-p1">Shop vòng 3</h2><p class="tc-card__sub">Ô 1 luôn là ứng dụng chủ động (DMS, ERP, HRMS). Ô 2 đến 5 theo tier.</p></div>
+      <div class="tc-shopbar__acts"><span class="tc-badge tc-badge--primary"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Đã khóa · giữ tới vòng 4</span><button type="button" class="tc-btn" data-toggle aria-pressed="true"><svg class="tc-icon " aria-hidden="true"><use href="#i-lock"/></svg>Đã khóa</button><span class="tc-locked"><button type="button" class="tc-btn " disabled aria-disabled="true" aria-describedby="rr-p1"><svg class="tc-icon " aria-hidden="true"><use href="#i-refresh"/></svg>Đổi shop · 5 tr</button><span class="tc-locked__chip" id="rr-p1"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Hết lượt đổi 3/3</span></span></div>
+      <p class="tc-shopbar__hint">Khóa giữ ô chưa mua sang vòng sau, chỉ một vòng. Đổi shop bỏ khóa và không hoàn phí.</p>
+    </div>
+    <div class="tc-offers" role="list" aria-label="Năm ô shop">
+<article class="tc-offer tc-offer--confirm" role="listitem" aria-labelledby="of-p1-1-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 1</span><span class="tc-badge tc-badge--tier">Tier 2</span><span class="tc-badge tc-badge--primary">Chủ động</span><span class="tc-offer__hold"><svg class="tc-icon " aria-hidden="true"><use href="#i-lock"/></svg>Giữ sang vòng sau</span></header>
+  <div class="tc-offer__id"><span class="tc-tile tc-tile--active " aria-hidden="true">ERP</span><div><h3 class="tc-offer__name" id="of-p1-1-n">ERP</h3><p class="tc-offer__vendor"><strong>Viettel</strong> · Tài chính và nguồn lực</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="0 trên 3 sao, lần mua tiếp lên 1 sao"><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Bản mới 1★</span></span></div>
+  <p class="tc-offer__effect">Chia đơn nhiều nguồn, vay và trả nợ, xem chi phí theo nghiệp vụ.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,6 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Vào kho (slot đầy)</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-confirm" role="group" aria-labelledby="of-p1-1-ct"><p class="tc-confirm__title" id="of-p1-1-ct">Xác nhận mua ERP Viettel · 25 tr</p>
+      <dl class="tc-kv tc-kv--sm"><dt>Tiền mặt</dt><dd><span class="tc-kv__arrow">62,0 tr <svg class="tc-icon " aria-hidden="true"><use href="#i-arrow"/></svg> 37,0 tr</span></dd><dt>Chỗ</dt><dd>Vào kho 3/8 → 4/8</dd><dt>Phí/tuần</dt><dd>+0,6 tr khi trang bị</dd></dl>
+      <div class="tc-confirm__acts"><button type="button" class="tc-btn tc-btn--primary" >Mua · 25 tr</button><button type="button" class="tc-btn tc-btn--ghost" >Hủy</button></div>
+      <p class="tc-confirm__note">Hoàn tác được tới khi bấm Sẵn sàng. Tiền chỉ trừ trong bản nháp.</p></div></footer>
+</article>
+<article class="tc-offer" role="listitem" aria-labelledby="of-p1-2-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 2</span><span class="tc-badge tc-badge--tier">Tier 1</span><span class="tc-badge tc-badge--primary">Chủ động</span><span class="tc-offer__hold"><svg class="tc-icon " aria-hidden="true"><use href="#i-lock"/></svg>Giữ sang vòng sau</span></header>
+  <div class="tc-offer__id"><span class="tc-tile tc-tile--active " aria-hidden="true">HRMS</span><div><h3 class="tc-offer__name" id="of-p1-2-n">HRMS</h3><p class="tc-offer__vendor"><strong>Viettel</strong> · Nhân sự</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="0 trên 3 sao, lần mua tiếp lên 1 sao"><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Bản mới 1★</span></span></div>
+  <p class="tc-offer__effect">Tuyển theo vai trò, đổi lương, điều chuyển nhân sự.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,4 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Vào kho (slot đầy)</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><div><span class="tc-offer__price">15 tr</span><span class="tc-offer__price-note">giá gốc</span></div><button type="button" class="tc-btn tc-btn--primary" aria-label="Mua HRMS Viettel 1 sao, 15 tr">Mua</button></div></footer>
+</article>
+<article class="tc-offer" role="listitem" aria-labelledby="of-p1-3-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 3</span><span class="tc-badge tc-badge--tier">Tier 2</span><span class="tc-offer__hold"><svg class="tc-icon " aria-hidden="true"><use href="#i-lock"/></svg>Giữ sang vòng sau</span></header>
+  <div class="tc-offer__id"><span class="tc-tile " aria-hidden="true">WMS</span><div><h3 class="tc-offer__name" id="of-p1-3-n">WMS</h3><p class="tc-offer__vendor"><strong>VNPT</strong> · Quản lý kho</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="1 trên 3 sao, lần mua tiếp lên 2 sao"><svg class="tc-icon tc-stars__s--on" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Nâng cấp 1★ <svg class="tc-icon tc-icon--arrow" aria-hidden="true"><use href="#i-arrow"/></svg> 2★</span></span></div>
+  <p class="tc-offer__effect">Giảm hao hụt xử lý 35%, tăng công suất nhặt hàng 12%.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,5 tr → 1 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Đang ở kho</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><div><span class="tc-offer__price">40 tr</span><span class="tc-offer__price-note">2 × 20 tr giá gốc</span></div><button type="button" class="tc-btn tc-btn--primary" aria-label="Nâng cấp WMS VNPT lên 2 sao, 40 tr">Nâng lên 2★</button></div></footer>
+</article>
+<article class="tc-offer tc-offer--sold" role="listitem" aria-labelledby="of-p1-4-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 4</span><span class="tc-badge tc-badge--tier">Tier 1</span><span class="tc-badge tc-badge--primary">Chủ động</span></header>
+  <div class="tc-offer__id"><span class="tc-tile tc-tile--active " aria-hidden="true">HRMS</span><div><h3 class="tc-offer__name" id="of-p1-4-n">HRMS</h3><p class="tc-offer__vendor"><strong>VNPT</strong> · Nhân sự</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="0 trên 3 sao, lần mua tiếp lên 1 sao"><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Bản mới 1★</span></span></div>
+  <p class="tc-offer__effect">Tuyển theo vai trò, đổi lương, điều chuyển nhân sự.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,4 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Vào kho</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><span class="tc-badge tc-badge--ok"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-check"/></svg>Đã mua · 15 tr</span><button type="button" class="tc-btn tc-btn--ghost tc-btn--sm" aria-label="Hoàn tác mua HRMS VNPT"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-undo"/></svg>Hoàn tác</button></div><span class="tc-offer__price-note">Ô này không tự đầy lại trong vòng.</span></footer>
+</article>
+<article class="tc-offer tc-offer--focus" role="listitem" aria-labelledby="of-p1-5-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 5</span><span class="tc-badge tc-badge--tier">Tier 2</span><span class="tc-badge tc-badge--primary"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-target"/></svg>Mục tiêu focus</span><span class="tc-offer__hold"><svg class="tc-icon " aria-hidden="true"><use href="#i-lock"/></svg>Giữ sang vòng sau</span></header>
+  <div class="tc-offer__id"><span class="tc-tile " aria-hidden="true">TMS</span><div><h3 class="tc-offer__name" id="of-p1-5-n">TMS</h3><p class="tc-offer__vendor"><strong>Viettel</strong> · Quản lý vận tải</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="1 trên 3 sao, lần mua tiếp lên 2 sao"><svg class="tc-icon tc-stars__s--on" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Nâng cấp 1★ <svg class="tc-icon tc-icon--arrow" aria-hidden="true"><use href="#i-arrow"/></svg> 2★</span></span></div>
+  <p class="tc-offer__effect">Giảm cước vận tải biến đổi 20%.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,5 tr → 1 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Đang trang bị</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><div><span class="tc-offer__price">40 tr</span><span class="tc-offer__price-note">2 × 20 tr giá gốc</span></div><button type="button" class="tc-btn tc-btn--primary" aria-label="Nâng cấp TMS Viettel lên 2 sao, 40 tr">Nâng lên 2★</button></div></footer>
+</article>
+    </div>
+  </section>
+  <div class="tc-layout tc-layout--wide-rail">
+    <div class="tc-layout__main">
+      <div class="tc-grid tc-grid--2">
+        <section class="tc-card" aria-labelledby="rules-p1"><header class="tc-card__head"><div><h2 class="tc-card__title" id="rules-p1">Quy tắc vòng này</h2><p class="tc-card__sub">GDD §5.7 · tỷ lệ là giá trị chỉnh</p></div></header>
+          <div class="tc-card__body tc-stack"><div class="tc-odds">
+      <div class="tc-trait"><span class="tc-trait__label">Tier 1</span><div class="tc-bar" role="img" aria-label="75 phần trăm"><span class="tc-bar__fill tc-w-75"></span></div><span class="tc-trait__value">75%</span></div>
+      <div class="tc-trait"><span class="tc-trait__label">Tier 2</span><div class="tc-bar" role="img" aria-label="25 phần trăm"><span class="tc-bar__fill tc-w-25"></span></div><span class="tc-trait__value">25%</span></div>
+      <div class="tc-trait"><span class="tc-trait__label">Tier 3, 4</span><div class="tc-bar" role="img" aria-label="chưa mở"><span class="tc-bar__fill tc-bar__fill--muted tc-w-0"></span></div><span class="tc-trait__value"><span class="tc-locked__chip" id="t3-p1"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Từ vòng 5</span></span></div></div>
+            <hr class="tc-divider">
+            <div class="tc-row tc-row--between tc-row--wrap"><span><strong>Thẻ nâng lên 3★</strong><span class="tc-card__sub"> · mở từ vòng 6 (trận 12 tuần), vòng 10 (trận 26 và 52 tuần)</span></span><span class="tc-locked__chip" id="s3-p1"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Chưa mở · vòng 3/6</span></div>
+            <p class="tc-card__sub">WMS · Viettel 2★ chưa vào shop vì thẻ nâng 3★ chưa mở. Đây không phải lỗi.</p>
+          </div></section>
+        <section class="tc-card" aria-labelledby="focus-t-p1"><header class="tc-card__head"><div><h2 class="tc-card__title" id="focus-t-p1">Định hướng build (focus)</h2><p class="tc-card__sub">Đường tới 3★ mà không biến shop thành catalog</p></div></header>
+          <div class="tc-card__body tc-stack"><div class="tc-field"><label class="tc-field__label" for="focus-p1">SKU mục tiêu (chỉ SKU đã sở hữu, chưa 3★)</label><select class="tc-select" id="focus-p1"><option>TMS · Viettel 1★</option><option>DMS · Viettel 1★</option><option>HRMS · MISA 1★</option><option>WMS · VNPT 1★ (kho)</option></select></div>
+       <div class="tc-row tc-row--between"><span class="tc-card__sub">Trượt liên tiếp</span><span class="tc-row"><span class="tc-pips" role="img" aria-label="1 trên 3 lần trượt"><span class="tc-pips__p tc-pips__p--on"></span><span class="tc-pips__p"></span><span class="tc-pips__p"></span></span><strong>1/3</strong></span></div>
+       <p class="tc-card__sub">Ô 5 có 25% ra SKU này. Sau 3 shop mới liên tiếp trượt, shop thứ 4 chắc chắn ra ở ô 5. Đổi mục tiêu sẽ đặt lại bộ đếm.</p></div></section>
+      </div>
+    </div>
+    <aside class="tc-layout__rail" aria-label="Giao dịch nháp">
+      <section class="tc-card" aria-labelledby="draft-p1"><header class="tc-card__head"><div><h2 class="tc-card__title" id="draft-p1">Giao dịch nháp vòng này</h2><p class="tc-card__sub">Phí đổi shop không hoàn, kể cả khi hoàn tác mua</p></div></header>
+        <div class="tc-card__body"><ul class="tc-draft"><li class="tc-draft__item"><span>Mua HRMS · VNPT 1★ · −15 tr</span><span class="tc-row"><button type="button" class="tc-btn tc-btn--ghost tc-btn--sm" aria-label="Hoàn tác Mua HRMS · VNPT 1★ · −15 tr">Hoàn tác</button></span></li><li class="tc-draft__item"><span>Đổi shop lần 1 · −5 tr</span><span class="tc-row"><span class="tc-locked__chip">Không hoàn</span></span></li></ul><hr class="tc-divider"><div class="tc-row tc-row--between"><span>Tổng đã chi vòng này</span><strong>20 tr</strong></div></div></section>
+      <section class="tc-card" aria-labelledby="direct-p1"><header class="tc-card__head"><div><h2 class="tc-card__title" id="direct-p1">Mua trực tiếp bản đầu</h2><p class="tc-card__sub">125% giá gốc · tối đa 1 lần mỗi family · không dùng để lên sao</p></div></header>
+        <div class="tc-card__body tc-stack"><div class="tc-stack tc-stack--sm"><div class="tc-row tc-row--between tc-row--wrap"><span class="tc-row"><span class="tc-tile tc-tile--active tc-tile--sm" aria-hidden="true">DMS</span><span><strong>DMS</strong><span class="tc-card__sub tc-nowrap"> · 15 tr × 125%</span></span></span><button type="button" class="tc-btn tc-btn--sm" disabled aria-disabled="true" aria-describedby="dr-p1-DMS">Mua · 18,75 tr</button></div><span><span class="tc-locked__chip" id="dr-p1-DMS"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Đã sở hữu bản trả phí, mua tiếp qua shop</span></span></div><hr class="tc-divider"><div class="tc-stack tc-stack--sm"><div class="tc-row tc-row--between tc-row--wrap"><span class="tc-row"><span class="tc-tile tc-tile--active tc-tile--sm" aria-hidden="true">ERP</span><span><strong>ERP</strong><span class="tc-card__sub tc-nowrap"> · 25 tr × 125%</span></span></span><button type="button" class="tc-btn tc-btn--sm" disabled aria-disabled="true" aria-describedby="dr-p1-ERP">Mua · 31,25 tr</button></div><span><span class="tc-locked__chip" id="dr-p1-ERP"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Đã sở hữu bản trả phí, mua tiếp qua shop</span></span></div><hr class="tc-divider"><div class="tc-stack tc-stack--sm"><div class="tc-row tc-row--between tc-row--wrap"><span class="tc-row"><span class="tc-tile tc-tile--active tc-tile--sm" aria-hidden="true">HRMS</span><span><strong>HRMS</strong><span class="tc-card__sub tc-nowrap"> · 15 tr × 125%</span></span></span><button type="button" class="tc-btn tc-btn--sm" disabled aria-disabled="true" aria-describedby="dr-p1-HRMS">Mua · 18,75 tr</button></div><span><span class="tc-locked__chip" id="dr-p1-HRMS"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Đã sở hữu bản trả phí, mua tiếp qua shop</span></span></div></div></section>
+    </aside>
+  </div>
+</div>
+</main>
+
+<div class="tc-bottom">
+  <div class="tc-dock"><button type="button" class="tc-ready tc-ready--idle" aria-pressed="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-check"/></svg><span class="tc-ready__label">Sẵn sàng</span><kbd class="tc-kbd tc-ready__hint">Enter</kbd></button></div>
+  <nav class="tc-bottomnav" role="tablist" aria-label="Ứng dụng điều hành">
+    <a class="tc-bottomnav__item" role="tab" href="02-dms-week.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-chart"/></svg><span>DMS</span><span class="tc-bottomnav__dot" role="img" aria-label="Có cảnh báo"></span></a>
+    <a class="tc-bottomnav__item" role="tab" href="03-erp.html" aria-selected="true"><svg class="tc-icon" aria-hidden="true"><use href="#i-cash"/></svg><span>ERP</span></a>
+    <a class="tc-bottomnav__item" role="tab" href="04-hrms.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-users"/></svg><span>HRMS</span></a>
+  </nav>
+</div>
+</div>
+</div></div></figure>
+<figure class="tc-gallery__item"><figcaption class="tc-gallery__cap">Điện thoại · chưa có công nghệ (trạng thái trống)<small>Vòng 1 · mọi offer là bản mới 1★</small></figcaption><div class="tc-device"><div class="tc-viewport">
+<div class="tc-app">
+<header class="tc-hud" aria-label="Thanh chỉ số">
+  <div class="tc-hud__row">
+    <a class="tc-hud__brand" href="01-setup-map.html" aria-label="Thương Chiến Online"><span class="tc-hud__logo" aria-hidden="true">TC</span><span class="tc-hud__brand-name">Thương Chiến<br>Online</span></a>
+    <div class="tc-hud__week"><span class="tc-hud__week-label">Tuần 1<span class="tc-hud__week-total">/12</span></span><span class="tc-badge tc-badge--phase">Chuẩn bị</span></div>
+    <div class="tc-timer tc-timer--ok" role="timer" aria-label="Còn 19 giây">
+      <svg class="tc-timer__ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="tc-timer__track" cx="22" cy="22" r="18"/><circle class="tc-timer__arc" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="41.5"/></svg>
+      <span class="tc-timer__text"><span class="tc-timer__value">0:19</span><span class="tc-timer__label">còn lại</span></span>
+    </div>
+    <dl class="tc-hud__kpis">
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Tiền mặt</dt><dd class="tc-hud-kpi__value">150,0 tr</dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Lợi nhuận<span class="tc-hide-phone"> tuần trước</span></dt><dd class="tc-hud-kpi__value">—</dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Thị phần</dt><dd class="tc-hud-kpi__value">24,5%</dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Tồn kho</dt><dd class="tc-hud-kpi__value">4,0 ngày</dd></div>
+    </dl>
+    <a class="tc-hud__alerts" href="02-dms-week.html#alerts" aria-label="3 cảnh báo ưu tiên"><svg class="tc-icon" aria-hidden="true"><use href="#i-bell"/></svg><span class="tc-hud__alerts-label">Cảnh báo</span><span class="tc-hud__alerts-count">3</span></a>
+  </div>
+  <div class="tc-hud__bar" aria-hidden="true"><span class="tc-hud__bar-fill tc-w-63"></span></div>
+</header>
+<div class="tc-subbar">
+  <div class="tc-tabs" role="tablist" aria-label="Ứng dụng điều hành">
+    <a class="tc-tab" role="tab" href="02-dms-week.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-chart"/></svg><span>DMS</span><kbd class="tc-kbd tc-tab__key" title="Phím tắt 1">1</kbd><span class="tc-tab__dot" role="img" aria-label="Có cảnh báo"></span></a>
+    <a class="tc-tab" role="tab" href="03-erp.html" aria-selected="true"><svg class="tc-icon" aria-hidden="true"><use href="#i-cash"/></svg><span>ERP</span><kbd class="tc-kbd tc-tab__key" title="Phím tắt 2">2</kbd></a>
+    <a class="tc-tab" role="tab" href="04-hrms.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-users"/></svg><span>HRMS</span><kbd class="tc-kbd tc-tab__key" title="Phím tắt 3">3</kbd></a>
+  </div>
+  <div class="tc-subbar__end"><span class="tc-subbar__hint">Hết giờ: lệnh đã xác nhận tự chốt</span><button type="button" class="tc-ready tc-ready--idle" aria-pressed="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-check"/></svg><span class="tc-ready__label">Sẵn sàng</span><kbd class="tc-kbd tc-ready__hint">Enter</kbd></button></div>
+</div>
+<main class="tc-main" id="main-p2" data-scroll=".tc-notice">
+<div class="tc-page">
+  <div class="tc-page__head">
+    <div><h1 class="tc-page__title">ERP · Shop công nghệ</h1><p class="tc-page__sub">Vòng chuẩn bị 1: 5 lượt mua bằng tiền công ty. Danh sách cố định theo vòng, tải lại hay hoàn tác không đổi offer.</p></div>
+    <div class="tc-row tc-row--wrap"><a class="tc-btn tc-btn--ghost" href="03-erp.html">← Về ERP</a><a class="tc-btn" href="12-tech-bench.html"><svg class="tc-icon " aria-hidden="true"><use href="#i-chip"/></svg>Công nghệ của tôi</a></div>
+  </div>
+<div class="tc-grid tc-grid--4 tc-grid--sm">
+    <div class="tc-kpi "><span class="tc-kpi__label">Tiền mặt</span><span class="tc-kpi__value">150,0 tr</span><span class="tc-kpi__hint">Vốn đầu trận</span></div>
+    <div class="tc-kpi "><span class="tc-kpi__label">Slot trang bị</span><span class="tc-kpi__value">0/4</span><span class="tc-kpi__hint">Còn 4 slot trống</span></div>
+    <div class="tc-kpi "><span class="tc-kpi__label">Kho dự trữ</span><span class="tc-kpi__value">0/8</span><span class="tc-kpi__hint">Chưa có SKU</span></div>
+    <div class="tc-kpi "><span class="tc-kpi__label">Phí CNTT mỗi tuần</span><span class="tc-kpi__value">0 tr</span><span class="tc-kpi__hint">Chưa có phí duy trì</span></div>
+  </div>
+  <div class="tc-notice tc-notice--info" role="status"><svg class="tc-icon " aria-hidden="true"><use href="#i-info"/></svg><div class="tc-grow"><strong class="tc-notice__title">Bạn chưa có công nghệ nào</strong><span class="tc-notice__text">Các ứng dụng miễn phí vẫn dùng đủ để chơi. Mua công nghệ để mở thêm tính năng DMS/ERP/HRMS hoặc hiệu ứng nền. Thẻ lần 2 của cùng SKU nâng lên 2★ với giá 2 × giá gốc.</span></div></div>
+  <section class="tc-stack" aria-labelledby="shop-p2">
+    <div class="tc-shopbar">
+      <div><h2 class="tc-shopbar__title" id="shop-p2">Shop vòng 1</h2><p class="tc-card__sub">Ô 1 luôn là ứng dụng chủ động (DMS, ERP, HRMS). Ô 2 đến 5 theo tier.</p></div>
+      <div class="tc-shopbar__acts"><button type="button" class="tc-btn" data-toggle aria-pressed="false"><svg class="tc-icon " aria-hidden="true"><use href="#i-lock"/></svg>Khóa shop</button><button type="button" class="tc-btn " aria-label="Đổi shop, 5 triệu, còn 3 trên 3 lượt"><svg class="tc-icon " aria-hidden="true"><use href="#i-refresh"/></svg>Đổi shop · 5 tr<span class="tc-badge">còn 3/3</span></button></div>
+      <p class="tc-shopbar__hint">Khóa giữ ô chưa mua sang vòng sau, chỉ một vòng. Đổi shop bỏ khóa và không hoàn phí.</p>
+    </div>
+    <div class="tc-offers" role="list" aria-label="Năm ô shop">
+<article class="tc-offer" role="listitem" aria-labelledby="of-p2-1-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 1</span><span class="tc-badge tc-badge--tier">Tier 1</span><span class="tc-badge tc-badge--primary">Chủ động</span></header>
+  <div class="tc-offer__id"><span class="tc-tile tc-tile--active " aria-hidden="true">DMS</span><div><h3 class="tc-offer__name" id="of-p2-1-n">DMS</h3><p class="tc-offer__vendor"><strong>VNPT</strong> · Quản lý bán hàng</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="0 trên 3 sao, lần mua tiếp lên 1 sao"><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Bản mới 1★</span></span></div>
+  <p class="tc-offer__effect">Mở giá riêng từng SKU, chọn vùng mở rộng, phân bổ sales, chiết khấu.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,4 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Trang bị ngay</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><div><span class="tc-offer__price">15 tr</span><span class="tc-offer__price-note">giá gốc</span></div><button type="button" class="tc-btn tc-btn--primary" aria-label="Mua DMS VNPT 1 sao, 15 tr">Mua</button></div></footer>
+</article>
+<article class="tc-offer" role="listitem" aria-labelledby="of-p2-2-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 2</span><span class="tc-badge tc-badge--tier">Tier 1</span><span class="tc-badge tc-badge--primary">Chủ động</span></header>
+  <div class="tc-offer__id"><span class="tc-tile tc-tile--active " aria-hidden="true">HRMS</span><div><h3 class="tc-offer__name" id="of-p2-2-n">HRMS</h3><p class="tc-offer__vendor"><strong>Viettel</strong> · Nhân sự</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="0 trên 3 sao, lần mua tiếp lên 1 sao"><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Bản mới 1★</span></span></div>
+  <p class="tc-offer__effect">Tuyển theo vai trò, đổi lương, điều chuyển nhân sự.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,4 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Trang bị ngay</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><div><span class="tc-offer__price">15 tr</span><span class="tc-offer__price-note">giá gốc</span></div><button type="button" class="tc-btn tc-btn--primary" aria-label="Mua HRMS Viettel 1 sao, 15 tr">Mua</button></div></footer>
+</article>
+<article class="tc-offer" role="listitem" aria-labelledby="of-p2-3-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 3</span><span class="tc-badge tc-badge--tier">Tier 2</span></header>
+  <div class="tc-offer__id"><span class="tc-tile " aria-hidden="true">WMS</span><div><h3 class="tc-offer__name" id="of-p2-3-n">WMS</h3><p class="tc-offer__vendor"><strong>Viettel</strong> · Quản lý kho</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="0 trên 3 sao, lần mua tiếp lên 1 sao"><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Bản mới 1★</span></span></div>
+  <p class="tc-offer__effect">Giảm hao hụt xử lý 15%, tăng công suất nhặt hàng 5%.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,5 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Trang bị ngay</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><div><span class="tc-offer__price">20 tr</span><span class="tc-offer__price-note">giá gốc</span></div><button type="button" class="tc-btn tc-btn--primary" aria-label="Mua WMS Viettel 1 sao, 20 tr">Mua</button></div></footer>
+</article>
+<article class="tc-offer" role="listitem" aria-labelledby="of-p2-4-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 4</span><span class="tc-badge tc-badge--tier">Tier 2</span></header>
+  <div class="tc-offer__id"><span class="tc-tile " aria-hidden="true">TMS</span><div><h3 class="tc-offer__name" id="of-p2-4-n">TMS</h3><p class="tc-offer__vendor"><strong>VNPT</strong> · Quản lý vận tải</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="0 trên 3 sao, lần mua tiếp lên 1 sao"><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Bản mới 1★</span></span></div>
+  <p class="tc-offer__effect">Giảm cước vận tải biến đổi 8%.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,5 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Trang bị ngay</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><div><span class="tc-offer__price">20 tr</span><span class="tc-offer__price-note">giá gốc</span></div><button type="button" class="tc-btn tc-btn--primary" aria-label="Mua TMS VNPT 1 sao, 20 tr">Mua</button></div></footer>
+</article>
+<article class="tc-offer" role="listitem" aria-labelledby="of-p2-5-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 5</span><span class="tc-badge tc-badge--tier">Tier 1</span><span class="tc-badge tc-badge--primary">Chủ động</span></header>
+  <div class="tc-offer__id"><span class="tc-tile tc-tile--active " aria-hidden="true">HRMS</span><div><h3 class="tc-offer__name" id="of-p2-5-n">HRMS</h3><p class="tc-offer__vendor"><strong>MISA</strong> · Nhân sự</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="0 trên 3 sao, lần mua tiếp lên 1 sao"><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Bản mới 1★</span></span></div>
+  <p class="tc-offer__effect">Tuyển theo vai trò, đổi lương, điều chuyển nhân sự.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,4 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Trang bị ngay</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><div><span class="tc-offer__price">15 tr</span><span class="tc-offer__price-note">giá gốc</span></div><button type="button" class="tc-btn tc-btn--primary" aria-label="Mua HRMS MISA 1 sao, 15 tr">Mua</button></div></footer>
+</article>
+    </div>
+  </section>
+  <div class="tc-layout tc-layout--wide-rail">
+    <div class="tc-layout__main">
+      <div class="tc-grid tc-grid--2">
+        <section class="tc-card" aria-labelledby="rules-p2"><header class="tc-card__head"><div><h2 class="tc-card__title" id="rules-p2">Quy tắc vòng này</h2><p class="tc-card__sub">GDD §5.7 · tỷ lệ là giá trị chỉnh</p></div></header>
+          <div class="tc-card__body tc-stack"><div class="tc-odds">
+      <div class="tc-trait"><span class="tc-trait__label">Tier 1</span><div class="tc-bar" role="img" aria-label="75 phần trăm"><span class="tc-bar__fill tc-w-75"></span></div><span class="tc-trait__value">75%</span></div>
+      <div class="tc-trait"><span class="tc-trait__label">Tier 2</span><div class="tc-bar" role="img" aria-label="25 phần trăm"><span class="tc-bar__fill tc-w-25"></span></div><span class="tc-trait__value">25%</span></div>
+      <div class="tc-trait"><span class="tc-trait__label">Tier 3, 4</span><div class="tc-bar" role="img" aria-label="chưa mở"><span class="tc-bar__fill tc-bar__fill--muted tc-w-0"></span></div><span class="tc-trait__value"><span class="tc-locked__chip" id="t3-p2"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Từ vòng 5</span></span></div></div>
+            <hr class="tc-divider">
+            <div class="tc-row tc-row--between tc-row--wrap"><span><strong>Thẻ nâng lên 3★</strong><span class="tc-card__sub"> · mở từ vòng 6 (trận 12 tuần), vòng 10 (trận 26 và 52 tuần)</span></span><span class="tc-locked__chip" id="s3-p2"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Chưa mở · vòng 1/6</span></div>
+            <p class="tc-card__sub">Bạn chưa có SKU 2★ nên chưa bị ràng buộc này.</p>
+          </div></section>
+        <section class="tc-card" aria-labelledby="focus-t-p2"><header class="tc-card__head"><div><h2 class="tc-card__title" id="focus-t-p2">Định hướng build (focus)</h2><p class="tc-card__sub">Đường tới 3★ mà không biến shop thành catalog</p></div></header>
+          <div class="tc-card__body tc-stack"><span class="tc-locked"><select class="tc-select" disabled aria-disabled="true" aria-describedby="fc-p2"><option>Chưa có SKU để chọn</option></select><span class="tc-locked__chip" id="fc-p2"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Cần sở hữu ít nhất 1 SKU</span></span></div></section>
+      </div>
+    </div>
+    <aside class="tc-layout__rail" aria-label="Giao dịch nháp">
+      <section class="tc-card" aria-labelledby="draft-p2"><header class="tc-card__head"><div><h2 class="tc-card__title" id="draft-p2">Giao dịch nháp vòng này</h2><p class="tc-card__sub">Phí đổi shop không hoàn, kể cả khi hoàn tác mua</p></div></header>
+        <div class="tc-card__body"><p class="tc-card__sub">Chưa có giao dịch nào. Mua hoặc đổi shop sẽ hiện ở đây.</p></div></section>
+      <section class="tc-card" aria-labelledby="direct-p2"><header class="tc-card__head"><div><h2 class="tc-card__title" id="direct-p2">Mua trực tiếp bản đầu</h2><p class="tc-card__sub">125% giá gốc · tối đa 1 lần mỗi family · không dùng để lên sao</p></div></header>
+        <div class="tc-card__body tc-stack"><div class="tc-stack tc-stack--sm"><div class="tc-row tc-row--between tc-row--wrap"><span class="tc-row"><span class="tc-tile tc-tile--active tc-tile--sm" aria-hidden="true">DMS</span><span><strong>DMS</strong><span class="tc-card__sub tc-nowrap"> · 15 tr × 125%</span></span></span><button type="button" class="tc-btn tc-btn--sm" aria-label="Mua trực tiếp DMS, chọn vendor, 18,75 tr">Chọn vendor · 18,75 tr</button></div></div><hr class="tc-divider"><div class="tc-stack tc-stack--sm"><div class="tc-row tc-row--between tc-row--wrap"><span class="tc-row"><span class="tc-tile tc-tile--active tc-tile--sm" aria-hidden="true">ERP</span><span><strong>ERP</strong><span class="tc-card__sub tc-nowrap"> · 25 tr × 125%</span></span></span><button type="button" class="tc-btn tc-btn--sm" aria-label="Mua trực tiếp ERP, chọn vendor, 31,25 tr">Chọn vendor · 31,25 tr</button></div></div><hr class="tc-divider"><div class="tc-stack tc-stack--sm"><div class="tc-row tc-row--between tc-row--wrap"><span class="tc-row"><span class="tc-tile tc-tile--active tc-tile--sm" aria-hidden="true">HRMS</span><span><strong>HRMS</strong><span class="tc-card__sub tc-nowrap"> · 15 tr × 125%</span></span></span><button type="button" class="tc-btn tc-btn--sm" aria-label="Mua trực tiếp HRMS, chọn vendor, 18,75 tr">Chọn vendor · 18,75 tr</button></div></div></div></section>
+    </aside>
+  </div>
+</div>
+</main>
+
+<div class="tc-bottom">
+  <div class="tc-dock"><button type="button" class="tc-ready tc-ready--idle" aria-pressed="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-check"/></svg><span class="tc-ready__label">Sẵn sàng</span><kbd class="tc-kbd tc-ready__hint">Enter</kbd></button></div>
+  <nav class="tc-bottomnav" role="tablist" aria-label="Ứng dụng điều hành">
+    <a class="tc-bottomnav__item" role="tab" href="02-dms-week.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-chart"/></svg><span>DMS</span><span class="tc-bottomnav__dot" role="img" aria-label="Có cảnh báo"></span></a>
+    <a class="tc-bottomnav__item" role="tab" href="03-erp.html" aria-selected="true"><svg class="tc-icon" aria-hidden="true"><use href="#i-cash"/></svg><span>ERP</span></a>
+    <a class="tc-bottomnav__item" role="tab" href="04-hrms.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-users"/></svg><span>HRMS</span></a>
+  </nav>
+</div>
+</div>
+</div></div></figure>
+<figure class="tc-gallery__item"><figcaption class="tc-gallery__cap">Điện thoại · mua thất bại<small>Đồng hồ 8 giây vẫn thấy rõ; lỗi nằm ngay trong ô, không cần toast</small></figcaption><div class="tc-device"><div class="tc-viewport">
+<div class="tc-app">
+<header class="tc-hud" aria-label="Thanh chỉ số">
+  <div class="tc-hud__row">
+    <a class="tc-hud__brand" href="01-setup-map.html" aria-label="Thương Chiến Online"><span class="tc-hud__logo" aria-hidden="true">TC</span><span class="tc-hud__brand-name">Thương Chiến<br>Online</span></a>
+    <div class="tc-hud__week"><span class="tc-hud__week-label">Tuần 3<span class="tc-hud__week-total">/12</span></span><span class="tc-badge tc-badge--phase">Chuẩn bị</span></div>
+    <div class="tc-timer tc-timer--warn" role="timer" aria-label="Còn 8 giây">
+      <svg class="tc-timer__ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="tc-timer__track" cx="22" cy="22" r="18"/><circle class="tc-timer__arc" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="82.9"/></svg>
+      <span class="tc-timer__text"><span class="tc-timer__value">0:08</span><span class="tc-timer__label">còn lại</span></span>
+    </div>
+    <dl class="tc-hud__kpis">
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Tiền mặt</dt><dd class="tc-hud-kpi__value">62,0 tr</dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Lợi nhuận<span class="tc-hide-phone"> tuần trước</span></dt><dd class="tc-hud-kpi__value">+14,2 tr<span class="tc-hud-kpi__delta tc-delta tc-delta--good tc-delta--up"><span class="tc-sr-only">tăng </span>3,4 tr</span></dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Thị phần</dt><dd class="tc-hud-kpi__value">24,5%<span class="tc-hud-kpi__delta tc-delta tc-delta--good tc-delta--up"><span class="tc-sr-only">tăng </span>1,2 đ</span></dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Tồn kho</dt><dd class="tc-hud-kpi__value">4,0 ngày</dd></div>
+    </dl>
+    <a class="tc-hud__alerts" href="02-dms-week.html#alerts" aria-label="3 cảnh báo ưu tiên"><svg class="tc-icon" aria-hidden="true"><use href="#i-bell"/></svg><span class="tc-hud__alerts-label">Cảnh báo</span><span class="tc-hud__alerts-count">3</span></a>
+  </div>
+  <div class="tc-hud__bar" aria-hidden="true"><span class="tc-hud__bar-fill tc-hud__bar-fill--warn tc-w-27"></span></div>
+</header>
+<div class="tc-subbar">
+  <div class="tc-tabs" role="tablist" aria-label="Ứng dụng điều hành">
+    <a class="tc-tab" role="tab" href="02-dms-week.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-chart"/></svg><span>DMS</span><kbd class="tc-kbd tc-tab__key" title="Phím tắt 1">1</kbd><span class="tc-tab__dot" role="img" aria-label="Có cảnh báo"></span></a>
+    <a class="tc-tab" role="tab" href="03-erp.html" aria-selected="true"><svg class="tc-icon" aria-hidden="true"><use href="#i-cash"/></svg><span>ERP</span><kbd class="tc-kbd tc-tab__key" title="Phím tắt 2">2</kbd></a>
+    <a class="tc-tab" role="tab" href="04-hrms.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-users"/></svg><span>HRMS</span><kbd class="tc-kbd tc-tab__key" title="Phím tắt 3">3</kbd></a>
+  </div>
+  <div class="tc-subbar__end"><span class="tc-subbar__hint">Hết giờ: lệnh đã xác nhận tự chốt</span><button type="button" class="tc-ready tc-ready--idle" aria-pressed="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-check"/></svg><span class="tc-ready__label">Sẵn sàng</span><kbd class="tc-kbd tc-ready__hint">Enter</kbd></button></div>
+</div>
+<main class="tc-main" id="main-p3" data-scroll=".tc-offers .tc-offer--error">
+<div class="tc-page">
+  <div class="tc-page__head">
+    <div><h1 class="tc-page__title">ERP · Shop công nghệ</h1><p class="tc-page__sub">Vòng chuẩn bị 3: 5 lượt mua bằng tiền công ty. Danh sách cố định theo vòng, tải lại hay hoàn tác không đổi offer.</p></div>
+    <div class="tc-row tc-row--wrap"><a class="tc-btn tc-btn--ghost" href="03-erp.html">← Về ERP</a><a class="tc-btn" href="12-tech-bench.html"><svg class="tc-icon " aria-hidden="true"><use href="#i-chip"/></svg>Công nghệ của tôi</a></div>
+  </div>
+<div class="tc-grid tc-grid--4 tc-grid--sm">
+    <div class="tc-kpi "><span class="tc-kpi__label">Tiền mặt</span><span class="tc-kpi__value">62,0 tr</span><span class="tc-kpi__hint">Mua trừ ngay trong bản nháp</span></div>
+    <div class="tc-kpi "><span class="tc-kpi__label">Slot trang bị</span><span class="tc-kpi__value">4/4</span><span class="tc-kpi__hint">Hết chỗ: bản mới vào kho</span></div>
+    <div class="tc-kpi tc-kpi--danger"><span class="tc-kpi__label">Kho dự trữ</span><span class="tc-kpi__value">8/8</span><span class="tc-kpi__hint">Kho đầy: bán hoặc trang bị bớt</span></div>
+    <div class="tc-kpi "><span class="tc-kpi__label">Phí CNTT mỗi tuần</span><span class="tc-kpi__value">2,19 tr</span><span class="tc-kpi__hint">Gốc 2,3 tr, Viettel 3 giảm 5%</span></div>
+  </div>
+  
+  <section class="tc-stack" aria-labelledby="shop-p3">
+    <div class="tc-shopbar">
+      <div><h2 class="tc-shopbar__title" id="shop-p3">Shop vòng 3</h2><p class="tc-card__sub">Ô 1 luôn là ứng dụng chủ động (DMS, ERP, HRMS). Ô 2 đến 5 theo tier.</p></div>
+      <div class="tc-shopbar__acts"><button type="button" class="tc-btn" data-toggle aria-pressed="false"><svg class="tc-icon " aria-hidden="true"><use href="#i-lock"/></svg>Khóa shop</button><button type="button" class="tc-btn " aria-label="Đổi shop, 5 triệu, còn 2 trên 3 lượt"><svg class="tc-icon " aria-hidden="true"><use href="#i-refresh"/></svg>Đổi shop · 5 tr<span class="tc-badge">còn 2/3</span></button></div>
+      <p class="tc-shopbar__hint">Khóa giữ ô chưa mua sang vòng sau, chỉ một vòng. Đổi shop bỏ khóa và không hoàn phí.</p>
+    </div>
+    <div class="tc-offers" role="list" aria-label="Năm ô shop">
+<article class="tc-offer" role="listitem" aria-labelledby="of-p3-1-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 1</span><span class="tc-badge tc-badge--tier">Tier 2</span><span class="tc-badge tc-badge--primary">Chủ động</span></header>
+  <div class="tc-offer__id"><span class="tc-tile tc-tile--active " aria-hidden="true">ERP</span><div><h3 class="tc-offer__name" id="of-p3-1-n">ERP</h3><p class="tc-offer__vendor"><strong>Viettel</strong> · Tài chính và nguồn lực</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="0 trên 3 sao, lần mua tiếp lên 1 sao"><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Bản mới 1★</span></span></div>
+  <p class="tc-offer__effect">Chia đơn nhiều nguồn, vay và trả nợ, xem chi phí theo nghiệp vụ.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,6 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Vào kho (đầy)</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><div><span class="tc-offer__price">25 tr</span><span class="tc-offer__price-note">giá gốc</span></div></div><span class="tc-locked"><button type="button" class="tc-btn " disabled aria-disabled="true" aria-describedby="of-p3-1-w">Mua · 25 tr</button><span class="tc-locked__chip" id="of-p3-1-w"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Kho đầy 8/8: bán 1 SKU</span></span></footer>
+</article>
+<article class="tc-offer tc-offer--error" role="listitem" aria-labelledby="of-p3-2-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 2</span><span class="tc-badge tc-badge--tier">Tier 2</span></header>
+  <div class="tc-offer__id"><span class="tc-tile " aria-hidden="true">WMS</span><div><h3 class="tc-offer__name" id="of-p3-2-n">WMS</h3><p class="tc-offer__vendor"><strong>VNPT</strong> · Quản lý kho</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="1 trên 3 sao, lần mua tiếp lên 2 sao"><svg class="tc-icon tc-stars__s--on" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Nâng cấp 1★ <svg class="tc-icon tc-icon--arrow" aria-hidden="true"><use href="#i-arrow"/></svg> 2★</span></span></div>
+  <p class="tc-offer__effect">Giảm hao hụt xử lý 35%, tăng công suất nhặt hàng 12%.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,5 tr → 1 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Đang ở kho</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-notice tc-notice--danger" role="alert"><svg class="tc-icon " aria-hidden="true"><use href="#i-alert"/></svg><div class="tc-grow"><strong class="tc-notice__title">Chưa mua được</strong><span class="tc-notice__text">Bản nháp đã đổi ở thiết bị khác (phiên bản cũ). Máy chủ từ chối lệnh. Tiền mặt vẫn 62,0 tr, sao giữ nguyên.</span></div></div>
+      <div class="tc-offer__buy"><div><span class="tc-offer__price">40 tr</span><span class="tc-offer__price-note">2 × 20 tr giá gốc</span></div></div><div class="tc-confirm__acts"><button type="button" class="tc-btn tc-btn--primary" ><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-refresh"/></svg>Thử lại</button><button type="button" class="tc-btn tc-btn--ghost" >Tải lại shop</button></div></footer>
+</article>
+<article class="tc-offer" role="listitem" aria-labelledby="of-p3-3-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 3</span><span class="tc-badge tc-badge--tier">Tier 1</span><span class="tc-badge tc-badge--primary">Chủ động</span></header>
+  <div class="tc-offer__id"><span class="tc-tile tc-tile--active " aria-hidden="true">HRMS</span><div><h3 class="tc-offer__name" id="of-p3-3-n">HRMS</h3><p class="tc-offer__vendor"><strong>Viettel</strong> · Nhân sự</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="0 trên 3 sao, lần mua tiếp lên 1 sao"><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Bản mới 1★</span></span></div>
+  <p class="tc-offer__effect">Tuyển theo vai trò, đổi lương, điều chuyển nhân sự.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,4 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Vào kho (đầy)</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><div><span class="tc-offer__price">15 tr</span><span class="tc-offer__price-note">giá gốc</span></div></div><span class="tc-locked"><button type="button" class="tc-btn " disabled aria-disabled="true" aria-describedby="of-p3-3-w">Mua · 15 tr</button><span class="tc-locked__chip" id="of-p3-3-w"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Kho đầy 8/8: bán 1 SKU</span></span></footer>
+</article>
+<article class="tc-offer tc-offer--sold" role="listitem" aria-labelledby="of-p3-4-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 4</span><span class="tc-badge tc-badge--tier">Tier 1</span><span class="tc-badge tc-badge--primary">Chủ động</span></header>
+  <div class="tc-offer__id"><span class="tc-tile tc-tile--active " aria-hidden="true">HRMS</span><div><h3 class="tc-offer__name" id="of-p3-4-n">HRMS</h3><p class="tc-offer__vendor"><strong>VNPT</strong> · Nhân sự</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="0 trên 3 sao, lần mua tiếp lên 1 sao"><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Bản mới 1★</span></span></div>
+  <p class="tc-offer__effect">Tuyển theo vai trò, đổi lương, điều chuyển nhân sự.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,4 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Vào kho</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><span class="tc-badge tc-badge--ok"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-check"/></svg>Đã mua · 15 tr</span><button type="button" class="tc-btn tc-btn--ghost tc-btn--sm" aria-label="Hoàn tác mua HRMS VNPT"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-undo"/></svg>Hoàn tác</button></div><span class="tc-offer__price-note">Ô này không tự đầy lại trong vòng.</span></footer>
+</article>
+<article class="tc-offer tc-offer--focus" role="listitem" aria-labelledby="of-p3-5-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 5</span><span class="tc-badge tc-badge--tier">Tier 2</span><span class="tc-badge tc-badge--primary"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-target"/></svg>Mục tiêu focus</span></header>
+  <div class="tc-offer__id"><span class="tc-tile " aria-hidden="true">TMS</span><div><h3 class="tc-offer__name" id="of-p3-5-n">TMS</h3><p class="tc-offer__vendor"><strong>Viettel</strong> · Quản lý vận tải</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="1 trên 3 sao, lần mua tiếp lên 2 sao"><svg class="tc-icon tc-stars__s--on" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Nâng cấp 1★ <svg class="tc-icon tc-icon--arrow" aria-hidden="true"><use href="#i-arrow"/></svg> 2★</span></span></div>
+  <p class="tc-offer__effect">Giảm cước vận tải biến đổi 20%.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,5 tr → 1 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Đang trang bị</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><div><span class="tc-offer__price">40 tr</span><span class="tc-offer__price-note">2 × 20 tr giá gốc</span></div><button type="button" class="tc-btn tc-btn--primary" aria-label="Nâng cấp TMS Viettel lên 2 sao, 40 tr">Nâng lên 2★</button></div></footer>
+</article>
+    </div>
+  </section>
+  <div class="tc-layout tc-layout--wide-rail">
+    <div class="tc-layout__main">
+      <div class="tc-grid tc-grid--2">
+        <section class="tc-card" aria-labelledby="rules-p3"><header class="tc-card__head"><div><h2 class="tc-card__title" id="rules-p3">Quy tắc vòng này</h2><p class="tc-card__sub">GDD §5.7 · tỷ lệ là giá trị chỉnh</p></div></header>
+          <div class="tc-card__body tc-stack"><div class="tc-odds">
+      <div class="tc-trait"><span class="tc-trait__label">Tier 1</span><div class="tc-bar" role="img" aria-label="75 phần trăm"><span class="tc-bar__fill tc-w-75"></span></div><span class="tc-trait__value">75%</span></div>
+      <div class="tc-trait"><span class="tc-trait__label">Tier 2</span><div class="tc-bar" role="img" aria-label="25 phần trăm"><span class="tc-bar__fill tc-w-25"></span></div><span class="tc-trait__value">25%</span></div>
+      <div class="tc-trait"><span class="tc-trait__label">Tier 3, 4</span><div class="tc-bar" role="img" aria-label="chưa mở"><span class="tc-bar__fill tc-bar__fill--muted tc-w-0"></span></div><span class="tc-trait__value"><span class="tc-locked__chip" id="t3-p3"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Từ vòng 5</span></span></div></div>
+            <hr class="tc-divider">
+            <div class="tc-row tc-row--between tc-row--wrap"><span><strong>Thẻ nâng lên 3★</strong><span class="tc-card__sub"> · mở từ vòng 6 (trận 12 tuần), vòng 10 (trận 26 và 52 tuần)</span></span><span class="tc-locked__chip" id="s3-p3"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Chưa mở · vòng 3/6</span></div>
+            <p class="tc-card__sub">WMS · Viettel 2★ chưa vào shop vì thẻ nâng 3★ chưa mở. Đây không phải lỗi.</p>
+          </div></section>
+        <section class="tc-card" aria-labelledby="focus-t-p3"><header class="tc-card__head"><div><h2 class="tc-card__title" id="focus-t-p3">Định hướng build (focus)</h2><p class="tc-card__sub">Đường tới 3★ mà không biến shop thành catalog</p></div></header>
+          <div class="tc-card__body tc-stack"><div class="tc-field"><label class="tc-field__label" for="focus-p3">SKU mục tiêu (chỉ SKU đã sở hữu, chưa 3★)</label><select class="tc-select" id="focus-p3"><option>TMS · Viettel 1★</option><option>DMS · Viettel 1★</option><option>HRMS · MISA 1★</option><option>WMS · VNPT 1★ (kho)</option></select></div>
+       <div class="tc-row tc-row--between"><span class="tc-card__sub">Trượt liên tiếp</span><span class="tc-row"><span class="tc-pips" role="img" aria-label="1 trên 3 lần trượt"><span class="tc-pips__p tc-pips__p--on"></span><span class="tc-pips__p"></span><span class="tc-pips__p"></span></span><strong>1/3</strong></span></div>
+       <p class="tc-card__sub">Ô 5 có 25% ra SKU này. Sau 3 shop mới liên tiếp trượt, shop thứ 4 chắc chắn ra ở ô 5. Đổi mục tiêu sẽ đặt lại bộ đếm.</p></div></section>
+      </div>
+    </div>
+    <aside class="tc-layout__rail" aria-label="Giao dịch nháp">
+      <section class="tc-card" aria-labelledby="draft-p3"><header class="tc-card__head"><div><h2 class="tc-card__title" id="draft-p3">Giao dịch nháp vòng này</h2><p class="tc-card__sub">Phí đổi shop không hoàn, kể cả khi hoàn tác mua</p></div></header>
+        <div class="tc-card__body"><ul class="tc-draft"><li class="tc-draft__item"><span>Mua HRMS · VNPT 1★ · −15 tr</span><span class="tc-row"><button type="button" class="tc-btn tc-btn--ghost tc-btn--sm" aria-label="Hoàn tác Mua HRMS · VNPT 1★ · −15 tr">Hoàn tác</button></span></li><li class="tc-draft__item"><span>Đổi shop lần 1 · −5 tr</span><span class="tc-row"><span class="tc-locked__chip">Không hoàn</span></span></li></ul><hr class="tc-divider"><div class="tc-row tc-row--between"><span>Tổng đã chi vòng này</span><strong>20 tr</strong></div></div></section>
+      <section class="tc-card" aria-labelledby="direct-p3"><header class="tc-card__head"><div><h2 class="tc-card__title" id="direct-p3">Mua trực tiếp bản đầu</h2><p class="tc-card__sub">125% giá gốc · tối đa 1 lần mỗi family · không dùng để lên sao</p></div></header>
+        <div class="tc-card__body tc-stack"><div class="tc-stack tc-stack--sm"><div class="tc-row tc-row--between tc-row--wrap"><span class="tc-row"><span class="tc-tile tc-tile--active tc-tile--sm" aria-hidden="true">DMS</span><span><strong>DMS</strong><span class="tc-card__sub tc-nowrap"> · 15 tr × 125%</span></span></span><button type="button" class="tc-btn tc-btn--sm" disabled aria-disabled="true" aria-describedby="dr-p3-DMS">Mua · 18,75 tr</button></div><span><span class="tc-locked__chip" id="dr-p3-DMS"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Đã sở hữu bản trả phí, mua tiếp qua shop</span></span></div><hr class="tc-divider"><div class="tc-stack tc-stack--sm"><div class="tc-row tc-row--between tc-row--wrap"><span class="tc-row"><span class="tc-tile tc-tile--active tc-tile--sm" aria-hidden="true">ERP</span><span><strong>ERP</strong><span class="tc-card__sub tc-nowrap"> · 25 tr × 125%</span></span></span><button type="button" class="tc-btn tc-btn--sm" disabled aria-disabled="true" aria-describedby="dr-p3-ERP">Mua · 31,25 tr</button></div><span><span class="tc-locked__chip" id="dr-p3-ERP"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Đã sở hữu bản trả phí, mua tiếp qua shop</span></span></div><hr class="tc-divider"><div class="tc-stack tc-stack--sm"><div class="tc-row tc-row--between tc-row--wrap"><span class="tc-row"><span class="tc-tile tc-tile--active tc-tile--sm" aria-hidden="true">HRMS</span><span><strong>HRMS</strong><span class="tc-card__sub tc-nowrap"> · 15 tr × 125%</span></span></span><button type="button" class="tc-btn tc-btn--sm" disabled aria-disabled="true" aria-describedby="dr-p3-HRMS">Mua · 18,75 tr</button></div><span><span class="tc-locked__chip" id="dr-p3-HRMS"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Đã sở hữu bản trả phí, mua tiếp qua shop</span></span></div></div></section>
+    </aside>
+  </div>
+</div>
+</main>
+
+<div class="tc-bottom">
+  <div class="tc-dock"><button type="button" class="tc-ready tc-ready--idle" aria-pressed="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-check"/></svg><span class="tc-ready__label">Sẵn sàng</span><kbd class="tc-kbd tc-ready__hint">Enter</kbd></button></div>
+  <nav class="tc-bottomnav" role="tablist" aria-label="Ứng dụng điều hành">
+    <a class="tc-bottomnav__item" role="tab" href="02-dms-week.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-chart"/></svg><span>DMS</span><span class="tc-bottomnav__dot" role="img" aria-label="Có cảnh báo"></span></a>
+    <a class="tc-bottomnav__item" role="tab" href="03-erp.html" aria-selected="true"><svg class="tc-icon" aria-hidden="true"><use href="#i-cash"/></svg><span>ERP</span></a>
+    <a class="tc-bottomnav__item" role="tab" href="04-hrms.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-users"/></svg><span>HRMS</span></a>
+  </nav>
+</div>
+</div>
+</div></div></figure></div>
+<div class="tc-gallery__row"><figure class="tc-gallery__item"><figcaption class="tc-gallery__cap">Desktop · chưa có công nghệ (trạng thái trống)<small>1280 px · vòng 1</small></figcaption><div class="tc-gallery__scroll"><div class="tc-frame tc-frame--tall"><div class="tc-viewport">
+<div class="tc-app">
+<header class="tc-hud" aria-label="Thanh chỉ số">
+  <div class="tc-hud__row">
+    <a class="tc-hud__brand" href="01-setup-map.html" aria-label="Thương Chiến Online"><span class="tc-hud__logo" aria-hidden="true">TC</span><span class="tc-hud__brand-name">Thương Chiến<br>Online</span></a>
+    <div class="tc-hud__week"><span class="tc-hud__week-label">Tuần 1<span class="tc-hud__week-total">/12</span></span><span class="tc-badge tc-badge--phase">Chuẩn bị</span></div>
+    <div class="tc-timer tc-timer--ok" role="timer" aria-label="Còn 19 giây">
+      <svg class="tc-timer__ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="tc-timer__track" cx="22" cy="22" r="18"/><circle class="tc-timer__arc" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="41.5"/></svg>
+      <span class="tc-timer__text"><span class="tc-timer__value">0:19</span><span class="tc-timer__label">còn lại</span></span>
+    </div>
+    <dl class="tc-hud__kpis">
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Tiền mặt</dt><dd class="tc-hud-kpi__value">150,0 tr</dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Lợi nhuận<span class="tc-hide-phone"> tuần trước</span></dt><dd class="tc-hud-kpi__value">—</dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Thị phần</dt><dd class="tc-hud-kpi__value">24,5%</dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Tồn kho</dt><dd class="tc-hud-kpi__value">4,0 ngày</dd></div>
+    </dl>
+    <a class="tc-hud__alerts" href="02-dms-week.html#alerts" aria-label="3 cảnh báo ưu tiên"><svg class="tc-icon" aria-hidden="true"><use href="#i-bell"/></svg><span class="tc-hud__alerts-label">Cảnh báo</span><span class="tc-hud__alerts-count">3</span></a>
+  </div>
+  <div class="tc-hud__bar" aria-hidden="true"><span class="tc-hud__bar-fill tc-w-63"></span></div>
+</header>
+<div class="tc-subbar">
+  <div class="tc-tabs" role="tablist" aria-label="Ứng dụng điều hành">
+    <a class="tc-tab" role="tab" href="02-dms-week.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-chart"/></svg><span>DMS</span><kbd class="tc-kbd tc-tab__key" title="Phím tắt 1">1</kbd><span class="tc-tab__dot" role="img" aria-label="Có cảnh báo"></span></a>
+    <a class="tc-tab" role="tab" href="03-erp.html" aria-selected="true"><svg class="tc-icon" aria-hidden="true"><use href="#i-cash"/></svg><span>ERP</span><kbd class="tc-kbd tc-tab__key" title="Phím tắt 2">2</kbd></a>
+    <a class="tc-tab" role="tab" href="04-hrms.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-users"/></svg><span>HRMS</span><kbd class="tc-kbd tc-tab__key" title="Phím tắt 3">3</kbd></a>
+  </div>
+  <div class="tc-subbar__end"><span class="tc-subbar__hint">Hết giờ: lệnh đã xác nhận tự chốt</span><button type="button" class="tc-ready tc-ready--idle" aria-pressed="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-check"/></svg><span class="tc-ready__label">Sẵn sàng</span><kbd class="tc-kbd tc-ready__hint">Enter</kbd></button></div>
+</div>
+<main class="tc-main" id="main-e">
+<div class="tc-page">
+  <div class="tc-page__head">
+    <div><h1 class="tc-page__title">ERP · Shop công nghệ</h1><p class="tc-page__sub">Vòng chuẩn bị 1: 5 lượt mua bằng tiền công ty. Danh sách cố định theo vòng, tải lại hay hoàn tác không đổi offer.</p></div>
+    <div class="tc-row tc-row--wrap"><a class="tc-btn tc-btn--ghost" href="03-erp.html">← Về ERP</a><a class="tc-btn" href="12-tech-bench.html"><svg class="tc-icon " aria-hidden="true"><use href="#i-chip"/></svg>Công nghệ của tôi</a></div>
+  </div>
+<div class="tc-grid tc-grid--4 tc-grid--sm">
+    <div class="tc-kpi "><span class="tc-kpi__label">Tiền mặt</span><span class="tc-kpi__value">150,0 tr</span><span class="tc-kpi__hint">Vốn đầu trận</span></div>
+    <div class="tc-kpi "><span class="tc-kpi__label">Slot trang bị</span><span class="tc-kpi__value">0/4</span><span class="tc-kpi__hint">Còn 4 slot trống</span></div>
+    <div class="tc-kpi "><span class="tc-kpi__label">Kho dự trữ</span><span class="tc-kpi__value">0/8</span><span class="tc-kpi__hint">Chưa có SKU</span></div>
+    <div class="tc-kpi "><span class="tc-kpi__label">Phí CNTT mỗi tuần</span><span class="tc-kpi__value">0 tr</span><span class="tc-kpi__hint">Chưa có phí duy trì</span></div>
+  </div>
+  <div class="tc-notice tc-notice--info" role="status"><svg class="tc-icon " aria-hidden="true"><use href="#i-info"/></svg><div class="tc-grow"><strong class="tc-notice__title">Bạn chưa có công nghệ nào</strong><span class="tc-notice__text">Các ứng dụng miễn phí vẫn dùng đủ để chơi. Mua công nghệ để mở thêm tính năng DMS/ERP/HRMS hoặc hiệu ứng nền. Thẻ lần 2 của cùng SKU nâng lên 2★ với giá 2 × giá gốc.</span></div></div>
+  <section class="tc-stack" aria-labelledby="shop-e">
+    <div class="tc-shopbar">
+      <div><h2 class="tc-shopbar__title" id="shop-e">Shop vòng 1</h2><p class="tc-card__sub">Ô 1 luôn là ứng dụng chủ động (DMS, ERP, HRMS). Ô 2 đến 5 theo tier.</p></div>
+      <div class="tc-shopbar__acts"><button type="button" class="tc-btn" data-toggle aria-pressed="false"><svg class="tc-icon " aria-hidden="true"><use href="#i-lock"/></svg>Khóa shop</button><button type="button" class="tc-btn " aria-label="Đổi shop, 5 triệu, còn 3 trên 3 lượt"><svg class="tc-icon " aria-hidden="true"><use href="#i-refresh"/></svg>Đổi shop · 5 tr<span class="tc-badge">còn 3/3</span></button></div>
+      <p class="tc-shopbar__hint">Khóa giữ ô chưa mua sang vòng sau, chỉ một vòng. Đổi shop bỏ khóa và không hoàn phí.</p>
+    </div>
+    <div class="tc-offers" role="list" aria-label="Năm ô shop">
+<article class="tc-offer" role="listitem" aria-labelledby="of-e-1-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 1</span><span class="tc-badge tc-badge--tier">Tier 1</span><span class="tc-badge tc-badge--primary">Chủ động</span></header>
+  <div class="tc-offer__id"><span class="tc-tile tc-tile--active " aria-hidden="true">DMS</span><div><h3 class="tc-offer__name" id="of-e-1-n">DMS</h3><p class="tc-offer__vendor"><strong>VNPT</strong> · Quản lý bán hàng</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="0 trên 3 sao, lần mua tiếp lên 1 sao"><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Bản mới 1★</span></span></div>
+  <p class="tc-offer__effect">Mở giá riêng từng SKU, chọn vùng mở rộng, phân bổ sales, chiết khấu.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,4 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Trang bị ngay</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><div><span class="tc-offer__price">15 tr</span><span class="tc-offer__price-note">giá gốc</span></div><button type="button" class="tc-btn tc-btn--primary" aria-label="Mua DMS VNPT 1 sao, 15 tr">Mua</button></div></footer>
+</article>
+<article class="tc-offer" role="listitem" aria-labelledby="of-e-2-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 2</span><span class="tc-badge tc-badge--tier">Tier 1</span><span class="tc-badge tc-badge--primary">Chủ động</span></header>
+  <div class="tc-offer__id"><span class="tc-tile tc-tile--active " aria-hidden="true">HRMS</span><div><h3 class="tc-offer__name" id="of-e-2-n">HRMS</h3><p class="tc-offer__vendor"><strong>Viettel</strong> · Nhân sự</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="0 trên 3 sao, lần mua tiếp lên 1 sao"><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Bản mới 1★</span></span></div>
+  <p class="tc-offer__effect">Tuyển theo vai trò, đổi lương, điều chuyển nhân sự.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,4 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Trang bị ngay</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><div><span class="tc-offer__price">15 tr</span><span class="tc-offer__price-note">giá gốc</span></div><button type="button" class="tc-btn tc-btn--primary" aria-label="Mua HRMS Viettel 1 sao, 15 tr">Mua</button></div></footer>
+</article>
+<article class="tc-offer" role="listitem" aria-labelledby="of-e-3-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 3</span><span class="tc-badge tc-badge--tier">Tier 2</span></header>
+  <div class="tc-offer__id"><span class="tc-tile " aria-hidden="true">WMS</span><div><h3 class="tc-offer__name" id="of-e-3-n">WMS</h3><p class="tc-offer__vendor"><strong>Viettel</strong> · Quản lý kho</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="0 trên 3 sao, lần mua tiếp lên 1 sao"><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Bản mới 1★</span></span></div>
+  <p class="tc-offer__effect">Giảm hao hụt xử lý 15%, tăng công suất nhặt hàng 5%.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,5 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Trang bị ngay</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><div><span class="tc-offer__price">20 tr</span><span class="tc-offer__price-note">giá gốc</span></div><button type="button" class="tc-btn tc-btn--primary" aria-label="Mua WMS Viettel 1 sao, 20 tr">Mua</button></div></footer>
+</article>
+<article class="tc-offer" role="listitem" aria-labelledby="of-e-4-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 4</span><span class="tc-badge tc-badge--tier">Tier 2</span></header>
+  <div class="tc-offer__id"><span class="tc-tile " aria-hidden="true">TMS</span><div><h3 class="tc-offer__name" id="of-e-4-n">TMS</h3><p class="tc-offer__vendor"><strong>VNPT</strong> · Quản lý vận tải</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="0 trên 3 sao, lần mua tiếp lên 1 sao"><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Bản mới 1★</span></span></div>
+  <p class="tc-offer__effect">Giảm cước vận tải biến đổi 8%.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,5 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Trang bị ngay</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><div><span class="tc-offer__price">20 tr</span><span class="tc-offer__price-note">giá gốc</span></div><button type="button" class="tc-btn tc-btn--primary" aria-label="Mua TMS VNPT 1 sao, 20 tr">Mua</button></div></footer>
+</article>
+<article class="tc-offer" role="listitem" aria-labelledby="of-e-5-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 5</span><span class="tc-badge tc-badge--tier">Tier 1</span><span class="tc-badge tc-badge--primary">Chủ động</span></header>
+  <div class="tc-offer__id"><span class="tc-tile tc-tile--active " aria-hidden="true">HRMS</span><div><h3 class="tc-offer__name" id="of-e-5-n">HRMS</h3><p class="tc-offer__vendor"><strong>MISA</strong> · Nhân sự</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="0 trên 3 sao, lần mua tiếp lên 1 sao"><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Bản mới 1★</span></span></div>
+  <p class="tc-offer__effect">Tuyển theo vai trò, đổi lương, điều chuyển nhân sự.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,4 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Trang bị ngay</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><div><span class="tc-offer__price">15 tr</span><span class="tc-offer__price-note">giá gốc</span></div><button type="button" class="tc-btn tc-btn--primary" aria-label="Mua HRMS MISA 1 sao, 15 tr">Mua</button></div></footer>
+</article>
+    </div>
+  </section>
+  <div class="tc-layout tc-layout--wide-rail">
+    <div class="tc-layout__main">
+      <div class="tc-grid tc-grid--2">
+        <section class="tc-card" aria-labelledby="rules-e"><header class="tc-card__head"><div><h2 class="tc-card__title" id="rules-e">Quy tắc vòng này</h2><p class="tc-card__sub">GDD §5.7 · tỷ lệ là giá trị chỉnh</p></div></header>
+          <div class="tc-card__body tc-stack"><div class="tc-odds">
+      <div class="tc-trait"><span class="tc-trait__label">Tier 1</span><div class="tc-bar" role="img" aria-label="75 phần trăm"><span class="tc-bar__fill tc-w-75"></span></div><span class="tc-trait__value">75%</span></div>
+      <div class="tc-trait"><span class="tc-trait__label">Tier 2</span><div class="tc-bar" role="img" aria-label="25 phần trăm"><span class="tc-bar__fill tc-w-25"></span></div><span class="tc-trait__value">25%</span></div>
+      <div class="tc-trait"><span class="tc-trait__label">Tier 3, 4</span><div class="tc-bar" role="img" aria-label="chưa mở"><span class="tc-bar__fill tc-bar__fill--muted tc-w-0"></span></div><span class="tc-trait__value"><span class="tc-locked__chip" id="t3-e"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Từ vòng 5</span></span></div></div>
+            <hr class="tc-divider">
+            <div class="tc-row tc-row--between tc-row--wrap"><span><strong>Thẻ nâng lên 3★</strong><span class="tc-card__sub"> · mở từ vòng 6 (trận 12 tuần), vòng 10 (trận 26 và 52 tuần)</span></span><span class="tc-locked__chip" id="s3-e"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Chưa mở · vòng 1/6</span></div>
+            <p class="tc-card__sub">Bạn chưa có SKU 2★ nên chưa bị ràng buộc này.</p>
+          </div></section>
+        <section class="tc-card" aria-labelledby="focus-t-e"><header class="tc-card__head"><div><h2 class="tc-card__title" id="focus-t-e">Định hướng build (focus)</h2><p class="tc-card__sub">Đường tới 3★ mà không biến shop thành catalog</p></div></header>
+          <div class="tc-card__body tc-stack"><span class="tc-locked"><select class="tc-select" disabled aria-disabled="true" aria-describedby="fc-e"><option>Chưa có SKU để chọn</option></select><span class="tc-locked__chip" id="fc-e"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Cần sở hữu ít nhất 1 SKU</span></span></div></section>
+      </div>
+    </div>
+    <aside class="tc-layout__rail" aria-label="Giao dịch nháp">
+      <section class="tc-card" aria-labelledby="draft-e"><header class="tc-card__head"><div><h2 class="tc-card__title" id="draft-e">Giao dịch nháp vòng này</h2><p class="tc-card__sub">Phí đổi shop không hoàn, kể cả khi hoàn tác mua</p></div></header>
+        <div class="tc-card__body"><p class="tc-card__sub">Chưa có giao dịch nào. Mua hoặc đổi shop sẽ hiện ở đây.</p></div></section>
+      <section class="tc-card" aria-labelledby="direct-e"><header class="tc-card__head"><div><h2 class="tc-card__title" id="direct-e">Mua trực tiếp bản đầu</h2><p class="tc-card__sub">125% giá gốc · tối đa 1 lần mỗi family · không dùng để lên sao</p></div></header>
+        <div class="tc-card__body tc-stack"><div class="tc-stack tc-stack--sm"><div class="tc-row tc-row--between tc-row--wrap"><span class="tc-row"><span class="tc-tile tc-tile--active tc-tile--sm" aria-hidden="true">DMS</span><span><strong>DMS</strong><span class="tc-card__sub tc-nowrap"> · 15 tr × 125%</span></span></span><button type="button" class="tc-btn tc-btn--sm" aria-label="Mua trực tiếp DMS, chọn vendor, 18,75 tr">Chọn vendor · 18,75 tr</button></div></div><hr class="tc-divider"><div class="tc-stack tc-stack--sm"><div class="tc-row tc-row--between tc-row--wrap"><span class="tc-row"><span class="tc-tile tc-tile--active tc-tile--sm" aria-hidden="true">ERP</span><span><strong>ERP</strong><span class="tc-card__sub tc-nowrap"> · 25 tr × 125%</span></span></span><button type="button" class="tc-btn tc-btn--sm" aria-label="Mua trực tiếp ERP, chọn vendor, 31,25 tr">Chọn vendor · 31,25 tr</button></div></div><hr class="tc-divider"><div class="tc-stack tc-stack--sm"><div class="tc-row tc-row--between tc-row--wrap"><span class="tc-row"><span class="tc-tile tc-tile--active tc-tile--sm" aria-hidden="true">HRMS</span><span><strong>HRMS</strong><span class="tc-card__sub tc-nowrap"> · 15 tr × 125%</span></span></span><button type="button" class="tc-btn tc-btn--sm" aria-label="Mua trực tiếp HRMS, chọn vendor, 18,75 tr">Chọn vendor · 18,75 tr</button></div></div></div></section>
+    </aside>
+  </div>
+</div>
+</main>
+
+<div class="tc-bottom">
+  <div class="tc-dock"><button type="button" class="tc-ready tc-ready--idle" aria-pressed="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-check"/></svg><span class="tc-ready__label">Sẵn sàng</span><kbd class="tc-kbd tc-ready__hint">Enter</kbd></button></div>
+  <nav class="tc-bottomnav" role="tablist" aria-label="Ứng dụng điều hành">
+    <a class="tc-bottomnav__item" role="tab" href="02-dms-week.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-chart"/></svg><span>DMS</span><span class="tc-bottomnav__dot" role="img" aria-label="Có cảnh báo"></span></a>
+    <a class="tc-bottomnav__item" role="tab" href="03-erp.html" aria-selected="true"><svg class="tc-icon" aria-hidden="true"><use href="#i-cash"/></svg><span>ERP</span></a>
+    <a class="tc-bottomnav__item" role="tab" href="04-hrms.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-users"/></svg><span>HRMS</span></a>
+  </nav>
+</div>
+</div>
+</div></div></div></figure>
+<figure class="tc-gallery__item"><figcaption class="tc-gallery__cap">Desktop · mua thất bại + kho đầy<small>1280 px · hết 8 giây, lỗi nằm ngay ô lỗi, kho đầy chặn bản mới</small></figcaption><div class="tc-gallery__scroll"><div class="tc-frame tc-frame--tall"><div class="tc-viewport">
+<div class="tc-app">
+<header class="tc-hud" aria-label="Thanh chỉ số">
+  <div class="tc-hud__row">
+    <a class="tc-hud__brand" href="01-setup-map.html" aria-label="Thương Chiến Online"><span class="tc-hud__logo" aria-hidden="true">TC</span><span class="tc-hud__brand-name">Thương Chiến<br>Online</span></a>
+    <div class="tc-hud__week"><span class="tc-hud__week-label">Tuần 3<span class="tc-hud__week-total">/12</span></span><span class="tc-badge tc-badge--phase">Chuẩn bị</span></div>
+    <div class="tc-timer tc-timer--warn" role="timer" aria-label="Còn 8 giây">
+      <svg class="tc-timer__ring" viewBox="0 0 44 44" aria-hidden="true"><circle class="tc-timer__track" cx="22" cy="22" r="18"/><circle class="tc-timer__arc" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="82.9"/></svg>
+      <span class="tc-timer__text"><span class="tc-timer__value">0:08</span><span class="tc-timer__label">còn lại</span></span>
+    </div>
+    <dl class="tc-hud__kpis">
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Tiền mặt</dt><dd class="tc-hud-kpi__value">62,0 tr</dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Lợi nhuận<span class="tc-hide-phone"> tuần trước</span></dt><dd class="tc-hud-kpi__value">+14,2 tr<span class="tc-hud-kpi__delta tc-delta tc-delta--good tc-delta--up"><span class="tc-sr-only">tăng </span>3,4 tr</span></dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Thị phần</dt><dd class="tc-hud-kpi__value">24,5%<span class="tc-hud-kpi__delta tc-delta tc-delta--good tc-delta--up"><span class="tc-sr-only">tăng </span>1,2 đ</span></dd></div>
+      <div class="tc-hud-kpi"><dt class="tc-hud-kpi__label">Tồn kho</dt><dd class="tc-hud-kpi__value">4,0 ngày</dd></div>
+    </dl>
+    <a class="tc-hud__alerts" href="02-dms-week.html#alerts" aria-label="3 cảnh báo ưu tiên"><svg class="tc-icon" aria-hidden="true"><use href="#i-bell"/></svg><span class="tc-hud__alerts-label">Cảnh báo</span><span class="tc-hud__alerts-count">3</span></a>
+  </div>
+  <div class="tc-hud__bar" aria-hidden="true"><span class="tc-hud__bar-fill tc-hud__bar-fill--warn tc-w-27"></span></div>
+</header>
+<div class="tc-subbar">
+  <div class="tc-tabs" role="tablist" aria-label="Ứng dụng điều hành">
+    <a class="tc-tab" role="tab" href="02-dms-week.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-chart"/></svg><span>DMS</span><kbd class="tc-kbd tc-tab__key" title="Phím tắt 1">1</kbd><span class="tc-tab__dot" role="img" aria-label="Có cảnh báo"></span></a>
+    <a class="tc-tab" role="tab" href="03-erp.html" aria-selected="true"><svg class="tc-icon" aria-hidden="true"><use href="#i-cash"/></svg><span>ERP</span><kbd class="tc-kbd tc-tab__key" title="Phím tắt 2">2</kbd></a>
+    <a class="tc-tab" role="tab" href="04-hrms.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-users"/></svg><span>HRMS</span><kbd class="tc-kbd tc-tab__key" title="Phím tắt 3">3</kbd></a>
+  </div>
+  <div class="tc-subbar__end"><span class="tc-subbar__hint">Hết giờ: lệnh đã xác nhận tự chốt</span><button type="button" class="tc-ready tc-ready--idle" aria-pressed="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-check"/></svg><span class="tc-ready__label">Sẵn sàng</span><kbd class="tc-kbd tc-ready__hint">Enter</kbd></button></div>
+</div>
+<main class="tc-main" id="main-x">
+<div class="tc-page">
+  <div class="tc-page__head">
+    <div><h1 class="tc-page__title">ERP · Shop công nghệ</h1><p class="tc-page__sub">Vòng chuẩn bị 3: 5 lượt mua bằng tiền công ty. Danh sách cố định theo vòng, tải lại hay hoàn tác không đổi offer.</p></div>
+    <div class="tc-row tc-row--wrap"><a class="tc-btn tc-btn--ghost" href="03-erp.html">← Về ERP</a><a class="tc-btn" href="12-tech-bench.html"><svg class="tc-icon " aria-hidden="true"><use href="#i-chip"/></svg>Công nghệ của tôi</a></div>
+  </div>
+<div class="tc-grid tc-grid--4 tc-grid--sm">
+    <div class="tc-kpi "><span class="tc-kpi__label">Tiền mặt</span><span class="tc-kpi__value">62,0 tr</span><span class="tc-kpi__hint">Mua trừ ngay trong bản nháp</span></div>
+    <div class="tc-kpi "><span class="tc-kpi__label">Slot trang bị</span><span class="tc-kpi__value">4/4</span><span class="tc-kpi__hint">Hết chỗ: bản mới vào kho</span></div>
+    <div class="tc-kpi tc-kpi--danger"><span class="tc-kpi__label">Kho dự trữ</span><span class="tc-kpi__value">8/8</span><span class="tc-kpi__hint">Kho đầy: bán hoặc trang bị bớt</span></div>
+    <div class="tc-kpi "><span class="tc-kpi__label">Phí CNTT mỗi tuần</span><span class="tc-kpi__value">2,19 tr</span><span class="tc-kpi__hint">Gốc 2,3 tr, Viettel 3 giảm 5%</span></div>
+  </div>
+  
+  <section class="tc-stack" aria-labelledby="shop-x">
+    <div class="tc-shopbar">
+      <div><h2 class="tc-shopbar__title" id="shop-x">Shop vòng 3</h2><p class="tc-card__sub">Ô 1 luôn là ứng dụng chủ động (DMS, ERP, HRMS). Ô 2 đến 5 theo tier.</p></div>
+      <div class="tc-shopbar__acts"><button type="button" class="tc-btn" data-toggle aria-pressed="false"><svg class="tc-icon " aria-hidden="true"><use href="#i-lock"/></svg>Khóa shop</button><button type="button" class="tc-btn " aria-label="Đổi shop, 5 triệu, còn 2 trên 3 lượt"><svg class="tc-icon " aria-hidden="true"><use href="#i-refresh"/></svg>Đổi shop · 5 tr<span class="tc-badge">còn 2/3</span></button></div>
+      <p class="tc-shopbar__hint">Khóa giữ ô chưa mua sang vòng sau, chỉ một vòng. Đổi shop bỏ khóa và không hoàn phí.</p>
+    </div>
+    <div class="tc-offers" role="list" aria-label="Năm ô shop">
+<article class="tc-offer" role="listitem" aria-labelledby="of-x-1-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 1</span><span class="tc-badge tc-badge--tier">Tier 2</span><span class="tc-badge tc-badge--primary">Chủ động</span></header>
+  <div class="tc-offer__id"><span class="tc-tile tc-tile--active " aria-hidden="true">ERP</span><div><h3 class="tc-offer__name" id="of-x-1-n">ERP</h3><p class="tc-offer__vendor"><strong>Viettel</strong> · Tài chính và nguồn lực</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="0 trên 3 sao, lần mua tiếp lên 1 sao"><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Bản mới 1★</span></span></div>
+  <p class="tc-offer__effect">Chia đơn nhiều nguồn, vay và trả nợ, xem chi phí theo nghiệp vụ.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,6 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Vào kho (đầy)</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><div><span class="tc-offer__price">25 tr</span><span class="tc-offer__price-note">giá gốc</span></div></div><span class="tc-locked"><button type="button" class="tc-btn " disabled aria-disabled="true" aria-describedby="of-x-1-w">Mua · 25 tr</button><span class="tc-locked__chip" id="of-x-1-w"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Kho đầy 8/8: bán 1 SKU</span></span></footer>
+</article>
+<article class="tc-offer tc-offer--error" role="listitem" aria-labelledby="of-x-2-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 2</span><span class="tc-badge tc-badge--tier">Tier 2</span></header>
+  <div class="tc-offer__id"><span class="tc-tile " aria-hidden="true">WMS</span><div><h3 class="tc-offer__name" id="of-x-2-n">WMS</h3><p class="tc-offer__vendor"><strong>VNPT</strong> · Quản lý kho</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="1 trên 3 sao, lần mua tiếp lên 2 sao"><svg class="tc-icon tc-stars__s--on" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Nâng cấp 1★ <svg class="tc-icon tc-icon--arrow" aria-hidden="true"><use href="#i-arrow"/></svg> 2★</span></span></div>
+  <p class="tc-offer__effect">Giảm hao hụt xử lý 35%, tăng công suất nhặt hàng 12%.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,5 tr → 1 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Đang ở kho</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-notice tc-notice--danger" role="alert"><svg class="tc-icon " aria-hidden="true"><use href="#i-alert"/></svg><div class="tc-grow"><strong class="tc-notice__title">Chưa mua được</strong><span class="tc-notice__text">Bản nháp đã đổi ở thiết bị khác (phiên bản cũ). Máy chủ từ chối lệnh. Tiền mặt vẫn 62,0 tr, sao giữ nguyên.</span></div></div>
+      <div class="tc-offer__buy"><div><span class="tc-offer__price">40 tr</span><span class="tc-offer__price-note">2 × 20 tr giá gốc</span></div></div><div class="tc-confirm__acts"><button type="button" class="tc-btn tc-btn--primary" ><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-refresh"/></svg>Thử lại</button><button type="button" class="tc-btn tc-btn--ghost" >Tải lại shop</button></div></footer>
+</article>
+<article class="tc-offer" role="listitem" aria-labelledby="of-x-3-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 3</span><span class="tc-badge tc-badge--tier">Tier 1</span><span class="tc-badge tc-badge--primary">Chủ động</span></header>
+  <div class="tc-offer__id"><span class="tc-tile tc-tile--active " aria-hidden="true">HRMS</span><div><h3 class="tc-offer__name" id="of-x-3-n">HRMS</h3><p class="tc-offer__vendor"><strong>Viettel</strong> · Nhân sự</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="0 trên 3 sao, lần mua tiếp lên 1 sao"><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Bản mới 1★</span></span></div>
+  <p class="tc-offer__effect">Tuyển theo vai trò, đổi lương, điều chuyển nhân sự.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,4 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Vào kho (đầy)</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><div><span class="tc-offer__price">15 tr</span><span class="tc-offer__price-note">giá gốc</span></div></div><span class="tc-locked"><button type="button" class="tc-btn " disabled aria-disabled="true" aria-describedby="of-x-3-w">Mua · 15 tr</button><span class="tc-locked__chip" id="of-x-3-w"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Kho đầy 8/8: bán 1 SKU</span></span></footer>
+</article>
+<article class="tc-offer tc-offer--sold" role="listitem" aria-labelledby="of-x-4-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 4</span><span class="tc-badge tc-badge--tier">Tier 1</span><span class="tc-badge tc-badge--primary">Chủ động</span></header>
+  <div class="tc-offer__id"><span class="tc-tile tc-tile--active " aria-hidden="true">HRMS</span><div><h3 class="tc-offer__name" id="of-x-4-n">HRMS</h3><p class="tc-offer__vendor"><strong>VNPT</strong> · Nhân sự</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="0 trên 3 sao, lần mua tiếp lên 1 sao"><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Bản mới 1★</span></span></div>
+  <p class="tc-offer__effect">Tuyển theo vai trò, đổi lương, điều chuyển nhân sự.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,4 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Vào kho</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><span class="tc-badge tc-badge--ok"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-check"/></svg>Đã mua · 15 tr</span><button type="button" class="tc-btn tc-btn--ghost tc-btn--sm" aria-label="Hoàn tác mua HRMS VNPT"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-undo"/></svg>Hoàn tác</button></div><span class="tc-offer__price-note">Ô này không tự đầy lại trong vòng.</span></footer>
+</article>
+<article class="tc-offer tc-offer--focus" role="listitem" aria-labelledby="of-x-5-n">
+  <header class="tc-offer__top"><span class="tc-offer__slot">Ô 5</span><span class="tc-badge tc-badge--tier">Tier 2</span><span class="tc-badge tc-badge--primary"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-target"/></svg>Mục tiêu focus</span></header>
+  <div class="tc-offer__id"><span class="tc-tile " aria-hidden="true">TMS</span><div><h3 class="tc-offer__name" id="of-x-5-n">TMS</h3><p class="tc-offer__vendor"><strong>Viettel</strong> · Quản lý vận tải</p></div></div>
+  <div class="tc-offer__stars"><span class="tc-stars-line"><span class="tc-stars" role="img" aria-label="1 trên 3 sao, lần mua tiếp lên 2 sao"><svg class="tc-icon tc-stars__s--on" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--next" aria-hidden="true"><use href="#i-star"/></svg><svg class="tc-icon tc-stars__s--off" aria-hidden="true"><use href="#i-star"/></svg></span><span>Nâng cấp 1★ <svg class="tc-icon tc-icon--arrow" aria-hidden="true"><use href="#i-arrow"/></svg> 2★</span></span></div>
+  <p class="tc-offer__effect">Giảm cước vận tải biến đổi 20%.</p>
+  <dl class="tc-offer__facts"><div><dt>Phí duy trì</dt><dd>0,5 tr → 1 tr/tuần</dd></div><div><dt>Chỗ</dt><dd>Đang trang bị</dd></div></dl>
+  <footer class="tc-offer__foot"><div class="tc-offer__buy"><div><span class="tc-offer__price">40 tr</span><span class="tc-offer__price-note">2 × 20 tr giá gốc</span></div><button type="button" class="tc-btn tc-btn--primary" aria-label="Nâng cấp TMS Viettel lên 2 sao, 40 tr">Nâng lên 2★</button></div></footer>
+</article>
+    </div>
+  </section>
+  <div class="tc-layout tc-layout--wide-rail">
+    <div class="tc-layout__main">
+      <div class="tc-grid tc-grid--2">
+        <section class="tc-card" aria-labelledby="rules-x"><header class="tc-card__head"><div><h2 class="tc-card__title" id="rules-x">Quy tắc vòng này</h2><p class="tc-card__sub">GDD §5.7 · tỷ lệ là giá trị chỉnh</p></div></header>
+          <div class="tc-card__body tc-stack"><div class="tc-odds">
+      <div class="tc-trait"><span class="tc-trait__label">Tier 1</span><div class="tc-bar" role="img" aria-label="75 phần trăm"><span class="tc-bar__fill tc-w-75"></span></div><span class="tc-trait__value">75%</span></div>
+      <div class="tc-trait"><span class="tc-trait__label">Tier 2</span><div class="tc-bar" role="img" aria-label="25 phần trăm"><span class="tc-bar__fill tc-w-25"></span></div><span class="tc-trait__value">25%</span></div>
+      <div class="tc-trait"><span class="tc-trait__label">Tier 3, 4</span><div class="tc-bar" role="img" aria-label="chưa mở"><span class="tc-bar__fill tc-bar__fill--muted tc-w-0"></span></div><span class="tc-trait__value"><span class="tc-locked__chip" id="t3-x"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Từ vòng 5</span></span></div></div>
+            <hr class="tc-divider">
+            <div class="tc-row tc-row--between tc-row--wrap"><span><strong>Thẻ nâng lên 3★</strong><span class="tc-card__sub"> · mở từ vòng 6 (trận 12 tuần), vòng 10 (trận 26 và 52 tuần)</span></span><span class="tc-locked__chip" id="s3-x"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Chưa mở · vòng 3/6</span></div>
+            <p class="tc-card__sub">WMS · Viettel 2★ chưa vào shop vì thẻ nâng 3★ chưa mở. Đây không phải lỗi.</p>
+          </div></section>
+        <section class="tc-card" aria-labelledby="focus-t-x"><header class="tc-card__head"><div><h2 class="tc-card__title" id="focus-t-x">Định hướng build (focus)</h2><p class="tc-card__sub">Đường tới 3★ mà không biến shop thành catalog</p></div></header>
+          <div class="tc-card__body tc-stack"><div class="tc-field"><label class="tc-field__label" for="focus-x">SKU mục tiêu (chỉ SKU đã sở hữu, chưa 3★)</label><select class="tc-select" id="focus-x"><option>TMS · Viettel 1★</option><option>DMS · Viettel 1★</option><option>HRMS · MISA 1★</option><option>WMS · VNPT 1★ (kho)</option></select></div>
+       <div class="tc-row tc-row--between"><span class="tc-card__sub">Trượt liên tiếp</span><span class="tc-row"><span class="tc-pips" role="img" aria-label="1 trên 3 lần trượt"><span class="tc-pips__p tc-pips__p--on"></span><span class="tc-pips__p"></span><span class="tc-pips__p"></span></span><strong>1/3</strong></span></div>
+       <p class="tc-card__sub">Ô 5 có 25% ra SKU này. Sau 3 shop mới liên tiếp trượt, shop thứ 4 chắc chắn ra ở ô 5. Đổi mục tiêu sẽ đặt lại bộ đếm.</p></div></section>
+      </div>
+    </div>
+    <aside class="tc-layout__rail" aria-label="Giao dịch nháp">
+      <section class="tc-card" aria-labelledby="draft-x"><header class="tc-card__head"><div><h2 class="tc-card__title" id="draft-x">Giao dịch nháp vòng này</h2><p class="tc-card__sub">Phí đổi shop không hoàn, kể cả khi hoàn tác mua</p></div></header>
+        <div class="tc-card__body"><ul class="tc-draft"><li class="tc-draft__item"><span>Mua HRMS · VNPT 1★ · −15 tr</span><span class="tc-row"><button type="button" class="tc-btn tc-btn--ghost tc-btn--sm" aria-label="Hoàn tác Mua HRMS · VNPT 1★ · −15 tr">Hoàn tác</button></span></li><li class="tc-draft__item"><span>Đổi shop lần 1 · −5 tr</span><span class="tc-row"><span class="tc-locked__chip">Không hoàn</span></span></li></ul><hr class="tc-divider"><div class="tc-row tc-row--between"><span>Tổng đã chi vòng này</span><strong>20 tr</strong></div></div></section>
+      <section class="tc-card" aria-labelledby="direct-x"><header class="tc-card__head"><div><h2 class="tc-card__title" id="direct-x">Mua trực tiếp bản đầu</h2><p class="tc-card__sub">125% giá gốc · tối đa 1 lần mỗi family · không dùng để lên sao</p></div></header>
+        <div class="tc-card__body tc-stack"><div class="tc-stack tc-stack--sm"><div class="tc-row tc-row--between tc-row--wrap"><span class="tc-row"><span class="tc-tile tc-tile--active tc-tile--sm" aria-hidden="true">DMS</span><span><strong>DMS</strong><span class="tc-card__sub tc-nowrap"> · 15 tr × 125%</span></span></span><button type="button" class="tc-btn tc-btn--sm" disabled aria-disabled="true" aria-describedby="dr-x-DMS">Mua · 18,75 tr</button></div><span><span class="tc-locked__chip" id="dr-x-DMS"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Đã sở hữu bản trả phí, mua tiếp qua shop</span></span></div><hr class="tc-divider"><div class="tc-stack tc-stack--sm"><div class="tc-row tc-row--between tc-row--wrap"><span class="tc-row"><span class="tc-tile tc-tile--active tc-tile--sm" aria-hidden="true">ERP</span><span><strong>ERP</strong><span class="tc-card__sub tc-nowrap"> · 25 tr × 125%</span></span></span><button type="button" class="tc-btn tc-btn--sm" disabled aria-disabled="true" aria-describedby="dr-x-ERP">Mua · 31,25 tr</button></div><span><span class="tc-locked__chip" id="dr-x-ERP"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Đã sở hữu bản trả phí, mua tiếp qua shop</span></span></div><hr class="tc-divider"><div class="tc-stack tc-stack--sm"><div class="tc-row tc-row--between tc-row--wrap"><span class="tc-row"><span class="tc-tile tc-tile--active tc-tile--sm" aria-hidden="true">HRMS</span><span><strong>HRMS</strong><span class="tc-card__sub tc-nowrap"> · 15 tr × 125%</span></span></span><button type="button" class="tc-btn tc-btn--sm" disabled aria-disabled="true" aria-describedby="dr-x-HRMS">Mua · 18,75 tr</button></div><span><span class="tc-locked__chip" id="dr-x-HRMS"><svg class="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-lock"/></svg>Đã sở hữu bản trả phí, mua tiếp qua shop</span></span></div></div></section>
+    </aside>
+  </div>
+</div>
+</main>
+<div class="tc-toast-region" role="status" aria-live="polite"><div class="tc-toast tc-toast--danger"><svg class="tc-icon " aria-hidden="true"><use href="#i-alert"/></svg><div class="tc-toast__body"><strong>Mua thất bại: WMS · VNPT</strong><span>Máy chủ từ chối, tiền mặt không đổi.</span></div><button type="button" class="tc-toast__action">Thử lại</button></div></div>
+<div class="tc-bottom">
+  <div class="tc-dock"><button type="button" class="tc-ready tc-ready--idle" aria-pressed="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-check"/></svg><span class="tc-ready__label">Sẵn sàng</span><kbd class="tc-kbd tc-ready__hint">Enter</kbd></button></div>
+  <nav class="tc-bottomnav" role="tablist" aria-label="Ứng dụng điều hành">
+    <a class="tc-bottomnav__item" role="tab" href="02-dms-week.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-chart"/></svg><span>DMS</span><span class="tc-bottomnav__dot" role="img" aria-label="Có cảnh báo"></span></a>
+    <a class="tc-bottomnav__item" role="tab" href="03-erp.html" aria-selected="true"><svg class="tc-icon" aria-hidden="true"><use href="#i-cash"/></svg><span>ERP</span></a>
+    <a class="tc-bottomnav__item" role="tab" href="04-hrms.html" aria-selected="false"><svg class="tc-icon" aria-hidden="true"><use href="#i-users"/></svg><span>HRMS</span></a>
+  </nav>
+</div>
+</div>
+</div></div></div></figure></div></section>
+<script>
+/* Mockup only: toggle buttons flip aria-pressed. Real behaviour comes from the server (lock, buy, reroll). */
+/* Mockup only: gallery phones start scrolled to the interesting part. */
+document.querySelectorAll('.tc-main[data-scroll]').forEach(function (m) {
+  var t = m.querySelector(m.getAttribute('data-scroll'));
+  if (t) m.scrollTop = t.getBoundingClientRect().top - m.getBoundingClientRect().top + m.scrollTop - 8;
+});
+document.addEventListener('click', function (e) {
+  var t = e.target.closest('[data-toggle]');
+  if (t) t.setAttribute('aria-pressed', t.getAttribute('aria-pressed') === 'true' ? 'false' : 'true');
+});
+</script>
+</body>
+</html>
