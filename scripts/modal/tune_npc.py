@@ -6,7 +6,7 @@
 The code shipped is `git archive $TC_REF` (default HEAD), never the working tree, so a worker's
 half-edited files cannot leak into a run. Checkpoints and logs live on the Modal Volume `tc-tune-npc`:
     python -m modal volume ls tc-tune-npc
-    python -m modal volume get tc-tune-npc run-<sha>.log .
+    python -m modal volume get tc-tune-npc run-<sha>-<label>.log .   # one log per --label: parallel runs never share a file
     python -m modal app stop -y <app-id>   # stop early; the checkpoint stays on the volume
 The cap: Modal bills requested cores and memory per second, so timeout = budget / hourly rate.
 """
@@ -45,7 +45,7 @@ app = modal.App("tc-tune-npc", image=image)
 
 
 @app.function(volumes={"/ckpt": volume}, timeout=60)
-def tune(sha: str, args: list, threads: int) -> int:
+def tune(sha: str, args: list, threads: int, label: str = "tune") -> int:
     os.makedirs("/ckpt/results", exist_ok=True)
     os.symlink("/ckpt/results", f"{SRC}/packages/test-harness/results")  # checkpoints and experiment results land on the volume
     env = {**os.environ, "TC_THREADS": str(threads)}
@@ -56,7 +56,7 @@ def tune(sha: str, args: list, threads: int) -> int:
             volume.commit()
 
     threading.Thread(target=commit_loop, daemon=True).start()
-    with open(f"/ckpt/run-{sha}.log", "a", encoding="utf-8") as log:
+    with open(f"/ckpt/run-{sha}-{label}.log", "a", encoding="utf-8") as log:
         log.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} sha={sha} {' '.join(args)} threads={threads}\n")
         proc = subprocess.Popen(args, cwd=SRC, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         for line in proc.stdout:
@@ -72,7 +72,7 @@ def tune(sha: str, args: list, threads: int) -> int:
 
 @app.local_entrypoint()
 def main(iterations: int = 300, seeds: int = 25, cores: int = 32, budget_usd: float = 5.0,
-         threads: int = 0, resume: bool = False, cmd: str = ""):
+         threads: int = 0, resume: bool = False, cmd: str = "", label: str = "tune"):
     if budget_usd <= 0 or budget_usd > 25:
         raise SystemExit("budget-usd must be in (0, 25]: the user's cap for one run")
     hourly = cores * CPU_USD_PER_CORE_HOUR + cores * GIB_PER_CORE * MEM_USD_PER_GIB_HOUR
@@ -81,5 +81,5 @@ def main(iterations: int = 300, seeds: int = 25, cores: int = 32, budget_usd: fl
     print(f"sha={SHA} cores={cores} threads={threads} ${hourly:.3f}/h timeout={timeout}s (max ${budget_usd:.2f})")
     args = cmd.split() if cmd else ["npm", "run", "tune-npc", "-w", "packages/test-harness", "--",
                                      "--iterations", str(iterations), "--seeds", str(seeds)] + (["--resume"] if resume else [])
-    call = tune.with_options(cpu=cores, memory=cores * GIB_PER_CORE * 1024, timeout=timeout).spawn(SHA, args, threads)
+    call = tune.with_options(cpu=cores, memory=cores * GIB_PER_CORE * 1024, timeout=timeout).spawn(SHA, args, threads, label)
     print(f"spawned {call.object_id}; logs: python -m modal app logs tc-tune-npc")
