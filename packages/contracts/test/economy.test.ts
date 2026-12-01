@@ -38,7 +38,7 @@ it('balances invoices, inventory cost, collections and operating costs', () => {
     expect(isBalanced(entry)).toBe(true)
     expect(LedgerEntrySchema.parse(entry)).toEqual(entry)
   }
-  expect(AccountSchema.safeParse('loan').success).toBe(false)
+  expect(AccountSchema.safeParse('loan').success).toBe(true) // T276: loans have their own account (decisions.md)
 })
 it('balances huge journal totals without floating-point false positives', () => {
   const max = Number.MAX_SAFE_INTEGER
