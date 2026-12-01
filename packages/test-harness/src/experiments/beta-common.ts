@@ -1,0 +1,237 @@
+import { createHash } from 'node:crypto'
+import { z } from 'zod'
+import { loadContent } from '@tc/content'
+import {
+  CompanyProfileSchema, ContentSchema, PriceIndexBpsSchema, SeedSchema, SignedMoneyVndSchema,
+  type Command, type Content, type MatchConfig, type MatchState, type RoundResult, type WeeklyReport,
+} from '@tc/contracts'
+import { applyTechCommand, createInitialState, resolveWeek, roundCommands, setupPicks, startMatch, validateCommands } from '@tc/sim-core'
+import { BETA_PRESET, betaContent, matchConfig, playerCommands } from '../match.ts'
+import { median } from '../experiment.ts'
+
+export const profiles = CompanyProfileSchema.options.filter(profile => profile !== 'PLAYER')
+export type Seat = { id: string; regionId: string; categoryId: string }
+export type BetaArm = { id: string; priceIndexBps: number; coverDays: number; buyTech?: boolean }
+export type BetaExperiment = {
+  name: string; contentName: 'an-phu-beta'; weeks: 52; seeds: number[]; seats: Seat[]; arms: BetaArm[]
+  preset: typeof BETA_PRESET; events: 'off'; risks: 'off'; summary: (rows: BetaRow[]) => string
+}
+export type BetaRow = {
+  arm: string; seed: number; week: number; sampleSeat: string; companyId: string; profile: string
+  regionId: string; categoryId: string; priceIndexBps: number; gtPacksSold: number
+  revenueVnd: number; profitVnd: number; cashVnd: number; marginBps: number | ''
+  fillBps: number | ''; fillWeightPacks: number; bankrupt: number | ''; unpaidWages: number
+  techInvestmentVnd: number; techFeesVnd: number; ownedTech: number; equippedTech: number
+  marketplaceRevenueVnd: number | ''; d2cRevenueVnd: number | ''; ownedStoreRevenueVnd: ''
+  finalRank: number | ''; stateHash: string
+}
+export type BetaMetadata = { gitCommit: string; contractsVersion: string; startedAt: string }
+export type BetaManifest = BetaMetadata & {
+  name: string; contentName: string; contentVersion: string; contentSha256: string; node: string; elapsedMs: number
+  seeds: number[]; weeks: 52; seats: Seat[]; arms: BetaArm[]; preset: typeof BETA_PRESET
+  effectiveConfig: Omit<MatchConfig, 'seed' | 'matchId'>; profiles: typeof profiles; techProductId: string | null
+  measurement: Record<string, string>; limits: string[]
+}
+
+const count = z.number().int().positive().max(10_000)
+const optionsSchema = z.strictObject({
+  seeds: count.default(2), seedFrom: SeedSchema.default(1), seats: z.number().int().positive().max(100).default(4),
+  seatFrom: z.number().int().nonnegative().max(99).default(0),
+}).refine(value => value.seedFrom + value.seeds - 1 <= 0xffff_ffff, 'Seed range exceeds uint32')
+export type BetaOptions = z.input<typeof optionsSchema>
+
+export function eligibleSeats(content: Content): Seat[] {
+  return content.regions.filter(region => region.open).flatMap(region => {
+    const clusters = new Set(content.clusters.filter(cluster => cluster.regionId === region.id).map(cluster => cluster.id))
+    const outlets = content.outlets.filter(outlet => clusters.has(outlet.clusterId)).sort((a, b) => a.id.localeCompare(b.id)).slice(0, content.startingOutletCount)
+    return content.categories.filter(category => outlets.some(outlet => outlet.storageCapabilities
+      ? outlet.storageCapabilities[category.storage] : category.storage === 'ambient' || outlet.storage === category.storage))
+      .map(category => ({ id: `${region.id}-${category.id}`, regionId: region.id, categoryId: category.id }))
+  })
+}
+
+export function defineBetaExperiment(name: string, arms: BetaArm[], summary: BetaExperiment['summary'], input: BetaOptions = {}): BetaExperiment {
+  const options = optionsSchema.parse(input), content = loadContent('an-phu-beta')
+  // Industry-major ordering samples distinct industries first, then rotates regions; seatFrom lets Modal cover the full matrix.
+  const seats = eligibleSeats(content)
+  const byIndustry = content.categories.map((category, index) => {
+    const candidates = seats.filter(seat => seat.categoryId === category.id)
+    const offset = candidates.length ? index % candidates.length : 0
+    return [...candidates.slice(offset), ...candidates.slice(0, offset)]
+  })
+  const sampled = content.regions.flatMap((_, index) => byIndustry.flatMap(seats => seats.slice(index, index + 1)))
+  if (options.seatFrom >= sampled.length || options.seatFrom + options.seats > sampled.length) throw new Error('Requested seats exceed eligible Beta seats')
+  return { name, contentName: 'an-phu-beta', weeks: 52, seeds: Array.from({ length: options.seeds }, (_, index) => options.seedFrom + index),
+    seats: sampled.slice(options.seatFrom, options.seatFrom + options.seats), arms, preset: BETA_PRESET, events: 'off', risks: 'off', summary }
+}
+
+export function experimentContent(content: Content): Content {
+  const { risk: _risk, ...baseline } = content
+  return ContentSchema.parse(betaContent({ ...baseline, seasons: [], events: [], scenarioStarts: [] }))
+}
+
+export function techProduct(content: Content): string | undefined {
+  return content.tech?.products.filter(product => product.enabled && product.familyId === 'dms'
+    && content.tech!.vendors.some(vendor => vendor.enabled && vendor.id === product.vendorId)
+    && content.tech!.families.some(family => family.enabled && family.id === product.familyId))
+    .map(product => product.id).sort()[0]
+}
+
+export function playerPolicy(arm: BetaArm, state: MatchState, content: Content, config: MatchConfig, previous?: WeeklyReport): Command[] {
+  const commands: Command[] = state.round === 1 ? [{ type: 'SET_PRICE_INDEX', indexBps: arm.priceIndexBps }] : []
+  if (arm.buyTech && state.round === 1) {
+    const productId = techProduct(content)
+    if (!productId) throw new Error(`ERROR beta-tech-product seed=${config.seed} week=${state.round}`)
+    commands.push({ type: 'BUY_DIRECT_ACTIVE', productId, equip: true })
+  }
+  // Reserve the treatment's authoritative purchase price before computing POs, rather than silently losing the buy to a cash rejection.
+  let operationalState = state
+  if (arm.buyTech && state.round === 1) {
+    const player = state.companies.find(company => company.profile === 'PLAYER')!
+    const slice = state.techState?.companies.find(row => row.companyId === player.id)
+    if (!slice || !content.tech) throw new Error(`ERROR beta-tech-state seed=${config.seed} week=${state.round}`)
+    const bought = applyTechCommand({ seed: config.seed, content: content.tech, durationWeeks: config.weeks }, slice,
+      { type: 'BUY_DIRECT_ACTIVE', productId: techProduct(content)!, equip: true }, player.cash)
+    operationalState = { ...state, companies: state.companies.map(company => company.id === player.id ? { ...company, cash: bought.cashVnd } : company) }
+  }
+  commands.push(...playerCommands(operationalState, content, previous, arm.coverDays))
+  const player = state.companies.find(company => company.profile === 'PLAYER')!
+  const validated = validateCommands(state, player.id, commands, content, config)
+  if (validated.rejected.length) throw new Error(`ERROR beta-player-command seed=${config.seed} week=${state.round}: ${validated.rejected.map(row => `${row.command.type}: ${row.reason}`).join('; ')}`)
+  return commands
+}
+
+const profitAccounts = new Set(['revenue', 'cogs', 'wages', 'logistics', 'rent', 'spoilage', 'hiring', 'severance', 'interest', 'channel_fees', 'tech_fees', 'insurance'])
+export const safeSum = (values: number[]) => SignedMoneyVndSchema.parse(Number(values.reduce((total, value) => BigInt(SignedMoneyVndSchema.parse(value)) + total, 0n)))
+
+export function weeklyRows(arm: BetaArm, seat: Seat, seed: number, before: MatchState, resolved: RoundResult): BetaRow[] {
+  const { state, report, ledger } = resolved, week = report.round
+  return state.companies.map(company => {
+    const lines = ledger.filter(entry => entry.companyId === company.id).flatMap(entry => entry.lines)
+    const net = (accounts: Set<string>) => safeSum(lines.filter(line => accounts.has(line.account)).map(line => line.credit - line.debit))
+    const revenue = net(new Set(['revenue'])), profit = net(profitAccounts)
+    const ownReport = resolved.reports?.find(row => row.companyId === company.id) ?? (report.companyId === company.id ? report : undefined)
+    const fills = ownReport?.clusterSku.filter(row => row.demandServedBps != null) ?? []
+    const fillWeightPacks = safeSum(fills.map(row => row.shelfSold))
+    const tech = state.techState?.companies.find(row => row.companyId === company.id)
+    const channels = state.channelsState?.companies.find(row => row.companyId === company.id)
+    const prior = before.channelsState?.companies.find(row => row.companyId === company.id)
+    const onlineRevenue = (kind: 'MARKETPLACE' | 'D2C') => {
+      if (!channels || prior?.onlineOrders.some(order => order.kind === kind && order.recognizedRevenueVnd > 0
+        && !channels.onlineOrders.some(current => current.id === order.id))) return ''
+      return safeSum([
+        ...channels.onlineOrders.filter(order => order.kind === kind).map(order => order.recognizedRevenueVnd),
+        ...(prior?.onlineOrders.filter(order => order.kind === kind).map(order => -order.recognizedRevenueVnd) ?? []),
+      ])
+    }
+    const insolvent = state.scoring?.companies.find(row => row.companyId === company.id)?.insolvent
+    return {
+      arm: arm.id, seed, week, sampleSeat: seat.id, companyId: company.id, profile: company.profile,
+      regionId: company.regionId!, categoryId: company.categoryId!, priceIndexBps: company.policies.priceIndexBps,
+      gtPacksSold: safeSum(state.recentSales.filter(sale => sale.supplierCompanyId === company.id && sale.day > (week - 1) * 7 && sale.day <= week * 7).map(sale => sale.qty)),
+      revenueVnd: revenue, profitVnd: profit, cashVnd: company.cash, marginBps: revenue > 0 ? profit / revenue * 10_000 : '',
+      fillBps: fillWeightPacks ? fills.reduce((total, row) => total + row.shelfSold * row.demandServedBps!, 0) / fillWeightPacks : '', fillWeightPacks,
+      bankrupt: insolvent === undefined ? '' : Number(insolvent),
+      unpaidWages: Number(state.payables.some(row => row.companyId === company.id && row.supplierId === 'wages' && row.outstandingVnd > 0)),
+      techInvestmentVnd: -net(new Set(['tech_asset'])), techFeesVnd: -net(new Set(['tech_fees'])),
+      ownedTech: tech?.products.length ?? 0, equippedTech: tech?.products.filter(product => product.equipped).length ?? 0,
+      marketplaceRevenueVnd: onlineRevenue('MARKETPLACE'), d2cRevenueVnd: onlineRevenue('D2C'), ownedStoreRevenueVnd: '',
+      finalRank: report.finalResult?.rankings.find(row => row.companyId === company.id)?.rank ?? '', stateHash: resolved.stateHash,
+    }
+  })
+}
+
+// The legacy runMatch fixes four participants; Beta uses the same shared engine entry points with all seven profiles.
+export function runBetaExperiment(experiment: BetaExperiment, base: Content, metadata: BetaMetadata): { rows: BetaRow[]; manifest: BetaManifest } {
+  z.array(SeedSchema).nonempty().parse(experiment.seeds)
+  z.array(z.strictObject({ id: z.string().regex(/^[A-Za-z0-9._-]+$/), priceIndexBps: PriceIndexBpsSchema,
+    coverDays: z.number().int().positive().max(52), buyTech: z.boolean().optional() })).nonempty().parse(experiment.arms)
+  if (experiment.weeks !== 52 || base.contentVersion !== loadContent('an-phu-beta').contentVersion
+    || !experiment.seats.length || new Set(experiment.seeds).size !== experiment.seeds.length
+    || new Set(experiment.arms.map(arm => arm.id)).size !== experiment.arms.length
+    || new Set(experiment.seats.map(seat => seat.id)).size !== experiment.seats.length
+    || experiment.seats.some(seat => !eligibleSeats(base).some(row => row.id === seat.id && row.regionId === seat.regionId && row.categoryId === seat.categoryId))) {
+    throw new Error('Invalid Beta experiment duration, content, seeds, arms or seats')
+  }
+  const started = performance.now(), content = experimentContent(base), rows: BetaRow[] = []
+  for (const seat of experiment.seats) for (const seed of experiment.seeds) for (const arm of experiment.arms) {
+    const config = matchConfig(seed, content, BETA_PRESET.model, BETA_PRESET.npc, experiment.events,
+      BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52)
+    let state = createInitialState(config, content, [{ id: 'player', name: 'Player', profile: 'PLAYER' },
+      ...profiles.map(profile => ({ id: profile.toLowerCase(), name: profile, profile }))])
+    state = startMatch(state, setupPicks(state, config, content, { regionId: seat.regionId, categoryId: seat.categoryId }), content, 30_000)
+    let previous: WeeklyReport | undefined
+    for (let week = 1; week <= experiment.weeks; week++) {
+      state = { ...state, round: week, phase: 'PREPARE', phaseDeadline: week * 30_000 }
+      try {
+        const commands = roundCommands(state, config, content, playerPolicy(arm, state, content, config, previous))
+        const resolved = resolveWeek(state, commands, config, content)
+        rows.push(...weeklyRows(arm, seat, seed, state, resolved))
+        state = resolved.state; previous = resolved.report
+      } catch (cause) {
+        throw new Error(`ERROR ${experiment.name} arm=${arm.id} seat=${seat.id} seed=${seed} week=${week}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
+      }
+    }
+  }
+  const { seed: _seed, matchId: _matchId, ...effectiveConfig } = matchConfig(experiment.seeds[0], content, BETA_PRESET.model,
+    BETA_PRESET.npc, experiment.events, BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52)
+  return { rows, manifest: {
+    ...metadata, name: experiment.name, contentName: experiment.contentName, contentVersion: content.contentVersion,
+    contentSha256: createHash('sha256').update(JSON.stringify(content)).digest('hex'), node: process.version,
+    elapsedMs: Math.round(performance.now() - started), seeds: [...experiment.seeds], weeks: 52,
+    seats: experiment.seats, arms: experiment.arms, preset: BETA_PRESET, effectiveConfig, profiles,
+    techProductId: experiment.arms.some(arm => arm.buyTech) ? techProduct(content) ?? null : null,
+    measurement: {
+      pairing: 'Every arm uses identical seeds and player setup seats; NPC setup uses shared setupPicks and independent seeded streams.',
+      profit: 'Ledger credits minus debits of all P&L accounts, including interest, channel_fees, tech_fees and insurance; tech purchases are assets.',
+      fill: 'GT shelfSold-weighted demandServedBps; no demand/unavailable NPC report = blank; aggregate W4–52 by shelfSold, then median seeds.',
+      bankrupt: 'Sticky canonical scoring insolvency (two-round overdue obligation); unavailable = blank. Unpaid wages are a separate proxy.',
+      tech: 'One direct enabled DMS 1-star purchase, equipped in week 1; no upgrades, rerolls or unlocked-control advantage. Same 100/14 operations.',
+      channels: 'GT packs from recentSales; online recognized revenue snapshot deltas (net returns). Owned-store revenue is unavailable, not zero.',
+      wins: 'NPC summary splits cumulative-ledger-profit ties; finalRank separately records canonical final scoring, not profit wins.',
+      gates: 'G1: strict falling median packs at 95/100/105/110 and midpoint elasticity [-3.5,-0.7] per sampled industry/region. G2: W6–52 positive profit, W4–52 fill 60–90%, max plan median net margin <=25%; diagnostic restatement, not full Beta acceptance.',
+    },
+    limits: [
+      'Small sampled-seat defaults are diagnostics, never full 5-region/20-industry acceptance; enumerate --seats/--seat-from for coverage.',
+      'Events/seasons/cards/hazards/cyber are off for balance isolation (risk content removed); NPCs use the unchanged utility-v2 policy.',
+      'NPC fill is unavailable without per-NPC reports; owned-store channel attribution and pruned online-order accounting need engine telemetry.',
+      'Tech trial measures one paid DMS1 holding policy, not all families/star levels or optimal technology use; effects require engine integration.',
+      'Seven-profile win-rate target bands are to measure; the old three-profile 15–40% floor is not applicable.',
+    ],
+  } }
+}
+
+export function toBetaCsv(rows: BetaRow[]): string {
+  if (!rows.length) throw new Error('No Beta rows')
+  const columns = Object.keys(rows[0]) as (keyof BetaRow)[]
+  const cell = (value: string | number) => /[",\r\n]/.test(String(value)) ? `"${String(value).replaceAll('"', '""')}"` : String(value)
+  return [columns.join(','), ...rows.map(row => columns.map(column => cell(row[column])).join(','))].join('\n') + '\n'
+}
+
+export function playerRuns(rows: BetaRow[], expectedArms?: string[]) {
+  if (!rows.length) throw new Error('ERROR beta-empty seed=none week=1..52')
+  const groups = new Map<string, BetaRow[]>()
+  for (const row of rows.filter(row => row.profile === 'PLAYER')) {
+    const key = `${row.sampleSeat}|${row.arm}|${row.seed}`
+    const group = groups.get(key) ?? []; group.push(row); groups.set(key, group)
+  }
+  const arms = expectedArms ?? [...new Set(rows.map(row => row.arm))]
+  for (const seat of new Set(rows.map(row => row.sampleSeat))) for (const seed of new Set(rows.map(row => row.seed))) for (const arm of arms) {
+    if (!groups.has(`${seat}|${arm}|${seed}`)) throw new Error(`ERROR beta-missing-pair seat=${seat} arm=${arm} seed=${seed} week=1..52`)
+  }
+  return [...groups.values()].map(group => {
+    if (group.length !== 52 || new Set(group.map(row => row.week)).size !== 52 || group.some(row => row.week < 1 || row.week > 52)) {
+      throw new Error(`ERROR beta-incomplete seed=${group[0].seed} week=1..52`)
+    }
+    const profit = safeSum(group.map(row => row.profitVnd)), revenue = safeSum(group.map(row => row.revenueVnd))
+    const fills = group.filter(row => row.week >= 4 && row.fillBps !== ''), weight = safeSum(fills.map(row => row.fillWeightPacks))
+    return { seat: group[0].sampleSeat, arm: group[0].arm, seed: group[0].seed, profit, revenue,
+      packs: safeSum(group.map(row => row.gtPacksSold)), margin: revenue > 0 ? profit / revenue : null,
+      fill: weight ? fills.reduce((total, row) => total + Number(row.fillBps) * row.fillWeightPacks, 0) / weight / 10_000 : null,
+      bankrupt: Math.max(...group.map(row => row.bankrupt === '' ? -1 : row.bankrupt)), weeks: group }
+  })
+}
+
+export const maybeMedian = (values: number[]) => values.length ? median(values).toFixed(4) : 'n/a'
+export const priceCoverArms = () => [95, 100, 105, 110].flatMap(price => [7, 14, 21].map(cover =>
+  ({ id: `p${price}-c${cover}`, priceIndexBps: price * 100, coverDays: cover })))

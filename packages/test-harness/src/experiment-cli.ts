@@ -21,12 +21,20 @@ registerHooks({
 
 try {
   const { z } = await import('zod')
-  const { positionals, values } = parseArgs({ allowPositionals: true, options: { seeds: { type: 'string' }, weeks: { type: 'string' }, 'output-dir': { type: 'string' } } })
+  const { positionals, values } = parseArgs({ allowPositionals: true, options: { seeds: { type: 'string' }, weeks: { type: 'string' }, 'output-dir': { type: 'string' },
+    'seed-from': { type: 'string' }, seats: { type: 'string' }, 'seat-from': { type: 'string' } } })
   const [name] = z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/)).length(1).parse(positionals)
   const seedCount = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().positive().safe()).optional().parse(values.seeds)
   const weeks = z.string().regex(/^\d+$/).transform(Number).optional().parse(values.weeks)
-  const { default: loaded } = await import(`./experiments/${name}.ts`) as { default: import('./experiment.ts').Experiment }
-  const experiment = { ...loaded, ...(weeks === undefined ? {} : { weeks }), seeds: seedCount === undefined ? loaded.seeds : loaded.seeds.slice(0, seedCount) }
+  const betaNames = ['beta-price-response', 'beta-balance', 'beta-npc-strength', 'beta-tech-value']
+  const isBeta = betaNames.includes(name)
+  const selection = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().nonnegative().safe()).optional()
+  const seedFrom = selection.parse(values['seed-from']), seats = selection.parse(values.seats), seatFrom = selection.parse(values['seat-from'])
+  if (!isBeta && [seedFrom, seats, seatFrom].some(value => value !== undefined)) throw new Error('--seed-from/--seats/--seat-from require a registered Beta experiment')
+  if (isBeta && weeks !== undefined && weeks !== 52) throw new Error('Beta experiments require 52 weeks')
+  const module = await import(`./experiments/${name}.ts`)
+  const experiment = isBeta ? module.createExperiment({ seeds: seedCount, seedFrom, seats, seatFrom }) as import('./experiments/beta-common.ts').BetaExperiment
+    : { ...module.default, ...(weeks === undefined ? {} : { weeks }), seeds: seedCount === undefined ? module.default.seeds : module.default.seeds.slice(0, seedCount) } as import('./experiment.ts').Experiment
   const { loadContent } = await import('@tc/content')
   const { runExperiment, toCsv, medianTable } = await import('./experiment.ts')
   const { version } = z.object({ version: z.string().min(1) }).parse(JSON.parse(
@@ -35,15 +43,23 @@ try {
   try { gitCommit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
     cwd: fileURLToPath(new URL('..', import.meta.url)), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
   }).trim() } catch { /* A source archive may not have git metadata. */ }
-  const result = runExperiment(experiment, loadContent('an-phu-m1'), {
-    gitCommit, contractsVersion: version, startedAt: new Date().toISOString(),
-  })
+  const metadata = { gitCommit, contractsVersion: version, startedAt: new Date().toISOString() }
+  const result = isBeta ? await (async () => {
+    const { runBetaExperiment, toBetaCsv } = await import('./experiments/beta-common.ts')
+    const beta = experiment as import('./experiments/beta-common.ts').BetaExperiment
+    const result = runBetaExperiment(beta, loadContent('an-phu-beta'), metadata)
+    return { ...result, csv: toBetaCsv(result.rows), renderSummary: () => beta.summary(result.rows) }
+  })() : (() => {
+    const legacy = experiment as import('./experiment.ts').Experiment
+    const result = runExperiment(legacy, loadContent('an-phu-m1'), metadata)
+    return { ...result, csv: toCsv(result.rows), renderSummary: () => (legacy.summary ?? medianTable)(result.rows) }
+  })()
   const directory = values['output-dir'] ?? fileURLToPath(new URL(`../results/${name}/`, import.meta.url))
-  const csv = toCsv(result.rows)
+  const csv = result.csv
   await mkdir(directory, { recursive: true })
   await writeFile(join(directory, 'rows.csv'), csv)
   await writeFile(join(directory, 'manifest.json'), JSON.stringify(result.manifest, null, 2) + '\n')
-  console.log((experiment.summary ?? medianTable)(result.rows))
+  console.log(result.renderSummary())
   console.log(`Results: ${directory} (${result.manifest.elapsedMs} ms)`)
 } catch (error) {
   console.error(`ERROR experiment: ${error instanceof Error ? error.message : String(error)}`)
