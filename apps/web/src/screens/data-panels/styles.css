@@ -1,0 +1,77 @@
+/* Screen 19: area-local ports of components-s4.css and the small S3 primitives it uses. */
+.tc-data-screen { min-width: 0; }
+.tc-data-screen .tc-layout__main, .tc-data-screen .tc-layout__rail { min-width: 0; }
+.tc-data-screen .tc-btn { white-space: normal; }
+.tc-data-screen .tc-btn:hover:not(:disabled) { background: var(--tc-surface-hover); }
+.tc-data-screen :is(button, summary, input):focus-visible { outline: 3px solid var(--tc-focus); outline-offset: 2px; }
+.tc-data-screen .tc-badge--est { background: transparent; border: 1px dashed var(--tc-info); color: var(--tc-info); }
+.tc-data-screen .tc-kv--sm { font-size: var(--tc-text-sm); gap: 6px var(--tc-space-3); }
+.tc-data-screen .tc-notice { display: flex; align-items: flex-start; gap: var(--tc-space-3); padding: var(--tc-space-3) var(--tc-space-4); border: 1px solid var(--tc-border-control); border-radius: var(--tc-radius-card); background: var(--tc-info-soft); }
+.tc-data-screen .tc-notice > .tc-icon { margin-top: 1px; color: var(--tc-info); }
+.tc-data-screen .tc-notice__title { display: block; font-weight: var(--tc-weight-bold); }
+.tc-data-screen .tc-notice__text { display: block; font-size: var(--tc-text-sm); color: var(--tc-text); }
+.tc-data-screen .tc-notice__acts { display: flex; flex-wrap: wrap; gap: var(--tc-space-2); margin-top: var(--tc-space-2); }
+.tc-data-screen .tc-notice--warn { background: var(--tc-attn-soft); border-color: var(--tc-attn-soft-border); }
+.tc-data-screen .tc-notice--warn > .tc-icon { color: var(--tc-attn-strong); }
+.tc-data-screen .tc-data-window { border: 0; padding: 0; margin: 0; min-width: 0; }
+.tc-data-screen .tc-data-window legend { margin-bottom: var(--tc-space-2); }
+.tc-data-screen .tc-data-radio { position: relative; flex: 1 1 0; min-width: 0; cursor: pointer; }
+.tc-data-screen .tc-data-radio input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.tc-data-screen .tc-data-radio .tc-segmented__btn { display: flex; width: 100%; height: 100%; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px; }
+.tc-data-screen .tc-data-radio .tc-segmented__sub { width: 100%; }
+.tc-data-screen .tc-data-radio:has(input:focus-visible) { outline: 3px solid var(--tc-focus); outline-offset: 2px; border-radius: var(--tc-radius-control); }
+.tc-data-screen .tc-data-radio--locked { cursor: not-allowed; }
+.tc-data-screen .tc-data-radio [aria-disabled="true"] { border: 1px dashed var(--tc-border-control); background: transparent; color: var(--tc-text-muted); cursor: not-allowed; }
+.tc-data-screen .tc-data-radio [aria-disabled="true"]:hover { background: transparent; }
+.tc-data-screen .tc-data-radio:not(.tc-data-radio--locked):hover .tc-segmented__btn { background: var(--tc-surface-hover); }
+.tc-data-screen .tc-data-radio input:checked + .tc-segmented__btn { background: var(--tc-primary); color: #fff; }
+.tc-data-screen .tc-data-radio:has(input:checked):hover .tc-segmented__btn { background: var(--tc-primary-hover); }
+.tc-data-screen details > summary.tc-btn { display: inline-flex; list-style: none; cursor: pointer; }
+.tc-data-screen details > summary.tc-btn::-webkit-details-marker { display: none; }
+.tc-data-screen details[open] > summary .tc-icon { transform: rotate(180deg); }
+.tc-data-screen details > .tc-table-wrap { margin-top: var(--tc-space-2); }
+.tc-data-screen .tc-chart-key { display: flex; flex-wrap: wrap; gap: var(--tc-space-2) var(--tc-space-4); font-size: var(--tc-text-sm); color: var(--tc-text-muted); }
+.tc-data-screen .tc-chart-key > span { display: inline-flex; align-items: center; gap: 6px; }
+.tc-data-screen .tc-chart-key svg { width: 28px; height: 12px; flex: none; }
+.tc-data-screen .tc-diag { display: flex; flex-direction: column; gap: var(--tc-space-2); padding: var(--tc-space-3) var(--tc-space-4); border: 1px solid var(--tc-border); border-radius: var(--tc-radius-card); background: var(--tc-surface); }
+.tc-data-screen .tc-diag--none { border-style: dashed; background: var(--tc-surface-2); }
+.tc-data-screen .tc-diag__top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--tc-space-2); }
+.tc-data-screen .tc-diag__title { font-weight: var(--tc-weight-bold); }
+.tc-data-screen .tc-diag__ev { font-size: var(--tc-text-sm); color: var(--tc-text-muted); }
+.tc-data-screen .tc-conf { display: inline-flex; align-items: center; gap: 6px; font-size: var(--tc-text-xs); font-weight: var(--tc-weight-bold); }
+.tc-data-screen .tc-pips { display: inline-flex; align-items: center; gap: 4px; }
+.tc-data-screen .tc-pips__p { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--tc-border-control); background: transparent; flex: none; }
+.tc-data-screen .tc-pips__p--on { background: var(--tc-attn); border-color: var(--tc-attn-strong); }
+.tc-data-screen .tc-prereq { display: flex; flex-direction: column; gap: var(--tc-space-2); margin: 0; padding: 0; list-style: none; }
+.tc-data-screen .tc-prereq > li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: var(--tc-space-2); min-height: 32px; font-size: var(--tc-text-sm); }
+.tc-data-screen .tc-prereq .tc-icon { width: 18px; height: 18px; }
+.tc-data-screen .tc-prereq__ok { color: var(--tc-profit); }
+.tc-data-screen .tc-prereq__no { color: var(--tc-danger); }
+.tc-data-screen .tc-prereq__wait { color: var(--tc-attn-strong); }
+.tc-data-screen .tc-fc-big { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--tc-space-2) var(--tc-space-3); }
+.tc-data-screen .tc-fc-big__v { font-size: var(--tc-text-3xl); font-weight: var(--tc-weight-bold); line-height: 1.1; font-variant-numeric: tabular-nums; }
+.tc-data-screen .tc-fc-big__r { font-size: var(--tc-text-md); font-weight: var(--tc-weight-semibold); color: var(--tc-text-muted); }
+.tc-data-screen .tc-payback { display: flex; flex-direction: column; gap: var(--tc-space-2); padding: var(--tc-space-3) var(--tc-space-4); border: 1px solid var(--tc-border); border-radius: var(--tc-radius-card); background: var(--tc-surface-2); }
+.tc-data-screen .tc-payback__value { font-size: var(--tc-text-3xl); font-weight: var(--tc-weight-bold); line-height: 1.1; }
+.tc-data-screen .tc-payback__value small { font-size: var(--tc-text-md); font-weight: var(--tc-weight-semibold); }
+.tc-data-screen .tc-payback__verdict { display: flex; align-items: flex-start; gap: var(--tc-space-2); font-size: var(--tc-text-sm); }
+.tc-data-screen .tc-payback__verdict .tc-icon { margin-top: 2px; color: var(--tc-attn-strong); }
+.tc-data-screen .tc-table .tc-badge { white-space: normal; }
+@container tc (max-width: 767px) {
+  .tc-data-screen :is(.tc-btn, .tc-segmented__btn) { min-height: 44px; }
+  .tc-data-screen .tc-kv--rows { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .tc-data-screen .tc-kv--rows dd { margin: 0 0 var(--tc-space-2); text-align: left; }
+  .tc-data-screen .tc-kv--rows dt { font-size: var(--tc-text-xs); }
+  .tc-data-screen .tc-table--stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .tc-data-screen :is(.tc-table--stack, .tc-table--stack tbody, .tc-table--stack tr, .tc-table--stack td) { display: block; }
+  .tc-data-screen .tc-table--stack tr { padding: var(--tc-space-3); border-bottom: 1px solid var(--tc-border); }
+  .tc-data-screen .tc-table--stack tbody tr:last-child { border-bottom: 0; }
+  .tc-data-screen .tc-table--stack td { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--tc-space-2) var(--tc-space-3); padding: 4px 0; border: 0; text-align: right; }
+  .tc-data-screen .tc-table--stack td::before { content: attr(data-label); color: var(--tc-text-muted); font-size: var(--tc-text-sm); font-weight: var(--tc-weight-medium); text-align: left; }
+  .tc-data-screen .tc-table--stack td:not([data-label])::before { content: none; }
+  .tc-data-screen .tc-table--stack td:not([data-label]) { justify-content: flex-start; font-weight: var(--tc-weight-bold); }
+  .tc-data-screen .tc-table--stack tbody tr:hover td { background: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tc-data-screen *, .tc-data-screen *::before, .tc-data-screen *::after { animation: none !important; transition: none !important; }
+}
