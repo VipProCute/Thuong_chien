@@ -16,6 +16,8 @@ export function commandTargetKey(command: Command): string {
     case 'PLACE_PO': return `${command.supplierId}:${command.skuId}`
     case 'EXPAND_OUTLETS': return command.regionId
     case 'HIRE': case 'LAYOFF': case 'SET_WAGE': return command.role
+    // shortcut: Beta commands (tech, channels, risk, sector, finance) never replace each other in a draft; give each a real target when its UI is wired (T221/T242).
+    default: return JSON.stringify(command)
   }
 }
 

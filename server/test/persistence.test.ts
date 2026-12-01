@@ -41,7 +41,7 @@ function compareLedgerDelta(before: MatchState, after: MatchState, entries: any[
     const oldBalances = before.ledgerBalances.find(item => item.companyId === companyId)!.balances
     const newBalances = after.ledgerBalances.find(item => item.companyId === companyId)!.balances
     for (const account of Object.keys(newBalances) as (keyof typeof newBalances)[]) {
-      expect(totals.get(`${companyId}:${account}`) ?? 0).toBe(newBalances[account] - oldBalances[account])
+      expect(totals.get(`${companyId}:${account}`) ?? 0).toBe((newBalances[account] ?? 0) - (oldBalances[account] ?? 0))
     }
   }
 }

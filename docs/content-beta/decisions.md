@@ -39,3 +39,6 @@ Source of truth for choices the GDD leaves open. Gap ids refer to `gaps.md`.
 - Forecast horizon 3 weeks; DWH 1/2/3★ = 4/12/52-week windows, with the free "previous week" view without DWH.
 - Insurance enrolment starts the week after purchase; deductible and ceiling stay "đang đo" until risk content lands.
 - Visible vendor and marketplace names are fictional everywhere (Vạn Tín, Lục Hà, Mộc Lam, Bắc Đẩu, Chợ Mạng Sen…); the UI port of screens 11–13 (T222/T223) must replace the real names those mockups still show.
+
+## Coordinator decision on finance accounting (2026-12-01)
+- Loan principal and accrued interest go to a separate **`loan`** liability account (added like `interest`: optional, zero dropped, legacy hashes unchanged), not to `payable`, so the invariant "sum of payables = payable balance" keeps holding. Interest expense posts to `interest`. Follow-up task T228b: contracts + erp.ts use the shared `LoanSchema`/`CreditLimitsSchema` from `finance.ts` and persist `financeState`.
