@@ -4,6 +4,7 @@ import {
   type TechCompanyState, type TechContent, type TechEffect, type TechFamily,
   type TechMatchState, type TechOwnedProduct, type TechOwnerProjection,
 } from '@tc/contracts'
+import { resolveVendorStacks } from './vendors.ts'
 import { sellTechInventory, type TechInventoryUpdate } from './inventory.ts'
 
 type EquipmentInput = {
@@ -65,8 +66,6 @@ export function equipTechInventory(input: EquipmentInput & {
 /** Draft preview or effective-week snapshot only: resolve must use techProductsForWeek, never the live draft. */
 export function resolveTechEquipment(input: TechEquipmentInput): TechEquipmentResolution {
   const { company, content } = readEquipment(input)
-  // shortcut: only S3 vendor scopes are implemented here; T292 adds the full Beta scope resolver.
-  if (content.profile !== 'S3') throw new Error('Full Beta vendor resolution requires T292')
   const keys = z.array(IdSchema).max(100).parse(input.applicabilityKeys)
   const historyWeeks = z.number().int().min(0).max(52).parse(input.historyWeeks)
   if (historyWeeks >= company.shop.week) throw new Error('Tech prerequisites require completed history only')
@@ -93,12 +92,7 @@ export function resolveTechEquipment(input: TechEquipmentInput): TechEquipmentRe
     }
   }
   const activeProducts = candidates.filter(product => active.has(product.familyId))
-  const vendors = content.vendors.filter(vendor => vendor.enabled).map(vendor => {
-    const count = activeProducts.filter(product => product.vendorId === vendor.id).length
-    const threshold = vendor.thresholds.findLast(threshold => threshold.enabled && threshold.count <= count)
-    const effects = threshold?.effects.filter(effect => meets(effect.requires)) ?? []
-    return { vendorId: vendor.id, count, activeThreshold: effects.length ? threshold!.count : null, effects }
-  })
+  const vendors = resolveVendorStacks(content, activeProducts, meets, keys)
   return {
     slotsUsed: company.products.filter(product => product.equipped).length,
     slotsTotal: content.rules.capacitySlots[company.capacityLevel - 1]!, activeProducts, vendors,
