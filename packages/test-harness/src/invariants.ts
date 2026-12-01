@@ -32,7 +32,7 @@ export function checkInvariants(result: MatchResult): string[] {
     fail('history', 0)
     return errors
   }
-  const config = matchConfig(result.seed, result.content, result.model, result.npc, result.events)
+  const config = matchConfig(result.seed, result.content, result.model, result.npc, result.events, result.capacityRule)
   if (result.startWeekOfYear !== undefined) config.startWeekOfYear = result.startWeekOfYear
   const schedule = eventSchedule(config, result.content)
   const resolveWeek = makeResolveWeek(result.models ?? marketModels)

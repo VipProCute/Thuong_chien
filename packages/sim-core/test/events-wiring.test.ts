@@ -32,6 +32,12 @@ describe('events runner wiring', () => {
     expect(resolveWeek(initial(), [], { ...config, marketModel, events: 'off', startWeekOfYear: 48 }, content).stateHash).toBe(result.stateHash)
   })
 
+  it.each(['logit-v1', 'logit-v2'])('ERROR neutral-events-off-golden %s seed=1 week=1', marketModel => {
+    const result = resolveWeek(initial(), [], { ...config, marketModel, capacityRule: 'neutral' }, content)
+    expect(result.stateHash).toBe(marketModel === 'logit-v1' ? '2d7c04d9' : '47f3b094')
+    expect(resolveWeek(initial(), [], { ...config, marketModel, capacityRule: 'neutral', events: 'off', startWeekOfYear: 48 }, content).stateHash).toBe(result.stateHash)
+  })
+
   it('ERROR supplier-cost-reservation seed=1 week=1', () => {
     const state = miniState(), modified = seasonalContent([{ target: 'supplierCost', bps: 15000 }])
     const command = { type: 'PLACE_PO', supplierId: 'noodle_supplier', skuId: 'noodle_cup', qty: 10 } as const

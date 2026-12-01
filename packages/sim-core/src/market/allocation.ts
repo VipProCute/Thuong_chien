@@ -48,6 +48,40 @@ export function priceWeights(prices: number[], references: number[], beta: numbe
   return utilities.map(utility => Math.max(1, Math.round(Math.exp(utility - max) * WEIGHT_SCALE)))
 }
 
+// Requests must be in canonical identity order before seeded remainder ties are resolved.
+export function allocateSharedCapacity(requests: { qty: number; price: number }[], packs: number, credit: number, rng: Rng): number[] {
+  let room = BigInt(safe(packs)), budget = BigInt(MoneyVndSchema.parse(credit))
+  const remaining = requests.map(request => BigInt(safe(request.qty)))
+  const prices = requests.map(request => BigInt(MoneyVndSchema.parse(request.price)))
+  const result = requests.map(() => 0)
+  const rotation = requests.length ? rng.nextInt(requests.length) : 0
+  while (room > 0n) {
+    const active = remaining.map((qty, i) => i).filter(i => remaining[i] > 0n && prices[i] <= budget)
+    if (!active.length) break
+    const totalQty = active.reduce((total, i) => total + remaining[i], 0n)
+    const totalValue = active.reduce((total, i) => total + remaining[i] * prices[i], 0n)
+    let numerator = room < totalQty ? room : totalQty, denominator = totalQty
+    if (totalValue > 0n && budget * denominator < numerator * totalValue) { numerator = budget; denominator = totalValue }
+    const fractions = new Map<number, bigint>()
+    for (const i of active) {
+      const scaled = remaining[i] * numerator
+      const qty = scaled / denominator
+      fractions.set(i, scaled % denominator)
+      result[i] += Number(qty); remaining[i] -= qty; room -= qty; budget -= qty * prices[i]
+    }
+    active.sort((a, b) => {
+      const left = fractions.get(a)!, right = fractions.get(b)!
+      return left === right ? (a - rotation + requests.length) % requests.length - (b - rotation + requests.length) % requests.length
+        : left > right ? -1 : 1
+    })
+    for (const i of active) if (room > 0n && remaining[i] > 0n && prices[i] <= budget) {
+      result[i]++; remaining[i]--; room--; budget -= prices[i]
+    }
+    // Re-apportion residual room/credit after an indivisible expensive pack no longer fits.
+  }
+  return result
+}
+
 // GDD §4.2: integer largest remainders, with seeded rotation only for equal remainders.
 export function allocate(qty: number, weights: number[], rng: Rng): number[] {
   if (weights.length === 0) return []

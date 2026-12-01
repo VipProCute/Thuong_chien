@@ -2,7 +2,6 @@
 Changes require coordinator approval before consumers adopt them; no silent schema edits.
 `@tc/contracts` exports all runtime schemas and inferred types through `src/index.ts`.
 Objects are strict; public content alone strips unknown/hidden keys. `MyMatchesResponseSchema` (0.9.5) lists up to 20 caller-owned PvE matches and PvP seats; `AuthConfirmRequestSchema` (0.9.6) accepts a 43-character base64url login token; content (0.9.7) bounds event scheduling to 12 weeks and requires every category to have a SKU.
-
 ## Schema map
 - `ids.ts`: stable 1–80 character ASCII alphanumeric/underscore/hyphen IDs; first character alphanumeric.
   IDs are ordinary strings, shared unchanged by content, map UI, engine and reports; M1 roles: sales, warehouse, admin.
@@ -75,6 +74,7 @@ sim-core owns ownership/phase/features/budget/capacity validation, deterministic
 server owns deadline, visibility projection, concurrency, idempotency, whole-round persistence and immutable reports; web renders authoritative DTOs.
 Request changes through the coordinator with field, reason, affected callers/tests/fixtures and version/replay impact; approve together, update contracts/tests/docs first, then all consumers.
 ## Changes
+- 0.9.8 (T112): optional `MatchConfig.capacityRule: company-order | neutral`; missing stays company-order for byte-identical legacy replay; new matches explicitly select neutral shared outlet shelf/credit apportionment.
 - 0.9.4: optional room `yourPick: { regionId, categoryId }` restores only the caller's confirmed SETUP selection, never other seats' picks; legacy room/owner outputs remain valid. 0.9.3: auth DTOs validate normalized email requests/account views, the `{ account }` me response, and login redirect results. 0.9.2: optional report KPI `stockDays` = floor((own warehouse + attributed shelf packs) × 7 / weekly shelfSold), capped at 999; null when nothing sold; old reports remain valid, state/ledger/hashes unchanged. 0.9.1: public content no longer carries eventRules (F09). 0.8.0: optional public region profiles (purchasing power, warehouse/delivery labels, 1–5 customer groups totaling 10000 bps, four 0–100 traits) and category profiles (buying pattern and known-region fit levels); old content remains valid.
 - 0.7.0: optional/default-empty season/event content and config, validated scopes/effects/calendar/rules, shared report/owner `marketNews` (with public `demandDirection` UP/DOWN/MIXED), owner `startWeekOfYear`, `MARKET_EVENT`, tester plan flags; `PublicContentSchema` stays strict: a response carrying events/cohorts/market fails to parse. Old content/state/report inputs remain valid; legacy TypeScript constructors remain valid via optional output fields with parse-time defaults.
 - 0.6.0: optional `MatchConfig.npcModel` (missing = `rules-v1` forever); only explicit models append engine-only `companyHistory[companyId]` (≤12 strictly increasing rows, no future/foreign rows): `{ round: 1–12, priceIndexBps: 9500–11000, packsSold, revenueVnd, stockoutDays: 0–7 }`, all safe integers; own sell-out packs, ledger wholesale revenue, distinct known-shelf exhaustion days; never in owner responses. Old saves/hashes unchanged.

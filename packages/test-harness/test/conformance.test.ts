@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { loadContent } from '@tc/content'
 import { fixtureContentSeasonsEvents } from '@tc/contracts'
 import { createRng, marketModels, type MarketModel, type ReorderInput, type SellOutInput, type ShelfSale, type ShelfStock } from '@tc/sim-core'
-import { runMatch } from '../src/match.ts'
+import { matchConfig, runMatch } from '../src/match.ts'
 import { checkInvariants } from '../src/invariants.ts'
 
 const content = loadContent('an-phu-m1')
@@ -192,11 +192,39 @@ const goldenHashes = [
   ['c0462c02', '566f9d07', '3e473792', 'f1b05b12', '58477cc9', 'f53a0ed6', '6c1e7242', '2b6e70bc', '37113f7a', 'affb0586', 'ab8fa1dd', 'ef191824'],
 ]
 
+const neutralGoldens: Record<string, string[][]> = {
+  'logit-v1': [
+    ['5e441e78', '26d4c335', 'f3bba869', 'c25e737c', '4dd809f0', 'fe456974', '6855b30e', '5121a875', '5c7cb8f7', '3a573fcd', 'dcacc079', 'ef4e0070'],
+    ['6c653d79', 'e5068dec', 'b4b6307b', '60abbf3d', 'a64e5f3a', 'f2300842', '4e74a57f', '5ac035f8', '74d7fef5', 'a7711f60', '23009b84', 'b20ffdcf'],
+    ['cf4563aa', 'ced78cad', '3fd6c198', '0228d164', '608f018f', '5e1a4c6c', '265ddeac', '03170ee6', 'c656f924', 'b0de82a4', '4bb0f873', '0f60b876'],
+  ],
+  'logit-v2': [
+    ['4d8c8d04', '99a45a5b', 'e6ea6d7e', '90795c37', 'e2570fe7', '7cf40fba', 'd9591079', '5f9f32d2', '2cef116a', '5913ad90', 'aaa6a4c1', '43b89eb9'],
+    ['bd2538e2', '8688e435', 'f7c40605', '61601091', 'bcabb25f', 'd79bfb88', 'e2b9d008', '0325d52a', 'fa4e5984', 'cd8e2f8a', '60031fab', '3e2a28d7'],
+    ['bdafb8fa', '49f0f932', 'a9cdc6ee', '68094bca', 'fb28d8bb', 'dc10146b', 'bc8657ce', '2fb945bf', 'e4791ce2', 'd549a684', 'cae43f83', '1029a59a'],
+  ],
+}
+
 describe('market model selection and compatibility', () => {
+  it('ERROR capacity-config seed=1 week=1: new matches select neutral, explicit legacy replays stay legacy', () => {
+    expect(matchConfig(1, content).capacityRule).toBe('neutral')
+    expect(matchConfig(1, content, undefined, undefined, undefined, 'company-order').capacityRule).toBe('company-order')
+    expect(() => runMatch({ seed: 1, weeks: 1, content, capacityRule: 'unknown' as 'neutral' })).toThrow()
+  })
+
+  for (const model of [undefined, 'logit-v1', 'logit-v2']) {
+    it.each([1, 2, 3])(`ERROR neutral-golden-${model ?? 'default'} seed=%i week=12: pinned hashes`, seed => {
+      const match = runMatch({ seed, weeks: 12, content, model })
+      expect(match.stateHashes, `ERROR neutral-golden-${model ?? 'default'} seed=${seed} week=12`).toEqual(neutralGoldens[model ?? 'logit-v2'][seed - 1])
+      expect(match.stateHashes).toHaveLength(12)
+      expect(checkInvariants(match)).toEqual([])
+    }, 60_000)
+  }
+
   // No model = the default (logit-v2 since the G1 switch); logit-v1 stays pinned for old saves.
   for (const [model, golden] of [[undefined, goldenV2], ['logit-v2', goldenV2], ['logit-v1', goldenHashes]] as const) {
     it.each([1, 2, 3])(`ERROR golden-${model ?? 'default'} seed=%i week=12: pinned hashes`, seed => {
-      const match = runMatch({ seed, weeks: 12, content, ...(model === undefined ? {} : { model }) })
+      const match = runMatch({ seed, weeks: 12, content, capacityRule: 'company-order', ...(model === undefined ? {} : { model }) })
       expect(match.stateHashes, `ERROR golden-length seed=${seed} week=12`).toHaveLength(12)
       golden[seed - 1].forEach((hash, index) => {
         expect(match.stateHashes[index], `ERROR golden-${model ?? 'missing'} seed=${seed} week=${index + 1}`).toBe(hash)
@@ -249,7 +277,7 @@ describe('market model selection and compatibility', () => {
     } }
     const match = runMatch({ seed: 1, weeks: 1, content, models: { 'logit-v2': model } })
     expect(calls).toBe(7)
-    expect(match.stateHashes).toEqual([goldenV2[0][0]])
+    expect(match.stateHashes).toEqual([neutralGoldens['logit-v2'][0][0]])
     expect(match.rerun().stateHashes).toEqual(match.stateHashes)
     expect(calls).toBe(14)
   })
