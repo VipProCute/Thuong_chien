@@ -68,9 +68,12 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
 
 **Suites on the clean branch at the pause (2026-11-30 ~17:10):** contracts 246, content 11, web 153, server 193 (+4 Postgres skipped, run with `--no-file-parallelism`), sim-core 637 (+1 skipped, serial). Harness: see the merge commit message. Two sim-core cases and one stock-days case are skipped until T82 brings week-1 orders back (`shortcut:` comments).
 
-## In flight (session 6, 2026-12-01 ~10:10)
-- **T112** (gpt-6.1-sol, `logs/T112-resume2.log`): sim-core 701, contracts 249 (0.9.8), conformance 175 pass; G1 PASS; **G2 6/6 with G2.4 24.96 %**; G3 5/6, G3.c fails for `heat_wave/C01` 10/15 and `factory_overtime/C01` 6/9 UP. Sol is diagnosing (bug vs. capacity-binds trade-off).
-- **On Modal from `tmp/t112-snap` (b0f07aa)**: tune-npc 300 × 25 seeds on 48 cores (cap 10 USD, ~3 h; checkpoint resumable with `--resume`), sweep 1,000 seeds, g3-events 50, g4-information 50, harness slow suite, sim-core and server suites. If Sol changes the engine, re-run what the change touches (the tune trains events-off).
+## In flight (session 6, 2026-12-01 ~10:45)
+- **Merged today:** T127 tuner (seat × plan jobs, resumable), T128–T131 Modal runner (any command, per-label logs, resume after preemption, PostgreSQL test), T129 `test:slow` on Linux, **T112 neutral outlet capacity (contracts 0.9.8)**.
+- **T112 gates on Modal (final engine):** G1 PASS; G2 5/6 (**G2.4 25.21 %**, unchanged by T112); G3 PASS 6/6 (every event 100 % of firing seeds); G4.1 72 % (FAIL, target 55–70 %), G4.2 PASS; sweep OK 1,000 seeds; suites sim-core 706, harness 321, contracts 249, server 203.
+- **PostgreSQL verified for real** on Modal (`sh scripts/modal/pg-test.sh`, PostgreSQL 15.20): server 208 passed including the 7 Postgres tests. Still to check on Render's managed Postgres at deploy.
+- **T114** integer price weights (gpt-6.1-sol, `logs/T114.log`, brief `docs/tasks/T114-integer-price-weights.md`): optional config field, contracts 0.9.9; worker runs only light tests, the coordinator runs gates on Modal. **T115** waits for T114 (both touch `round.ts`).
+- **NPC tuning on Modal** (label `tune`, 48 cores, cap 9 USD, engine = T112): checkpoint `results/tune-npc/checkpoint.json` on volume `tc-tune-npc`; one preemption at iteration 23 restarted it from zero before T130. When done: freeze θ (like T80b), re-run npc-strength 50, G2, G4 on Modal.
 
 ## Older notes (session 5 pause)
 - **`task/T112-neutral-outlet-capacity`** (WIP, gpt-6.1-sol): neutral shared outlet capacity behind an optional `capacityRule` config field (legacy saves keep company order). G3 was 5/6 (G3.c failing) and the sweep was unfinished when paused. Resume: `git checkout task/T112-neutral-outlet-capacity -- $(git diff --name-only $(git merge-base HEAD task/T112-neutral-outlet-capacity) task/T112-neutral-outlet-capacity)`, append a resume note, relaunch `docs/tasks/T112-neutral-outlet-capacity.md` with gpt-6.1-sol. Contracts are at 0.9.7, so T112 bumps to 0.9.8.
@@ -82,7 +85,7 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
 0. **Resume after the pause:** check GPT with the proxycli probe, then relaunch the five WIP tasks above (T82 first: T112/T114/T115 from `docs/reviews/r06-open-findings-plan.md` wait for it).
 1. **User acceptance:** follow `docs/ACCEPTANCE.md` (PvE 12 weeks at `/?pve=1`, then PvP with two browsers at `/?pvp=1`).
 2. Merge **T82**, re-run G1/G2/G3; then G4 with T65c and NPC strength with T102's numbers; NPC round 2.
-3. **Verify PostgreSQL for real** (install PostgreSQL locally or use Render): `TC_TEST_PG_URL=… npm test -w server`.
+3. ~~Verify PostgreSQL for real~~ done on Modal 2026-12-01 (T131); re-check on Render's managed Postgres at deploy.
 4. **Deploy prep:** push the repo to GitHub (user's OK), create the Render Blueprint, a Resend account + API key, set `TC_PUBLIC_URL`, `TC_ALLOWED_ORIGINS`, and `trustProxy: 1` behind Render (shortcut comment in `app.ts`).
 5. Review findings still open: `docs/reviews/architecture-qa-m1.md` #14, #16, #17, #21; R01 items marked open in `docs/reviews/r03-pvp-server.md`.
 6. Vendor-name rights (GDD §12.4); playtest with new players; testing only from 2026-12-15.
