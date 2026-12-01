@@ -25,6 +25,8 @@ export type UnmetDemand = {
 /** Market memory carried from one day to the next inside a week (pantry, deferred need). JSON-serialisable. */
 export type MarketCarry = Record<string, number>
 
+export type OnlineOffer = { companyId: string; kind: 'MARKETPLACE' | 'D2C'; skuId: string; qty: number; priceVnd: number }
+
 export type SellOutInput = {
   day: number; content: Content; shelves: ShelfStock[]; carry: MarketCarry; rng: Rng
   /** Inclusive final simulation day; the runner always supplies config.weeks * 7. */
@@ -34,6 +36,11 @@ export type SellOutInput = {
   priceMath?: MatchConfig['priceMath']
   /** Typed memory (pantry, deferrals, loyalty) persisted as MatchState.marketMemory; models that return none leave it absent. */
   memory?: MarketMemory
+  /** Runner admission owns shared warehouse stock and order accounting; admitted orders are not ShelfSales. */
+  online?: {
+    offers: OnlineOffer[]
+    admit: (input: { offer: OnlineOffer; cohortId: string; demandOriginId: string; qty: number }) => boolean
+  }
 }
 export type SellOutResult = { sales: ShelfSale[]; unmet: UnmetDemand[]; carry: MarketCarry; memory?: MarketMemory }
 

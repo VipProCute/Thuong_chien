@@ -124,7 +124,7 @@ function accessFor(input: NpcChannelRiskInput, ctx = cardContext(input), gate: G
 const decide = (input: NpcChannelRiskInput, seed = 1, access = accessFor(input)) => decideChannelRiskCommands(input, createRng(seed), access)
 
 describe('NPC public channel/risk policy', () => {
-  it('ERROR round-gate seed=1 week=8: unsupported host paths are rejected for NPCs exactly as for humans', () => {
+  it('ERROR round-gate seed=1 week=8: resolved online mix is supported; site tech and unwired risk still fail closed', () => {
     const input = fixture()
     const companyId = input.state.company.id
     const engine = { ...structuredClone(fixtureBetaMatchState), round: input.state.round, phase: 'PREPARE' as const,
@@ -136,10 +136,10 @@ describe('NPC public channel/risk policy', () => {
     expect(commands).toContainEqual({ type: 'OPEN_ONLINE_CHANNEL', kind: 'MARKETPLACE' })
     expect(commands.some(row => row.type === 'OPEN_RETAIL_SITE' || row.type === 'PLAY_DISRUPTION_CARD'
       || row.type === 'SET_INVENTORY_INSURANCE')).toBe(false)
-    expect(commands.some(row => row.type === 'SET_CHANNEL_MIX' && (row.marketplaceBps > 0 || row.d2cBps > 0))).toBe(false)
+    expect(commands.some(row => row.type === 'SET_CHANNEL_MIX' && row.marketplaceBps > 0)).toBe(true)
     expect(access.validate(commands).rejected).toEqual([])
     expect(access.validate([{ type: 'OPEN_RETAIL_SITE', siteId: input.content.channels!.retailSites[0].id, maxWeeklyRentVnd: 1_000_000 }]).rejected).toHaveLength(1)
-    expect(access.validate([{ type: 'SET_CHANNEL_MIX', skuId: 'noodle_cup', gtBps: 5000, ownedStoreBps: 0, marketplaceBps: 5000, d2cBps: 0 }]).rejected).toHaveLength(1)
+    expect(access.validate([{ type: 'SET_CHANNEL_MIX', skuId: 'noodle_cup', gtBps: 5000, ownedStoreBps: 0, marketplaceBps: 5000, d2cBps: 0 }]).rejected).toEqual([])
   })
 
   it('ERROR opens legal online/sites, prices and mixes only active channels, and enrols insurance seed=1 week=8', () => {
