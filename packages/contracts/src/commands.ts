@@ -6,6 +6,7 @@ import { ChannelCommandSchemas } from './channels.ts'
 import { RiskCommandSchemas } from './risk.ts'
 import { SectorCommandSchemas } from './sector.ts'
 import { FinanceCommandSchemas } from './finance.ts'
+import { DmsCommandSchemas, HrmsCommandSchemas } from './operations.ts'
 
 export const MAX_COMMAND_MONEY_VND = 1_000_000_000_000
 export const MAX_COMMAND_QTY = 1_000_000
@@ -22,13 +23,19 @@ export const CommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('SET_REPLENISHMENT'), skuId: SkuIdSchema, minQty: CommandQtySchema, targetQty: CommandQtySchema, maxSpendVnd: CommandMoneySchema })
     .refine(value => value.minQty <= value.targetQty, { message: 'minQty must not exceed targetQty', path: ['targetQty'] }),
   z.strictObject({ type: z.literal('EXPAND_OUTLETS'), regionId: RegionIdSchema, budgetVnd: CommandMoneySchema }),
-  z.strictObject({ type: z.literal('HIRE'), role: RoleSchema, count: HeadcountSchema }),
-  z.strictObject({ type: z.literal('LAYOFF'), role: RoleSchema, count: HeadcountSchema }),
-  z.strictObject({ type: z.literal('SET_WAGE'), role: RoleSchema, weeklyVnd: CommandMoneySchema }),
+  z.strictObject({ type: z.literal('HIRE'), role: RoleSchema, count: HeadcountSchema, regionId: RegionIdSchema.optional() }),
+  z.strictObject({ type: z.literal('LAYOFF'), role: RoleSchema, count: HeadcountSchema, regionId: RegionIdSchema.optional() }),
+  z.strictObject({ type: z.literal('SET_WAGE'), role: RoleSchema, weeklyVnd: CommandMoneySchema, regionId: RegionIdSchema.optional() }),
   z.strictObject({ type: z.literal('SET_PRICE_INDEX'), indexBps: PriceIndexBpsSchema }),
   // Beta commands append after the legacy nine so option indexes stay stable; the engine gates them by entitlement.
   ...TechCommandSchemas, ...ChannelCommandSchemas, ...RiskCommandSchemas, ...SectorCommandSchemas, ...FinanceCommandSchemas,
+  ...DmsCommandSchemas, ...HrmsCommandSchemas,
 ])
+
+export const DmsCommandSchema = z.discriminatedUnion('type', [CommandSchema.options[0], CommandSchema.options[4], ...DmsCommandSchemas])
+export const HrmsCommandSchema = z.discriminatedUnion('type', [CommandSchema.options[5], CommandSchema.options[6], CommandSchema.options[7], ...HrmsCommandSchemas])
+export type DmsCommand = z.infer<typeof DmsCommandSchema>
+export type HrmsCommand = z.infer<typeof HrmsCommandSchema>
 
 export const RoundSchema = z.number().int().min(1).max(52)
 export const VersionSchema = QtySchema

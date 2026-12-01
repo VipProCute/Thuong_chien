@@ -9,6 +9,7 @@ import { MatchChannelStateSchema } from './channels.ts'
 import { RiskMatchStateSchema } from './risk.ts'
 import { ResearchMatchStateSchema, SectorMatchStateSchema } from './sector.ts'
 import { MatchFinanceStateSchema } from './finance.ts'
+import { DmsMatchStateSchema, ErpMatchStateSchema, HrmsMatchStateSchema } from './operations.ts'
 
 export const SeedSchema = z.number().int().min(0).max(0xffff_ffff)
 export const EventsModeSchema = z.enum(['off', 'on'])
@@ -215,9 +216,10 @@ export const MatchStateSchema = z.strictObject({
   /** Beta slices (T202–T205, T228): absent = the system is off; engine-only, owners get only their DTOs. *State names never collide with owner DTO fields. */
   techState: TechMatchStateSchema.optional(), channelsState: MatchChannelStateSchema.optional(), riskState: RiskMatchStateSchema.optional(),
   sectorState: SectorMatchStateSchema.optional(), researchState: ResearchMatchStateSchema.optional(), financeState: MatchFinanceStateSchema.optional(),
+  dmsState: DmsMatchStateSchema.optional(), erpState: ErpMatchStateSchema.optional(), hrmsState: HrmsMatchStateSchema.optional(),
 }).superRefine((state, ctx) => {
   const matchCompanies = new Set(state.companies.map(company => company.id))
-  for (const key of ['techState', 'channelsState', 'riskState', 'sectorState', 'researchState', 'financeState'] as const) {
+  for (const key of ['techState', 'channelsState', 'riskState', 'sectorState', 'researchState', 'financeState', 'dmsState', 'erpState', 'hrmsState'] as const) {
     if (state[key]?.companies.some(row => !matchCompanies.has(row.companyId))) ctx.addIssue({ code: 'custom', message: 'Beta slice company must be a match company', path: [key] })
   }
   for (const key of ['sectorState', 'researchState'] as const) {
