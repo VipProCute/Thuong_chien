@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { fixtureContentMini, isBalanced, RoleSchema, type Company } from '@tc/contracts'
 import {
-  applyHrmsDraft, createHrmsState, getHrmsProductivity, HrmsCommandSchema, HrmsStateSchema,
+  applyHrmsAutomation, applyHrmsDraft, createHrmsState, getHrmsProductivity, HrmsCommandSchema, HrmsStateSchema,
   HrmsAdvancedContentSchema, settleHrmsWeek, validateHrmsDraft, type HrmsDraftInput, type HrmsWeekInput,
 } from '../src/tech/hrms.ts'
 
@@ -75,6 +75,34 @@ function advance(input: HrmsDraftInput, observations: HrmsWeekInput['observation
 }
 
 const salesObservation = (completedUnits: number) => [{ regionId: 'industrial', role: 'sales' as const, completedUnits }]
+
+function leadershipFixture() {
+  const input = advancedFixture()
+  // Synthetic §3.3 profiles test economics and authority; production costs/skills remain to measure.
+  return { ...input, activeHrmsStars: 3 as const, advancedContent: { ...input.advancedContent, executiveProfiles: [
+    { id: 'cfo', title: 'CFO' as const, role: 'admin' as const, hireCostVnd: 700_000, hireDelayDays: 2, weeklyWageVnd: 3_000_000, capacityBonusBps: 3000, allowedActions: ['HIRE' as const] },
+    { id: 'coo', title: 'COO' as const, role: 'warehouse' as const, hireCostVnd: 600_000, hireDelayDays: 0, weeklyWageVnd: 2_500_000, capacityBonusBps: 2000, allowedActions: ['HIRE' as const, 'TRANSFER_STAFF' as const] },
+    { id: 'cco', title: 'CCO' as const, role: 'sales' as const, hireCostVnd: 500_000, hireDelayDays: 0, weeklyWageVnd: 2_000_000, capacityBonusBps: 1000, allowedActions: ['HIRE' as const] },
+    { id: 'cto', title: 'CTO' as const, role: 'admin' as const, hireCostVnd: 800_000, hireDelayDays: 0, weeklyWageVnd: 3_500_000, capacityBonusBps: 4000, allowedActions: [] },
+  ] } }
+}
+
+function autoHire(regionId = 'industrial', executiveTitle: 'CFO' | 'COO' | 'CCO' | 'CTO' | null = null): HrmsDraftInput['commands'][number] {
+  return { type: 'SET_AUTO_HIRE', regionId, role: 'sales', policy: { targetHeadcount: 5, maxHiresPerWeek: 2, executiveTitle } }
+}
+
+function allocation(executiveTitle: 'COO' | null = null): HrmsDraftInput['commands'][number] {
+  return { type: 'SET_AUTO_ALLOCATION', role: 'sales', policy: {
+    targets: [{ regionId: 'industrial', targetHeadcount: 0 }, { regionId: 'residential', targetHeadcount: 2 }],
+    maxTransfersPerWeek: 2, executiveTitle,
+  } }
+}
+
+function activate(input: HrmsDraftInput, commands: HrmsDraftInput['commands']) {
+  input.commands = commands
+  lock(input)
+  advance(input)
+}
 
 describe('T229 HRMS 1 star', () => {
   test('legacy opt-in preserves headcounts, wages and pending ETAs', () => {
@@ -766,5 +794,429 @@ describe('T278 HRMS 2 star', () => {
     expect(result.state.groups.find(group => group.expertProfileId)!.effectiveDay).toBe(367)
     expect(row(input, 'industrial', 'sales', 364).dailyCapacity).toBe(24)
     expect(advance(input).state.advanced!.lastSettledWeek).toBe(52)
+  }, 52)
+})
+
+describe('T279 HRMS 3 star', () => {
+  test('all five features require effective three stars and never turn on from a license alone', () => {
+    const input = leadershipFixture()
+    const commands: HrmsDraftInput['commands'] = [
+      { type: 'HIRE_EXECUTIVE', regionId: 'industrial', profileId: 'cfo' },
+      { type: 'SET_HRMS_BUDGET', weeklyVnd: 20_000_000 }, autoHire(), allocation(),
+      { type: 'SET_HRMS_DELEGATION', title: 'COO', scope: {
+        regionIds: ['industrial'], roles: ['sales'], actions: ['HIRE'], maxWeeklySpendVnd: 2_000_000,
+      } },
+    ]
+    for (const command of commands) {
+      for (const activeHrmsStars of [null, 1, 2] as const) {
+        expect(() => applyHrmsDraft({ ...input, activeHrmsStars, commands: [command] })).toThrow('3 stars')
+      }
+      expect(validateHrmsDraft({ ...input, commands: [command] })).toEqual({ valid: true })
+    }
+    const before = structuredClone(input)
+    expect(applyHrmsAutomation(input)).toEqual({ ...applyHrmsDraft(input), automatedCommands: [] })
+    expect(input).toEqual(before)
+    expect(applyHrmsAutomation(input).state).not.toHaveProperty('leadership')
+    const legacy = fixture()
+    expect(applyHrmsAutomation({ ...legacy, activeHrmsStars: 3 })).toEqual({ ...applyHrmsDraft(legacy), automatedCommands: [] })
+  })
+
+  test('executives use pinned fees, wages, ETA and scoped skill, not money or company-wide buffs', () => {
+    const input = leadershipFixture()
+    input.commands = [{ type: 'HIRE_EXECUTIVE', regionId: 'industrial', profileId: 'cfo' }]
+    const before = structuredClone(input)
+    const result = lock(input)
+    expect(result).toMatchObject({ chargedVnd: 700_000, cashVnd: 99_300_000, advancedCosts: { executiveHiringVnd: 700_000 } })
+    expect(before.state.groups).toHaveLength(3)
+    expect(row(input, 'industrial', 'admin', 9)).toMatchObject({ activeHeadcount: 2, pendingHeadcount: 1, dailyCapacity: 200 })
+    expect(row(input, 'industrial', 'admin', 10)).toMatchObject({ activeHeadcount: 3, weeklyWagesVnd: 5_000_000, dailyCapacity: 330 })
+    expect(row(input, 'industrial', 'sales', 10).dailyCapacity).toBe(24)
+    expect(row(input, 'residential', 'admin', 10).dailyCapacity).toBe(0)
+    expect(result.entries![0].lines).toEqual([{ account: 'hiring', debit: 700_000, credit: 0 }, { account: 'cash', debit: 0, credit: 700_000 }])
+    expect(result.state).not.toHaveProperty('leadership')
+    expect(applyHrmsAutomation(input).automatedCommands).toEqual([])
+    advance(input)
+    expect(advance(input).payrollVnd).toBe(10_400_000)
+  })
+
+  test('all four titles are real paid employees, unique even while pending, with no implicit authority', () => {
+    const input = leadershipFixture()
+    input.commands = input.advancedContent.executiveProfiles.map(profile => ({ type: 'HIRE_EXECUTIVE', regionId: 'industrial', profileId: profile.id }))
+    const result = applyHrmsAutomation(input)
+    expect(result.chargedVnd).toBe(2_600_000)
+    expect(result.state.groups.filter(group => group.executiveProfileId)).toHaveLength(4)
+    expect(result.state.groups.reduce((sum, group) => sum + group.headcount, 0)).toBe(10)
+    expect(result.automatedCommands).toEqual([])
+    expect(result.state).not.toHaveProperty('leadership')
+    expect(() => applyHrmsDraft({ ...input, commands: [...input.commands, input.commands[0]] })).toThrow('Only one executive')
+    input.state = result.state
+    input.commands = [{ type: 'APPOINT_MANAGER', regionId: 'industrial', ruleId: 'sales_manager' }]
+    expect(applyHrmsDraft(input).state.groups.find(group => group.manager)!.executiveProfileId).toBeUndefined()
+    const missing = advancedFixture()
+    expect(() => applyHrmsDraft({ ...missing, activeHrmsStars: 3, commands: [{ type: 'HIRE_EXECUTIVE', regionId: 'industrial', profileId: 'cfo' }] })).toThrow('pinned content required')
+  })
+
+  test('policies take effect next week; hires stop at weekly limits and count pending employees toward targets', () => {
+    const input = leadershipFixture()
+    input.commands = [autoHire()]
+    const first = applyHrmsAutomation(input)
+    expect(first.automatedCommands).toEqual([])
+    expect(first.chargedVnd).toBe(0)
+    input.state = first.state
+    input.commands = []
+    advance(input)
+    const second = applyHrmsAutomation(input)
+    expect(second.automatedCommands).toEqual([{ type: 'HIRE', regionId: 'industrial', role: 'sales', count: 2 }])
+    expect(second.chargedVnd).toBe(200_000)
+    expect(second.state.groups.at(-1)).toMatchObject({ effectiveDay: 15, payrollFromDay: 15, headcount: 2 })
+    input.state = second.state
+    input.company.cash = second.cashVnd
+    advance(input)
+    const third = applyHrmsAutomation(input)
+    expect(third.automatedCommands[0].count).toBe(1)
+    input.state = third.state
+    input.company.cash = third.cashVnd
+    advance(input)
+    expect(applyHrmsAutomation(input).automatedCommands).toEqual([])
+    expect(row(input, 'industrial', 'sales', 22).activeHeadcount).toBe(5)
+  }, 2)
+
+  test('personnel budget covers hire fees plus all committed payroll, including pending hires', () => {
+    const input = leadershipFixture()
+    activate(input, [autoHire(), { type: 'SET_HRMS_BUDGET', weeklyVnd: 10_600_000 }])
+    const result = applyHrmsAutomation(input)
+    expect(result.automatedCommands[0].count).toBe(2)
+    expect(result).toMatchObject({ chargedVnd: 200_000, payrollReservedVnd: 7_400_000 })
+    input.commands = [{ type: 'HIRE', role: 'sales', count: 3 }]
+    expect(() => applyHrmsDraft(input)).toThrow('personnel budget exceeded')
+    input.commands = []
+    input.state.leadership!.budgets[0].weeklyVnd = 10_599_999
+    expect(applyHrmsAutomation(input).automatedCommands[0].count).toBe(1)
+    input.state.leadership!.budgets[0].weeklyVnd = 7_400_000
+    expect(applyHrmsAutomation(input).automatedCommands).toEqual([])
+  }, 2)
+
+  test('cash floor from other commitments cannot be spent, and a partially affordable policy is not discarded', () => {
+    const input = leadershipFixture()
+    activate(input, [autoHire()])
+    input.company.cash = 10_650_000
+    input.reservedCashVnd = 50_000
+    expect(applyHrmsAutomation(input).automatedCommands[0].count).toBe(2)
+    input.company.cash--
+    expect(applyHrmsAutomation(input).automatedCommands[0].count).toBe(1)
+    input.company.cash = 7_450_000
+    expect(applyHrmsAutomation(input).automatedCommands).toEqual([])
+  }, 2)
+
+  test('regional and global caps bound automatic hires including already pending staff', () => {
+    const input = leadershipFixture()
+    activate(input, [autoHire()])
+    input.regionLimits[0].maxHeadcount = 3
+    expect(applyHrmsAutomation(input).automatedCommands[0].count).toBe(1)
+    input.regionLimits[0].maxHeadcount = 2
+    expect(applyHrmsAutomation(input).automatedCommands).toEqual([])
+    input.regionLimits[0].maxHeadcount = 10_000
+    input.state.groups.push({ ...input.state.groups[0], regionId: 'residential', headcount: 9998, weeklyWageVnd: 0, effectiveDay: 100, payrollFromDay: 100 })
+    expect(applyHrmsAutomation(input).automatedCommands).toEqual([])
+  }, 2)
+
+  test('allocation moves only surplus, preserves pay and headcount, and observes transfer downtime', () => {
+    const input = leadershipFixture()
+    activate(input, [allocation()])
+    const before = structuredClone(input)
+    const result = applyHrmsAutomation(input)
+    expect(result.automatedCommands).toEqual([{ type: 'TRANSFER_STAFF', role: 'sales', fromRegionId: 'industrial', toRegionId: 'residential', count: 2 }])
+    expect(result).toMatchObject({ chargedVnd: 40_000, transferVnd: 40_000, payrollReservedVnd: 7_400_000 })
+    expect(result.state.groups.reduce((sum, group) => sum + group.headcount, 0)).toBe(6)
+    expect(input).toEqual(before)
+    input.state = result.state
+    expect(row(input, 'industrial', 'sales', 8).activeHeadcount).toBe(0)
+    expect(row(input, 'residential', 'sales', 9)).toMatchObject({ activeHeadcount: 0, pendingHeadcount: 2, weeklyWagesVnd: 3_000_000 })
+    expect(row(input, 'residential', 'sales', 10)).toMatchObject({ activeHeadcount: 2, pendingHeadcount: 0 })
+    expect(result.entries!.every(isBalanced)).toBe(true)
+  }, 2)
+
+  test('allocation runs before hiring and pending transfers prevent duplicate recruiting', () => {
+    const input = leadershipFixture()
+    const hire = autoHire('residential')
+    if (hire.type === 'SET_AUTO_HIRE') hire.policy!.targetHeadcount = 2
+    activate(input, [allocation(), hire])
+    const result = applyHrmsAutomation(input)
+    expect(result.automatedCommands).toHaveLength(1)
+    expect(result.hiringVnd).toBe(0)
+    input.state = result.state
+    input.company.cash = result.cashVnd
+    advance(input)
+    expect(applyHrmsAutomation(input).automatedCommands).toEqual([])
+  }, 2)
+
+  test('automatic allocation never moves experts, executives, managers, trainees or pending hires', () => {
+    const input = leadershipFixture()
+    activate(input, [allocation()])
+    const ordinary = input.state.groups[0]
+    input.state.groups = [
+      { ...ordinary, headcount: 1, expertProfileId: 'sales_expert', capacityBonusBps: 2500 },
+      { ...ordinary, headcount: 1, executiveProfileId: 'cco', capacityBonusBps: 1000 },
+      { ...ordinary, headcount: 1, manager: { effectiveDay: 0, weeklyAllowanceVnd: 300_000, teamCapacityBonusBps: 2000 } },
+      { ...ordinary, headcount: 1, training: { startDay: 8, endDay: 15, capacityBonusBps: 1000 } },
+      { ...ordinary, headcount: 1, effectiveDay: 15, payrollFromDay: 15 },
+      { ...ordinary, headcount: 1 },
+    ]
+    const result = applyHrmsAutomation(input)
+    expect(result.automatedCommands[0].count).toBe(1)
+    expect(result.state.groups.filter(group => group.regionId === 'industrial')).toHaveLength(5)
+    expect(result.state.groups.find(group => group.regionId === 'residential')).toMatchObject({ headcount: 1, weeklyWageVnd: ordinary.weeklyWageVnd })
+    expect(result.state.groups.find(group => group.regionId === 'residential')).not.toHaveProperty('executiveProfileId')
+  }, 2)
+
+  test('allocation weekly limits and destination capacity are respected', () => {
+    const input = leadershipFixture()
+    const policy = allocation()
+    if (policy.type === 'SET_AUTO_ALLOCATION') policy.policy!.maxTransfersPerWeek = 1
+    activate(input, [policy])
+    expect(applyHrmsAutomation(input).automatedCommands[0].count).toBe(1)
+    input.regionLimits.find(row => row.regionId === 'residential' && row.role === 'sales')!.maxHeadcount = 0
+    expect(applyHrmsAutomation(input).automatedCommands).toEqual([])
+  }, 2)
+
+  test('delegated decisions require a present active executive and explicit action, role and every affected region', () => {
+    const input = leadershipFixture()
+    const delegation: HrmsDraftInput['commands'][number] = { type: 'SET_HRMS_DELEGATION', title: 'COO', scope: {
+      regionIds: ['industrial', 'residential'], roles: ['sales'], actions: ['TRANSFER_STAFF'], maxWeeklySpendVnd: 40_000,
+    } }
+    activate(input, [allocation('COO'), delegation])
+    expect(applyHrmsAutomation(input).automatedCommands).toEqual([])
+    input.state.groups.push({ regionId: 'industrial', role: 'warehouse', headcount: 1, weeklyWageVnd: 2_500_000,
+      effectiveDay: 9, payrollFromDay: 9, executiveProfileId: 'coo', capacityBonusBps: 2000 })
+    expect(applyHrmsAutomation(input).automatedCommands).toEqual([])
+    input.state.groups.at(-1)!.effectiveDay = 8
+    input.state.groups.at(-1)!.payrollFromDay = 8
+    expect(applyHrmsAutomation(input).automatedCommands[0].count).toBe(2)
+    const scope = input.state.leadership!.delegations[0].scope!
+    scope.regionIds = ['industrial']
+    expect(applyHrmsAutomation(input).automatedCommands).toEqual([])
+    scope.regionIds = ['industrial', 'residential']
+    scope.roles = ['admin']
+    expect(applyHrmsAutomation(input).automatedCommands).toEqual([])
+    scope.roles = ['sales']
+    scope.actions = ['HIRE']
+    expect(applyHrmsAutomation(input).automatedCommands).toEqual([])
+  }, 2)
+
+  test('one delegated spending cap is shared across allocation and hiring, including incremental wages', () => {
+    const input = leadershipFixture()
+    const policy = allocation('COO')
+    if (policy.type === 'SET_AUTO_ALLOCATION') {
+      policy.policy!.targets[0].targetHeadcount = 1
+      policy.policy!.targets[1].targetHeadcount = 1
+    }
+    const hire = autoHire('industrial', 'COO')
+    if (hire.type === 'SET_AUTO_HIRE') hire.policy!.targetHeadcount = 2
+    activate(input, [
+      { type: 'HIRE_EXECUTIVE', regionId: 'industrial', profileId: 'coo' }, policy, hire,
+      { type: 'SET_HRMS_DELEGATION', title: 'COO', scope: {
+        regionIds: ['industrial', 'residential'], roles: ['sales'], actions: ['HIRE', 'TRANSFER_STAFF'], maxWeeklySpendVnd: 1_620_000,
+      } },
+    ])
+    expect(applyHrmsAutomation(input)).toMatchObject({ hiringVnd: 100_000, transferVnd: 20_000, chargedVnd: 120_000 })
+    expect(applyHrmsAutomation(input).automatedCommands.map(command => command.type)).toEqual(['TRANSFER_STAFF', 'HIRE'])
+    input.state.leadership!.delegations[0].scope!.maxWeeklySpendVnd--
+    expect(applyHrmsAutomation(input).automatedCommands.map(command => command.type)).toEqual(['TRANSFER_STAFF'])
+  }, 2)
+
+  test('clearing automatic hiring and budgets is next-week effective, not a retroactive obligation eraser', () => {
+    const input = leadershipFixture()
+    activate(input, [autoHire(), { type: 'SET_HRMS_BUDGET', weeklyVnd: 9_000_000 }])
+    input.commands = [{ type: 'SET_AUTO_HIRE', regionId: 'industrial', role: 'sales', policy: null }, { type: 'SET_HRMS_BUDGET', weeklyVnd: null }]
+    const result = applyHrmsAutomation(input)
+    expect(result.automatedCommands[0].count).toBe(1)
+    input.state = result.state
+    input.company.cash = result.cashVnd
+    input.commands = []
+    advance(input)
+    expect(applyHrmsAutomation(input).automatedCommands).toEqual([])
+    expect(advance(input).payrollVnd).toBe(8_900_000)
+  }, 2)
+
+  test('executive employment and delegation alone never authorize unscheduled hiring or transfers', () => {
+    const input = leadershipFixture()
+    const scope = { regionIds: ['industrial', 'residential'], roles: ['sales' as const], actions: ['HIRE' as const, 'TRANSFER_STAFF' as const], maxWeeklySpendVnd: 20_000_000 }
+    activate(input, [{ type: 'HIRE_EXECUTIVE', regionId: 'industrial', profileId: 'coo' }, { type: 'SET_HRMS_DELEGATION', title: 'COO', scope }])
+    expect(applyHrmsAutomation(input).automatedCommands).toEqual([])
+    input.state.leadership!.delegations = []
+    input.commands = [autoHire('industrial', 'COO'), allocation('COO')]
+    lock(input)
+    advance(input)
+    expect(applyHrmsAutomation(input).automatedCommands).toEqual([])
+  }, 2)
+
+  test('delegation and allocation cancellation each disable only future automated decisions', () => {
+    for (const clearDelegation of [true, false]) {
+      const input = leadershipFixture()
+      activate(input, [
+        { type: 'HIRE_EXECUTIVE', regionId: 'industrial', profileId: 'coo' }, allocation('COO'),
+        { type: 'SET_HRMS_DELEGATION', title: 'COO', scope: {
+          regionIds: ['industrial', 'residential'], roles: ['sales'], actions: ['TRANSFER_STAFF'], maxWeeklySpendVnd: 40_000,
+        } },
+      ])
+      input.commands = [clearDelegation
+        ? { type: 'SET_HRMS_DELEGATION', title: 'COO', scope: null }
+        : { type: 'SET_AUTO_ALLOCATION', role: 'sales', policy: null }]
+      expect(applyHrmsAutomation(input).automatedCommands[0].count).toBe(2)
+      // Persist just the manual draft to leave the same surplus available when testing the disabled policy.
+      lock(input)
+      advance(input)
+      expect(applyHrmsAutomation(input).automatedCommands).toEqual([])
+      expect(row(input, 'industrial', 'sales', 15).activeHeadcount).toBe(2)
+    }
+  }, 2)
+
+  test('losing an executive removes their authority without clearing the player policy or duplicating staff', () => {
+    const input = leadershipFixture()
+    activate(input, [
+      { type: 'HIRE_EXECUTIVE', regionId: 'industrial', profileId: 'coo' }, autoHire('industrial', 'COO'),
+      { type: 'SET_HRMS_DELEGATION', title: 'COO', scope: {
+        regionIds: ['industrial'], roles: ['sales'], actions: ['HIRE'], maxWeeklySpendVnd: 4_000_000,
+      } },
+    ])
+    expect(applyHrmsAutomation(input).automatedCommands[0].count).toBe(2)
+    input.commands = [{ type: 'LAYOFF', regionId: 'industrial', role: 'warehouse', count: 3 }]
+    const result = applyHrmsAutomation(input)
+    expect(result.automatedCommands).toEqual([])
+    expect(result.state.groups.some(group => group.executiveProfileId)).toBe(false)
+    expect(result.state.leadership!.autoHire[0].policy!.executiveTitle).toBe('COO')
+    expect(result.severanceVnd).toBe(900_000)
+  }, 2)
+
+  test('budget reserves manager allowances and maximum KPI/retention costs before automating', () => {
+    const input = leadershipFixture()
+    activate(input, [
+      { type: 'APPOINT_MANAGER', regionId: 'industrial', ruleId: 'sales_manager' },
+      { type: 'SET_KPI', regionId: 'industrial', role: 'sales', planId: 'sales_kpi' },
+      { type: 'SET_RETENTION', regionId: 'industrial', role: 'sales', planId: 'sales_retention' },
+      { type: 'SET_HRMS_BUDGET', weeklyVnd: 9_750_000 }, autoHire(),
+    ])
+    const result = applyHrmsAutomation(input)
+    expect(result.automatedCommands[0].count).toBe(1)
+    expect(result.policyReservedVnd).toBe(300_000)
+    input.state.leadership!.budgets[0].weeklyVnd = 9_749_999
+    expect(applyHrmsAutomation(input).automatedCommands).toEqual([])
+  }, 2)
+
+  test('allocation priorities are deterministic regardless of target and operating-region input order', () => {
+    const input = leadershipFixture()
+    activate(input, [allocation(), autoHire('residential')])
+    const reversed = structuredClone(input)
+    reversed.operatingRegionIds.reverse()
+    reversed.state.leadership!.allocations[0].policy!.targets.reverse()
+    expect(applyHrmsAutomation(reversed).automatedCommands).toEqual(applyHrmsAutomation(input).automatedCommands)
+  }, 2)
+
+  test('downgrades suspend automation but preserve executive skills, signed hires and payroll', () => {
+    const input: HrmsDraftInput = leadershipFixture()
+    activate(input, [{ type: 'HIRE_EXECUTIVE', regionId: 'industrial', profileId: 'coo' }, autoHire()])
+    const result = applyHrmsAutomation(input)
+    input.state = result.state
+    input.company.cash = result.cashVnd
+    advance(input)
+    const before = structuredClone(input.state)
+    for (const activeHrmsStars of [null, 1, 2] as const) {
+      const downgraded = applyHrmsAutomation({ ...input, activeHrmsStars })
+      expect(downgraded.automatedCommands).toEqual([])
+      expect(downgraded.state).toEqual(before)
+    }
+    input.activeHrmsStars = 1
+    expect(row(input, 'industrial', 'warehouse', 15)).toMatchObject({ activeHeadcount: 3, dailyCapacity: 3200 })
+    input.activeHrmsStars = null
+    expect(advance(input).payrollVnd).toBe(12_900_000)
+  }, 3)
+
+  test('a budget below existing obligations stops new decisions, never deletes staff or avoids settlement', () => {
+    const input = leadershipFixture()
+    activate(input, [autoHire(), { type: 'SET_HRMS_BUDGET', weeklyVnd: 0 }])
+    const before = structuredClone(input.state.groups)
+    expect(applyHrmsAutomation(input).automatedCommands).toEqual([])
+    expect(advance(input).payrollVnd).toBe(7_400_000)
+    expect(input.state.groups).toEqual(before)
+  }, 2)
+
+  test('automation combines manual and automatic costs into one balanced lock posting without double spending', () => {
+    const input = leadershipFixture()
+    activate(input, [autoHire()])
+    input.commands = [{ type: 'HIRE', regionId: 'industrial', role: 'sales', count: 1 }, { type: 'TRAIN_STAFF', regionId: 'industrial', programId: 'sales_training', count: 1 }]
+    const before = structuredClone(input)
+    const result = applyHrmsAutomation(input)
+    expect(result).toMatchObject({ chargedVnd: 400_000, hiringVnd: 300_000, advancedCosts: { trainingVnd: 100_000 } })
+    expect(result.automatedCommands[0].count).toBe(2)
+    expect(result.entries).toHaveLength(1)
+    expect(result.entries!.every(isBalanced)).toBe(true)
+    expect(result.entries![0].lines.find(line => line.account === 'cash')!.credit).toBe(result.chargedVnd)
+    expect(result.cashVnd).toBe(before.company.cash - result.chargedVnd)
+    expect(input).toEqual(before)
+    expect(applyHrmsAutomation(input)).toEqual(result)
+    expect(() => applyHrmsAutomation({ ...input, commands: [], state: result.state })).toThrow('once per week')
+    input.commands.push({ type: 'HIRE', role: 'sales', count: 10_000 })
+    expect(() => applyHrmsAutomation(input)).toThrow()
+    expect(input.state).toEqual(before.state)
+  }, 2)
+
+  test('strict policies reject forged prices, unsafe money, invalid scopes, duplicate rows and unknown regions', () => {
+    for (const command of [
+      { type: 'HIRE_EXECUTIVE', regionId: 'industrial', profileId: 'cfo', hireCostVnd: 0 },
+      { type: 'HIRE_EXECUTIVE', regionId: 'industrial', profileId: 'cfo', effectiveDay: 1 },
+      { type: 'SET_HRMS_BUDGET', weeklyVnd: Number.MAX_SAFE_INTEGER + 1 },
+      { type: 'SET_HRMS_BUDGET', weeklyVnd: -1 },
+      { type: 'SET_AUTO_HIRE', regionId: 'industrial', role: 'sales', policy: { targetHeadcount: 1.5, maxHiresPerWeek: 1, executiveTitle: null } },
+      { type: 'SET_AUTO_HIRE', regionId: 'industrial', role: 'sales', policy: { targetHeadcount: 1, maxHiresPerWeek: 0, executiveTitle: null } },
+      { type: 'SET_AUTO_ALLOCATION', role: 'sales', policy: { targets: [{ regionId: 'industrial', targetHeadcount: 1 }, { regionId: 'industrial', targetHeadcount: 2 }], maxTransfersPerWeek: 1, executiveTitle: null } },
+      { type: 'SET_HRMS_DELEGATION', title: 'CEO', scope: null },
+      { type: 'SET_HRMS_DELEGATION', title: 'CFO', scope: { regionIds: ['industrial'], roles: ['sales'], actions: ['BORROW_LOAN'], maxWeeklySpendVnd: 1 } },
+      { type: 'SET_HRMS_DELEGATION', title: 'CFO', scope: { regionIds: ['industrial', 'industrial'], roles: ['sales'], actions: ['HIRE'], maxWeeklySpendVnd: 1 } },
+    ]) expect(HrmsCommandSchema.safeParse(command).success).toBe(false)
+    const input = leadershipFixture()
+    expect(() => applyHrmsDraft({ ...input, commands: [autoHire('unknown')] })).toThrow('not operated')
+    const badAllocation = allocation()
+    if (badAllocation.type === 'SET_AUTO_ALLOCATION') badAllocation.policy!.targets[1].regionId = 'unknown'
+    expect(() => applyHrmsDraft({ ...input, commands: [badAllocation] })).toThrow('not operated')
+    expect(() => applyHrmsDraft({ ...input, commands: [autoHire('industrial', 'CTO')] })).toThrow('does not permit')
+    expect(() => applyHrmsDraft({ ...input, commands: [{ type: 'SET_HRMS_DELEGATION', title: 'CFO', scope: {
+      regionIds: ['industrial'], roles: ['sales'], actions: ['TRANSFER_STAFF'], maxWeeklySpendVnd: 1,
+    } }] })).toThrow('does not permit')
+    activate(input, [autoHire()])
+    input.state.leadership!.autoHire.push(input.state.leadership!.autoHire[0])
+    expect(HrmsStateSchema.safeParse(input.state).success).toBe(false)
+    const profiles = leadershipFixture().advancedContent
+    profiles.executiveProfiles.push(profiles.executiveProfiles[0])
+    expect(HrmsAdvancedContentSchema.safeParse(profiles).success).toBe(false)
+  }, 2)
+
+  test('executive headcount, payroll, automation costs and budget products reject overflow atomically', () => {
+    const input = leadershipFixture()
+    input.regionLimits.find(row => row.regionId === 'industrial' && row.role === 'admin')!.maxHeadcount = 2
+    input.commands = [{ type: 'HIRE_EXECUTIVE', regionId: 'industrial', profileId: 'cfo' }]
+    expect(() => applyHrmsDraft(input)).toThrow('Regional headcount capacity')
+    input.regionLimits.find(row => row.regionId === 'industrial' && row.role === 'admin')!.maxHeadcount = 10_000
+    input.company.cash = Number.MAX_SAFE_INTEGER
+    input.advancedContent.executiveProfiles[0].weeklyWageVnd = Number.MAX_SAFE_INTEGER
+    expect(() => applyHrmsDraft(input)).toThrow('payroll overflow')
+    const automatic = leadershipFixture()
+    activate(automatic, [autoHire()])
+    automatic.company.cash = Number.MAX_SAFE_INTEGER
+    automatic.staffingRules[0].hireCostPerHeadVnd = Number.MAX_SAFE_INTEGER
+    const before = structuredClone(automatic)
+    expect(() => applyHrmsAutomation(automatic)).toThrow('overflow')
+    expect(automatic).toEqual(before)
+  }, 2)
+
+  test('final-week policies and executive appointments cannot activate before week 53', () => {
+    const input = leadershipFixture()
+    input.round = 52
+    input.commands = [autoHire(), { type: 'HIRE_EXECUTIVE', regionId: 'industrial', profileId: 'cfo' }]
+    const result = applyHrmsAutomation(input)
+    expect(result.automatedCommands).toEqual([])
+    expect(result.state.groups.at(-1)!.effectiveDay).toBe(367)
+    expect(result.state.leadership!.autoHire[0].effectiveDay).toBe(365)
+    input.state = result.state
+    expect(row(input, 'industrial', 'admin', 364).dailyCapacity).toBe(200)
   }, 52)
 })
