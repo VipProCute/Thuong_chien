@@ -53,7 +53,7 @@ export function registerMatches(app: FastifyInstance, ctx: {
       round: row.round, ...(row.room_status === null ? {} : { roomStatus: row.room_status }), updatedAt: row.updated_at })) })
   })
   app.post('/api/matches', async (req, reply) => {
-    const parsed = CreateMatchRequestSchema.safeParse(req.body)
+    const parsed = CreateMatchRequestSchema.extend({ contentVersion: CreateMatchRequestSchema.shape.contentVersion.default('an-phu-beta') }).safeParse(req.body)
     if (!parsed.success) return bad(reply, 400, 'BAD_REQUEST', parsed.error.message)
     if (!creations.hit(req.ip, deps.now())) return bad(reply, 429, 'MATCH_LIMIT', 'Match limit reached')
     try {
