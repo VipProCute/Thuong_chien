@@ -1,9 +1,11 @@
+import { z } from 'zod'
 import {
-  CompanyIdSchema, CompanyResearchStateSchema, ResearchContentSchema, ResearchHistoryRowSchema,
-  ResearchMatchStateSchema, ResearchOwnerViewSchema, TechStarsSchema,
-  type CompanyResearchState, type ResearchContent, type ResearchHistoryRow,
+  BpsSchema, CompanyIdSchema, CompanyResearchStateSchema, ResearchContentSchema, ResearchHistoryRowSchema,
+  ResearchMatchStateSchema, ResearchOwnerViewSchema, SeedSchema, TechMatchStateSchema, TechStarsSchema,
+  type CompanyResearchState, type ResearchContent, type ResearchHistoryRow, type TechMatchState,
   type ResearchMatchState, type ResearchOwnerView, type ResearchSectorSales, type TechOwnedProduct,
 } from '@tc/contracts'
+import { createRng, seedFor } from '../rng/index.ts'
 
 // Active stars come from the authoritative effect resolver, after timing, upkeep and prerequisite checks; null = inactive.
 type ActiveStars = TechOwnedProduct['stars'] | null
@@ -154,4 +156,80 @@ export function checkForecastPrerequisites(view: ResearchOwnerView, content: Res
     eligible: blockers.length === 0, observedWeeks: own.history.length,
     requiredWeeks: rules.forecastMinHistoryWeeks, blockers,
   }
+}
+
+export type ForecastInput = {
+  view: ResearchOwnerView
+  activeForecastStars: ActiveStars
+  content: ResearchContent
+  seed: number
+  durationWeeks: TechMatchState['durationWeeks']
+  /** To measure: symmetric uniform residual magnitude, supplied by pinned authoritative content, never a client. */
+  baselineErrorBps: number
+}
+
+export type ForecastHistoryView = {
+  level: 0 | TechOwnedProduct['stars']
+  observedWeeks: number
+  blockers: ('FORECAST_INACTIVE' | 'DWH_INACTIVE' | 'INSUFFICIENT_HISTORY')[]
+  horizonWeeks: number
+  errorReductionBps: number
+  sectors: {
+    categoryId: ResearchSectorSales['categoryId']
+    observedWeeks: number
+    weeks: {
+      round: ResearchHistoryRow['round']
+      packsSold: ResearchSectorSales['packsSold']
+      lowerPacks: ResearchSectorSales['packsSold']
+      upperPacks: ResearchSectorSales['packsSold']
+    }[]
+  }[]
+}
+
+const ForecastInputSchema = z.strictObject({
+  view: ResearchOwnerViewSchema, activeForecastStars: TechStarsSchema.nullable(), content: ResearchContentSchema,
+  seed: SeedSchema, durationWeeks: TechMatchStateSchema.shape.durationWeeks, baselineErrorBps: BpsSchema,
+})
+
+/** Own observed sales, not market demand; bounds describe simulated residual support, not calibrated confidence. */
+export function forecastResearchHistory(input: ForecastInput): ForecastHistoryView {
+  const { view, activeForecastStars: stars, content, seed, durationWeeks, baselineErrorBps } = ForecastInputSchema.parse(input)
+  if (view.throughRound > durationWeeks) throw new Error('Research round exceeds match duration')
+  const prerequisites = checkForecastPrerequisites(view, content)
+  const result: ForecastHistoryView = {
+    level: stars ?? 0, observedWeeks: prerequisites.observedWeeks,
+    blockers: [...(stars === null ? ['FORECAST_INACTIVE' as const] : []), ...prerequisites.blockers],
+    horizonWeeks: 0, errorReductionBps: 0, sectors: [],
+  }
+  if (stars === null || !prerequisites.eligible) return result
+  // GDD §§5.2, 15: each star replaces, rather than adds to, the previous reduction.
+  result.errorReductionBps = [1000, 3000, 6000][stars - 1]
+  result.horizonWeeks = Math.min(3, durationWeeks - view.throughRound)
+  if (result.horizonWeeks === 0) return result
+  const byCategory = new Map<ResearchSectorSales['categoryId'], { total: bigint; weeks: number }>()
+  for (const row of view.history) {
+    for (const sector of row.sectors) {
+      const observed = byCategory.get(sector.categoryId) ?? { total: 0n, weeks: 0 }
+      observed.total += BigInt(sector.packsSold)
+      observed.weeks++
+      byCategory.set(sector.categoryId, observed)
+    }
+  }
+  const remaining = BigInt(10_000 - result.errorReductionBps)
+  for (const [categoryId, observed] of [...byCategory].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
+    // shortcut: observed mean + uniform residual; replace with a calibrated history-only model when measured.
+    const packsAt = (errorBps: number): number => checked(
+      observed.total * (100_000_000n + BigInt(errorBps) * remaining) / (BigInt(observed.weeks) * 100_000_000n),
+    )
+    const lowerPacks = packsAt(-baselineErrorBps)
+    const upperPacks = packsAt(baselineErrorBps)
+    const weeks: ForecastHistoryView['sectors'][number]['weeks'] = []
+    for (let offset = 1; offset <= result.horizonWeeks; offset++) {
+      const rng = createRng(seedFor(seed, `research-forecast:${view.companyId}:${categoryId}:horizon:${offset}`, view.throughRound))
+      const residual = rng.nextInt(2 * baselineErrorBps + 1) - baselineErrorBps
+      weeks.push({ round: view.throughRound + offset, packsSold: packsAt(residual), lowerPacks, upperPacks })
+    }
+    result.sectors.push({ categoryId, observedWeeks: observed.weeks, weeks })
+  }
+  return result
 }
