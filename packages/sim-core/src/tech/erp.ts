@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import {
   AccountSchema, BpsSchema, CommandSchema, CompanyIdSchema, CompanySchema, CreditLimitsSchema, IdSchema,
-  LedgerEntrySchema, LoanSchema, MoneyVndSchema, PayableSchema, PurchaseOrderSchema, QtySchema,
+  LedgerEntrySchema, LoanOfferSchema, LoanSchema, MoneyVndSchema, PayableSchema, PurchaseOrderSchema, QtySchema,
   ReceivableSchema, RegionIdSchema, RoundSchema, SignedMoneyVndSchema, SimulationDaySchema, SkuIdSchema,
   SupplierCreditSchema, SupplierIdSchema, SupplierSchema, TechStarsSchema,
   type Account, type Company, type LedgerEntry, type Payable, type PurchaseOrder,
@@ -355,6 +355,9 @@ export function reserveErpBudget(input: { budget: ErpBudget; departmentId: strin
   return { ...budget, departments: budget.departments.map(row => row.departmentId === id ? { ...row, reservedVnd } : row) }
 }
 
+const WarehouseOfferSchema = z.strictObject({
+  id: IdSchema, purchasePriceVnd: MoneyVndSchema.positive(), warehouseCapacityUnits: QtySchema.positive(),
+})
 const WarehouseAssetSchema = z.strictObject({
   id: IdSchema, companyId: CompanyIdSchema, offerId: IdSchema, purchasedDay: SimulationDaySchema,
   costVnd: MoneyVndSchema.positive(), warehouseCapacityUnits: QtySchema.positive(),
@@ -372,7 +375,7 @@ export function buyErpWarehouseAsset(input: {
   const assets = z.array(WarehouseAssetSchema).parse(input.assets)
   unique(assets.map(row => row.id))
   const context = PostingContextSchema.parse({ companyId: company.id, txId: input.txId, week: input.week, day: input.day })
-  const offer = z.strictObject({ id: IdSchema, purchasePriceVnd: MoneyVndSchema.positive(), warehouseCapacityUnits: QtySchema.positive() }).parse(input.offer)
+  const offer = WarehouseOfferSchema.parse(input.offer)
   const asset = WarehouseAssetSchema.parse({ id: input.assetId, companyId: company.id, offerId: offer.id,
     purchasedDay: (context.week - 1) * 7 + context.day, costVnd: offer.purchasePriceVnd, warehouseCapacityUnits: offer.warehouseCapacityUnits })
   if (assets.some(row => row.id === asset.id)) throw new Error('Duplicate ERP asset id')
@@ -452,4 +455,192 @@ export function erpMarginView(input: z.infer<typeof MarginInputSchema>) {
     bySku: grouped(skuTotals).map(({ id, ...row }) => ({ skuId: id, ...row })),
     byRegion: grouped(regionTotals).map(({ id, ...row }) => ({ regionId: id, ...row })),
   }
+}
+
+const CashFloorSchema = z.strictObject({ enabled: z.boolean(), minimumVnd: MoneyVndSchema })
+export const ErpAutomationPoliciesSchema = z.strictObject({
+  autoPo: z.strictObject({
+    enabled: z.boolean(), supplierId: SupplierIdSchema, paymentTermDays: PaymentTermSchema,
+    minQty: QtySchema, targetQty: CommandSchema.options[2].shape.qty, maxSpendVnd: MoneyVndSchema,
+  }).refine(row => row.minQty <= row.targetQty, 'ERP auto-PO min exceeds target').optional(),
+  investmentPlan: z.strictObject({
+    enabled: z.boolean(), maxSpendVnd: MoneyVndSchema,
+    schedule: z.array(z.strictObject({ assetId: IdSchema, offerId: IdSchema, txId: IdSchema, day: SimulationDaySchema })).max(52),
+  }).refine(row => new Set(row.schedule.map(item => item.assetId)).size === row.schedule.length
+    && new Set(row.schedule.map(item => item.txId)).size === row.schedule.length,
+    'Duplicate ERP investment asset or transaction').optional(),
+  cashFloor: CashFloorSchema.optional(),
+  autoBudget: z.strictObject({
+    enabled: z.boolean(), shares: z.array(z.strictObject({ departmentId: IdSchema, shareBps: BpsSchema })).min(1),
+  }).superRefine((row, ctx) => {
+    if (new Set(row.shares.map(item => item.departmentId)).size !== row.shares.length
+      || row.shares.reduce((total, item) => total + BigInt(item.shareBps), 0n) !== 10_000n) {
+      ctx.addIssue({ code: 'custom', message: 'ERP budget shares must be unique and sum to 10000 bps' })
+    }
+  }).optional(),
+})
+export type ErpAutomationPolicies = z.infer<typeof ErpAutomationPoliciesSchema>
+
+/** Persist at entitlement loss: regaining stars must not silently re-enable an old opt-in. */
+export function suspendErpAutomation(input: {
+  activeErpStars: z.infer<typeof StarsSchema>; policies: ErpAutomationPolicies
+}): ErpAutomationPolicies {
+  const stars = StarsSchema.parse(input.activeErpStars)
+  const policies = ErpAutomationPoliciesSchema.parse(input.policies)
+  if (stars === 3) return policies
+  for (const policy of Object.values(policies)) policy.enabled = false
+  return policies
+}
+
+/** Reserved cash covers signed cash POs/other commitments; the floor only caps new discretionary spending. */
+export function erpSpendableCash(input: {
+  activeErpStars: z.infer<typeof StarsSchema>; cashVnd: number; reservedCashVnd: number;
+  cashFloor?: z.infer<typeof CashFloorSchema>
+}): number {
+  const stars = StarsSchema.parse(input.activeErpStars)
+  const cash = MoneyVndSchema.parse(input.cashVnd)
+  const reserved = MoneyVndSchema.parse(input.reservedCashVnd)
+  const floor = CashFloorSchema.optional().parse(input.cashFloor)
+  const remaining = BigInt(cash) - BigInt(reserved) - BigInt(stars === 3 && floor?.enabled ? floor.minimumVnd : 0)
+  return checked(remaining > 0n ? remaining : 0n)
+}
+
+const AutoPurchaseInputSchema = PurchasePlanSchema.omit({ allocations: true }).extend({
+  id: IdSchema, policies: ErpAutomationPoliciesSchema, stockQty: QtySchema, inboundQty: QtySchema,
+  cashVnd: MoneyVndSchema, reservedCashVnd: MoneyVndSchema,
+})
+
+/** Inventory position includes all unreceived POs so repeated planning does not order the same shortage. */
+export function planErpAutoPurchase(input: z.infer<typeof AutoPurchaseInputSchema>) {
+  const data = AutoPurchaseInputSchema.parse(input)
+  const policy = data.policies.autoPo
+  const empty = { commitments: [] as ErpPurchaseCommitment[], totalCostVnd: 0,
+    supplierCredits: [] as z.infer<typeof SupplierCreditSchema>[] }
+  if (data.activeErpStars !== 3 || !policy?.enabled) return empty
+  const position = sum([data.stockQty, data.inboundQty])
+  if (position >= policy.minQty) return empty
+  const result = planErpPurchases({
+    companyId: data.companyId, activeErpStars: data.activeErpStars, skuId: data.skuId,
+    placedDay: data.placedDay, suppliers: data.suppliers, limits: data.limits,
+    payables: data.payables, pendingCreditVnd: data.pendingCreditVnd,
+    allocations: [{ id: data.id, supplierId: policy.supplierId, qty: policy.targetQty - position,
+      paymentTermDays: policy.paymentTermDays }],
+  })
+  const available = erpSpendableCash({ ...data, cashFloor: data.policies.cashFloor })
+  if (result.totalCostVnd > policy.maxSpendVnd || (policy.paymentTermDays === 0 && result.totalCostVnd > available)) return empty
+  return result
+}
+
+const InvestmentInputSchema = z.strictObject({
+  company: CompanySchema, activeErpStars: StarsSchema, policies: ErpAutomationPoliciesSchema,
+  assets: z.array(WarehouseAssetSchema), offers: z.array(WarehouseOfferSchema), reservedCashVnd: MoneyVndSchema,
+  week: RoundSchema, day: QtySchema.min(1).max(7),
+})
+
+/** Only scheduled warehouse offers; caller persists assets/postings atomically and carries signed cash reservations. */
+export function executeErpInvestmentPlan(input: z.infer<typeof InvestmentInputSchema>) {
+  const data = InvestmentInputSchema.parse(input)
+  unique(data.assets.map(row => row.id))
+  unique(data.offers.map(row => row.id))
+  let company = data.company
+  let assets = data.assets
+  const entries: LedgerEntry[] = []
+  const policy = data.policies.investmentPlan
+  if (data.activeErpStars !== 3 || !policy?.enabled) return { company, assets, entries }
+  for (const item of policy.schedule) {
+    const existing = assets.find(row => row.id === item.assetId)
+    if (existing && (existing.companyId !== company.id || existing.offerId !== item.offerId)) {
+      throw new Error('ERP investment asset belongs to another company or offer')
+    }
+  }
+  let spent = sum(assets.filter(row => policy.schedule.some(item => item.assetId === row.id)).map(row => row.costVnd))
+  const today = (data.week - 1) * 7 + data.day
+  const due = policy.schedule.filter(item => item.day <= today)
+    .sort((a, b) => a.day - b.day || (a.assetId < b.assetId ? -1 : a.assetId > b.assetId ? 1 : 0))
+  for (const item of due) {
+    if (assets.some(row => row.id === item.assetId)) continue
+    const offer = data.offers.find(row => row.id === item.offerId)
+    if (!offer) throw new Error('Unknown ERP investment offer')
+    const available = erpSpendableCash({ activeErpStars: data.activeErpStars, cashVnd: company.cash,
+      reservedCashVnd: data.reservedCashVnd, cashFloor: data.policies.cashFloor })
+    if (offer.purchasePriceVnd > policy.maxSpendVnd - spent || offer.purchasePriceVnd > available) continue
+    const result = buyErpWarehouseAsset({ company, activeErpStars: data.activeErpStars, assets,
+      assetId: item.assetId, offer, txId: item.txId, week: data.week, day: data.day })
+    company = result.company
+    assets = result.assets
+    entries.push(...result.entries)
+    spent = sum([spent, offer.purchasePriceVnd])
+  }
+  return { company, assets, entries }
+}
+
+const AutoBudgetInputSchema = z.strictObject({
+  activeErpStars: StarsSchema, policies: ErpAutomationPoliciesSchema, budget: BudgetSchema,
+  availableVnd: MoneyVndSchema, reservedCashVnd: MoneyVndSchema,
+})
+
+/** Funding includes existing budget reservations; distribute only the remainder using CEO shares and id tie breaks. */
+export function allocateErpAutoBudget(input: z.infer<typeof AutoBudgetInputSchema>): ErpBudget {
+  const data = AutoBudgetInputSchema.parse(input)
+  const policy = data.policies.autoBudget
+  if (data.activeErpStars !== 3 || !policy?.enabled) return data.budget
+  if (data.budget.departments.some(row => row.reservedVnd > 0 && !policy.shares.some(share => share.departmentId === row.departmentId))) {
+    throw new Error('ERP auto-budget cannot remove reserved spending')
+  }
+  const available = erpSpendableCash({ activeErpStars: data.activeErpStars, cashVnd: data.availableVnd,
+    reservedCashVnd: data.reservedCashVnd, cashFloor: data.policies.cashFloor })
+  const reserved = sum(data.budget.departments.map(row => row.reservedVnd))
+  if (available < reserved) throw new Error('ERP auto-budget funding is below reserved spending')
+  const remaining = available - reserved
+  const allocations = policy.shares.map(share => {
+    const numerator = BigInt(remaining) * BigInt(share.shareBps)
+    return { departmentId: share.departmentId, extraVnd: Number(numerator / 10_000n), remainder: Number(numerator % 10_000n) }
+  })
+  const ranked = [...allocations].sort((a, b) => b.remainder - a.remainder
+    || (a.departmentId < b.departmentId ? -1 : a.departmentId > b.departmentId ? 1 : 0))
+  const leftover = remaining - sum(allocations.map(row => row.extraVnd))
+  for (let i = 0; i < leftover; i++) ranked[i]!.extraVnd++
+  return setErpBudgets({ activeErpStars: data.activeErpStars, budget: data.budget, availableVnd: available,
+    limits: allocations.map(row => ({ departmentId: row.departmentId,
+      limitVnd: sum([row.extraVnd, data.budget.departments.find(previous => previous.departmentId === row.departmentId)?.reservedVnd ?? 0]) })) })
+}
+
+const RefinanceInputSchema = z.strictObject({
+  company: CompanySchema, activeErpStars: StarsSchema, loans: z.array(LoanSchema), loanId: IdSchema,
+  newLoanId: IdSchema, offer: LoanOfferSchema, maxOutstandingPrincipalVnd: MoneyVndSchema,
+  maxCashContributionVnd: MoneyVndSchema, reservedCashVnd: MoneyVndSchema, cashFloor: CashFloorSchema.optional(),
+  txIds: z.strictObject({ accrual: IdSchema, draw: IdSchema, repayment: IdSchema }),
+  week: RoundSchema, day: QtySchema.min(1).max(7),
+})
+
+/** Explicit refinance approval only: replace principal, pay accrued interest in cash, never capitalize or forgive it. */
+export function refinanceErpLoan(input: z.infer<typeof RefinanceInputSchema>) {
+  const data = RefinanceInputSchema.parse(input)
+  if (data.activeErpStars !== 3) throw new Error('ERP 3 stars are required for a new paid feature')
+  unique(data.loans.map(row => row.id))
+  unique(Object.values(data.txIds))
+  if (data.loans.some(row => row.id === data.newLoanId)) throw new Error('Duplicate ERP loan id')
+  const old = data.loans.find(row => row.id === data.loanId)
+  if (!old || old.companyId !== data.company.id) throw new Error('Unknown or foreign ERP refinance loan')
+  if (old.outstandingPrincipalVnd === 0) throw new Error('ERP refinance requires outstanding principal')
+  if (data.loans.filter(row => row.companyId === data.company.id).length >= 52) throw new Error('ERP loan history is full')
+  if (old.outstandingPrincipalVnd > data.offer.maxPrincipalVnd) throw new Error('ERP refinance exceeds offer principal')
+  const today = (data.week - 1) * 7 + data.day
+  const accrued = accrueErpLoanInterest({ loan: old, throughDay: today,
+    txId: data.txIds.accrual, week: data.week, day: data.day })
+  const interest = accrued.loan.outstandingInterestVnd
+  const available = erpSpendableCash({ activeErpStars: data.activeErpStars, cashVnd: data.company.cash,
+    reservedCashVnd: data.reservedCashVnd, cashFloor: data.cashFloor })
+  if (interest > data.maxCashContributionVnd || interest > available) throw new Error('ERP refinance cash contribution exceeded')
+  // The principal limit applies to the atomic replacement, not the temporary draw before settlement.
+  const draw = borrowErpLoan({ company: data.company, activeErpStars: data.activeErpStars,
+    loans: data.loans.filter(row => row.id !== old.id), maxOutstandingPrincipalVnd: data.maxOutstandingPrincipalVnd,
+    terms: { id: data.newLoanId, lenderId: data.offer.lenderId, principalVnd: old.outstandingPrincipalVnd,
+      rateBpsPerPeriod: data.offer.rateBpsPerPeriod, periodDays: data.offer.periodDays,
+      openedDay: today, dueDay: today + data.offer.termDays }, txId: data.txIds.draw, week: data.week, day: data.day })
+  const repayment = repayErpLoan({ company: draw.company, loan: accrued.loan, principalVnd: old.outstandingPrincipalVnd,
+    interestVnd: interest, txId: data.txIds.repayment, week: data.week, day: data.day })
+  return { company: repayment.company,
+    loans: [...data.loans.map(row => row.id === old.id ? repayment.loan : row), draw.loans[draw.loans.length - 1]!],
+    entries: [...accrued.entries, ...draw.entries, ...repayment.entries] }
 }

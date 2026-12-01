@@ -10,7 +10,9 @@ import {
   accrueErpLoanInterest, borrowErpLoan, erpCostView, erpCreditExposure, planErpPurchases,
   quoteErpLoanInterest, receiveErpPurchase, repayErpLoan, repayErpPayable, setErpCreditLimits,
   validateErpCredit, buyErpWarehouseAsset, erpMarginView, planErpSourceMix, reserveErpBudget, setErpBudgets,
-  signErpSupplyContract, type ErpBudget, type ErpLoan, type ErpWarehouseAsset,
+  signErpSupplyContract, allocateErpAutoBudget, erpSpendableCash, ErpAutomationPoliciesSchema,
+  executeErpInvestmentPlan, planErpAutoPurchase, refinanceErpLoan, suspendErpAutomation,
+  type ErpAutomationPolicies, type ErpBudget, type ErpLoan, type ErpWarehouseAsset,
 } from '../src/tech/erp.ts'
 
 // Synthetic arithmetic fixtures, not proposed Beta rates, limits or supplier economics.
@@ -587,5 +589,293 @@ describe('ERP 2 star cumulative gates', () => {
     expect(buyErpWarehouseAsset({ ...assetInput(), activeErpStars }).assets).toHaveLength(1)
     expect(planErpSourceMix({ ...mixInput(), activeErpStars }).commitments).toHaveLength(2)
     expect(erpMarginView({ ...marginInput(), activeErpStars }).marginVnd).toBe(400)
+  })
+})
+
+const automationPolicies = (): ErpAutomationPolicies => ({
+  autoPo: { enabled: true, supplierId: 's1', paymentTermDays: 0, minQty: 4, targetQty: 10, maxSpendVnd: 1010 },
+  cashFloor: { enabled: true, minimumVnd: 1000 },
+  investmentPlan: { enabled: true, maxSpendVnd: 4000, schedule: [
+    { assetId: 'invest1', offerId: 'warehouse1', txId: 'investbuy1', day: 8 },
+    { assetId: 'invest2', offerId: 'warehouse1', txId: 'investbuy2', day: 15 },
+  ] },
+  autoBudget: { enabled: true, shares: [
+    { departmentId: 'sales', shareBps: 5000 }, { departmentId: 'warehouse', shareBps: 5000 },
+  ] },
+})
+const autoPurchaseInput = () => {
+  const { allocations: _allocations, ...base } = plan()
+  return { ...base, activeErpStars: 3 as const, id: 'autopo1', policies: automationPolicies(),
+    stockQty: 1, inboundQty: 2, cashVnd: company.cash, reservedCashVnd: 0 }
+}
+const investmentInput = () => ({ company, activeErpStars: 3 as const, policies: automationPolicies(),
+  assets: [] as ErpWarehouseAsset[], offers: [assetInput().offer], reservedCashVnd: 0, week: 2, day: 1 })
+const autoBudgetInput = () => ({ activeErpStars: 3 as const, policies: automationPolicies(),
+  budget: setErpBudgets(budgetInput()), availableVnd: 2001, reservedCashVnd: 0 })
+const refinanceInput = () => ({ company, activeErpStars: 3 as const, loans: [loan], loanId: loan.id, newLoanId: 'loan2',
+  offer: { id: 'offer1', lenderId: 'lender2', rateBpsPerPeriod: 50, periodDays: 7, termDays: 28, maxPrincipalVnd: 2000 },
+  maxOutstandingPrincipalVnd: 1001, maxCashContributionVnd: 12, reservedCashVnd: 0,
+  cashFloor: automationPolicies().cashFloor, txIds: { accrual: 'refinterest', draw: 'refdraw', repayment: 'refpay' }, week: 2, day: 1 })
+
+describe('ERP 3 star opt-in and safe entitlement loss', () => {
+  it.each([null, 1, 2] as const)('ERROR suspends retained policies and all automatic actions at stars=%s seed=1 week=2', activeErpStars => {
+    const policies = freeze(automationPolicies())
+    const suspended = suspendErpAutomation({ activeErpStars, policies })
+    expect(Object.values(suspended).every(policy => !policy.enabled)).toBe(true)
+    expect(suspended.autoPo).toEqual({ ...policies.autoPo, enabled: false })
+    expect(suspended.investmentPlan?.schedule).toEqual(policies.investmentPlan?.schedule)
+    expect(policies.autoPo?.enabled).toBe(true)
+    expect(planErpAutoPurchase({ ...autoPurchaseInput(), activeErpStars }).commitments).toEqual([])
+    expect(executeErpInvestmentPlan({ ...investmentInput(), activeErpStars }).entries).toEqual([])
+    expect(allocateErpAutoBudget({ ...autoBudgetInput(), activeErpStars })).toEqual(autoBudgetInput().budget)
+    expect(() => refinanceErpLoan({ ...refinanceInput(), activeErpStars })).toThrow('ERP 3 stars')
+    const restored = suspendErpAutomation({ activeErpStars: 3, policies: suspended })
+    expect(planErpAutoPurchase({ ...autoPurchaseInput(), policies: restored }).commitments).toEqual([])
+    expect(suspendErpAutomation({ activeErpStars: 3, policies })).toEqual(policies)
+  })
+
+  it('ERROR absent or disabled policies leave old saves and manual actions unchanged seed=1 week=2', () => {
+    for (const policies of [{}, suspendErpAutomation({ activeErpStars: null, policies: automationPolicies() })]) {
+      expect(planErpAutoPurchase({ ...autoPurchaseInput(), policies })).toEqual({ commitments: [], totalCostVnd: 0, supplierCredits: [] })
+      const investment = executeErpInvestmentPlan({ ...investmentInput(), policies })
+      expect(investment).toEqual({ company, assets: [], entries: [] })
+      expect(allocateErpAutoBudget({ ...autoBudgetInput(), policies })).toEqual(autoBudgetInput().budget)
+    }
+    expect(ErpAutomationPoliciesSchema.parse({})).toEqual({})
+  })
+
+  it('ERROR validates strict policy shapes, min-target, schedules and CEO shares seed=1 week=2', () => {
+    const policies = automationPolicies()
+    for (const bad of [
+      { ...policies, autoPo: { ...policies.autoPo, minQty: 11 } },
+      { ...policies, autoPo: { ...policies.autoPo, minQty: 0.5 } },
+      { ...policies, cashFloor: { enabled: true, minimumVnd: -1 } },
+      { ...policies, unknown: true },
+      { ...policies, investmentPlan: { ...policies.investmentPlan, schedule: [
+        policies.investmentPlan!.schedule[0], policies.investmentPlan!.schedule[0],
+      ] } },
+      { ...policies, autoBudget: { enabled: true, shares: [{ departmentId: 'sales', shareBps: 9999 }] } },
+      { ...policies, autoBudget: { enabled: true, shares: [
+        { departmentId: 'sales', shareBps: 5000 }, { departmentId: 'sales', shareBps: 5000 },
+      ] } },
+    ]) expect(() => ErpAutomationPoliciesSchema.parse(bad)).toThrow()
+  })
+})
+
+describe('ERP 3 star cash floor and min-target auto-PO', () => {
+  it('ERROR protects the floor and signed reservations without creating money seed=1 week=2', () => {
+    const input = { activeErpStars: 3 as const, cashVnd: 1000, reservedCashVnd: 200, cashFloor: { enabled: true, minimumVnd: 300 } }
+    expect(erpSpendableCash(freeze(input))).toBe(500)
+    expect(erpSpendableCash({ ...input, cashVnd: 400 })).toBe(0)
+    expect(erpSpendableCash({ ...input, activeErpStars: 2 })).toBe(800)
+    expect(erpSpendableCash({ ...input, cashFloor: undefined })).toBe(800)
+    expect(erpSpendableCash({ ...input, cashFloor: { ...input.cashFloor, enabled: false } })).toBe(800)
+    expect(erpSpendableCash({ ...input, reservedCashVnd: Number.MAX_SAFE_INTEGER,
+      cashFloor: { enabled: true, minimumVnd: Number.MAX_SAFE_INTEGER } })).toBe(0)
+    for (const reservedCashVnd of [-1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => erpSpendableCash({ ...input, reservedCashVnd })).toThrow()
+    }
+  })
+
+  it('ERROR orders only below min using on-hand plus inbound position and authoritative prices seed=1 week=2', () => {
+    const input = freeze(autoPurchaseInput())
+    const result = planErpAutoPurchase(input)
+    expect(result.commitments[0].purchaseOrder).toMatchObject({ id: 'autopo1', qty: 7, unitCostVnd: 101 })
+    expect(result.totalCostVnd).toBe(707)
+    expect(planErpAutoPurchase(input)).toEqual(result)
+    expect(planErpAutoPurchase({ ...input, stockQty: 2 }).commitments).toEqual([])
+    expect(planErpAutoPurchase({ ...input, inboundQty: 9 }).commitments).toEqual([])
+    expect(planErpAutoPurchase({ ...input, inboundQty: 9, id: 'nextpo' }).commitments).toEqual([])
+    expect(input.inboundQty).toBe(2)
+    const received = receiveErpPurchase({ ...receipt(), commitment: result.commitments[0] })
+    expect(balance(received.entries)).toMatchObject({ cash: company.cash - 707, inventory: 707, payable: 0 })
+  })
+
+  it('ERROR stops at cash, reservation, floor and per-order cap boundaries seed=1 week=2', () => {
+    const input = autoPurchaseInput()
+    expect(planErpAutoPurchase({ ...input, cashVnd: 1707 }).totalCostVnd).toBe(707)
+    expect(planErpAutoPurchase({ ...input, cashVnd: 1706 }).commitments).toEqual([])
+    expect(planErpAutoPurchase({ ...input, cashVnd: 1707, reservedCashVnd: 1 }).commitments).toEqual([])
+    expect(planErpAutoPurchase({ ...input, policies: { ...input.policies,
+      autoPo: { ...input.policies.autoPo!, maxSpendVnd: 706 } } }).commitments).toEqual([])
+  })
+
+  it('ERROR preserves credit caps, MOQ, valid sources and safe integer economics seed=1 week=2', () => {
+    const input = autoPurchaseInput()
+    const credit = { ...input, cashVnd: 0, policies: { ...input.policies,
+      autoPo: { ...input.policies.autoPo!, paymentTermDays: 7 } }, limits: { ...limits, payableLimitVnd: 707 } }
+    expect(planErpAutoPurchase(credit).supplierCredits).toEqual([{ purchaseOrderId: 'autopo1', paymentTermDays: 7 }])
+    expect(() => planErpAutoPurchase({ ...credit, pendingCreditVnd: 1 })).toThrow('credit limit')
+    expect(() => planErpAutoPurchase({ ...input, policies: { ...input.policies,
+      autoPo: { ...input.policies.autoPo!, minQty: 10 } }, stockQty: 9, inboundQty: 0 })).toThrow('MOQ')
+    expect(() => planErpAutoPurchase({ ...input, suppliers: [] })).toThrow('Unknown ERP supplier')
+    expect(() => planErpAutoPurchase({ ...input, stockQty: Number.MAX_SAFE_INTEGER, inboundQty: 1 })).toThrow('overflow')
+    expect(() => planErpAutoPurchase({ ...input, suppliers: [{ ...suppliers[0], offers: [
+      { ...suppliers[0].offers[0], unitCostVnd: Number.MAX_SAFE_INTEGER },
+    ] }] })).toThrow('overflow')
+  })
+})
+
+describe('ERP 3 star capped investment schedule', () => {
+  it('ERROR executes due investments once and carries asset cost rather than expense seed=1 week=2', () => {
+    const input = freeze(investmentInput())
+    const result = executeErpInvestmentPlan(input)
+    expect(result.company).toMatchObject({ cash: 8000, warehouseCapacityUnits: 150 })
+    expect(result.assets.map(row => row.id)).toEqual(['invest1'])
+    expect(balance(result.entries)).toMatchObject({ fixed_asset: 2000, cash: 8000, rent: 0 })
+    expect(executeErpInvestmentPlan(input)).toEqual(result)
+    const replay = executeErpInvestmentPlan({ ...input, company: result.company, assets: result.assets })
+    expect(replay.entries).toEqual([])
+    const later = executeErpInvestmentPlan({ ...input, company: result.company, assets: result.assets, week: 3 })
+    expect(later.company).toMatchObject({ cash: 6000, warehouseCapacityUnits: 200 })
+    expect(later.assets).toHaveLength(2)
+    expect(balance([...result.entries, ...later.entries])).toMatchObject({ cash: 6000, fixed_asset: 4000 })
+    expect(input.assets).toEqual([])
+  })
+
+  it('ERROR never exceeds cumulative cap, available cash or future schedule seed=1 week=3', () => {
+    const input = investmentInput()
+    expect(executeErpInvestmentPlan({ ...input, week: 1 }).entries).toEqual([])
+    for (const restricted of [
+      { ...input, company: { ...company, cash: 2999 } },
+      { ...input, company: { ...company, cash: 3000 }, reservedCashVnd: 1 },
+      { ...input, policies: { ...input.policies, investmentPlan: { ...input.policies.investmentPlan!, maxSpendVnd: 1999 } } },
+    ]) expect(executeErpInvestmentPlan(restricted).entries).toEqual([])
+    const capped = { ...input, week: 3, policies: { ...input.policies,
+      investmentPlan: { ...input.policies.investmentPlan!, maxSpendVnd: 3999 } } }
+    const first = executeErpInvestmentPlan(capped)
+    expect(first.assets).toHaveLength(1)
+    expect(executeErpInvestmentPlan({ ...capped, company: first.company, assets: first.assets }).entries).toEqual([])
+    const reversed = { ...capped, policies: { ...capped.policies,
+      investmentPlan: { ...capped.policies.investmentPlan, schedule: [...capped.policies.investmentPlan.schedule].reverse() } } }
+    expect(executeErpInvestmentPlan(reversed)).toEqual(first)
+  })
+
+  it('ERROR rejects unknown offers, conflicting assets, reused transactions and capacity overflow seed=1 week=2', () => {
+    const input = investmentInput()
+    expect(() => executeErpInvestmentPlan({ ...input, offers: [] })).toThrow('Unknown ERP investment offer')
+    expect(() => executeErpInvestmentPlan({ ...input, offers: [input.offers[0], input.offers[0]] })).toThrow('Duplicate')
+    const asset = executeErpInvestmentPlan(input).assets[0]
+    for (const bad of [{ ...asset, companyId: 'c2' }, { ...asset, offerId: 'different' }]) {
+      expect(() => executeErpInvestmentPlan({ ...input, assets: [bad] })).toThrow('another company or offer')
+    }
+    expect(() => executeErpInvestmentPlan({ ...input, policies: { ...input.policies,
+      investmentPlan: { ...input.policies.investmentPlan!, schedule: input.policies.investmentPlan!.schedule.map(row => ({ ...row, txId: 'same' })) } } })).toThrow('Duplicate')
+    expect(() => executeErpInvestmentPlan({ ...input, company: { ...company, warehouseCapacityUnits: Number.MAX_SAFE_INTEGER } })).toThrow('overflow')
+  })
+
+  it('ERROR executes final-week schedules without future or out-of-period postings seed=1 week=52', () => {
+    const input = investmentInput()
+    const result = executeErpInvestmentPlan({ ...input, week: 52, day: 7, policies: { ...input.policies,
+      investmentPlan: { enabled: true, maxSpendVnd: 2000, schedule: [
+        { assetId: 'lastasset', offerId: 'warehouse1', txId: 'lastbuy', day: 364 },
+      ] } } })
+    expect(result.assets[0].purchasedDay).toBe(364)
+    expect(result.entries[0]).toMatchObject({ week: 52, day: 7 })
+  })
+})
+
+describe('ERP 3 star CEO-share automatic budgets', () => {
+  it('ERROR conserves integer VND with stable largest-remainder ties seed=1 week=2', () => {
+    const input = freeze(autoBudgetInput())
+    const result = allocateErpAutoBudget(input)
+    expect(result.departments).toEqual([
+      { departmentId: 'sales', limitVnd: 501, reservedVnd: 0 },
+      { departmentId: 'warehouse', limitVnd: 500, reservedVnd: 0 },
+    ])
+    expect(allocateErpAutoBudget(input)).toEqual(result)
+    const reversed = allocateErpAutoBudget({ ...input, policies: { ...input.policies,
+      autoBudget: { ...input.policies.autoBudget!, shares: [...input.policies.autoBudget!.shares].reverse() } } })
+    expect([...reversed.departments].reverse()).toEqual(result.departments)
+    expect(allocateErpAutoBudget({ ...input, availableVnd: 1000 }).departments.every(row => row.limitVnd === 0)).toBe(true)
+    expect(allocateErpAutoBudget({ ...input, reservedCashVnd: 1 }).departments.map(row => row.limitVnd)).toEqual([500, 500])
+  })
+
+  it('ERROR preserves reservations before distributing remaining funds and rejects erasing debt seed=1 week=2', () => {
+    const input = autoBudgetInput()
+    const budget = reserveErpBudget({ budget: input.budget, departmentId: 'sales', amountVnd: 600 })
+    const result = allocateErpAutoBudget({ ...input, budget, availableVnd: 2000 })
+    expect(result.departments).toEqual([
+      { departmentId: 'sales', limitVnd: 800, reservedVnd: 600 },
+      { departmentId: 'warehouse', limitVnd: 200, reservedVnd: 0 },
+    ])
+    expect(() => allocateErpAutoBudget({ ...input, budget, availableVnd: 1599 })).toThrow('below reserved spending')
+    expect(() => allocateErpAutoBudget({ ...input, budget, policies: { ...input.policies,
+      autoBudget: { enabled: true, shares: [{ departmentId: 'warehouse', shareBps: 10000 }] } } })).toThrow('remove reserved spending')
+    expect(allocateErpAutoBudget({ ...input, budget, policies: { ...input.policies,
+      autoBudget: { enabled: true, shares: [{ departmentId: 'sales', shareBps: 0 }, { departmentId: 'warehouse', shareBps: 10000 }] } } })
+      .departments[0]).toMatchObject({ limitVnd: 600, reservedVnd: 600 })
+    expect(() => allocateErpAutoBudget({ ...input, availableVnd: 0.5 })).toThrow()
+  })
+
+  it('ERROR allocates safe-integer funding exactly and rejects unsafe aggregate reservations seed=1 week=2', () => {
+    const input = autoBudgetInput()
+    const result = allocateErpAutoBudget({ ...input, availableVnd: Number.MAX_SAFE_INTEGER, policies: { ...input.policies, cashFloor: undefined } })
+    expect(result.departments.reduce((total, row) => total + BigInt(row.limitVnd), 0n)).toBe(BigInt(Number.MAX_SAFE_INTEGER))
+    expect(() => allocateErpAutoBudget({ ...input, budget: { companyId: 'c1', departments: [
+      { departmentId: 'sales', limitVnd: Number.MAX_SAFE_INTEGER, reservedVnd: Number.MAX_SAFE_INTEGER },
+      { departmentId: 'warehouse', limitVnd: 1, reservedVnd: 1 },
+    ] } })).toThrow('overflow')
+  })
+})
+
+describe('ERP 3 star explicit atomic refinance', () => {
+  it('ERROR accrues old interest, replaces principal at content terms and isolates loan from payables seed=1 week=2', () => {
+    const input = freeze(refinanceInput())
+    const result = refinanceErpLoan(input)
+    expect(result.company.cash).toBe(company.cash - 12)
+    expect(result.loans[0]).toMatchObject({ id: 'loan1', outstandingPrincipalVnd: 0, outstandingInterestVnd: 0, lastAccruedDay: 8 })
+    expect(result.loans[1]).toMatchObject({ id: 'loan2', lenderId: 'lender2', principalVnd: 1001,
+      outstandingPrincipalVnd: 1001, outstandingInterestVnd: 0, rateBpsPerPeriod: 50, periodDays: 7, openedDay: 8, dueDay: 36 })
+    expect(balance([...borrowErpLoan(borrow()).entries, ...result.entries])).toMatchObject({
+      cash: company.cash + 1001 - 12, loan: -1001, payable: 0, interest: 12, revenue: 0,
+    })
+    expect(CompanyFinanceStateSchema.parse({ companyId: 'c1', creditLimits: limits,
+      loans: result.loans, supplierCredits: [] }).loans).toHaveLength(2)
+    expect(refinanceErpLoan(input)).toEqual(result)
+    expect(input.loans[0]).toEqual(loan)
+    const later = accrueErpLoanInterest({ loan: result.loans[1], throughDay: 15, txId: 'newinterest', week: 3, day: 1 })
+    expect(later.loan.outstandingInterestVnd).toBe(5)
+    const settled = repayErpLoan({ company: result.company, loan: later.loan, principalVnd: 1001,
+      interestVnd: 5, txId: 'afterdowngrade', week: 3, day: 1 })
+    expect(settled.loan.outstandingPrincipalVnd).toBe(0)
+    expect(balance(settled.entries).loan).toBe(1006)
+  })
+
+  it('ERROR permits cash-poor refinance but never consumes reserves, capitalizes interest or bypasses limits seed=1 week=2', () => {
+    const input = refinanceInput()
+    expect(refinanceErpLoan({ ...input, company: { ...company, cash: 1012 } }).company.cash).toBe(1000)
+    expect(() => refinanceErpLoan({ ...input, company: { ...company, cash: 1011 } })).toThrow('cash contribution')
+    expect(() => refinanceErpLoan({ ...input, company: { ...company, cash: 1012 }, reservedCashVnd: 1 })).toThrow('cash contribution')
+    expect(() => refinanceErpLoan({ ...input, maxCashContributionVnd: 11 })).toThrow('cash contribution')
+    expect(() => refinanceErpLoan({ ...input, offer: { ...input.offer, maxPrincipalVnd: 1000 } })).toThrow('offer principal')
+    expect(() => refinanceErpLoan({ ...input, maxOutstandingPrincipalVnd: 1000 })).toThrow('principal limit')
+    expect(() => refinanceErpLoan({ ...input, loans: [loan, { ...loan, id: 'other' }] })).toThrow('principal limit')
+    expect(refinanceErpLoan({ ...input, loans: [loan, { ...loan, id: 'foreign', companyId: 'c2' }] }).loans[1].companyId).toBe('c2')
+  })
+
+  it('ERROR rejects unknown or foreign loans, reused ids, malformed offers, overflow and full history seed=1 week=2', () => {
+    const input = refinanceInput()
+    expect(() => refinanceErpLoan({ ...input, loanId: 'missing' })).toThrow('Unknown or foreign')
+    expect(() => refinanceErpLoan({ ...input, loans: [{ ...loan, companyId: 'c2' }] })).toThrow('Unknown or foreign')
+    expect(() => refinanceErpLoan({ ...input, newLoanId: loan.id })).toThrow('Duplicate')
+    expect(() => refinanceErpLoan({ ...input, loans: [loan, loan] })).toThrow('Duplicate')
+    expect(() => refinanceErpLoan({ ...input, loans: [{ ...loan, outstandingPrincipalVnd: 0 }] })).toThrow('outstanding principal')
+    expect(() => refinanceErpLoan({ ...input, txIds: { ...input.txIds, draw: input.txIds.repayment } })).toThrow('Duplicate')
+    expect(() => refinanceErpLoan({ ...input, offer: { ...input.offer, rateBpsPerPeriod: 1.5 } })).toThrow()
+    expect(() => refinanceErpLoan({ ...input, company: { ...company, cash: Number.MAX_SAFE_INTEGER } })).toThrow('overflow')
+    expect(() => refinanceErpLoan({ ...input, loans: [loan, ...Array.from({ length: 51 }, (_, i) => ({ ...loan,
+      id: `closed${i}`, outstandingPrincipalVnd: 0, outstandingInterestVnd: 0 }))] })).toThrow('history is full')
+    expect(() => refinanceErpLoan({ ...input, week: 1, day: 1, loans: [{ ...loan, lastAccruedDay: 8 }] })).toThrow('backwards')
+  })
+
+  it('ERROR carries overdue whole interest and zero-rate final-week debt without made-up penalties seed=1 week=52', () => {
+    const input = refinanceInput()
+    const zeroRate = { ...loan, rateBpsPerPeriod: 0, outstandingInterestVnd: 20 }
+    const result = refinanceErpLoan({ ...input, loans: [zeroRate], maxCashContributionVnd: 20, week: 52, day: 7 })
+    expect(result.company.cash).toBe(company.cash - 20)
+    expect(result.loans[1]).toMatchObject({ openedDay: 364, dueDay: 392 })
+    expect(result.entries).toHaveLength(2)
+    expect(result.entries.every(row => row.week === 52 && row.day === 7)).toBe(true)
   })
 })
