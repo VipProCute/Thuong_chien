@@ -153,6 +153,33 @@ it('does not write a new draft for another PvP seat changing only the shared ver
   expect((await settled()).tech.state?.version).toBe(10)
 })
 
+it('previews channels without tech through the same serialized save queue and retains rejections', async () => {
+  state = { ...initial(), tech: undefined, channels: { companyId: state.company.id, retailSites: [], onlineChannels: [], ownedShelfLots: [], channelMix: [], onlinePrices: [], onlineOrders: [] } }
+  preview = structuredClone(state)
+  await settled()
+  const command: Command = { type: 'OPEN_ONLINE_CHANNEL', kind: 'MARKETPLACE' }
+  reject = [{ command, reason: 'Thiếu nhân sự đóng gói' }]
+  render().draft.add(command)
+  const result = await settled()
+  expect(requests).toEqual([[], [command]])
+  expect(result.tech.rejected).toEqual(reject)
+  expect(result.tech.state?.channels).toEqual(state.channels)
+  expect(result.draft.commands).toEqual([command])
+  state = { ...state, channels: { ...state.channels!, onlinePrices: [{ skuId: 'noodle_cup', kind: 'MARKETPLACE', priceVnd: 20_000 }] } }
+  preview = { ...preview, channels: state.channels }
+  expect(render().tech.pending).toBe(true)
+  await settled()
+  expect(requests).toHaveLength(3)
+})
+
+it('fails closed when a channel preview loses its owner channel DTO', async () => {
+  state = { ...initial(), channels: { companyId: state.company.id, retailSites: [], onlineChannels: [], ownedShelfLots: [], channelMix: [], onlinePrices: [], onlineOrders: [] } }
+  preview = { ...state, channels: undefined }
+  const result = await settled()
+  expect(result.tech.state).toBeNull()
+  expect(result.tech.error).toContain('Trạng thái đã thay đổi')
+})
+
 it('never saves M1, finished or ready-locked matches', async () => {
   state = { ...state, tech: undefined }
   expect(render().tech.pending).toBe(false)

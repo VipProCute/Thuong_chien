@@ -4,3 +4,7 @@
 .tc-erp .tc-card__body:has(> .tc-table-wrap) { padding: 0; }
 .tc-erp .tc-layout__rail .tc-table td { padding: 6px 12px; }
 .tc-erp .tc-table--nowrap th, .tc-erp .tc-table--nowrap td { white-space: nowrap; }
+.tc-erp-finance__loan { border-top: 1px solid var(--tc-border); padding-top: var(--tc-space-4); }
+.tc-erp-finance .tc-card__title { overflow-wrap: anywhere; }
+.tc-erp-finance .tc-kv { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.tc-erp-finance .tc-kv dd { overflow-wrap: anywhere; }

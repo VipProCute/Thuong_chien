@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { fixtureContentMini, fixtureInventoryCase, TechFeatureSchema, type OwnerMatchState } from '@tc/contracts'
+import { fixtureBetaContent, fixtureContentMini, fixtureInventoryCase, TechFeatureSchema, type OwnerMatchState } from '@tc/contracts'
 import { betaTech } from '../../../packages/content/src/beta-tech.ts'
 import type { TechShopProps } from '../src/screens/tech-shop/index.tsx'
 import type { ScreenProps } from '../src/screens/types.ts'
@@ -11,13 +11,15 @@ const mocks = vi.hoisted(() => ({
   state: null as OwnerMatchState | null, preview: null as OwnerMatchState | null,
   tech: null as TechShopProps | null, screen: null as ScreenProps | null, open: null as (() => void) | null,
   erpOpen: null as (() => void) | null, readyClick: null as (() => void) | null,
+  channelsOpen: null as (() => void) | null,
+  channels: null as Parameters<typeof import('../src/screens/channels/ChannelsMatch.tsx').default>[0] | null,
   pending: false, error: null as string | null, rejected: [] as import('@tc/contracts').PutDraftResponse['rejected'],
   save: vi.fn(), ready: vi.fn(), refresh: vi.fn(), retry: vi.fn(), add: vi.fn(), remove: vi.fn(), undo: vi.fn(),
   tab: null as ((tab: 'dms' | 'erp' | 'hrms') => void) | null,
 }))
 vi.mock('react', async original => ({ ...await original<typeof import('react')>(), ...(await import('./hook-runtime.ts')).hooks }))
 vi.mock('../src/api/client.ts', async original => ({ ...await original<typeof import('../src/api/client.ts')>(),
-  getContent: async () => ({ ...fixtureContentMini, tech: betaTech }), ready: mocks.ready,
+  getContent: async () => ({ ...fixtureContentMini, tech: betaTech, channels: fixtureBetaContent.channels }), ready: mocks.ready,
 }))
 vi.mock('../src/api/useMatch.ts', () => ({ useMatch: () => ({ state: mocks.state, secondsLeft: 22, error: null, errorCount: 0, refresh: mocks.refresh }) }))
 vi.mock('../src/api/draft.ts', () => ({ useDraft: () => ({ commands: [{ type: 'REROLL_SHOP' }], canUndo: true, status: 'idle', save: mocks.save,
@@ -30,7 +32,11 @@ vi.mock('@tc/ui', async original => {
     ReadyButton: (p: Parameters<typeof actual.ReadyButton>[0]) => { mocks.readyClick = p.onToggle; return actual.ReadyButton(p) },
   }
 })
-vi.mock('../src/screens/dms/index.tsx', () => ({ default: (p: ScreenProps) => { mocks.screen = p; return createElement('h1', null, 'DMS screen') } }))
+vi.mock('../src/screens/dms/index.tsx', () => ({ default: (p: ScreenProps & { onOpenChannels?: () => void }) => { mocks.screen = p; mocks.channelsOpen = p.onOpenChannels ?? null; return createElement('h1', null, 'DMS screen') } }))
+vi.mock('../src/screens/channels/ChannelsMatch.tsx', async original => {
+  const actual = await original<typeof import('../src/screens/channels/ChannelsMatch.tsx')>()
+  return { default: (p: Parameters<typeof actual.default>[0]) => { mocks.channels = p; return actual.default(p) } }
+})
 vi.mock('../src/screens/hrms/index.tsx', () => ({ default: (p: ScreenProps) => { mocks.screen = p; return createElement('h1', null, 'HRMS screen') } }))
 vi.mock('../src/screens/erp/index.tsx', async original => {
   const actual = await original<typeof import('../src/screens/erp/index.tsx')>()
@@ -61,6 +67,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.state = state(); mocks.preview = { ...mocks.state, company: { ...mocks.state.company, cash: 13_000_000 } }
   mocks.tech = null; mocks.screen = null; mocks.open = null; mocks.erpOpen = null; mocks.readyClick = null
+  mocks.channels = null; mocks.channelsOpen = null
   mocks.pending = false; mocks.error = null; mocks.rejected = []
   mocks.refresh.mockResolvedValue(mocks.state)
   mocks.save.mockResolvedValue({ version: 2, rejected: [] })
@@ -136,6 +143,46 @@ it('renders short-cash/full-bench rejections inline and routes undo through the 
   expect(mocks.add).toHaveBeenCalledWith({ type: 'REROLL_SHOP' })
   mocks.tech!.onUndoPurchase('old-offer')
   expect(mocks.remove).not.toHaveBeenCalled()
+})
+
+it('mounts channels from DMS only for Beta owners and switches the matching shell tab to ERP', async () => {
+  await load()
+  expect(mocks.channelsOpen).toBeNull()
+  mocks.state = { ...mocks.state!, channels: { companyId: mocks.state!.company.id, retailSites: [], onlineChannels: [], ownedShelfLots: [], channelMix: [], onlinePrices: [], onlineOrders: [] } }
+  mocks.preview = mocks.state
+  render(); expect(mocks.channelsOpen).toBeTypeOf('function')
+  mocks.channelsOpen!()
+  let html = render()
+  expect(html).toContain('DMS · Kênh bán'); expect(html).toContain('Chưa có cửa hàng riêng')
+  expect(mocks.channels!.draft.add).toBe(mocks.add)
+  mocks.channels!.onViewChange('erp')
+  html = render()
+  expect(html).toContain('ERP · Kênh bán'); expect(html).toContain('Đơn online và đối soát')
+  mocks.channels!.onBack()
+  expect(render()).toContain('ERP · Tài chính và nguồn lực')
+  mocks.tab!('dms'); render(); mocks.channelsOpen!(); render()
+  mocks.channels!.onOpenTech()
+  const shop = render()
+  expect(shop).toContain('ERP · Cửa hàng công nghệ')
+  expect(shop).not.toContain('DMS · Kênh bán')
+  expect(mocks.tech).not.toBeNull()
+})
+
+it('passes channel server rejections and pending state inline, locks edits after Ready', async () => {
+  mocks.state = { ...mocks.state!, channels: { companyId: mocks.state!.company.id, retailSites: [], onlineChannels: [], ownedShelfLots: [], channelMix: [], onlinePrices: [], onlineOrders: [] } }
+  mocks.preview = mocks.state
+  mocks.rejected = [{ command: { type: 'OPEN_ONLINE_CHANNEL', kind: 'MARKETPLACE' }, reason: 'Thiếu nhân sự đóng gói' }]
+  await load(); mocks.channelsOpen!()
+  expect(render()).toContain('Thiếu nhân sự đóng gói')
+  mocks.pending = true
+  expect(render()).toContain('Đang kiểm tra bản nháp kênh bán')
+  mocks.pending = false
+  mocks.state = { ...mocks.state!, room: { matchId: snapshot.matchId, isHost: true, status: 'ACTIVE', seats: [{ name: 'Player', you: true, ready: true, connected: true }] } }
+  render()
+  expect(mocks.channels!.lockedReason).toContain('Đã chốt')
+  mocks.channels!.draft.add({ type: 'OPEN_ONLINE_CHANNEL', kind: 'D2C' })
+  mocks.channels!.draft.remove(0)
+  expect(mocks.add).not.toHaveBeenCalled(); expect(mocks.remove).not.toHaveBeenCalled()
 })
 
 it('locks all tech mutations after the PvP seat is ready', async () => {

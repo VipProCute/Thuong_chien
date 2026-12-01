@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CommandSchema, TechCommandSchema } from '@tc/contracts'
+import { ChannelCommandSchemas, CommandSchema, TechCommandSchema } from '@tc/contracts'
 import type { Command, PutDraftResponse } from '@tc/contracts'
 import { ApiError, putDraft } from './client.ts'
 
@@ -36,8 +36,9 @@ export function reduceDraft(state: DraftState, action: DraftAction): DraftState 
     return { commands: state.commands.filter((_, index) => index !== action.index), history: [...state.history, state.commands], idempotencyKey: crypto.randomUUID() }
   }
   const target = action.type === 'replace' && action.targetKey !== undefined ? action.targetKey : commandTargetKey(action.command)
-  // Tech actions replay in order: deduplicating a reroll, repurchase or re-equip changes its meaning.
-  const found = action.type === 'add' && TechCommandSchema.safeParse(action.command).success ? -1
+  // Ordered actions must append: open/close/reopen and repeated prices depend on earlier commands.
+  const ordered = TechCommandSchema.safeParse(action.command).success || ChannelCommandSchemas.some(schema => schema.safeParse(action.command).success)
+  const found = action.type === 'add' && ordered ? -1
     : state.commands.findIndex(command => command.type === action.command.type && commandTargetKey(command) === target)
   const next = [...state.commands]
   if (found < 0) next.push(action.command)
