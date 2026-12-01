@@ -1,0 +1,4 @@
+DS03 S4 mockups: channels and sites, disruption cards / hazards / insurance, DWH-BI-Forecast-ROI panels
+Scope: docs/design/screens/17-channels.html, 18-risk-cards.html, 19-data-panels.html, docs/design/components-s4.css, docs/content-beta/decisions.md
+What: channel allocation (GT / owned store / marketplace / D2C) with site picker, prerequisites, online fees and settlement, ERP revenue vs cash; card hand with legal-target picker, cooldown and spend cap, defense/counter window, seed-ordered resolution, incident and hazard notices, insurance and claims, PvP anti-teaming and the Hòa bình switch; DWH windows, forecast band with prerequisites, honest diagnoses, ROI with "ước tính". Fictional vendor names. Desktop + 390 px, empty/loading/error/locked states, 44 px targets, no horizontal overflow.
+Tests: visual and DOM overflow/touch-target checks in the design preview (designer agent).
