@@ -1,79 +1,127 @@
 # Hướng dẫn giảng dạy và nghiên cứu
 
-Thương Chiến Online mô phỏng quyết định phân phối, không phải bản sao thị trường thực. Hướng dẫn này dựa trên trạng thái trong `docs/PROGRESS.md`; trước buổi học hoặc nghiên cứu, kiểm tra lại trạng thái và các thay đổi đang thực hiện.
+Thương Chiến Online mô phỏng quyết định phân phối, không phải bản sao thị trường thực. Trước buổi học hoặc nghiên cứu, đọc [PROGRESS](PROGRESS.md), đặc biệt **“Not wired yet”**, [PLAN-BETA §1](PLAN-BETA.md#1-release-boundary-and-present-state) và [quyết định Beta](content-beta/decisions.md). UI fixture, module engine và tính năng đã nối server là ba mức khác nhau; không dùng ảnh mockup làm bằng chứng tính năng đã chơi được.
+
+## Phạm vi Beta và điều kiện sử dụng
+
+- Định dạng phát hành: **52 tuần PvE và PvP**, **5 vùng, 20 ngành**, một bản đồ An Phú; PvE **1 người + 7 NPC**, PvP tổng 8 công ty với NPC lấp ghế trống. Nội dung `an-phu-beta` có 60 hàng hóa, không nhầm với danh mục sản phẩm công nghệ.
+- Công cụ điều hành vẫn là DMS/ERP/HRMS. Beta bổ sung shop công nghệ, sao/bench/equipment/nhà cung cấp, kênh GT/chuỗi riêng/online, dữ liệu–dự báo, rủi ro–bảo hiểm và chuyển ngành.
+- Engine/harness/server đã hỗ trợ thời lượng 52 tuần; market `logit-v3`, pantry, chấm điểm cuối trận và vòng đời shop đã có. **Chưa coi toàn bộ Beta là chơi được trên web:** hiệu ứng/kênh còn chờ T240, rủi ro T241, chuyển ngành T256; DTO và UI cần nối tiếp. Shop/board, setup/lịch/tổng kết và panel dữ liệu/kênh/rủi ro có thể mới là fixture. Kiểm tra trạng thái mới nhất trước khi giao bài dùng chúng.
+- Bảy hồ sơ NPC đã có nhưng luồng tạo PvE và harness `runMatch` hiện còn **1+3 công ty**; preset không tự tăng số ghế. Không trình bày một lần chạy như bằng chứng cạnh tranh đủ 8 công ty nếu chưa kiểm tra danh sách công ty.
+- **12 tuần là định dạng kiểm thử nhanh**, giữ cho bài M1/hồi quy, không phải trận Beta hoàn chỉnh. Theo quyết định Beta, lựa chọn này chỉ ở tester (`?tester=1`), không ở setup của người chơi. [Checklist nghiệm thu](ACCEPTANCE.md) tách hai phạm vi, chưa chứng nhận Beta PASS.
 
 ## Dành cho giảng viên
 
 ### Chuẩn bị phòng
 
-- Chuẩn bị ứng dụng và kết nối nội bộ trước giờ học; thử bằng hai hồ sơ trình duyệt riêng, mỗi hồ sơ mở ứng dụng với `?pvp=1`. PvP đã có phần lớn luồng nhưng vẫn cần kiểm thử nghiệm thu hai trình duyệt; chưa coi là dịch vụ sẵn sàng triển khai công khai (`docs/PROGRESS.md`, `docs/PLAN-PVP.md`).
-- Chia **4–8 sinh viên/phòng**; mỗi sinh viên dùng thiết bị hoặc hồ sơ trình duyệt riêng. Một người tạo phòng và chia sẻ mã mời để các bạn tham gia; các ghế còn trống được NPC lấp. Không xóa cookie hoặc đổi hồ sơ giữa trận vì đó là nhận dạng ghế hiện tại.
-- Cho sinh viên chọn khu vực và ngành, đọc thông tin công khai cùng lịch mùa ở màn hình chuẩn bị. Trong mỗi tuần, đặt quyết định, bấm sẵn sàng và chờ các ghế khác; khi có báo cáo, xem rồi xác nhận để tiếp tục. Báo cáo của mỗi doanh nghiệp là riêng tư: chỉ chia sẻ màn hình khi người chơi đồng ý.
-- Dự kiến mỗi lượt chuẩn bị 30 giây; không hứa hệ thống tự chuyển đúng giây nếu không có trình duyệt đang kết nối. Thử trước mạng và nhịp chuyển tuần. Nếu không hoàn thành 12 tuần trong lớp, tiếp tục sau giờ hoặc thảo luận các mốc còn lại bằng báo cáo đã chuẩn bị trước, không trình bày chúng như kết quả của lớp.
+- Thử trước ứng dụng bằng hai hồ sơ trình duyệt riêng với `?pvp=1`. PvP đã có luồng phòng, Ready, báo cáo riêng và NPC tạm chơi khi ngắt kết nối, nhưng còn cần nghiệm thu thực tế và đủ 52 tuần; chưa coi là dịch vụ triển khai công khai.
+- Chia **4–8 sinh viên/phòng**; mỗi sinh viên dùng thiết bị hoặc hồ sơ riêng. Một người tạo phòng và chia sẻ mã mời, NPC lấp ghế trống. Không xóa cookie hoặc đổi hồ sơ giữa trận. Chỉ chia sẻ báo cáo riêng khi người chơi đồng ý.
+- Cho sinh viên đọc khu/ngành và lịch mùa công khai. Khi kiểm tra Beta, cần đủ 5 vùng và 20 ngành; một ngành có thể bị khóa tại vùng thiếu điều kiện bảo quản. Không hứa mọi tổ hợp đều chọn được.
+- Dự kiến mỗi lượt chuẩn bị 30 giây; không hứa tự chuyển đúng giây nếu không có trình duyệt kết nối. Thử mạng, nhịp Ready và xác nhận báo cáo trước giờ học.
+- Với buổi 90 phút, dùng đoạn tuần 1–12 của trận 52 tuần hoặc fixture M1 đã kiểm tra. Nêu rõ lựa chọn: **tuần 12 của Beta chỉ là giữa trận, không có kết quả cuối trận**. Hoàn thành 52 tuần qua nhiều buổi hoặc dùng báo cáo headless đã chuẩn bị, ghi rõ đó không phải kết quả của lớp.
 
-### Kế hoạch 90 phút
+### Kế hoạch 90 phút — nhập môn, không nghiệm thu toàn bộ Beta
 
 | Thời gian | Hoạt động |
 |---|---|
-| 0–10 phút | Giới thiệu mục tiêu, cách vào phòng, chọn khu/ngành và giải thích sự khác nhau giữa bán sỉ cho tạp hóa và hàng bán tại quầy. |
-| 10–20 phút | Chơi tuần 1; dừng xem báo cáo và thảo luận mốc tuần 1. |
-| 20–35 phút | Chơi đến tuần 4; dừng và thảo luận mốc tuần 4. |
-| 35–50 phút | Chơi đến tuần 8; dừng và thảo luận mốc tuần 8. |
-| 50–65 phút | Chơi đến tuần 12; xem tổng kết và thảo luận mốc tuần 12. |
-| 65–80 phút | Các nhóm so sánh quyết định, bằng chứng và điều có thể làm khác; không yêu cầu công khai thông tin riêng. |
-| 80–90 phút | Tổng kết: phân biệt bài học trong mô hình với kết luận về thị trường thật; ghi câu hỏi cần thử lại. |
+| 0–10 phút | Vào phòng, chọn khu/ngành; phân biệt bán sỉ cho tạp hóa với bán tại kệ. |
+| 10–20 phút | Chơi tuần 1, đọc báo cáo, xác định tiền mặt và hàng đang ở đâu. |
+| 20–35 phút | Đến tuần 4: xem giá, tồn kho, giao hàng, công nợ; chỉ thử shop nếu đã nối thật. |
+| 35–50 phút | Đến tuần 8: đọc tin, so sánh quyết định dự trữ; chỉ thử thẻ nếu risk đã nối và chế độ cho phép. |
+| 50–65 phút | Đến tuần 12: tổng kết đoạn học; chỉ mở tổng kết cuối trận nếu đây là fixture M1 12 tuần. |
+| 65–80 phút | So sánh bằng chứng và phương án khác; không ép công khai thông tin riêng. |
+| 80–90 phút | Phân biệt bài học trong mô hình với thị trường thật; ghi câu hỏi cho các tuần 13–52. |
 
-Các mốc chơi là mục tiêu điều phối, không bảo đảm tốc độ trên mọi máy hoặc mạng. Giảng viên nên giới hạn thời gian thảo luận giữa tuần và chuẩn bị phương án dự phòng.
+Các mốc là mục tiêu điều phối, không bảo đảm tốc độ trên mọi máy/mạng. Chuẩn bị phương án dự phòng; không chạy sweep hoặc tuner trên máy lớp học.
 
 ### Câu hỏi theo mốc
 
-- **Sau tuần 1:** Giá đã chọn liên hệ thế nào với lượng giao và lượng bán tại quầy? Có ngày hết hàng không? Mới một tuần chưa đủ kết luận thay đổi giá gây ra thay đổi lượng bán.
-- **Sau tuần 4:** So sánh giá, lượng bán và lợi nhuận giữa các tuần. Nếu quầy hết hàng nhưng kho còn hàng, cần xem lại giới hạn giao; nếu kho cũng thiếu, xem kế hoạch nhập. Tín dụng và khoản phải thu ảnh hưởng tiền mặt thế nào?
-- **Sau tuần 8:** Mùa, sự kiện hoặc tin thị trường có gợi ý thay đổi tồn kho hay giao hàng không? Tin cảnh báo không phải chắc chắn; phân biệt dự báo với kết quả đã quan sát. Thảo luận chi phí giữ hàng so với rủi ro hết hàng.
-- **Sau tuần 12:** Đối chiếu lợi nhuận, tiền mặt, thị phần và các tuần hết hàng; nhóm nào đã điều chỉnh khi đọc tin? Kết quả có thể chịu ảnh hưởng của đối thủ, tồn kho và sự kiện, không chỉ giá. Nếu muốn kiểm tra tác động của tin, cần thí nghiệm ghép seed thay vì suy luận từ một trận.
+- **Tuần 1:** Giá liên hệ thế nào với lượng giao, bán tại kệ và tiền thu? Một tuần chưa đủ kết luận quan hệ nhân quả.
+- **Tuần 4:** Nếu quầy hết hàng nhưng kho còn hàng, cần xem năng lực giao; nếu cả kho thiếu, xem nhập hàng. Công nợ ảnh hưởng tiền mặt thế nào? Với shop đã nối, so chi phí mua và phí duy trì với tiết kiệm thực đo; hiệu ứng bắt đầu tuần sau khi chốt, không phải ngay lúc chọn mua.
+- **Tuần 8:** Tin mùa/sự kiện gợi ý thay đổi dự trữ ra sao? Phân biệt tin công khai, dự báo và kết quả. Thẻ gián đoạn chỉ mở từ tuần 8 khi đã tích hợp; giữ riêng thẻ, sự cố cyber ngẫu nhiên và thiên tai. Cyber chỉ là luật chơi trừu tượng, không phải thao tác mạng thật.
+- **Tuần 12:** So sánh lợi nhuận, tiền, thị phần và hết hàng. Trong Beta đây là mốc rà soát kế hoạch, không tuyên bố người thắng. Muốn đo giá trị tin phải ghép seed, không suy từ một trận.
+- **Tuần 26–39 (sau khi các module đã nối):** GT so với chuỗi riêng/online có khác chi phí, năng lực, thanh toán và tồn kho ra sao? Có ghi nhận doanh thu hai lần không? Công nghệ, bảo hiểm và chuyển ngành có hoàn vốn trước khi hết trận không? DWH/BI chỉ dùng lịch sử được phép; Forecast không biết RNG tương lai.
+- **Tuần 52:** Đối chiếu điểm chính thức với trực giác “nhiều tiền nhất là thắng”; giải thích công nợ, hàng tồn, giá trị thanh lý công nghệ và khả năng trả chi phí bắt buộc.
 
-### Những gì có thể trình chiếu từ báo cáo
+### Đọc báo cáo và điểm cuối trận
 
-Với sự đồng ý của chủ doanh nghiệp, mở báo cáo tuần để chỉ ra tiền mặt, lợi nhuận tuần, thị phần; cảnh báo; lượng giao, lượng bán tại quầy, tồn kho doanh nghiệp, tồn quầy và số ngày hết hàng theo cụm/SKU. Phần doanh thu và tiền đã thu cho thấy doanh thu giá sỉ, giá trị bán tại kệ, tiền thu và khoản phải thu còn mở. Doanh thu không đồng nghĩa tiền đã thu; thị phần dựa trên bán tại quầy. Có thể đọc tin thị trường tuần tới và tín hiệu công khai của đối thủ; sau tuần 12 xem tổng kết trận. Xem `apps/web/src/screens/report/index.tsx` và `apps/web/src/screens/report/summary.tsx`.
+Với sự đồng ý của chủ doanh nghiệp, dùng báo cáo tuần để chỉ ra tiền mặt, lợi nhuận, thị phần, cảnh báo, lượng giao/bán tại kệ, tồn kho doanh nghiệp/tồn quầy và ngày hết hàng theo cụm/SKU. **Doanh thu không đồng nghĩa đã thu tiền**; giá trị bán tại kệ không phải doanh thu bán sỉ được ghi lần hai. Tin tuần tới không phải lời hứa sự kiện chắc chắn xảy ra.
+
+Chấm điểm Beta (khi nội dung có `scoringTargets`) được nối trong engine ở tuần kết thúc, không do client tính:
+
+| Thành phần | Trọng số | Cách diễn giải |
+|---|---|---|
+| Vốn chủ sở hữu | **45%** | Tài sản trừ nghĩa vụ; công nghệ tính giá trị thanh lý 40% khoản mua/nâng cấp, không coi là tiền mặt nguyên giá. |
+| Lợi nhuận lũy kế | **30%** | Lợi nhuận cả trận, không chỉ tuần cuối. |
+| Thị phần | **15%** | Trung bình thị phần bốn tuần cuối; mẫu số bán ra toàn bản đồ gồm nguồn cung địa phương. |
+| Sức chống chịu | **10%** | Khả năng bao phủ chi phí bắt buộc bằng tiền và trả nợ bằng dòng tiền hoạt động. |
+
+Mỗi phần được chuẩn hóa/chặn trong 0–200, tổng có trọng số cũng hiển thị thang **0–200**. Doanh nghiệp mất khả năng thanh toán xếp sau doanh nghiệp còn khả năng thanh toán; khi hòa dùng vốn chủ, mức bao phủ tiền rồi ID ổn định. Các mục tiêu hiện tại (vốn chủ 1 tỷ VND, lợi nhuận 500 triệu VND, thị phần 12,5%) là **giả định chờ cân bằng**, không chuẩn doanh nghiệp thật. Xem [ENGINE-INTEGRATION — scoring](ENGINE-INTEGRATION.md#final-scoring-t271); UI tổng kết còn cần nghiệm thu với dữ liệu thật.
 
 ## Dành cho nhà nghiên cứu
 
-### Chạy thí nghiệm ghép seed
+### Preset Beta không thay đối chứng lịch sử
 
-Từ thư mục gốc của dự án, sau khi chuẩn bị Node và các workspace theo `docs/ENGINE-INTEGRATION.md`, ví dụ chạy thử hai seed:
+Harness xuất `BETA_PRESET`, `betaContent` và `runMatch` qua `@tc/test-harness`. Ví dụ API dùng trong mã nghiên cứu của workspace (không phải lệnh CLI):
 
-```sh
-npm run experiment -w packages/test-harness -- price-response --seeds 2
+```ts
+import { loadContent } from '@tc/content'
+import { BETA_PRESET, betaContent, runMatch } from '@tc/test-harness'
+
+const result = runMatch({ seed: 1, content: betaContent(loadContent('an-phu-beta')), ...BETA_PRESET })
 ```
 
-Thay `price-response` bằng tên trong bảng. `--seeds N` lấy tối đa N seed đầu tiên của thí nghiệm, không sinh thêm seed; một lần chạy ít seed chỉ phù hợp kiểm tra nhanh. Các nhánh dùng cùng tập seed để so sánh ghép cặp. Giữ nguyên các điều kiện khác, ghi rõ sự kiện bật hay tắt và chạy lại đối chứng cùng phiên bản. Đây là mô phỏng không giao diện với một người chơi theo kịch bản và ba NPC, không phải thử nghiệm PvP với người thật.
+Preset gồm `weeks: 52`, `model: 'logit-v3'`, `npc: 'utility-v2'`, `events: 'on'`, `stateRules: 'v2'`, `capacityRule: 'neutral'`, `priceMath: 'integer'`. `betaContent` giữ mục tiêu chấm điểm có sẵn hoặc thêm mục tiêu tạm; nó **không chuyển M1 thành 5 vùng/20 ngành**, không thêm ghế, không tự nối hiệu ứng/kênh/rủi ro. Kiểm tra nội dung và số công ty trong kết quả. Save thiếu cờ tùy chọn vẫn giữ nghĩa legacy; không đổi preset ngầm để làm đẹp kết quả hồi quy.
 
-| Tên | Đo lường |
+### Thí nghiệm ghép seed — chạy nặng trên Modal
+
+Các lượt thí nghiệm, sweep, tune NPC, slow suite hoặc full harness do **coordinator chạy trên Modal**, không chạy trên máy người dùng. Sau khi coordinator đã có tài khoản Modal, ref được duyệt và ngân sách, từ gốc repo dùng runner [scripts/modal/tune_npc.py](../scripts/modal/tune_npc.py):
+
+```sh
+TC_REF=REVIEWED_REF python -m modal run --detach scripts/modal/tune_npc.py --label long-run-baseline --cmd "npm run experiment -w packages/test-harness -- long-run --seeds 10" --cores 4 --budget-usd 1
+```
+
+Thay `REVIEWED_REF` bằng ref đã được coordinator xác nhận. Đây là lệnh gửi mã và tạo lượt chạy có tính phí, **không phải bước đã được thực hiện trong tài liệu**. Runner gửi `git archive $TC_REF` (mặc định `HEAD`), không chứa chỉnh sửa chưa commit; ghi SHA để tránh đo nhầm mã. `--budget-usd` đổi thành timeout theo CPU/bộ nhớ, tối đa **25 USD/lượt**; kiểm tra phần còn lại của credit **30 USD/tháng**, không coi 25 USD là ngân sách mới cho mọi lượt. Dùng nhãn riêng cho mỗi lượt. Để tune NPC, bỏ `--cmd` và dùng `--iterations N --seeds N` (thêm `--resume` khi tiếp tục); không khởi động lại tuner đang chạy chỉ để minh họa.
+
+`--seeds N` của **experiment CLI** chỉ lấy tối đa N seed đầu trong định nghĩa, không sinh thêm seed. Các nhánh dùng cùng seed; giữ điều kiện khác, ghi sự kiện bật/tắt và chạy lại đối chứng cùng phiên bản. Thí nghiệm headless không phải PvP với người thật.
+
+| Tên | Mục đích / giới hạn |
 |---|---|
-| `price-response` | So sánh lượng bán và lợi nhuận ở các mức giá; báo độ co giãn và khảo sát các biến thể giới hạn cung/mô hình. |
-| `g2-balance` | Kiểm tra cân bằng trên các khu/ngành và phương án giá, số ngày dự trữ: năng lực kênh, tỷ lệ đáp ứng, lợi nhuận, biên lợi nhuận, giá tối ưu và thắng của NPC; tắt sự kiện. |
-| `g3-events` | Kiểm tra lịch/sự kiện xác định theo seed, phát lại, tin công khai và hướng thay đổi bán ra khi có sự kiện. |
-| `g4-information` | So sánh chiến lược đọc tin công khai để điều chỉnh dự trữ với chiến lược bỏ qua; thử thêm độ nhạy cầu và độ nhạy giá ±20%. |
-| `npc-strength` | Đo tỷ lệ thắng, phá sản và các chỉ số NPC `utility-v1` so với kế hoạch hợp lý và kế hoạch tốt nhất trong lưới giá/dự trữ; tắt sự kiện. |
+| `price-response` | Lượng bán/lợi nhuận theo giá, độ co giãn và biến thể cung/mô hình. |
+| `g2-balance` | Năng lực kênh, đáp ứng, lợi nhuận, biên lợi nhuận và giá tối ưu; tắt sự kiện. |
+| `g3-events` | Lịch/sự kiện theo seed, replay, tin công khai và hướng biến động sell-out. |
+| `g4-information` | Chiến lược đọc tin so với bỏ qua và độ nhạy cầu/giá ±20%; không bao phủ toàn bộ B-5. |
+| `npc-strength` | Thắng/phá sản của `utility-v1` so với kế hoạch hợp lý và lưới giá/dự trữ; không mặc nhiên đo `utility-v2`. |
+| **`long-run`** | Chẩn đoán 52 tuần, mặc định 10 seed, sự kiện bật; hiện dùng **`an-phu-m1`, `logit-v2`, `utility-v1`, 1+3 công ty**, không áp `BETA_PRESET`. |
 
-Nguồn và chi tiết từng phép thử: `packages/test-harness/src/experiment-cli.ts` và `packages/test-harness/src/experiments/`. Bốn cổng trong `docs/PLAN-MARKET.md` trả lời những câu hỏi khác nhau: **G1** phản ứng giá; **G2** cân bằng; **G3** tác động mùa/sự kiện và tính xác định; **G4** giá trị thông tin và độ nhạy. Đạt một cổng không chứng minh các cổng khác hoặc tính thực tế của mô hình. G4.2 hiện chưa bao phủ mọi biến của phép thử B-5 trong GDD.
+`long-run` thêm cột tiền, lợi nhuận/doanh thu, tồn kho kho hàng, PO mở, phải trả/phải thu, cảnh báo và dấu hiệu phá sản theo công ty/tuần. Tóm tắt dùng trung vị qua seed của trung bình từng khối bốn tuần, so đầu–cuối và đỉnh để gợi ý suy giảm do tồn kho/tiền/cầu. Nhãn nguyên nhân là **heuristic**, cờ phá sản (tiền âm hoặc lương chưa trả) không thay phán quyết mất khả năng thanh toán của scorer. Danh sách tài khoản lợi nhuận chẩn đoán vẫn là M1, chưa bao gồm mọi phí Beta; không dùng nó làm P&L Beta chính thức. Lượt này không chứng minh đủ 8 ghế, 20 ngành hay mọi module Beta đã hoạt động.
+
+Nguồn: `packages/test-harness/src/experiment-cli.ts`, `src/experiments/long-run.ts` và các định nghĩa thí nghiệm bên cạnh. G1/G2/G3/G4 trong [PLAN-MARKET](PLAN-MARKET.md) lần lượt xét giá/cân bằng/sự kiện/giá trị thông tin; Beta còn có [beta-gates](beta-gates.md). Đạt một cổng hay chạy xong 52 tuần không chứng minh tất cả các cổng hoặc tính thực tế của mô hình.
 
 ### Lưu và diễn giải kết quả
 
-Kết quả thông thường nằm ở `packages/test-harness/results/<tên>/rows.csv` và `manifest.json`; mỗi lần chạy ghi đè, nên lưu bản sao trước khi chạy lại. Manifest ghi commit, phiên bản contracts/content, seed, nhánh, mô hình và thông tin chạy, nhưng không tự ghi đầy đủ thay đổi chưa commit hoặc mọi định nghĩa cấu hình: lưu thêm mã và cấu hình đã dùng. CSV có dòng theo doanh nghiệp, seed và tuần; một số chỉ số chỉ có cho người chơi, ô trống của NPC không phải số 0. Kiểm tra tóm tắt in ra: cổng `FAIL` không nhất thiết làm lệnh thoát với mã lỗi.
+- Kết quả ở `packages/test-harness/results/<tên>/rows.csv` và `manifest.json`; trên Modal là volume **`tc-tune-npc`**, dưới `results/<tên>/`. Cùng tên thí nghiệm có thể ghi đè kết quả dù nhãn log khác; tải và lưu riêng trước lần kế tiếp.
+- Tải log và kết quả (thay `SHA`, `LABEL`, `LOCAL_RESULTS_DIR` bằng giá trị của lượt; chọn thư mục local mới cho mỗi lượt):
 
-Với `g4-information`, dùng `events-on.csv` và `events-on-manifest.json` trong cùng thư mục làm bằng chứng G4; các tệp chuẩn là đối chứng tắt sự kiện. Với `g3-events`, CSV chuẩn cũng là đối chứng tắt sự kiện; so sánh bật sự kiện nằm trong phần tóm tắt in ra, không nằm trong CSV bật sự kiện riêng. Xem `docs/PLAN-MARKET.md` và mã phép thử trước khi trích dẫn.
+```sh
+python -m modal volume get tc-tune-npc run-SHA-LABEL.log LOCAL_RESULTS_DIR/
+python -m modal volume get tc-tune-npc results/long-run/rows.csv LOCAL_RESULTS_DIR/
+python -m modal volume get tc-tune-npc results/long-run/manifest.json LOCAL_RESULTS_DIR/
+```
+
+- Manifest ghi commit, phiên bản contracts/content, seed, nhánh, mô hình và thời gian nhưng không đủ mọi cấu hình. Git metadata có thể là `unknown` trong archive Modal: giữ **SHA/ref từ runner và log**, mã nguồn, cấu hình, trạng thái nối module và số công ty cùng kết quả. Không trích số từ working tree khác ref đã gửi.
+- CSV có dòng theo doanh nghiệp/seed/tuần. Một số cột chỉ có cho người chơi; ô trống NPC không phải số 0. Cổng in `FAIL` không nhất thiết làm lệnh thoát lỗi; đọc log, summary và bất biến, không chỉ exit code.
+- Với `g4-information`, bằng chứng bật sự kiện là `events-on.csv`/`events-on-manifest.json`; tệp chuẩn là đối chứng tắt sự kiện. Với `g3-events`, CSV chuẩn cũng tắt sự kiện; so sánh bật sự kiện nằm ở summary. Đọc định nghĩa trước khi trích dẫn.
 
 ### Đổi mô hình và hiệu chỉnh
 
-Mô hình thị trường là một điểm thay thế: đọc `docs/ENGINE-INTEGRATION.md`, `packages/sim-core/src/market/types.ts` và `docs/model/logit-v2.md`. Với mô hình mới, triển khai `sellOutDay` và `outletReorderDay`, đăng ký mô hình theo hướng dẫn, chạy bộ kiểm tra tuân thủ và so sánh với mô hình nền trên cùng seed. Mô hình phải thuần, xác định, dùng RNG được cấp, bảo toàn tồn kho và ngân sách; thay đổi mặc định cần quyết định của điều phối viên. Mùa và sự kiện là dữ liệu/điều chỉnh do bộ chạy cung cấp, không mã hóa tên sự kiện vào mô hình. Đặc điểm NPC và giới hạn thông tin của chúng được mô tả tại `docs/model/npc-utility-v1.md`.
+Đọc [ENGINE-INTEGRATION](ENGINE-INTEGRATION.md), `packages/sim-core/src/market/types.ts` và tài liệu mô hình trước khi thay buyer choice/outlet ordering. Mô hình mới triển khai hai hook, đăng ký và so sánh với đối chứng trên cùng seed; phải thuần, xác định, bảo toàn tồn kho/ngân sách và dùng RNG được cấp. Mùa/sự kiện là dữ liệu; không mã hóa tên ngành/sự kiện vào engine. Thay mặc định cần coordinator duyệt; suite đầy đủ và gates chạy trên Modal. NPC chỉ được dùng thông tin công khai; xem [npc-utility-v1](model/npc-utility-v1.md) và registry tương ứng.
 
-**Không đưa ra khẳng định về thị trường thực khi chưa hiệu chỉnh.** Theo `docs/Thuong_Chien_Online_GDD_TDD_v1.3_Final.md` §4.10, ghi nguồn, năm, đơn vị và phạm vi từng tham số; nếu có dữ liệu sell-out/POS được phép sử dụng, đối chiếu theo tuần, vùng, ngành và kênh, đánh dấu khuyến mãi/hết hàng, giữ dữ liệu riêng để kiểm tra và so với dự báo nền. Không dùng sell-in thay sell-out. Khi thiếu dữ liệu, thử độ nhạy và báo khoảng kết quả. Có thể kết luận “trong mô hình này, với các giả định này”, không suy rộng thành kết luận thực nghiệm về thị trường.
+**Không khẳng định về thị trường thực khi chưa hiệu chỉnh.** Theo GDD §4.10, ghi nguồn, năm, đơn vị và phạm vi tham số. Dùng sell-out/POS được phép sử dụng, không thay bằng sell-in; đánh dấu khuyến mãi/hết hàng, giữ dữ liệu kiểm tra riêng và so với dự báo nền. Khi thiếu dữ liệu, thử độ nhạy và báo khoảng kết quả. Nội dung Beta có số liệu **giả định trò chơi với lý do**, cần cân bằng trên Modal, không biến chúng thành dữ liệu quan sát thực tế.
 
 ## Giới hạn hiện tại
 
-- G4.1 **chưa đạt**: chiến lược đọc tin thắng 12/50 cặp seed (24%), dưới mục tiêu 55–70%; kết quả đang tạm thời và cần đo lại sau các thay đổi đang thực hiện. G4.2 đạt trong phạm vi kiểm tra đã nêu (`docs/PLAN-MARKET.md`).
-- Mục tiêu sức mạnh NPC **chưa đạt**; kết quả cần đo lại sau thay đổi phân bố ghế (`docs/PROGRESS.md`, `docs/model/npc-utility-v1.md`).
-- Các con số nội dung An Phú là giả định minh họa cho trò chơi, chưa được hiệu chỉnh bằng dữ liệu thị trường thực (`docs/seed-rationale.md`).
-- Lưu trữ hiện tại là SQLite trên một máy chủ; PostgreSQL là công việc cần hoàn tất trước triển khai. Đăng nhập chưa hoạt động trên môi trường thực. Không coi các kết quả tải cục bộ trong `docs/LOAD-TEST.md` là cam kết sức chứa triển khai.
-- PvP còn cần nghiệm thu thực tế, kiểm thử và hoàn thiện trước khi sử dụng rộng rãi (`docs/PROGRESS.md`, `docs/PLAN-PVP.md`).
+- G4 và mục tiêu sức mạnh NPC chưa được xác nhận đạt cho Beta; không mang nhãn PASS hay tỷ lệ cũ từ M1 sang 52 tuần/`utility-v2`. Xem kết quả có phiên bản ở PROGRESS và beta-gates; các lần đo M1 trước đây cũng chưa chốt mọi cổng.
+- Shop lifecycle đã nối engine nhưng hiệu ứng/kênh/risk/chuyển ngành và UI/persistence còn phải tích hợp theo “Not wired yet”; nội dung đã có không chứng minh khả dụng trên web.
+- SQLite và adapter PostgreSQL đã có; Postgres đã được kiểm thử trên Modal theo PROGRESS, còn phải kiểm tra managed Postgres/restore khi triển khai. Email cần dịch vụ và cấu hình production; không coi tải cục bộ là cam kết sức chứa triển khai.
+- PvP 52 tuần, bảo mật báo cáo, reconnect muộn, lưu/tiếp tục và các trạng thái mobile/keyboard vẫn cần nghiệm thu thực tế. Không gọi checklist chưa đánh dấu là đã qua kiểm thử.
