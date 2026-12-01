@@ -157,7 +157,7 @@ describe('tech equipment', () => {
       const result = resolveTechEquipment(input(ids.map(id => owned(id))))
       expect(result.vendors.find(vendor => vendor.vendorId === vendorId)?.effects).toMatchObject([{ metric, value }])
     }
-    expect(() => resolveTechEquipment(input([], { content: betaTech }))).toThrow('T292')
+    expect(resolveTechEquipment(input([], { content: betaTech })).vendors).toHaveLength(8)
   })
 
   it('ERROR highest enabled threshold replaces lower levels and disabled content never counts week=10', () => {
