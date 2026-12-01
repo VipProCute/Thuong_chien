@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { fixtureContentMini, fixtureInventoryCase, type Content } from '@tc/contracts'
 import {
-  advanceDmsExpansions, applyDmsCommands, DmsCommandSchema, DmsStateSchema,
+  advanceDmsExpansions, applyDmsAutoExpansion, applyDmsCommands, DmsCommandSchema, DmsStateSchema,
   getDmsCampaignReach, getDmsCreditHeadroom, getDmsSalesCapacity, getDmsTargetSegment,
-  resolveDmsPrice, validateDmsCommands, type DmsInput,
+  reconcileDmsEntitlements, resolveDmsExclusiveSupplier, resolveDmsPrice, validateDmsCommands, type DmsInput,
 } from '../src/tech/dms.ts'
 
 // Synthetic costs, staffing and delays test mechanics only; none are Beta balance defaults.
@@ -581,5 +581,317 @@ describe('DMS 2-star standalone features', () => {
     const duplicate = twoStarInput()
     duplicate.dms.regionPrices = [regionPrice, regionPrice].map(({ type: _type, ...row }) => row)
     expect(DmsStateSchema.safeParse(duplicate.dms).success).toBe(false)
+  })
+})
+
+function threeStarInput(): DmsInput {
+  return { ...twoStarInput(), activeDmsStars: 3, day: 14, exclusiveTerms: [
+    { id: 'exclusive', txId: 'exclusive_tx', outletId: 'gt_factory_01', skuId: 'noodle_cup', costVnd: 307, durationDays: 7 },
+  ] }
+}
+const segmentPrice = { type: 'SET_SEGMENT_PRICE', regionId: 'industrial', skuId: 'noodle_cup', segment: 'BUDGET', priceVnd: 9001 } as const
+const autoPrice = { type: 'SET_DMS_AUTO_PRICE', regionId: 'industrial', skuId: 'noodle_cup', enabled: true,
+  priceBps: 10_000, minPriceVnd: 8000, maxPriceVnd: 11_000 } as const
+const rivalRule = { ...autoPrice, type: 'SET_COMPETITOR_RULE', rivalCompanyId: 'rival', priceBps: 9500 } as const
+const autoExpand = { type: 'SET_DMS_AUTO_EXPAND', enabled: true, regionIds: ['industrial', 'residential'], budgetVnd: 304 }
+const exclusive = { type: 'SIGN_DMS_EXCLUSIVE', exclusiveId: 'exclusive', budgetVnd: 307 }
+function quote3(value: DmsInput, extra: Partial<Parameters<typeof resolveDmsPrice>[0]> = {}) {
+  return resolveDmsPrice({ ...context(value), skuId: 'noodle_cup', outletId: 'gt_factory_01', signedOrder: null,
+    previousPublicReport: { week: 1, prices: [
+      { companyId: 'rival', regionId: 'industrial', skuId: 'noodle_cup', priceVnd: 10_103 },
+      { companyId: value.company.id, regionId: 'industrial', skuId: 'noodle_cup', priceVnd: 10_501 },
+    ] }, ...extra })
+}
+function exclusiveSupplier(value: DmsInput, day = value.day) {
+  return resolveDmsExclusiveSupplier({ content: value.content, day, outletId: 'gt_factory_01', skuId: 'noodle_cup',
+    contracts: value.dms.exclusives ?? [] })
+}
+
+describe('DMS 3-star standalone features', () => {
+  it('ERROR absent opt-ins preserve legacy bytes and never automate seed=1 week=2', () => {
+    const value = threeStarInput(), before = JSON.stringify(value)
+    expect(JSON.stringify(DmsStateSchema.parse(value.dms))).toBe(JSON.stringify(value.dms))
+    expect(applyDmsCommands(value)).toEqual({ company: value.company, dms: value.dms, chargedCostVnd: 0 })
+    expect(applyDmsAutoExpansion(value)).toMatchObject({ company: value.company, dms: value.dms, chargedCostVnd: 0, accepted: [], rejected: [] })
+    expect(quote3(value)).toEqual(price(value))
+    expect(exclusiveSupplier(value)).toBeNull()
+    expect(JSON.stringify(value)).toBe(before)
+  })
+
+  it('ERROR segment precedence, scopes, replacement and fallback seed=1 week=2', () => {
+    const value = threeStarInput()
+    value.company.partnerOutletIds.push('gt_home_0')
+    value.commands = [{ type: 'SET_PRICE', skuId: 'noodle_cup', priceVnd: 8001 }, regionPrice,
+      { ...segmentPrice, priceVnd: 12_001 }, segmentPrice,
+      { type: 'SET_DISCOUNT', skuId: 'noodle_cup', outletId: 'gt_factory_01', discountBps: 333 }]
+    const next = apply(value), before = structuredClone(value)
+    expect(next.dms.segmentPrices).toHaveLength(1)
+    expect(quote3(next, { segment: 'BUDGET' })).toEqual({ source: 'SEGMENT', unitPriceVnd: 8701, discountBps: 333 })
+    expect(quote3(next, { segment: 'PREMIUM' }).source).toBe('REGION')
+    expect(quote3(next, { segment: 'BUDGET', outletId: 'gt_home_0' }).source).toBe('SKU')
+    expect(quote3(next, { segment: 'BUDGET', skuId: 'noodle_large' }).source).toBe('GENERIC')
+    for (const [stars, source] of [[2, 'REGION'], [1, 'SKU'], [null, 'GENERIC']] as const) {
+      expect(quote3({ ...next, activeDmsStars: stars }, { segment: 'BUDGET' }).source).toBe(source)
+    }
+    expect(quote3(next, { segment: 'BUDGET', signedOrder: fixtureInventoryCase.state.gtOrders[0] }))
+      .toEqual({ source: 'SIGNED', unitPriceVnd: 10_000, discountBps: 0 })
+    next.commands = [{ ...segmentPrice, priceVnd: 0 }]
+    expect(quote3(apply(next), { segment: 'BUDGET' }).unitPriceVnd).toBe(0)
+    expect(value).toEqual(before)
+  })
+
+  it('ERROR rival rules only read previous-week public scoped prices seed=1 week=2', () => {
+    const next = apply({ ...threeStarInput(), commands: [regionPrice, rivalRule] }), before = structuredClone(threeStarInput())
+    expect(quote3(next)).toEqual({ source: 'COMPETITOR', unitPriceVnd: 9597, discountBps: 0 })
+    expect(quote3(next, { previousPublicReport: undefined }).source).toBe('REGION')
+    expect(quote3(next, { previousPublicReport: { week: 1, prices: [] } }).source).toBe('REGION')
+    const row = { companyId: 'rival', regionId: 'industrial', skuId: 'noodle_cup', priceVnd: 1 }
+    expect(quote3(next, { previousPublicReport: { week: 1, prices: [row] } }).unitPriceVnd).toBe(8000)
+    expect(quote3(next, { previousPublicReport: { week: 1, prices: [{ ...row, priceVnd: 1_000_000 }] } }).unitPriceVnd).toBe(11_000)
+    for (const wrong of [{ ...row, companyId: 'another' }, { ...row, regionId: 'residential' }, { ...row, skuId: 'noodle_large' }]) {
+      expect(quote3(next, { previousPublicReport: { week: 1, prices: [wrong] } }).source).toBe('REGION')
+    }
+    expect(() => quote3(next, { previousPublicReport: { week: 2, prices: [row] } })).toThrow('previous week')
+    expect(() => quote3({ ...next, day: 21 })).toThrow('previous week')
+    expect(() => quote3(next, { previousPublicReport: { week: 1, prices: [row, row] } })).toThrow()
+    expect(() => quote3(next, { previousPublicReport: { week: 1, prices: [{ ...row, skuId: 'missing' }] } })).toThrow('scope')
+    expect(quote3(apply({ ...next, commands: [{ ...rivalRule, enabled: false }] })).source).toBe('REGION')
+    expect(next.company).toEqual(before.company)
+  })
+
+  it('ERROR auto-price is opt-in, bounded, reversible and below segment overrides seed=1 week=2', () => {
+    const value = threeStarInput()
+    const next = apply({ ...value, commands: [autoPrice] }), before = structuredClone(next)
+    expect(quote3(next)).toEqual({ source: 'AUTO', unitPriceVnd: 10_501, discountBps: 0 })
+    expect(quote3(next, { previousPublicReport: undefined }).source).toBe('SKU')
+    expect(quote3(next, { previousPublicReport: { week: 1, prices: [] } }).source).toBe('SKU')
+    const both = apply({ ...next, commands: [rivalRule] })
+    expect(quote3(both)).toEqual({ source: 'AUTO', unitPriceVnd: 9597, discountBps: 0 })
+    expect(quote3(apply({ ...both, commands: [segmentPrice] }), { segment: 'BUDGET' }).source).toBe('SEGMENT')
+    expect(quote3(apply({ ...next, commands: [{ ...autoPrice, minPriceVnd: 11_111, maxPriceVnd: 11_111 }] })).unitPriceVnd).toBe(11_111)
+    expect(quote3(apply({ ...next, commands: [{ ...autoPrice, priceBps: 12_000 }] })).unitPriceVnd).toBe(11_000)
+    expect(quote3(apply({ ...next, commands: [{ ...autoPrice, priceBps: 0, minPriceVnd: 0 }] })).unitPriceVnd).toBe(0)
+    expect(quote3(apply({ ...next, commands: [{ ...autoPrice, enabled: false }] })).source).toBe('SKU')
+    expect(next).toEqual(before)
+    expect(apply({ ...value, commands: [autoPrice] })).toEqual(next)
+  })
+
+  it.each([segmentPrice, rivalRule, autoPrice, autoExpand, exclusive])(
+    'ERROR 3-star final rights and PREPARE for $type seed=1 week=2', command => {
+      const value = threeStarInput()
+      value.commands = [command]
+      expect(validateDmsCommands(value).accepted).toEqual([command])
+      for (const stars of [2, 1, null] as const) {
+        value.activeDmsStars = stars
+        expect(validateDmsCommands(value).rejected).toHaveLength(1)
+        expect(() => applyDmsCommands(value)).toThrow('Requires active DMS')
+      }
+      value.activeDmsStars = 3
+      value.phase = 'LOCKED'
+      expect(validateDmsCommands(value).rejected[0].reason).toContain('PREPARE')
+    },
+  )
+
+  it('ERROR downgrade retains settings and obligations but requires automation re-enable seed=1 week=2', () => {
+    const next = apply({ ...threeStarInput(), commands: [regionPrice, segmentPrice, rivalRule, autoPrice, autoExpand, exclusive] })
+    const before = structuredClone(next), dms = reconcileDmsEntitlements({ ...context(next), activeDmsStars: 2 })
+    expect(dms.autoPrices![0].enabled).toBe(false)
+    expect(dms.competitorRules![0].enabled).toBe(false)
+    expect(dms.autoExpand!.enabled).toBe(false)
+    expect(dms.segmentPrices).toEqual(next.dms.segmentPrices)
+    expect(dms.exclusives).toEqual(next.dms.exclusives)
+    expect(quote3({ ...next, dms, activeDmsStars: 2 }, { segment: 'BUDGET' }).source).toBe('REGION')
+    expect(quote3({ ...next, dms }).source).toBe('REGION')
+    expect(applyDmsAutoExpansion({ ...next, dms }).chargedCostVnd).toBe(0)
+    expect(exclusiveSupplier({ ...next, dms, activeDmsStars: null })).toBe(next.company.id)
+    expect(applyDmsCommands({ ...next, activeDmsStars: 2 }).dms).toEqual(dms)
+    const enabled = apply({ ...next, dms, commands: [autoPrice] })
+    expect(quote3(enabled).source).toBe('AUTO')
+    expect(enabled.dms.competitorRules![0].enabled).toBe(false)
+    expect(enabled.dms.autoExpand!.enabled).toBe(false)
+    expect(next).toEqual(before)
+  })
+
+  it('ERROR auto expansion shares one budget, cash, sales and delay with manual commitments seed=1 week=2', () => {
+    const value = threeStarInput(), next = apply({ ...value, commands: [assign, autoExpand] }), before = structuredClone(value)
+    expect(next.company.cash).toBe(value.company.cash)
+    const result = applyDmsAutoExpansion(next)
+    expect(result).toMatchObject({ chargedCostVnd: 304, reservedCashVnd: 304, rejected: [] })
+    expect(result.accepted).toHaveLength(2)
+    expect(result.company.cash).toBe(value.company.cash - 304)
+    expect(result.company.partnerOutletIds).toEqual(value.company.partnerOutletIds)
+    expect(result.dms.expansions.map(row => row.readyDay)).toEqual([21, 21])
+    expect(result.company.workforce).toEqual(value.company.workforce)
+    expect(result.company).toEqual({ ...value.company, cash: value.company.cash - result.chargedCostVnd })
+    expect(applyDmsAutoExpansion(next)).toEqual(result)
+    expect(applyDmsAutoExpansion({ ...next, company: result.company, dms: result.dms }).chargedCostVnd).toBe(0)
+    expect(advanceDmsExpansions({ company: result.company, dms: result.dms, day: 21 }).company.partnerOutletIds).toEqual(['gt_factory_01', 'gt_factory_02', 'gt_home_0'])
+    const bounded = applyDmsAutoExpansion(apply({ ...next, commands: [{ ...autoExpand, budgetVnd: 303 }] }))
+    expect(bounded.chargedCostVnd).toBe(101)
+    expect(bounded.rejected[0].reason).toContain('budget')
+    const ordered = apply({ ...next, commands: [{ ...autoExpand, regionIds: ['residential', 'industrial'], budgetVnd: 203 }] })
+    expect(applyDmsAutoExpansion(ordered).dms.expansions[0].regionId).toBe('residential')
+    const manual = apply({ ...next, commands: [expandHome] })
+    expect(applyDmsAutoExpansion(manual).chargedCostVnd).toBe(203)
+    const reserved = applyDmsAutoExpansion({ ...next, company: { ...next.company, cash: 304 }, reservedCashVnd: 1 })
+    expect(reserved.chargedCostVnd).toBe(101)
+    expect(reserved.rejected[0].reason).toContain('cash')
+    expect(applyDmsAutoExpansion({ ...next, company: { ...next.company, cash: 304 } }).company.cash).toBe(0)
+    expect(value).toEqual(before)
+  })
+
+  it('ERROR automatic expansion budget persists through retries and re-enabling within a week seed=1 week=2', () => {
+    const value = apply({ ...threeStarInput(), commands: [{ ...autoExpand, regionIds: ['industrial'], budgetVnd: 101 }] })
+    const first = applyDmsAutoExpansion(value)
+    expect(first.dms.expansions[0].automated).toBe(true)
+    const retry = { ...value, company: first.company, dms: first.dms }
+    retry.expansionTerms[0] = { ...retry.expansionTerms[0], id: 'another_route', outletIds: [retry.content.outlets[2].id] }
+    const before = structuredClone(retry)
+    expect(applyDmsAutoExpansion(retry).chargedCostVnd).toBe(0)
+    const enabled = apply({ ...retry, commands: [{ ...autoExpand, regionIds: ['industrial'], budgetVnd: 101 }] })
+    expect(applyDmsAutoExpansion(enabled).chargedCostVnd).toBe(0)
+    expect(applyDmsAutoExpansion({ ...enabled, day: 15 }).chargedCostVnd).toBe(101)
+    expect(retry).toEqual(before)
+  })
+
+  it('ERROR persisted 3-star policies have unique scopes seed=1 week=2', () => {
+    const value = apply({ ...threeStarInput(), commands: [segmentPrice, autoPrice, rivalRule] })
+    for (const field of ['segmentPrices', 'autoPrices', 'competitorRules'] as const) {
+      const rows = value.dms[field]!
+      expect(DmsStateSchema.safeParse({ ...value.dms, [field]: [...rows, rows[0]] }).success).toBe(false)
+    }
+  })
+
+  it.each(['sales', 'storage', 'closed', 'missing', 'future-staff', 'locked', 'disabled', 'downgrade'])(
+    'ERROR automation cannot bypass expansion constraints %s seed=1 week=2', kind => {
+      const value = apply({ ...threeStarInput(), commands: [assign, { ...autoExpand, regionIds: ['residential'] }] })
+      if (kind === 'sales') value.dms.salesAssignments = [{ regionId: 'industrial', headcount: 2 }]
+      if (kind === 'storage') {
+        value.content.outlets[3].storageCapabilities = { ambient: false, chilled: true, frozen: false, fresh: false }
+        value.content.outlets[3].storage = 'chilled'
+      }
+      if (kind === 'closed') value.content.regions[1].open = false
+      if (kind === 'missing') value.expansionTerms = []
+      if (kind === 'future-staff') value.company.workforce.forEach(row => { row.effectiveDay = 15 })
+      if (kind === 'locked') value.phase = 'LOCKED'
+      if (kind === 'disabled') value.dms.autoExpand!.enabled = false
+      if (kind === 'downgrade') value.activeDmsStars = 2
+      const before = structuredClone(value)
+      expect(applyDmsAutoExpansion(value).chargedCostVnd).toBe(0)
+      expect(value).toEqual(before)
+    },
+  )
+
+  it('ERROR exclusive fees balance, paid once, scope offers and survive downgrade until expiry seed=1 week=2', () => {
+    const value = threeStarInput(), before = structuredClone(value)
+    value.commands = [exclusive]
+    expect(validateDmsCommands(value)).toMatchObject({ rejected: [], reservedCashVnd: 307 })
+    const result = applyDmsCommands(value), next = { ...value, company: result.company, dms: result.dms, commands: [] }
+    expect(result.company.cash).toBe(value.company.cash - 307)
+    expect(result.entries).toEqual([{
+      txId: 'exclusive_tx', companyId: value.company.id, week: 2, day: 7, cause: 'dms.exclusive',
+      lines: [{ account: 'marketing', debit: 307, credit: 0 }, { account: 'cash', debit: 0, credit: 307 }],
+    }])
+    expect(result.entries![0].lines.reduce((sum, row) => sum + row.debit - row.credit, 0)).toBe(0)
+    expect(exclusiveSupplier(next)).toBe(value.company.id)
+    expect(exclusiveSupplier({ ...next, activeDmsStars: null }, 20)).toBe(value.company.id)
+    expect(exclusiveSupplier(next, 21)).toBeNull()
+    expect(resolveDmsExclusiveSupplier({ content: next.content, day: 14, outletId: 'gt_factory_02', skuId: 'noodle_cup', contracts: next.dms.exclusives! })).toBeNull()
+    expect(resolveDmsExclusiveSupplier({ content: next.content, day: 14, outletId: 'gt_factory_01', skuId: 'noodle_large', contracts: next.dms.exclusives! })).toBeNull()
+    expect(quote3(next)).toEqual(quote3(value))
+    expect(quote3(next, { signedOrder: fixtureInventoryCase.state.gtOrders[0] }).source).toBe('SIGNED')
+    expect(validateDmsCommands({ ...next, commands: [exclusive] }).rejected[0].reason).toContain('already committed')
+    expect(result.company).toEqual({ ...value.company, cash: value.company.cash - result.chargedCostVnd })
+    expect(value).toEqual({ ...before, commands: [exclusive] })
+    expect(applyDmsCommands(value)).toEqual(result)
+  })
+
+  it('ERROR competing exclusives reject overlap but allow expiry renewal seed=1 week=2', () => {
+    const next = apply({ ...threeStarInput(), commands: [exclusive] })
+    const rival = { ...next.dms.exclusives![0], id: 'rival_contract', txId: 'rival_tx', companyId: 'rival' }
+    const contender = { ...threeStarInput(), rivalExclusives: [rival], commands: [exclusive] }
+    expect(validateDmsCommands(contender).rejected[0].reason).toContain('already exclusive')
+    expect(() => applyDmsCommands(contender)).toThrow('already exclusive')
+    expect(() => resolveDmsExclusiveSupplier({ content: next.content, day: 14, outletId: 'gt_factory_01', skuId: 'noodle_cup',
+      contracts: [rival, ...next.dms.exclusives!] })).toThrow('Overlapping')
+    contender.day = 21
+    expect(validateDmsCommands(contender).rejected).toEqual([])
+    expect(exclusiveSupplier(apply(contender))).toBe(contender.company.id)
+    next.day = 21
+    next.exclusiveTerms![0] = { ...next.exclusiveTerms![0], id: 'renewed', txId: 'renewed_tx' }
+    expect(exclusiveSupplier(apply({ ...next, commands: [{ ...exclusive, exclusiveId: 'renewed' }] }))).toBe(next.company.id)
+  })
+
+  it('ERROR exclusive fees share reservations and transaction identities with campaigns seed=1 week=2', () => {
+    const value = { ...threeStarInput(), commands: [promo, exclusive], reservedCashVnd: 1 }
+    value.company.cash = 408
+    const before = structuredClone(value)
+    expect(validateDmsCommands(value)).toMatchObject({ reservedCashVnd: 101, rejected: [{ command: exclusive, reason: 'Insufficient unreserved cash' }] })
+    expect(() => applyDmsCommands(value)).toThrow('cash')
+    expect(value).toEqual(before)
+    value.reservedCashVnd = 0
+    expect(applyDmsCommands(value).company.cash).toBe(0)
+    value.exclusiveTerms![0].txId = 'promo_tx'
+    expect(validateDmsCommands(value).rejected[0].reason).toContain('transaction id')
+    value.commands = [exclusive, promo]
+    expect(validateDmsCommands(value).rejected[0].reason).toContain('transaction id')
+  })
+
+  it.each([
+    { ...segmentPrice, skuId: 'water' }, { ...segmentPrice, regionId: 'missing' },
+    { ...rivalRule, rivalCompanyId: fixtureInventoryCase.state.companies[0].id }, { ...rivalRule, regionId: 'missing' },
+    { ...autoPrice, skuId: 'water' }, { ...autoExpand, regionIds: ['missing'] },
+    { ...exclusive, exclusiveId: 'missing' }, { ...exclusive, budgetVnd: 306 },
+  ])('ERROR invalid 3-star scope or quote %j seed=1 week=2', command => {
+    const value = { ...threeStarInput(), commands: [command] }
+    expect(validateDmsCommands(value).accepted).toEqual([])
+    expect(() => applyDmsCommands(value)).toThrow('DMS draft rejected')
+  })
+
+  it.each([
+    { ...segmentPrice, priceVnd: 0.5 }, { ...segmentPrice, segment: 'unknown' }, { ...segmentPrice, priceVnd: Number.MAX_SAFE_INTEGER + 1 },
+    { ...autoPrice, enabled: 'yes' }, { ...autoPrice, minPriceVnd: 11_001 }, { ...autoPrice, priceBps: -1 },
+    { ...autoPrice, priceBps: 0.5 }, { ...rivalRule, priceBps: Number.MAX_SAFE_INTEGER + 1 },
+    { ...rivalRule, previousPublicReport: {} }, { ...autoExpand, regionIds: [] }, { ...autoExpand, regionIds: ['industrial', 'industrial'] },
+    { ...autoExpand, budgetVnd: -1 }, { ...exclusive, costVnd: 1 }, { ...exclusive, budgetVnd: 0.5 },
+  ])('ERROR strict 3-star command input %j seed=1 week=2', command => {
+    expect(DmsCommandSchema.safeParse(command).success).toBe(false)
+    expect(validateDmsCommands({ ...threeStarInput(), commands: [command] }).rejected[0].reason).toBe('Invalid DMS command')
+  })
+
+  it('ERROR malformed scopes, commitments and arithmetic fail closed seed=1 week=2', () => {
+    const value = { ...threeStarInput(), commands: [exclusive] }
+    value.exclusiveTerms![0].outletId = 'gt_factory_02'
+    expect(validateDmsCommands(value).rejected[0].reason).toContain('scope')
+    value.exclusiveTerms![0].outletId = 'gt_factory_01'
+    value.exclusiveTerms![0].skuId = 'water'
+    expect(validateDmsCommands(value).rejected[0].reason).toContain('scope')
+    value.exclusiveTerms![0].skuId = 'noodle_cup'
+    value.exclusiveTerms![0].durationDays = 10_000
+    expect(() => applyDmsCommands(value)).toThrow()
+    value.exclusiveTerms![0].durationDays = 7
+    value.exclusiveTerms!.push({ ...value.exclusiveTerms![0] })
+    expect(() => validateDmsCommands(value)).toThrow('Ambiguous')
+    value.exclusiveTerms!.pop()
+    value.day = 0
+    expect(validateDmsCommands(value).rejected[0].reason).toContain('match day')
+    value.day = 14
+    const next = apply(value), future = structuredClone(next)
+    future.dms.exclusives![0].committedDay += 1
+    future.dms.exclusives![0].endDay += 1
+    expect(() => exclusiveSupplier(future)).toThrow('commitment')
+    const wrongOwner = structuredClone(next)
+    wrongOwner.dms.exclusives![0].companyId = 'rival'
+    expect(() => applyDmsCommands(wrongOwner)).toThrow('scope')
+    next.dms.exclusives!.push({ ...next.dms.exclusives![0] })
+    expect(DmsStateSchema.safeParse(next.dms).success).toBe(false)
+    const unknown = apply({ ...threeStarInput(), commands: [segmentPrice] })
+    unknown.dms.segmentPrices![0].skuId = 'missing'
+    expect(() => quote3(unknown)).toThrow('scope')
+    const huge = apply({ ...threeStarInput(), commands: [{ ...autoPrice, priceBps: Number.MAX_SAFE_INTEGER }] })
+    expect(() => quote3(huge)).toThrow('overflow')
+    expect(() => quote3(huge, { previousPublicReport: { week: 1, prices: [
+      { companyId: huge.company.id, regionId: 'industrial', skuId: 'noodle_cup', priceVnd: 0.5 },
+    ] } })).toThrow()
   })
 })
