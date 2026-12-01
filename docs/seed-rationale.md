@@ -1753,3 +1753,56 @@ Every entry below is exported in `riskToMeasure` with the literal value `to meas
 | `riskToMeasure.webInFlightOrders` | `to measure` | GDD §7.5 stops new web orders but does not resolve already accepted orders. |
 
 Existing callers to preserve: `ContentSchema` and `fixtureBetaContent`, card resolution (`risk/cards.ts`), background incidents (`risk/cyber.ts`), hazards (`risk/hazards.ts`), and their contract/engine fixtures. T239 changes none of them, no legacy content, no exports or package versions. Coordinator wiring must consume the sidecars deliberately, validate any promoted metadata at its trust boundary, and preserve old-save behavior. Insurance enrolment timing is a known next-week rule, **not** an unresolved threshold. Scheduling, claim handling, cross-system financial-cap ordering, secondary effect activation and balancing require their owners; this seed-only validation is not end-to-end engine proof.
+
+## Beta: T253 content version `an-phu-beta` (joins every Beta fragment)
+
+`packages/content/src/an-phu-beta.ts` builds one `ContentSchema`-valid content from the fragments (`beta-regions`, `beta-industries-01-10`, `beta-industries-11-20`, `beta-channels`, `beta-risk`, `beta-tech`) plus `an-phu-m1` (roles, seasons, events, event rules). It is registered in the loader next to `an-phu-m1`, which is unchanged. Counts: 5 regions (all open), 12 clusters, 60 outlets, 20 categories, 60 SKUs, 60 suppliers, 14 cohorts, 560 online-reach rows, 35 seasons, 9 events. Every number below is a **game assumption** unless a source is named; none is measured. `betaToMeasure` (exported) lists each input still at a default; the keys are repeated here so the test can prove they are documented.
+
+### Demand, budgets and wallets (hidden cohorts)
+
+| Field | Value / rule | Source and reason |
+|---|---|---|
+| `cohorts.*.weeklyDemandUnits[Cxx]` | `round(sum over the category's SKUs of f x standardUnits x eligibleShare x fit)` per region | f, eligibility and fit vectors are exactly V01 section 5-6 and V02 section 5. All cohorts of a region share the region's vector (M1's gate/dorm differences are not carried). Integer rounding half up because the contract field is integer; C01 = 8, C07 = 6 industrial / 4 residential, C06 = 4 / 5 match M1. |
+| `cohorts.*.weeklyEnvelopeVnd[C01..C10]` | V01 section 5 vectors, per region | Copied. |
+| `cohorts.*.weeklyEnvelopeVnd[C11..C20]` | per use group `ceil(1.2 x sum f x fit x shelf price)` to 1000 VND, weighted by the eligible share | V02 section 5 formula; reproduces the V02 examples (C16 residential 67000; C19 residential 24000 after eligible weighting). |
+| `cohorts.*.weeklyWalletVnd` | sum of that cohort's envelopes | Game assumption: no flexible money above the envelopes. Key `walletFlexibleHeadroomAndMaxTransaction`: headroom and `maxTransactionVnd` (absent) are to measure. Limit: budget-up seasons cannot raise spend under `logit-v3` until headroom exists. |
+| `cohorts.*.priceSensitivityBps` | 100000 | M1 general beta 10. |
+| `priceSensitivityByCategoryBps` C01-C10 | fragment `cohortOverrides` | Copied. |
+| `priceSensitivityByCategoryBps` C11-C20 | 100000 (C11-13, C16, C17, C20), 90000 (C14, C15), 80000 (C18, C19) | V02 per-SKU betas are uniform inside each category except the C12 gift (80000), which a category-level field cannot hold (key `skuScopedSeasonsAndMarkupForGiftSkus`). |
+| `categories.*.publicProfile.regionFit` | HIGH if the region's demand is at least 1.1 x residential, LOW if at most 0.85 x, else MID | One public rule for all 20 industries; M1 labels were hand-set. `buyingPattern` is short text from the V01/V02 occasions, no numbers. |
+
+### Market model inputs for `logit-v3` (hidden)
+
+| Field | Value | Source and reason |
+|---|---|---|
+| `outletMarkupBps` | C01-C10 fragment; C11 2000, C12 2000, C13 2000, C14 2000, C15 2500, C16 1800, C17 1800, C18 2500, C19 2000, C20 1800 | V02 section 3. C12 uses the biscuit/candy value 2000; the gift's 2500 is SKU-level (`skuScopedSeasonsAndMarkupForGiftSkus`). |
+| `noBuyWeightBps` | C01 12000, C06 10000, C07 2500, C16 2500 (M1 tuned); every other category 2500 | Key `noBuyWeightC02toC05C07toC20`: 2500 is M1's T56 starting value (w0 = 0.25, 20 percent no-buy at reference price), the only value with a written reason. |
+| `supplierBetaBps` | C01 30000, C07 10000 (M1 tuned); all others 25000 | V02 section 1 neutral value, extended to C02-C05 and C08-C10 (key `supplierBetaC02toC05C08toC10`). |
+| `substitution` (same / other outlet / defer / abandon) | C01 55/30/5/10, C07 45/31/15/9, C06 40/30/10/20, C16 40/35/20/5 percent (GDD 4.13); `maxDeferralDays` 7 | The four rows are the GDD's. Other categories take the row of their closest seeded analogue (C02 from C01; C03, C04, C05, C08-C13 from C07; C14, C15 from C06; C17-C20 from C16). C07 is the only row with a literature source. `maxDeferralDays` = 7 (one simulated week) has no source. Key `stockoutBranchesOutsideFourSeedCategoriesAndDeferralDays`. |
+| `pantry` | C01 1 week, C07 2 weeks, C16 3 weeks, capacity = weeks x residential weekly units, decay 0; C06 off; no other category | GDD 4.13 gives only the labels medium / high / very high / off. The week counts are an ordinal reading of those labels. Key `pantryNumbersAndUnlabelledCategories`. |
+| `regions.*.storeChoiceLambdaBps` | industrial 8000, residential 6000 (GDD 4.13); new regions 7000 | New regions use the mean of the two GDD values. `distancePenaltyBps` 0 (no distance effect). Key `storeChoiceLambdaNewRegionsAndDistancePenalty`. |
+| `substitutions` (cross-use edges) | none | V01/V02 forbid automatic cross-use substitution (instant vs ground coffee, nut vs cow milk, diapers vs wipes, ...). Key `crossUseSubstitutionEdges`. |
+| `localSupply` (240 rows) | `priceBps` 8000 (residential C01 8500, C06 8700 as in M1 T57/T78); `dailyPacksPerSku = round(share x 0.8 x D / (7n) x sum(1/units) / n)` with `share = region public localSupply rank / 150` | M1 T56 formula (share 1/3) times M1 T57's 0.7 calibration gives 7/30 at rank 35 (M1 industrial), which equals rank/150; the rank is the region's public local-supply trait. For industrial C01 this gives 356 = 4 x M1's 89. Zero rows are dropped. Key `localSupplyShareAndPrice`. Heuristic only, not a measured supply. |
+
+### Calendar and events
+
+Seasons = the four C01-C10 fragment seasons, plus (assumptions from V02 section 7): C11-C20 year-end budget +10 percent (weeks 47-3); demand +15 percent in weeks 47-3 and -15 percent in weeks 4-6 for C11, C12, C14, C16, C20; C17 +10 / -10 percent; M1's 26 industrial pre-pay and pay-week budget seasons (weeks 3-52). M1's four category-wide seasons are not copied (the fragment versions replace them, no double effect). C04 everyday vs gift tea and C12 biscuit vs gift cannot be scoped below the category, so C04 keeps the fragment's omission and C12 uses the everyday-snack profile (key `skuScopedSeasonsAndMarkupForGiftSkus`). Events are M1's nine types; any event whose M1 scope included the residential region now covers all five regions, categories unchanged, so only C01, C06, C07, C16 react (key `eventsOutsideFourSeedCategories`); `eventRules`, `scenarioStarts` and `modifierClampBps` are M1's.
+
+### Other sections
+
+| Field | Value | Source and reason |
+|---|---|---|
+| `startingCashVnd`, warehouse capacity, workforce | 500,000,000; 12,000; 2 sales / 2 warehouse / 1 admin | GDD section 15 seed. |
+| `roles` | M1 roles with wages x2 | The regional wage fields override them; x2 follows the T252 rule that the legacy baseline grows with coverage. `dailyCapacity` and `logisticsPerPackVnd` (100) stay M1's; both are to measure per route and cold chain (key `logisticsPerPackAndRoleCapacity`). |
+| `startingInventory` (60 lots) | per category about 6000 capacity units split by expected weekly packs (f x households x eligible share), cost = cheapest supplier offer, expiry = shelf life | M1 T32 rule (half the warehouse). Cold and perishable categories open with stock that spoils quickly; asset-normalised opening stock is to measure (key `openingInventoryNormalization`). |
+| `scoringTargets` | equity 1,000,000,000; cumulative profit 500,000,000; market share 1250 bps | GDD 8.3 says "calibrated at S0 from headless seeds" and gives no number. Placeholders: 2 x and 1 x the opening cash, and a fair 1/8 share of eight companies. Key `scoringTargets`. |
+| `sector.profiles` | handling, network from the GDD `category_profiles`; the buyer group equals the network | The engine's near switch needs storage, network and buyer group all equal; GDD 4.7 defines near as same storage and same network (C01 to C02), so the buyer group is set to the network. Fees and times are GDD section 15. |
+| `research` | 4 / 12 / 52 weeks, forecast minimum 4 | decisions.md (DWH). |
+| `finance` | no loan offers, no supplier credit terms | No GDD or rationale number for rates or terms. ERP loans stay unavailable (key `loanOffersAndSupplierCreditTerms`). |
+| `tech`, `risk`, `channels`, `onlineReach` | `betaTech`, `betaRisk`, `createBetaChannels` unchanged | Their own sections above. |
+
+Carried from the tech and risk fragments (unchanged defaults, see their sections): `processLossBaselineAndWarehousePickUnits`, `theftLossBaseline`, `variableFreightBaselineAndSupplierDelayDistribution`, `forecastResidualModelAndObservedHistoryAvailability`, `retentionEligibilityAndMarketingProspectsPerVnd`, `adminWorkloadUnitsAndVariableAdminLedgerBucket`, `recurringItAndDistinctDigitalInfrastructureLedgerBuckets`, `syncLatencyAndOrdinaryInfrastructureRecoveryModel`, `controllableCollectionDelayAndFractionalCarryUnits`, `eligibleFacilityInvestmentAndWarehousePickBase`, `cyberExposureCounterAndDamageRecoveryModels`, `activePolicyLimitsAndBiDiagnosticCriteria`, `applicabilityScopeToBusinessExposureMapping`, `hazardWeeklyProbabilitiesAndTypeWeights`, `seasonCalendarPlacementAndRegionRouteWeights`, `warningFalseNegativesAndRegionalBands`, `stormOutletClosureAndPantryWalletEffects`, `warehouseFloodDamageDistributionAndDuration`, `elevatedStorageCostAndEffect`, `powerSpoilagePerHourAndLostTradingHours`, `generatorCostFuelAndCapacity`, `datacenterRateRecoveryFeeAndStormWindowEligibility`, `cloudRecoveryCoefficientAndSecondaryCounterScopes`, `cyberExposureFunctionAndEligibleThreatWeights`, `cyberOutageFeesAndImpactDistribution`, `publicDefenseBandThresholds`, `traceTrustPenaltyMagnitude`, `npcAggressionDefenseBandAndCashBufferFunctions`, `insuranceAverageInventorySampling`, `insuranceDeductibleVnd`, `insurancePayoutCeilingVnd`, `insuranceLapseAndCancellation`, `lossClaimAndCashReservationOrder`, `modeAndLengthDefaults`, `webInFlightOrders`.
+
+### Limits
+
+`logit-v3` splits a category's demand equally across its use groups, so categories with unlike groups (C11-C20, C03, C04, C09) get a flat group mix instead of the f-weighted mix; calibrated opportunity weights are needed before `logit-v3` is the default. The content runs on `logit-v1`/`v2` (the harness default) and the extra v3 inputs are ignored there. All hidden numbers are uncalibrated until the coordinator's Modal runs.
