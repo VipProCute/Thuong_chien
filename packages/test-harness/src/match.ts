@@ -1,5 +1,5 @@
 import {
-  CapacityRuleSchema, PriceMathSchema, StateRulesSchema, ContentSchema, EventsModeSchema, IdSchema, RoundSchema, SeedSchema, WeekOfYearSchema, MAX_COMMAND_QTY, mulDivFloor,
+  CapacityRuleSchema, PriceMathSchema, StateRulesSchema, ContentSchema, EventsModeSchema, IdSchema, MatchWeeksSchema, RoundSchema, SeedSchema, WeekOfYearSchema, MAX_COMMAND_QTY, mulDivFloor,
   type Command, type Content, type LedgerEntry, type MatchConfig, type MatchState,
   type ValidatedCommand, type WeeklyReport,
 } from '@tc/contracts'
@@ -7,6 +7,8 @@ import { createInitialState, createRng, seedFor, startMatch, setupPicks, roundCo
 
 export type MatchResult = {
   seed: number
+  /** Stored match duration (config.weeks); at most 12 for short test runs. */
+  weeks: MatchConfig['weeks']
   content: Content
   model?: string
   npc?: string
@@ -36,10 +38,10 @@ export type PlayerOptions = {
 /** Same default as new server matches (server/src/app.ts); pass `model` for another one. */
 export const DEFAULT_MARKET_MODEL = 'logit-v2'
 
-export function matchConfig(seed: number, content: Content, model = DEFAULT_MARKET_MODEL, npc?: string, events?: MatchConfig['events'], capacityRule: MatchConfig['capacityRule'] = 'neutral', priceMath: MatchConfig['priceMath'] = 'integer', stateRules: MatchConfig['stateRules'] | null = 'v2'): MatchConfig {
+export function matchConfig(seed: number, content: Content, model = DEFAULT_MARKET_MODEL, npc?: string, events?: MatchConfig['events'], capacityRule: MatchConfig['capacityRule'] = 'neutral', priceMath: MatchConfig['priceMath'] = 'integer', stateRules: MatchConfig['stateRules'] | null = 'v2', weeks: MatchConfig['weeks'] = 12): MatchConfig {
   const mode = EventsModeSchema.optional().parse(events)
   const starts = content.scenarioStarts ?? []
-  return { matchId: 'acceptance', seed, contentVersion: content.contentVersion, weeks: 12, prepareSeconds: 30, mode: 'STANDARD_PVE',
+  return { matchId: 'acceptance', seed, contentVersion: content.contentVersion, weeks, prepareSeconds: 30, mode: 'STANDARD_PVE',
     marketModel: IdSchema.parse(model), capacityRule: CapacityRuleSchema.parse(capacityRule), priceMath: PriceMathSchema.parse(priceMath), ...(npc === undefined ? {} : { npcModel: IdSchema.parse(npc) }),
     ...(stateRules === null ? {} : { stateRules: StateRulesSchema.parse(stateRules) }),
     ...(mode === undefined ? {} : { events: mode }),
@@ -85,7 +87,8 @@ export function runMatch(input: { seed: number; weeks: number; content: Content;
   const seed = SeedSchema.parse(input.seed)
   const weeks = RoundSchema.parse(input.weeks)
   const content = ContentSchema.parse(input.content)
-  const config = matchConfig(seed, content, input.model, input.npc, input.events, input.capacityRule, input.priceMath, input.stateRules)
+  // Short test runs (1..12) keep the 12-week config; longer matches store 26 or 52 (the engine requires stateRules v2).
+  const config = matchConfig(seed, content, input.model, input.npc, input.events, input.capacityRule, input.priceMath, input.stateRules, weeks <= 12 ? 12 : MatchWeeksSchema.parse(weeks))
   if (input.startWeekOfYear !== undefined) config.startWeekOfYear = WeekOfYearSchema.parse(input.startWeekOfYear)
   const resolveWeek = makeResolveWeek(input.models ?? marketModels)
   let state = createInitialState(config, content, [
@@ -97,7 +100,7 @@ export function runMatch(input: { seed: number; weeks: number; content: Content;
   state = startMatch(state, setupPicks(state, config, content, {
     regionId: input.player?.regionId ?? 'industrial', categoryId: input.player?.categoryId ?? 'C07',
   }), content, 30_000)
-  const result: MatchResult = { seed, content, ...(input.model === undefined ? {} : { model: input.model }), ...(config.npcModel === undefined ? {} : { npc: config.npcModel }),
+  const result: MatchResult = { seed, weeks: config.weeks, content, ...(input.model === undefined ? {} : { model: input.model }), ...(config.npcModel === undefined ? {} : { npc: config.npcModel }),
     capacityRule: config.capacityRule, priceMath: config.priceMath, stateRules: config.stateRules ?? null,
     ...(config.events === undefined ? {} : { events: config.events }), ...(config.startWeekOfYear === undefined ? {} : { startWeekOfYear: config.startWeekOfYear }),
     ...(input.models === undefined ? {} : { models: input.models }), states: [state], reports: [], ledger: [], stateHashes: [], commands: [], rerun: () => runMatch(input) }

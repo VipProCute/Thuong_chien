@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { loadContent } from '@tc/content'
-import { fixtureContentMini, fixtureInventoryCase, type InventoryLot, type MatchConfig, type MatchState, type WeeklyReport } from '@tc/contracts'
-import { matchConfig, playerCommands, runMatch } from '../../test-harness/src/match.ts'
-import { createInitialState, createRng, makeResolveWeek, marketModels, resolveWeek, roundCommands, setupPicks, startMatch } from '../src/index.ts'
+import { fixtureContentMini, fixtureInventoryCase, type InventoryLot, type MatchConfig } from '@tc/contracts'
+import { matchConfig, runMatch } from '../../test-harness/src/match.ts'
+import { createRng, makeResolveWeek, marketModels, resolveWeek } from '../src/index.ts'
 import { shelvesSnapshot, valueVnd } from '../src/market/allocation.ts'
 
 const content = loadContent('an-phu-m1')
@@ -16,24 +16,14 @@ const golden52 = [
   'a417cab0', '75d0c6f5', 'ae337166', '8651fa60', 'cdd2373f', 'e0809385', '102d8d95', 'c3c0a148', 'e8e18214', '59655381', '45b31ade', '09cab518', '98dc5a6e',
 ]
 
-// The harness pins config.weeks to 12, so long matches mirror its loop with the stored duration.
-function play(weeks: MatchConfig['weeks'], overrides: Partial<MatchConfig> = {}) {
-  const config: MatchConfig = { ...matchConfig(1, content, 'logit-v2', 'utility-v1', 'on'), startWeekOfYear: 44, weeks, ...overrides }
-  let state = createInitialState(config, content, [
-    { id: 'player', name: 'Player', profile: 'PLAYER' }, { id: 'cost_leader', name: 'Cost leader', profile: 'COST_LEADER' },
-    { id: 'coverage_builder', name: 'Coverage builder', profile: 'COVERAGE_BUILDER' }, { id: 'digital_optimizer', name: 'Digital optimizer', profile: 'DIGITAL_OPTIMIZER' },
-  ])
-  state = startMatch(state, setupPicks(state, config, content, { regionId: 'industrial', categoryId: 'C07' }), content, 30_000)
-  const states: MatchState[] = [], hashes: string[] = []
-  let report: WeeklyReport | undefined
+// Seed 1, utility-v1, events on, calendar start week 44 unless overridden, for the given duration (T208: runMatch stores config.weeks).
+function play(weeks: MatchConfig['weeks'], overrides: { stateRules?: null; startWeekOfYear?: number } = {}) {
+  const startWeekOfYear = overrides.startWeekOfYear ?? 44
   const start = performance.now()
-  for (let week = 1; week <= weeks; week++) {
-    state = { ...state, round: week, phase: 'PREPARE', phaseDeadline: week * 30_000 }
-    const resolved = resolveWeek(state, roundCommands(state, config, content, playerCommands(state, content, report)), config, content)
-    state = resolved.state; report = resolved.report
-    states.push(state); hashes.push(resolved.stateHash)
-  }
-  return { config, states, hashes, elapsed: performance.now() - start }
+  const match = runMatch({ seed: 1, weeks, content, model: 'logit-v2', npc: 'utility-v1', events: 'on', startWeekOfYear, ...overrides })
+  const elapsed = performance.now() - start
+  const config = { ...matchConfig(1, content, 'logit-v2', 'utility-v1', 'on', 'neutral', 'integer', overrides.stateRules === null ? null : 'v2', weeks), startWeekOfYear }
+  return { config, states: match.states.slice(1), hashes: match.stateHashes, elapsed }
 }
 
 describe('resolveWeek performance and indexed paths', () => {
@@ -87,7 +77,7 @@ describe('resolveWeek performance and indexed paths', () => {
   })
 
   it('ERROR duration-rules seed=1 week=1: long matches require pruning state rules', () => {
-    expect(() => play(52, { stateRules: undefined }), 'ERROR duration-rules seed=1 week=1').toThrow('require stateRules v2')
+    expect(() => play(52, { stateRules: null }), 'ERROR duration-rules seed=1 week=1').toThrow('require stateRules v2')
   })
 
   it('ERROR multiplication seed=1 week=1: validates operands, exact safe products and overflow', () => {
