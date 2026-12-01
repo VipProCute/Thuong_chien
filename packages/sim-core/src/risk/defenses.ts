@@ -13,7 +13,7 @@ export type CyberCounterEffect = z.infer<typeof CounterEffectSchema>
 export type CyberDefenseInput = {
   round: number
   content: TechContent
-  /** Authoritative eligible, unsuspended equipment activated through round - 1, never this week's draft. */
+  /** Previous-lock eligible, unsuspended equipment effective at this round's start, never this week's draft. */
   counterWindow: RiskCompanyState['counterWindow']
   /** T292's highest eligible vendor thresholds from the same pre-week snapshot; not cumulative tiers. */
   vendorEffects: TechEffect[]
@@ -148,9 +148,9 @@ export function getCyberRecoveryDays(baseDays: number, reduction: CyberDefenseRe
 }
 
 /** Final damage guard after duration and impact: preserve the global 3% no-defense loss floor. */
-export function capCyberMitigatedLoss(noDefenseLoss: number, mitigatedLoss: number, content: TechContent): number {
+export function capCyberMitigatedLoss(noDefenseLoss: number, mitigatedLoss: number, content: TechContent | number): number {
   const base = QtySchema.parse(noDefenseLoss), actual = QtySchema.parse(mitigatedLoss)
-  const cap = TechContentSchema.parse(content).rules.caps.cyberImpactReductionBps
+  const cap = typeof content === 'number' ? BpsSchema.parse(content) : TechContentSchema.parse(content).rules.caps.cyberImpactReductionBps
   const minimum = (BigInt(base) * BigInt(10000 - cap) + 9999n) / 10000n
   return Math.min(base, Math.max(actual, Number(minimum)))
 }

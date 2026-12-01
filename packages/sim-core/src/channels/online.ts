@@ -8,8 +8,7 @@ import { createRng, seedFor } from '../rng/index.ts'
 import { consumeRetailStock } from './retail.ts'
 import type { StockRotation } from './retail.ts'
 
-// shortcut: ledger 0.10.0 has no channel-fee or fixed-asset accounts; fees, setup and weekly fixed post to `logistics`. Split when accounts exist.
-const FEE = 'logistics' as const
+const FEE = 'channel_fees' as const
 const KindSchema = OnlineChannelKindSchema
 const StarSchema = z.number().int().min(0).max(3).nullable()
 const weekOf = (day: number) => Math.floor((day - 1) / 7) + 1
@@ -35,6 +34,25 @@ const content = (all: readonly OnlineChannelContent[], kind: 'MARKETPLACE' | 'D2
   return row
 }
 const cost = (lots: readonly InventoryLot[]) => safe(lots.reduce((sum, l) => sum + BigInt(l.qty) * BigInt(l.unitCostVnd) + BigInt(l.costRemainderVnd), 0n))
+const MatchWeeksSchema = z.union([z.literal(12), z.literal(26), z.literal(52)])
+const settlementDelay = (row: OnlineChannelContent, payment: OnlineOrder['payment']) => row.kind === 'MARKETPLACE' ? row.settlementDays
+  : payment === 'COD' ? need(row.cod.settlementDaysAfterDelivery, 'cod.settlementDaysAfterDelivery') : row.prepaidSettlementDays
+function completionDelay(row: OnlineChannelContent, payment: OnlineOrder['payment']): number {
+  const mayReturn = need(row.fulfilment.returnRateBps, 'returnRateBps') > 0
+    || (row.kind === 'D2C' && payment === 'COD' && need(row.cod.refusalBps, 'cod.refusalBps') > 0)
+  return Math.max(settlementDelay(row, payment), mayReturn ? need(row.fulfilment.returnDelayDays, 'returnDelayDays') : 0)
+}
+function orderLots(order: OnlineOrder, legacyLots?: readonly InventoryLot[]): InventoryLot[] {
+  const snapshots = order.transitLots ?? legacyLots
+  if (!snapshots) throw new Error('Missing transit lot snapshots for legacy order')
+  const lots = snapshots.map(l => InventoryLotSchema.parse(l))
+  if (lots.length !== order.allocations.length || new Set(lots.map(l => l.id)).size !== lots.length
+    || !order.allocations.every(a => lots.some(l => l.id === a.lotId && l.skuId === a.skuId && l.qty === a.qty
+      && l.owner.kind === 'COMPANY' && l.owner.companyId === order.companyId && l.location.kind === 'WAREHOUSE'))) {
+    throw new Error('Transit lots do not match order allocations')
+  }
+  return lots
+}
 
 /** Immediate-use occasions and unlisted cohorts/categories reach nobody online. */
 export function onlineReachBps(reach: readonly z.input<typeof OnlineReachSchema>[], cohortId: string, categoryId: string, occasion: 'PLANNED' | 'IMMEDIATE_USE'): number {
@@ -103,11 +121,12 @@ export type DispatchInput = {
     lines: { skuId: string; qty: number }[]; newCustomer: boolean
   }
   consumedDemandOriginIds: readonly string[]; day: number; cashVnd: number
+  matchWeeks?: 12 | 26 | 52 // new hosts must pass config.weeks; absence preserves legacy admission
   pickingRemainingPacks: number // the shared GT/owned/online balance, never a fresh allowance
   rotation: StockRotation
 }
 export type DispatchResult =
-  | { ok: false; reason: 'CHANNEL_CLOSED' | 'DUPLICATE_DEMAND' | 'NOT_ELIGIBLE' | 'NO_PRICE' | 'PICKING' | 'STOCK' | 'CASH' }
+  | { ok: false; reason: 'CHANNEL_CLOSED' | 'DUPLICATE_DEMAND' | 'NOT_ELIGIBLE' | 'NO_PRICE' | 'PICKING' | 'STOCK' | 'CASH' | 'MATCH_BOUNDARY' }
   | {
     ok: true; channels: CompanyChannelState; inventoryLots: InventoryLot[]; transitLots: InventoryLot[]
     pickingRemainingPacks: number; entries: LedgerEntry[]; order: OnlineOrder
@@ -139,13 +158,15 @@ export function dispatchOnlineOrder(input: DispatchInput): DispatchResult {
   const packing = need(f.packingPerOrderVnd, 'packingPerOrderVnd')
   const shipping = need(f.sellerShippingPerOrderVnd, 'sellerShippingPerOrderVnd')
   const marketing = o.newCustomer && kind === 'D2C' ? need(f.newCustomerMarketingPerOrderVnd, 'newCustomerMarketingPerOrderVnd') : 0
-  need(f.deliveryDays, 'deliveryDays')
+  const deliveryDays = need(f.deliveryDays, 'deliveryDays')
   need(f.returnHandlingPerOrderVnd, 'returnHandlingPerOrderVnd')
   need(f.returnRateBps, 'returnRateBps')
   need(f.returnDelayDays, 'returnDelayDays')
   if (o.payment === 'COD' && row.kind === 'D2C') { need(row.cod.refusalBps, 'cod.refusalBps'); need(row.cod.settlementDaysAfterDelivery, 'cod.settlementDaysAfterDelivery') }
 
-  const packs = lines.reduce((sum, l) => sum + l.qty, 0)
+  const fulfilmentEndDay = input.matchWeeks === undefined ? undefined : MatchWeeksSchema.parse(input.matchWeeks) * 7
+  if (fulfilmentEndDay !== undefined && day + deliveryDays + completionDelay(row, o.payment) > fulfilmentEndDay) return { ok: false, reason: 'MATCH_BOUNDARY' }
+  const packs = safe(lines.reduce((sum, l) => sum + BigInt(l.qty), 0n))
   if (packs > QtySchema.parse(input.pickingRemainingPacks)) return { ok: false, reason: 'PICKING' }
   const upfront = safe(BigInt(packing) + BigInt(shipping) + BigInt(marketing))
   if (upfront > MoneyVndSchema.parse(input.cashVnd)) return { ok: false, reason: 'CASH' }
@@ -154,7 +175,7 @@ export function dispatchOnlineOrder(input: DispatchInput): DispatchResult {
   const transitLots: InventoryLot[] = []
   for (const line of lines) {
     const taken = consumeRetailStock(lots, l => l.skuId === line.skuId && l.location.kind === 'WAREHOUSE' && l.owner.kind === 'COMPANY'
-      && l.owner.companyId === channels.companyId, line.qty, day, input.rotation)
+      && l.owner.companyId === channels.companyId && l.expiryDay >= day + deliveryDays, line.qty, day, input.rotation)
     if (taken.shortBy) return { ok: false, reason: 'STOCK' }
     lots = taken.lots
     transitLots.push(...taken.picks.map(p => p.lot))
@@ -162,7 +183,8 @@ export function dispatchOnlineOrder(input: DispatchInput): DispatchResult {
   const orderLines = lines.map((l, i) => ({ skuId: l.skuId, qty: l.qty, unitPriceVnd: prices[i]! }))
   const order = OnlineOrderSchema.parse({
     id: o.id, companyId: channels.companyId, kind, payment: o.payment, status: 'IN_TRANSIT', lines: orderLines,
-    allocations: transitLots.map(l => ({ lotId: l.id, skuId: l.skuId, qty: l.qty })),
+    allocations: transitLots.map(l => ({ lotId: l.id, skuId: l.skuId, qty: l.qty })), transitLots,
+    ...(fulfilmentEndDay === undefined ? {} : { fulfilmentEndDay }),
     placedDay: day, dispatchedDay: day, deliveredDay: null, refusedDay: null, returnedDay: null,
     grossVnd: safe(orderLines.reduce((sum, l) => sum + BigInt(l.qty) * BigInt(l.unitPriceVnd), 0n)), recognizedRevenueVnd: 0,
     fees: { platformVnd: 0, paymentVnd: 0, packingVnd: packing, sellerShippingVnd: shipping, returnHandlingVnd: 0, marketingVnd: marketing },
@@ -179,22 +201,21 @@ type OrderStep = { order: OnlineOrder; entries: LedgerEntry[] }
 const draw = (seed: number, stream: string, orderId: string, day: number) => createRng(seedFor(seed, `${stream}:${orderId}`, weekOf(day))).nextInt(10_000)
 
 /** Delivery outcome: marketplace and prepaid always deliver; COD may be refused by seeded draw. Revenue and COGS book once, on success. */
-export function deliverOnlineOrder(input: { order: OnlineOrder; channelContent: readonly OnlineChannelContent[]; transitLots: readonly InventoryLot[]; day: number; seed: number }): OrderStep {
+export function deliverOnlineOrder(input: { order: OnlineOrder; channelContent: readonly OnlineChannelContent[]; transitLots?: readonly InventoryLot[]; day: number; seed: number }): OrderStep {
   const order = OnlineOrderSchema.parse(input.order)
   const row = content(input.channelContent, order.kind)
   const day = SimulationDaySchema.min(1).max(364).parse(input.day)
   if (order.status !== 'IN_TRANSIT') throw new Error('Order is not in transit')
   if (day < order.dispatchedDay! + need(row.fulfilment.deliveryDays, 'deliveryDays')) throw new Error('Order has not arrived yet')
-  const lots = input.transitLots.map(l => InventoryLotSchema.parse(l))
-  const same = lots.length === order.allocations.length && order.allocations.every(a => lots.some(l => l.id === a.lotId && l.skuId === a.skuId && l.qty === a.qty))
-  if (!same) throw new Error('Transit lots do not match order allocations')
+  if (order.fulfilmentEndDay !== undefined && day + completionDelay(row, order.payment) > order.fulfilmentEndDay) throw new Error('Delivery cannot complete before match boundary')
+  const lots = orderLots(order, input.transitLots)
+  if (lots.some(lot => lot.expiryDay < day)) throw new Error('Transit stock has expired')
   if (row.kind === 'D2C' && order.payment === 'COD' && draw(input.seed, 'online-refusal', order.id, day) < need(row.cod.refusalBps, 'cod.refusalBps')) {
     return { order: OnlineOrderSchema.parse({ ...order, status: 'REFUSED', refusedDay: day }), entries: [] }
   }
   const platform = row.kind === 'MARKETPLACE' ? bps(order.grossVnd, row.platformFeeBps) : 0
   const payment = row.kind === 'D2C' ? bps(order.grossVnd, row.paymentFeeBps) : 0
-  const delay = row.kind === 'MARKETPLACE' ? row.settlementDays
-    : order.payment === 'COD' ? need(row.cod.settlementDaysAfterDelivery, 'cod.settlementDaysAfterDelivery') : row.prepaidSettlementDays
+  const delay = settlementDelay(row, order.payment)
   const fee = platform + payment
   const net = order.grossVnd - fee // the sale is recognised gross; the platform keeps its fee out of the payout
   const cogs = cost(lots)
@@ -222,6 +243,7 @@ export function plannedReturnDay(order: OnlineOrder, channelContent: readonly On
 /** Settlement only converts receivable to cash; it never creates revenue. */
 export function collectOnlineSettlement(input: OnlineOrder, day: number): OrderStep {
   const order = OnlineOrderSchema.parse(input)
+  SimulationDaySchema.min(1).max(order.fulfilmentEndDay ?? 364).parse(day)
   const s = order.settlement
   if (order.status !== 'DELIVERED' || !s || s.outstandingVnd === 0 || day < s.dueDay) return { order, entries: [] }
   return {
@@ -235,16 +257,15 @@ export function collectOnlineSettlement(input: OnlineOrder, day: number): OrderS
  * Delivered: revenue and COGS reverse once, collected cash is refunded and the platform/payment fee comes back; refused: no revenue ever existed.
  */
 export function returnOnlineOrder(input: {
-  order: OnlineOrder; channelContent: readonly OnlineChannelContent[]; transitLots: readonly InventoryLot[]
+  order: OnlineOrder; channelContent: readonly OnlineChannelContent[]; transitLots?: readonly InventoryLot[]
   inventoryLots: readonly InventoryLot[]; day: number; seed: number
 }): OrderStep & { inventoryLots: InventoryLot[] } {
   const order = OnlineOrderSchema.parse(input.order)
   const row = content(input.channelContent, order.kind)
-  const day = SimulationDaySchema.min(1).max(364).parse(input.day)
+  const day = SimulationDaySchema.min(1).max(order.fulfilmentEndDay ?? 364).parse(input.day)
   const due = plannedReturnDay(order, input.channelContent, input.seed)
   if (due === null || day < due) throw new Error('Order has no return due')
-  const lots = input.transitLots.map(l => InventoryLotSchema.parse(l))
-  if (lots.length !== order.allocations.length || !order.allocations.every(a => lots.some(l => l.id === a.lotId && l.qty === a.qty))) throw new Error('Transit lots do not match order allocations')
+  const lots = orderLots(order, input.transitLots)
   const handling = need(row.fulfilment.returnHandlingPerOrderVnd, 'returnHandlingPerOrderVnd')
   const warehouse = input.inventoryLots.map(l => InventoryLotSchema.parse(l))
   const restored = lots.reduce((all, lot) => {

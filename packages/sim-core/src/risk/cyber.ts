@@ -13,7 +13,6 @@ import {
 const ThreatSchema = z.enum(['channel_jam', 'web_break', 'malware', 'data_lock', 'network_incident'])
 // Per-threat severity is a host/content input (to measure): the contract fixes no durations, cuts or fees for random cyber.
 const ImpactSchema = z.strictObject({
-  // 28 days = the four-round spacing, so a threat can never overlap its own next incident.
   baseDays: z.number().int().min(1).max(28), affectedWeeklyVolumePacks: QtySchema,
   throughputCutBps: BpsSchema, dataLossVnd: MoneyVndSchema, recoveryFeeVnd: MoneyVndSchema,
 })
@@ -51,7 +50,7 @@ export type CyberEffect = {
   /** Reserve the shared four-round cooldown when applying this directive. */
   majorIncidentRound: number | null
 }
-export type CyberResult = { effects: CyberEffect[]; skipped: { companyId: string; threat: CyberThreat; code: 'COOLDOWN' }[] }
+export type CyberResult = { effects: CyberEffect[]; skipped: { companyId: string; threat: CyberThreat; code: 'COOLDOWN' | 'ACTIVE_INCIDENT' }[] }
 
 const PROBABILITY_ONE = 100_000_000 // roll resolution 1e-8, so 15 bps x 0.5..2 keeps its precision
 const compareIds = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
@@ -119,9 +118,16 @@ export function resolveCyberIncidents(input: CyberIncidentInput): CyberResult {
       applyCyberDefenseReduction(impact.dataLossVnd, profile.dataLoss) + impact.recoveryFeeVnd, techContent)
     const recoveryFeeVnd = Math.min(fee, budgetVnd)
     const startedDay = (round - 1) * 7 + rng.nextInt(7)
+    const endsDayExclusive = Math.min(startedDay + durationDays, matchWeeks * 7)
+    if (company.risk.incidents.some(row => row.startedDay < endsDayExclusive && row.endsDayExclusive > startedDay
+      && ((row.source.kind === 'CYBER' && row.source.threat === threat)
+        || (row.source.kind === 'CARD' && row.source.cardId === threat)))) {
+      result.skipped.push({ companyId: company.companyId, threat, code: 'ACTIVE_INCIDENT' })
+      continue
+    }
     const incident = RiskIncidentSchema.parse({
       id: `cyber_${company.companyId}_r${round}`, source: { kind: 'CYBER', threat }, scope: { kind: 'COMPANY', companyId: company.companyId },
-      startedDay, endsDayExclusive: Math.min(startedDay + durationDays, matchWeeks * 7),
+      startedDay, endsDayExclusive,
       affectedWeeklyVolumePacks: impact.affectedWeeklyVolumePacks, lostVolumePacks, lostStockPacks: 0,
       exposedStockCostVnd: 0, lostStockCostVnd: 0, recoveryFeeVnd, directLossCapVnd,
     })

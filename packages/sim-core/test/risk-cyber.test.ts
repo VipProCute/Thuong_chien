@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RiskIncidentSchema, type RiskCompanyState, type RiskContent } from '@tc/contracts'
+import { RiskCompanyStateSchema, RiskIncidentSchema, type RiskCompanyState, type RiskContent } from '@tc/contracts'
 import { betaTech } from '../../content/src/beta-tech.ts'
 import { resolveCyberIncidents, type CyberIncidentInput } from '../src/risk/cyber.ts'
 import { createRng, seedFor } from '../src/rng/index.ts'
@@ -103,6 +103,42 @@ describe('random cyber incidents (abstract game mechanics only)', () => {
     expect(late.effects).toEqual([])
     expect(late.skipped).toEqual([{ companyId: 'C01', threat: 'malware', code: 'COOLDOWN' }])
     expect(resolveCyberIncidents(input(seed, 10, { risk: risk(6) })).effects).toHaveLength(1)
+  })
+  const overlapSeed = Array.from({ length: 10000 }, (_, seed) => seed).find(seed => {
+    const rng = createRng(seedFor(seed, 'risk.cyber:C01', 8))
+    return rng.nextInt(100_000_000) < 300_000 && rng.nextInt(7) < 6
+  })!
+  it.each([0, 100])(`ERROR R10 #8 long same-threat intervals cannot overlap after cooldown loss=%i seed=${overlapSeed} week=8`, lostVolumePacks => {
+    const ctx = input(overlapSeed, 8)
+    const risk = ctx.companies[0]!.risk
+    risk.lastMajorIncidentRound = lostVolumePacks ? 4 : null
+    risk.incidents.push({
+      id: 'old-malware', source: { kind: 'CYBER', threat: 'malware' }, scope: { kind: 'COMPANY', companyId: 'C01' },
+      startedDay: 27, endsDayExclusive: 55, affectedWeeklyVolumePacks: 1000, lostVolumePacks, lostStockPacks: 0,
+      exposedStockCostVnd: 0, lostStockCostVnd: 0, recoveryFeeVnd: 0, directLossCapVnd: 0,
+    })
+    expect(RiskCompanyStateSchema.safeParse(risk).success).toBe(true)
+    const before = structuredClone(ctx)
+    expect(resolveCyberIncidents(ctx)).toEqual({ effects: [], skipped: [{ companyId: 'C01', threat: 'malware', code: 'ACTIVE_INCIDENT' }] })
+    expect(ctx).toEqual(before)
+    const proposed = resolveCyberIncidents(input(overlapSeed, 8)).effects[0]!.incident
+    risk.incidents[0]!.endsDayExclusive = proposed.startedDay
+    const allowed = resolveCyberIncidents(ctx).effects[0]!
+    expect(allowed.incident.startedDay).toBe(proposed.startedDay)
+    expect(RiskCompanyStateSchema.safeParse({ ...risk, incidents: [...risk.incidents, allowed.incident] }).success).toBe(true)
+  })
+  it(`ERROR R10 #8 harmless cards and later starts block overlapping cyber, not unrelated threats seed=${overlapSeed} week=8`, () => {
+    const ctx = input(overlapSeed, 8)
+    const proposed = resolveCyberIncidents(ctx).effects[0]!.incident
+    ctx.companies[0]!.risk.incidents.push({
+      ...proposed, id: 'old-card', source: { kind: 'CARD', cardId: 'malware', playId: 'old-play' },
+      startedDay: proposed.startedDay + 1, endsDayExclusive: proposed.startedDay + 2,
+      lostVolumePacks: 0, recoveryFeeVnd: 0,
+    })
+    expect(resolveCyberIncidents(ctx).skipped[0]?.code).toBe('ACTIVE_INCIDENT')
+    ctx.companies[0]!.risk.incidents[0]!.source = { kind: 'CYBER', threat: 'web_break' }
+    const allowed = resolveCyberIncidents(ctx).effects[0]!
+    expect(RiskCompanyStateSchema.safeParse({ ...ctx.companies[0]!.risk, incidents: [...ctx.companies[0]!.risk.incidents, allowed.incident] }).success).toBe(true)
   })
   it('ERROR deterministic, never mutates inputs, validates exposure and impacts seed=hit week=10', () => {
     const seed = hit[0]!

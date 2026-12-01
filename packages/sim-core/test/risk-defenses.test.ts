@@ -112,6 +112,14 @@ describe('cyber defenses (abstract mechanics only)', () => {
     expect(capCyberMitigatedLoss(100, 40, betaTech)).toBe(40)
   })
 
+  it('ERROR R10 #10 shared card cap matches the content-driven cyber floor seed=1 week=8', () => {
+    expect(capCyberMitigatedLoss(1200, 30, 9700)).toBe(36)
+    for (const base of [0, 1, 101, 1200, Number.MAX_SAFE_INTEGER]) {
+      expect(capCyberMitigatedLoss(base, 0, 9700)).toBe(capCyberMitigatedLoss(base, 0, betaTech))
+    }
+    for (const cap of [-1, 0.5, 10001, Infinity, NaN]) expect(() => capCyberMitigatedLoss(1200, 30, cap)).toThrow()
+  })
+
   it('ERROR prevention cap stays separate from impact and recovery caps week=12', () => {
     const context = input([{ family: 'WAF', star: 3 }])
     const family = context.content.families.find(row => row.id === 'waf')!

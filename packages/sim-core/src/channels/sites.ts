@@ -90,12 +90,21 @@ export function resolveSiteOpenings(input: SiteOpeningInput): SiteOpeningResult 
   const released: SiteOpeningResult['released'] = []
   const entries: LedgerEntry[] = []
   const added = new Map<string, RetailSiteState[]>()
+  const committedStaff = new Map<string, bigint>()
   for (const siteId of [...new Set(valid.map(b => b.siteId))]) {
-    const contenders = valid.filter(b => b.siteId === siteId)
+    const contenders = valid.filter(b => b.siteId === siteId).filter(bid => {
+      const gate = gates.get(bid.companyId)!
+      if ((committedStaff.get(bid.companyId) ?? 0n) + BigInt(gate.staffRequired) <= BigInt(gate.staffAvailable)) return true
+      rejected.push({ companyId: bid.companyId, siteId, reason: 'STAFF' })
+      released.push({ companyId: bid.companyId, siteId, amountVnd: bid.site.openingCostVnd })
+      return false
+    })
+    if (!contenders.length) continue
     const top = Math.max(...contenders.map(b => b.maxWeeklyRentVnd))
     const tied = contenders.filter(b => b.maxWeeklyRentVnd === top) // already companyId-sorted
     const winner = contenders.length === 1 ? contenders[0]
       : tied[createRng(seedFor(seed, `site-contest:${siteId}`, week)).nextInt(tied.length)]
+    committedStaff.set(winner.companyId, (committedStaff.get(winner.companyId) ?? 0n) + BigInt(gates.get(winner.companyId)!.staffRequired))
     const site = winner.site
     const rent = contenders.length === 1 ? site.weeklyRentVnd : winner.maxWeeklyRentVnd
     const fixed = safe(BigInt(site.weeklyFixedCashCostVnd) - BigInt(site.weeklyRentVnd) + BigInt(rent))
@@ -104,12 +113,11 @@ export function resolveSiteOpenings(input: SiteOpeningInput): SiteOpeningResult 
       closedWeek: null, openingCostVnd: site.openingCostVnd, weeklyRentVnd: rent, weeklyFixedCashCostVnd: fixed,
     }])
     signed.push({ companyId: winner.companyId, siteId, weeklyRentVnd: rent, activationWeek: week + 1 })
-    // shortcut: the ledger has no fixed-asset account (contracts 0.10.0), so capex is booked to `rent`; switch when one exists.
     if (site.openingCostVnd > 0) {
       entries.push(LedgerEntrySchema.parse({
         txId: IdSchema.parse(`site-open-${winner.companyId}-${siteId}-w${week}`), companyId: winner.companyId, week, day: 1,
         cause: 'Retail site opening capex',
-        lines: [{ account: 'rent', debit: site.openingCostVnd, credit: 0 }, { account: 'cash', debit: 0, credit: site.openingCostVnd }],
+        lines: [{ account: 'fixed_asset', debit: site.openingCostVnd, credit: 0 }, { account: 'cash', debit: 0, credit: site.openingCostVnd }],
       }))
     }
     for (const loser of contenders) {
@@ -118,7 +126,9 @@ export function resolveSiteOpenings(input: SiteOpeningInput): SiteOpeningResult 
   }
   return {
     state: MatchChannelStateSchema.parse({
-      companies: state.companies.map(c => added.has(c.companyId) ? { ...c, retailSites: [...c.retailSites, ...added.get(c.companyId)!] } : c),
+      companies: state.companies.map(c => added.has(c.companyId) ? {
+        ...c, retailSites: [...c.retailSites.filter(s => !added.get(c.companyId)!.some(row => row.siteId === s.siteId)), ...added.get(c.companyId)!],
+      } : c),
     }),
     entries, signed, rejected, released,
   }
@@ -135,7 +145,7 @@ export function activateSites(input: MatchChannelState, week: number): MatchChan
   })
 }
 
-/** Rent posts once; only the rest of the fixed cost is booked as other fixed (shortcut: `wages` stands in until the ledger has one). */
+/** Rent posts separately so it is never counted again in the remaining channel fixed cost. */
 export function weeklySiteCosts(input: MatchChannelState, week: number): LedgerEntry[] {
   const state = MatchChannelStateSchema.parse(input)
   const w = WeekSchema.parse(week)
@@ -147,7 +157,7 @@ export function weeklySiteCosts(input: MatchChannelState, week: number): LedgerE
     if (total === 0n) return []
     const lines = [
       ...(rent > 0n ? [{ account: 'rent' as const, debit: safe(rent), credit: 0 }] : []),
-      ...(other > 0n ? [{ account: 'wages' as const, debit: safe(other), credit: 0 }] : []),
+      ...(other > 0n ? [{ account: 'channel_fees' as const, debit: safe(other), credit: 0 }] : []),
       { account: 'cash' as const, debit: 0, credit: safe(total) },
     ]
     return [LedgerEntrySchema.parse({
@@ -157,17 +167,24 @@ export function weeklySiteCosts(input: MatchChannelState, week: number): LedgerE
   })
 }
 
-/** Closing keeps stock and debt visible: refuse while own shelf lots remain at the site. */
-export function closeSite(input: MatchChannelState, companyId: string, siteId: string, week: number): MatchChannelState {
+/** Closing refuses remaining shelf stock and writes off the asset's full carrying value (no Beta depreciation). */
+export function closeSite(input: MatchChannelState, companyId: string, siteId: string, week: number): { state: MatchChannelState; entries: LedgerEntry[] } {
   const state = MatchChannelStateSchema.parse(input)
   const w = WeekSchema.parse(week)
   const company = state.companies.find(c => c.companyId === companyId)
   const site = company?.retailSites.find(s => s.siteId === siteId)
   if (!company || !site || site.status === 'CLOSED') throw new Error('Site is not owned or already closed')
   if (company.ownedShelfLots.some(l => l.location.siteId === siteId && l.qty > 0)) throw new Error('Site still holds stock')
-  return MatchChannelStateSchema.parse({
-    companies: state.companies.map(c => c !== company ? c : {
-      ...c, retailSites: c.retailSites.map(s => s === site ? { ...s, status: 'CLOSED' as const, closedWeek: Math.max(w, s.signedWeek) } : s),
+  return {
+    state: MatchChannelStateSchema.parse({
+      companies: state.companies.map(c => c !== company ? c : {
+        ...c, retailSites: c.retailSites.map(s => s === site ? { ...s, status: 'CLOSED' as const, closedWeek: Math.max(w, s.signedWeek) } : s),
+      }),
     }),
-  })
+    entries: site.openingCostVnd > 0 ? [LedgerEntrySchema.parse({
+      txId: IdSchema.parse(`site-close-${companyId}-${siteId}-w${w}`), companyId, week: w, day: 1,
+      cause: 'Retail site closing write-off',
+      lines: [{ account: 'channel_fees', debit: site.openingCostVnd, credit: 0 }, { account: 'fixed_asset', debit: 0, credit: site.openingCostVnd }],
+    })] : [],
+  }
 }

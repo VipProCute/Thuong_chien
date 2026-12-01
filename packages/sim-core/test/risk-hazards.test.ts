@@ -269,15 +269,87 @@ describe('hazard directives', () => {
     expect(effect).toMatchObject({ lostStockCostVnd: 5_000_000, recoveryFeeVnd: 5_000_000 })
     ctx.companies[0].cashVnd = 23_000_000
     effect = resolveHazards(ctx).effects[0]
-    expect(effect).toMatchObject({ lostStockCostVnd: 3_000_000, recoveryFeeVnd: 0 })
-    expect(asIncident(effect).lostStockCostVnd).toBe(3_000_000)
+    expect(effect).toMatchObject({ lostStockCostVnd: 5_000_000, recoveryFeeVnd: 3_000_000 })
+    expect(asIncident(effect).lostStockCostVnd).toBe(5_000_000)
     for (const equity of [0, -100, Number.MIN_SAFE_INTEGER]) {
       ctx.companies[0].equityVnd = equity
       expect(resolveHazards(ctx).effects[0]).toMatchObject({ directLossCapVnd: 0, lostStockCostVnd: 0, recoveryFeeVnd: 0 })
     }
     ctx.companies[0].equityVnd = 1_000_000_000
     ctx.companies[0].cashVnd = 19_000_000
-    expect(resolveHazards(ctx).effects[0]).toMatchObject({ lostStockPacks: 0, recoveryFeeVnd: 0 })
+    expect(resolveHazards(ctx).effects[0]).toMatchObject({ lostStockPacks: 50, lostStockCostVnd: 5_000_000, recoveryFeeVnd: 0 })
+  })
+
+  it.each(['warehouse_flood', 'power_outage'] as const)('ERROR R10 #3 %s stock loss independent of cash and reservations seed=17 week=5', hazardId => {
+    const ctx = context(hazardId)
+    ctx.companies[0].inventory[0].storage = 'chilled'
+    ctx.impacts[0].inventoryLossBps = 1500
+    ctx.impacts[0].recoveryFeeVnd = 8_000_000
+    for (const [cashVnd, recoveryFeeVnd] of [[200_000_000, 8_000_000], [23_000_000, 3_000_000], [20_000_000, 0], [19_000_000, 0], [0, 0]]) {
+      ctx.companies[0].cashVnd = cashVnd
+      const copy = structuredClone(ctx)
+      const [effect] = resolveHazards(ctx).effects
+      expect(effect).toMatchObject({ lostStockPacks: 150, lostStockCostVnd: 15_000_000,
+        directLossCapVnd: 100_000_000, recoveryFeeVnd })
+      expect(effect.stockLosses).toEqual([{ lotId: 'lot-a', lostPacks: 150, lostCostVnd: 15_000_000 }])
+      expect(asIncident(effect).lostStockCostVnd).toBe(15_000_000)
+      expect(ctx).toEqual(copy)
+    }
+  })
+
+  it.each(['warehouse_flood', 'power_outage'] as const)('ERROR R10 #4 %s aggregate severity survives fragmentation and financial cap seed=17 week=5', hazardId => {
+    const ctx = context(hazardId)
+    const company = ctx.companies[0]
+    company.cashVnd = 0
+    company.inventory[0] = { ...company.inventory[0], storage: 'chilled', qty: 100, costVnd: 10_000_000 }
+    ctx.impacts[0].inventoryLossBps = 1500
+    for (const [equityVnd, lostPacks] of [[1_000_000_000, 15], [10_000_000, 10]]) {
+      company.equityVnd = equityVnd
+      const whole = resolveHazards(ctx).effects[0]
+      const fragmented = structuredClone(ctx)
+      fragmented.companies[0].inventory = Array.from({ length: 100 }, (_, i) => ({
+        ...company.inventory[0], lotId: `lot-${String(i).padStart(3, '0')}`, qty: 1, costVnd: 100_000,
+      }))
+      const copy = structuredClone(fragmented)
+      const [effect] = resolveHazards(fragmented).effects
+      expect(effect).toMatchObject({ lostStockPacks: lostPacks, lostStockCostVnd: whole.lostStockCostVnd,
+        exposedStockCostVnd: whole.exposedStockCostVnd, recoveryFeeVnd: 0 })
+      expect(effect.lostStockPacks).toBe(whole.lostStockPacks)
+      expect(effect.stockLosses).toEqual(fragmented.companies[0].inventory.slice(0, lostPacks).map(lot => ({
+        lotId: lot.lotId, lostPacks: 1, lostCostVnd: 100_000,
+      })))
+      expect(asIncident(effect).lostStockCostVnd).toBe(lostPacks * 100_000)
+      expect(fragmented).toEqual(copy)
+      fragmented.companies[0].inventory.reverse()
+      expect(resolveHazards(fragmented).effects[0]).toEqual(effect)
+    }
+  })
+
+  it('ERROR largest severity remainder wins before lot-id tie breaks seed=17 week=5', () => {
+    const ctx = context('warehouse_flood')
+    const base = ctx.companies[0].inventory[0]
+    ctx.companies[0].inventory = [1, 5, 4].map((qty, i) => ({
+      ...base, lotId: `lot-${i}`, qty, costVnd: qty * 100,
+    }))
+    const [effect] = resolveHazards(ctx).effects
+    expect(effect.stockLosses).toEqual([{ lotId: 'lot-1', lostPacks: 1, lostCostVnd: 100 }])
+    expect(asIncident(effect).lostStockCostVnd).toBe(100)
+  })
+
+  it('ERROR aggregate severity rounding respects exposed flood value cap with mixed costs seed=17 week=5', () => {
+    const ctx = context('warehouse_flood')
+    const base = ctx.companies[0].inventory[0]
+    ctx.companies[0].inventory = [
+      { ...base, qty: 10, costVnd: 1900 },
+      { ...base, lotId: 'lot-b', qty: 10, costVnd: 100 },
+    ]
+    const [effect] = resolveHazards(ctx).effects
+    expect(effect.stockLosses).toEqual([
+      { lotId: 'lot-a', lostPacks: 1, lostCostVnd: 190 },
+      { lotId: 'lot-b', lostPacks: 1, lostCostVnd: 10 },
+    ])
+    expect(asIncident(effect).lostStockCostVnd).toBe(200)
+    expect(effect.lostStockCostVnd).toBeLessThanOrEqual(300)
   })
 
   it('ERROR whole packs and uneven lot-cost remainder never cross a cap seed=17 week=5', () => {

@@ -4,7 +4,7 @@ import { AccountSchema, LedgerEntrySchema } from '../src/ledger.ts'
 import { LedgerBalancesSchema, MatchStateSchema } from '../src/state.ts'
 import { fixtureInventoryCase } from '../src/fixtures.ts'
 
-const accounts = ['interest', 'loan', 'fixed_asset', 'channel_fees', 'tech_asset', 'tech_fees'] as const
+const accounts = ['interest', 'loan', 'fixed_asset', 'channel_fees', 'tech_asset', 'tech_fees', 'insurance'] as const
 const state = fixtureInventoryCase.state
 const legacy = state.ledgerBalances[0]
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -38,9 +38,9 @@ describe('optional Beta ledger accounts', () => {
   })
 
   it('ERROR optional accounts coexist, retain deterministic order and do not weaken legacy validation seed=1 week=1', () => {
-    const balances = { ...legacy.balances, tech_fees: 6, loan: -2, fixed_asset: 3, interest: 1, tech_asset: 5, channel_fees: 4 }
+    const balances = { ...legacy.balances, insurance: 7, tech_fees: 6, loan: -2, fixed_asset: 3, interest: 1, tech_asset: 5, channel_fees: 4 }
     const parsed = LedgerBalancesSchema.parse({ ...legacy, balances })
-    expect(Object.keys(parsed.balances).slice(-6)).toEqual(accounts)
+    expect(Object.keys(parsed.balances).slice(-accounts.length)).toEqual(accounts)
     expect(LedgerBalancesSchema.parse(parsed)).toEqual(parsed)
     expect(LedgerBalancesSchema.safeParse({ ...legacy, balances: { ...balances, mystery: 0 } }).success).toBe(false)
     const { cash: _cash, ...withoutCash } = balances

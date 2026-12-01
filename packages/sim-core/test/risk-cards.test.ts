@@ -265,6 +265,7 @@ describe('disruption cards', () => {
   it(`ERROR impact and recovery do not become prevention or double-discount downtime seed=${successSeed} week=8`, () => {
     const jamSeed = seeds.find(seed => roll(seed, 'success', 'channel_jam') < 7000)!
     const jam = context()
+    jam.companies[1].affectedWeeklyVolumePacks.channel_jam = 7000
     equip(jam, 'Anti-DDoS', 3, [{ stage: 'impact', reductionBps: 9500 }])
     const jamResult = resolve(jam, jamSeed, [play('C01', 'C02', 'channel_jam')])
     expect(jamResult.effects[0].throughputCutBps).toBe(300)
@@ -297,14 +298,40 @@ describe('disruption cards', () => {
   const jamSeed = seeds.find(seed => roll(seed, 'success', 'channel_jam') < 7000)!
   it(`ERROR global impact recovery and prevention caps seed=${jamSeed} week=8`, () => {
     const ctx = context()
+    ctx.companies[1].affectedWeeklyVolumePacks.channel_jam = 7000
     equip(ctx, 'Anti-DDoS', 3, [{ stage: 'impact', reductionBps: 10000 }])
     equip(ctx, 'Cloud', 3, [{ stage: 'recovery', reductionBps: 10000 }])
     const effect = resolve(ctx, jamSeed, [play('C01', 'C02', 'channel_jam')]).effects[0]
-    expect(effect.throughputCutBps).toBe(180)
+    expect(effect.throughputCutBps).toBe(360)
     expect(effect.endsDayExclusive).toBe(50)
     const edr = context()
     equip(edr, 'EDR', 3, [{ stage: 'prevention', reductionBps: 10000 }])
     expect(resolve(edr, jamSeed).state.cardResolutions[0].outcome).toBe(roll(jamSeed, 'success') < 350 ? 'SUCCEEDED' : 'FAILED')
+  })
+
+  it.each([0, 3, 4, 6, 11, 12, 101, 7000, Number.MAX_SAFE_INTEGER])(`ERROR R10 #10 combined jam mitigation preserves 3 percent residual and 25 percent upper cap packs=%i seed=${jamSeed} week=8`, affected => {
+    const ctx = context()
+    ctx.companies[1].affectedWeeklyVolumePacks.channel_jam = affected
+    equip(ctx, 'Anti-DDoS', 3, [{ stage: 'impact', reductionBps: 9500 }])
+    equip(ctx, 'Cloud', 3, [{ stage: 'recovery', reductionBps: 5000 }])
+    const before = structuredClone(ctx)
+    const effect = resolve(ctx, jamSeed, [play('C01', 'C02', 'channel_jam')]).effects[0]!
+    const days = effect.endsDayExclusive - effect.startedDay
+    const noDefense = capDisruptionCardVolumeLoss(affected, Number(BigInt(affected) * 6000n * 2n / 70_000n))
+    const actual = capDisruptionCardVolumeLoss(affected, Number(BigInt(affected) * BigInt(effect.throughputCutBps) * BigInt(days) / 70_000n))
+    expect(days).toBe(affected === 6 || affected === 11 ? 2 : 1)
+    expect(effect.throughputCutBps).toBeGreaterThanOrEqual(0)
+    expect(effect.throughputCutBps).toBeLessThanOrEqual(6000)
+    expect(actual).toBeGreaterThanOrEqual(Number((BigInt(noDefense) * 300n + 9999n) / 10000n))
+    expect(actual).toBeLessThanOrEqual(effect.maxLostVolumePacks)
+    expect(effect.maxLostVolumePacks).toBe(Number(BigInt(affected) / 4n))
+    expect(capDisruptionCardVolumeLoss(affected, affected)).toBe(effect.maxLostVolumePacks)
+    if (affected === 7000) {
+      expect(noDefense).toBe(1200)
+      expect(actual).toBe(36)
+      expect(effect.throughputCutBps).toBe(360)
+    }
+    expect(ctx).toEqual(before)
   })
 
   it(`ERROR same-threat active cyber blocks cards without blocking unrelated threats seed=${successSeed} week=8`, () => {
