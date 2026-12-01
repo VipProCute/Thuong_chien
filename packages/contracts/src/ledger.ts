@@ -6,8 +6,8 @@ import { RoundSchema } from './commands.ts'
 export const AccountSchema = z.enum([
   'cash', 'inventory', 'receivable', 'payable', 'equity', 'revenue', 'cogs',
   'wages', 'logistics', 'rent', 'spoilage', 'hiring', 'severance',
-  // Beta financing expense (T228 loans); legacy balances omit it and it reads as 0.
-  'interest',
+  // Beta accounts are optional in balances; missing or zero leaves legacy replay bytes unchanged.
+  'interest', 'loan', 'fixed_asset', 'channel_fees', 'tech_asset', 'tech_fees',
 ])
 export type Account = z.infer<typeof AccountSchema>
 export const LedgerLineSchema = z.strictObject({

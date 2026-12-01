@@ -1,14 +1,16 @@
 import { z } from 'zod'
 import { describe, expect, it } from 'vitest'
 import {
-  AccountSchema, CompanySchema, SupplierSchema, LedgerEntrySchema, PayableSchema, ReceivableSchema, isBalanced,
+  AccountSchema, CompanySchema, SupplierSchema, LedgerEntrySchema, LoanSchema, PayableSchema, ReceivableSchema,
+  SupplierCreditSchema, CompanyFinanceStateSchema, isBalanced,
   type Company, type LedgerEntry, type Payable,
 } from '@tc/contracts'
 import { applyEntries } from '../src/ledger/index.ts'
 import {
   accrueErpLoanInterest, borrowErpLoan, erpCostView, erpCreditExposure, planErpPurchases,
   quoteErpLoanInterest, receiveErpPurchase, repayErpLoan, repayErpPayable, setErpCreditLimits,
-  validateErpCredit, type ErpLoan,
+  validateErpCredit, buyErpWarehouseAsset, erpMarginView, planErpSourceMix, reserveErpBudget, setErpBudgets,
+  signErpSupplyContract, type ErpBudget, type ErpLoan, type ErpWarehouseAsset,
 } from '../src/tech/erp.ts'
 
 // Synthetic arithmetic fixtures, not proposed Beta rates, limits or supplier economics.
@@ -208,7 +210,7 @@ describe('ERP loans and integer simple interest', () => {
     const result = borrowErpLoan(input)
     expect(result.company.cash).toBe(company.cash + 1001)
     expect(result.loans).toEqual([loan])
-    expect(balance(result.entries)).toMatchObject({ cash: company.cash + 1001, payable: -1001, revenue: 0 })
+    expect(balance(result.entries)).toMatchObject({ cash: company.cash + 1001, loan: -1001, payable: 0, revenue: 0 })
     expect(input.loans).toHaveLength(0)
     expect(result).toEqual(borrowErpLoan(input))
     expect(() => borrowErpLoan({ ...input, activeErpStars: null })).toThrow('ERP 1 star')
@@ -253,19 +255,14 @@ describe('ERP loans and integer simple interest', () => {
     expect(quoteErpLoanInterest(tiny, 8)).toMatchObject({ interestVnd: 0, loan: { interestRemainder: 7 } })
   })
 
-  it('ERROR loan accrual fails closed when the canonical interest account is missing week=2', () => {
+  it('ERROR loan accrual uses the canonical interest and loan accounts week=2', () => {
     const input = { loan, throughDay: 8, txId: 'accrue1', week: 2, day: 1 }
-    if (!AccountSchema.safeParse('interest').success) {
-      expect(() => accrueErpLoanInterest(input)).toThrow('contracts interest expense account')
-      expect(loan.outstandingInterestVnd).toBe(0)
-    } else {
-      const result = accrueErpLoanInterest(input)
-      expect(result.loan.outstandingInterestVnd).toBe(12)
-      expect(result.entries[0].lines).toEqual([
-        { account: 'interest', debit: 12, credit: 0 }, { account: 'payable', debit: 0, credit: 12 },
-      ])
-      expect(isBalanced(result.entries[0])).toBe(true)
-    }
+    const result = accrueErpLoanInterest(input)
+    expect(result.loan.outstandingInterestVnd).toBe(12)
+    expect(result.entries[0].lines).toEqual([
+      { account: 'interest', debit: 12, credit: 0 }, { account: 'loan', debit: 0, credit: 12 },
+    ])
+    expect(isBalanced(result.entries[0])).toBe(true)
     expect(accrueErpLoanInterest({ ...input, loan: { ...loan, rateBpsPerPeriod: 0 } }).entries).toEqual([])
     expect(() => accrueErpLoanInterest({ ...input, day: 2 })).toThrow('match ledger period')
   })
@@ -290,14 +287,14 @@ describe('ERP loans and integer simple interest', () => {
     expect(() => repayErpLoan({ ...base, principalVnd: 0, interestVnd: 0 })).toThrow('Invalid ERP loan repayment')
   })
 
-  it('ERROR zero-interest debt closes with exact cash and payable conservation week=2', () => {
+  it('ERROR zero-interest debt closes with exact cash and loan conservation week=2', () => {
     const input = borrow()
     const draw = borrowErpLoan({ ...input, terms: { ...input.terms, rateBpsPerPeriod: 0 } })
     const accrued = accrueErpLoanInterest({ loan: draw.loans[0], throughDay: 8, txId: 'accrue', week: 2, day: 1 })
     const repaid = repayErpLoan({ company: draw.company, loan: accrued.loan,
       principalVnd: 1001, interestVnd: 0, txId: 'close', week: 2, day: 1 })
     expect(repaid.company.cash).toBe(company.cash)
-    expect(balance([...draw.entries, ...accrued.entries, ...repaid.entries])).toMatchObject({ cash: company.cash, payable: 0, revenue: 0 })
+    expect(balance([...draw.entries, ...accrued.entries, ...repaid.entries])).toMatchObject({ cash: company.cash, payable: 0, loan: 0, revenue: 0 })
   })
 
   it('ERROR malformed rates, fractional VND, remainder and overflow are rejected week=2', () => {
@@ -340,5 +337,255 @@ describe('ERP cost view', () => {
     expect(() => erpCostView({ companyId: 'c1', activeErpStars: 1, entries: [
       expense('max', 'erp.staff', Number.MAX_SAFE_INTEGER, 'wages'), expense('one', 'erp.staff', 1, 'wages'),
     ] })).toThrow('overflow')
+  })
+})
+
+const contractInput = () => ({
+  companyId: 'c1', activeErpStars: 2 as const, id: 'contract1', signedDay: 1, skuId: 'sku1',
+  supplier: suppliers[0], limits, payables: [] as Payable[], pendingCreditVnd: 0,
+  deliveries: [{ id: 'longpo1', placedDay: 8, qty: 2, paymentTermDays: 7 },
+    { id: 'longpo2', placedDay: 15, qty: 3, paymentTermDays: 14 }],
+})
+const budgetInput = () => ({ activeErpStars: 2 as const, budget: { companyId: 'c1', departments: [] } as ErpBudget,
+  availableVnd: 1000, limits: [{ departmentId: 'sales', limitVnd: 600 }, { departmentId: 'warehouse', limitVnd: 400 }] })
+const assetInput = () => ({ company, activeErpStars: 2 as const, assets: [] as ErpWarehouseAsset[], assetId: 'asset1',
+  offer: { id: 'warehouse1', purchasePriceVnd: 2000, warehouseCapacityUnits: 50 }, txId: 'assetbuy1', week: 1, day: 1 })
+const mixInput = () => {
+  const { allocations: _allocations, ...base } = plan()
+  return { ...base, activeErpStars: 2 as const, qty: 10, sources: [
+    { id: 'mixpo1', supplierId: 's1', shareBps: 5000, paymentTermDays: 0 },
+    { id: 'mixpo2', supplierId: 's2', shareBps: 5000, paymentTermDays: 7 },
+  ] }
+}
+
+function observedEntry(txId: string, account: 'revenue' | 'cogs' | 'wages' | 'channel_fees' | 'tech_fees', amount: number, owner = 'c1'): LedgerEntry {
+  return { txId, companyId: owner, week: 1, day: 1, cause: 'observed', lines: account === 'revenue'
+    ? [{ account: 'cash', debit: amount, credit: 0 }, { account, debit: 0, credit: amount }]
+    : [{ account, debit: amount, credit: 0 }, { account: 'cash', debit: 0, credit: amount }] }
+}
+const marginInput = () => ({ companyId: 'c1', activeErpStars: 2 as const,
+  entries: [observedEntry('sale1', 'revenue', 1000), observedEntry('cost1', 'cogs', 600),
+    observedEntry('sale2', 'revenue', 500), observedEntry('cost2', 'cogs', 400), observedEntry('staff', 'wages', 100)],
+  attributions: [
+    { txId: 'sale1', skuId: 'sku1', regionId: 'r1' }, { txId: 'cost1', skuId: 'sku1', regionId: 'r1' },
+    { txId: 'sale2', skuId: 'sku2', regionId: 'r2' }, { txId: 'cost2', skuId: 'sku2', regionId: 'r2' },
+  ],
+})
+
+describe('ERP shared finance contracts and loan liability isolation', () => {
+  it('ERROR persists shared loans and supplier credits with payable conservation seed=1 week=2', () => {
+    const draw = borrowErpLoan(borrow())
+    const interest = accrueErpLoanInterest({ loan: draw.loans[0], throughDay: 8, txId: 'interest', week: 2, day: 1 })
+    expect(LoanSchema.parse(interest.loan)).toEqual(interest.loan)
+    const supplierPlan = planErpPurchases(plan())
+    expect(supplierPlan.supplierCredits).toEqual([
+      SupplierCreditSchema.parse({ purchaseOrderId: 'po1', paymentTermDays: 7 }),
+      SupplierCreditSchema.parse({ purchaseOrderId: 'po2', paymentTermDays: 14 }),
+    ])
+    expect(CompanyFinanceStateSchema.parse({ companyId: 'c1', creditLimits: limits,
+      loans: [interest.loan], supplierCredits: supplierPlan.supplierCredits }).loans).toHaveLength(1)
+    const received = receiveErpPurchase({ ...receipt(), company: draw.company })
+    const repaid = repayErpLoan({ company: received.company, loan: interest.loan, principalVnd: 1001, interestVnd: 12,
+      txId: 'loanclose', week: 2, day: 1 })
+    const balances = balance([...draw.entries, ...interest.entries, ...received.entries, ...repaid.entries])
+    expect(balances).toMatchObject({ loan: 0, payable: -202, interest: 12, cash: company.cash - 12 })
+    expect(-balances.payable).toBe(received.payables.reduce((total, row) => total + row.outstandingVnd, 0))
+    expect(erpCostView({ companyId: 'c1', activeErpStars: 1,
+      entries: [...draw.entries, ...interest.entries, ...repaid.entries] }).totalCostVnd).toBe(12)
+    expect(() => planErpPurchases({ ...plan(), allocations: [{ ...plan().allocations[0], paymentTermDays: 365 }] })).toThrow()
+  })
+})
+
+describe('ERP 2 star long supply contracts', () => {
+  it('ERROR freezes future POs, prices and credit for the full signed schedule seed=1 week=2', () => {
+    const input = freeze(contractInput())
+    const result = signErpSupplyContract(input)
+    expect(result.totalCostVnd).toBe(505)
+    expect(result.commitments.map(row => row.purchaseOrder)).toMatchObject([
+      { id: 'longpo1', placedDay: 8, etaDay: 8, unitCostVnd: 101 },
+      { id: 'longpo2', placedDay: 15, etaDay: 15, unitCostVnd: 101 },
+    ])
+    expect(result.supplierCredits.map(row => row.paymentTermDays)).toEqual([7, 14])
+    expect(signErpSupplyContract(input)).toEqual(result)
+    // No catalogue or entitlement input at execution: the signed obligation survives a downgrade.
+    const received = receiveErpPurchase({ ...receipt(), commitment: result.commitments[0], week: 2, day: 1, receivedDay: 8 })
+    expect(balance(received.entries)).toMatchObject({ inventory: 202, payable: -202, cash: company.cash })
+    expect(received.payables[0].dueDay).toBe(15)
+    expect(() => receiveErpPurchase({ ...receipt(), commitment: result.commitments[0], receivedDay: 1 })).toThrow('before ETA')
+  })
+
+  it('ERROR rejects invalid schedules and reserves all credit rather than only one delivery seed=1 week=2', () => {
+    const input = contractInput()
+    expect(() => signErpSupplyContract({ ...input, limits: { ...limits, payableLimitVnd: 504 } })).toThrow('credit limit')
+    expect(signErpSupplyContract({ ...input, limits: { ...limits, payableLimitVnd: 505 } }).totalCostVnd).toBe(505)
+    expect(() => signErpSupplyContract({ ...input, limits: { ...limits, payableLimitVnd: 505 }, pendingCreditVnd: 1 })).toThrow('credit limit')
+    expect(() => signErpSupplyContract({ ...input, deliveries: [input.deliveries[0], input.deliveries[0]] })).toThrow('Duplicate')
+    expect(() => signErpSupplyContract({ ...input, signedDay: 9 })).toThrow('precedes signing')
+    expect(() => signErpSupplyContract({ ...input, deliveries: [] })).toThrow()
+    expect(() => signErpSupplyContract({ ...input, deliveries: [{ ...input.deliveries[0], qty: 1 }] })).toThrow('MOQ')
+    expect(() => signErpSupplyContract({ ...input, skuId: 'missing' })).toThrow('Unknown ERP supplier')
+    expect(() => signErpSupplyContract({ ...input, supplier: { ...suppliers[0], offers: [
+      { ...suppliers[0].offers[0], unitCostVnd: Number.MAX_SAFE_INTEGER },
+    ] } })).toThrow('overflow')
+  })
+})
+
+describe('ERP 2 star department budgets', () => {
+  it('ERROR reserves exact funding without cash postings or input mutation seed=1 week=1', () => {
+    const input = freeze(budgetInput())
+    const budget = freeze(setErpBudgets(input))
+    const first = reserveErpBudget({ budget, departmentId: 'sales', amountVnd: 599 })
+    const full = reserveErpBudget({ budget: first, departmentId: 'sales', amountVnd: 1 })
+    expect(full.departments[0]).toEqual({ departmentId: 'sales', limitVnd: 600, reservedVnd: 600 })
+    expect(budget.departments[0].reservedVnd).toBe(0)
+    expect(full.departments[1].reservedVnd).toBe(0)
+    expect(setErpBudgets(input)).toEqual(budget)
+    expect(() => reserveErpBudget({ budget: full, departmentId: 'sales', amountVnd: 1 })).toThrow('budget exceeded')
+    expect(() => setErpBudgets({ ...input, budget: full, limits: [{ departmentId: 'warehouse', limitVnd: 400 }] })).toThrow('remove reserved spending')
+    expect(() => setErpBudgets({ ...input, budget: full, limits: [{ departmentId: 'sales', limitVnd: 599 }] })).toThrow('reservation exceeds limit')
+    expect(setErpBudgets({ ...input, budget: full }).departments[0].reservedVnd).toBe(600)
+  })
+
+  it('ERROR rejects over-allocation, duplicate departments, fractional money and unsafe totals seed=1 week=1', () => {
+    const input = budgetInput()
+    expect(() => setErpBudgets({ ...input, availableVnd: 999 })).toThrow('available funding')
+    expect(() => setErpBudgets({ ...input, limits: [input.limits[0], input.limits[0]] })).toThrow('Duplicate')
+    expect(() => setErpBudgets({ ...input, limits: [{ departmentId: 'sales', limitVnd: 0.5 }] })).toThrow()
+    expect(() => setErpBudgets({ ...input, availableVnd: Number.MAX_SAFE_INTEGER, limits: [
+      { departmentId: 'sales', limitVnd: Number.MAX_SAFE_INTEGER }, { departmentId: 'warehouse', limitVnd: 1 },
+    ] })).toThrow('overflow')
+    const budget = setErpBudgets(input)
+    expect(() => reserveErpBudget({ budget, departmentId: 'missing', amountVnd: 1 })).toThrow('Unknown ERP budget')
+    for (const amountVnd of [0, -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => reserveErpBudget({ budget, departmentId: 'sales', amountVnd })).toThrow()
+    }
+    const huge = { companyId: 'c1', departments: [{ departmentId: 'sales', limitVnd: Number.MAX_SAFE_INTEGER, reservedVnd: Number.MAX_SAFE_INTEGER }] }
+    expect(() => reserveErpBudget({ budget: huge, departmentId: 'sales', amountVnd: 1 })).toThrow('overflow')
+    expect(() => reserveErpBudget({ budget: { ...budget, departments: [budget.departments[0], budget.departments[0]] },
+      departmentId: 'sales', amountVnd: 1 })).toThrow('Duplicate')
+  })
+})
+
+describe('ERP 2 star asset buying', () => {
+  it('ERROR buys capacity as a carrying-value asset, not rent or immediate expense seed=1 week=1', () => {
+    const input = freeze(assetInput())
+    const result = buyErpWarehouseAsset(input)
+    expect(result.company).toMatchObject({ cash: 8000, warehouseCapacityUnits: 150 })
+    expect(result.assets).toEqual([{ id: 'asset1', companyId: 'c1', offerId: 'warehouse1', purchasedDay: 1, costVnd: 2000, warehouseCapacityUnits: 50 }])
+    expect(balance(result.entries)).toMatchObject({ fixed_asset: 2000, cash: 8000, rent: 0 })
+    expect(erpCostView({ companyId: 'c1', activeErpStars: 1, entries: result.entries }).totalCostVnd).toBe(0)
+    expect(buyErpWarehouseAsset(input)).toEqual(result)
+    expect(input.company.warehouseCapacityUnits).toBe(100)
+    expect(input.assets).toHaveLength(0)
+  })
+
+  it('ERROR rejects insufficient funds, reused assets, invalid offers and capacity overflow seed=1 week=1', () => {
+    const input = assetInput()
+    expect(() => buyErpWarehouseAsset({ ...input, company: { ...company, cash: 1999 } })).toThrow('Insufficient cash')
+    expect(() => buyErpWarehouseAsset({ ...input, assets: buyErpWarehouseAsset(input).assets })).toThrow('Duplicate')
+    expect(() => buyErpWarehouseAsset({ ...input, company: { ...company, warehouseCapacityUnits: Number.MAX_SAFE_INTEGER } })).toThrow('overflow')
+    for (const offer of [{ ...input.offer, purchasePriceVnd: 0 }, { ...input.offer, purchasePriceVnd: 1.5 },
+      { ...input.offer, warehouseCapacityUnits: 0 }, { ...input.offer, warehouseCapacityUnits: 0.5 }]) {
+      expect(() => buyErpWarehouseAsset({ ...input, offer })).toThrow()
+    }
+  })
+})
+
+describe('ERP 2 star source ratios', () => {
+  it('ERROR conserves integer packs, prices at supplier offers, and carries shared credit seed=1 week=1', () => {
+    const input = freeze(mixInput())
+    const result = planErpSourceMix(input)
+    expect(result.commitments.map(row => row.purchaseOrder.qty)).toEqual([5, 5])
+    expect(result.totalCostVnd).toBe(990)
+    expect(result.supplierCredits).toEqual([{ purchaseOrderId: 'mixpo2', paymentTermDays: 7 }])
+    expect(planErpSourceMix(input)).toEqual(result)
+    const uneven = planErpSourceMix({ ...input, qty: 7 })
+    expect(uneven.commitments.map(row => row.purchaseOrder.qty)).toEqual([4, 3])
+    const reversed = planErpSourceMix({ ...input, qty: 7, sources: [...input.sources].reverse() })
+    expect(reversed.commitments.map(row => row.purchaseOrder).sort((a, b) => a.supplierId.localeCompare(b.supplierId)))
+      .toEqual(uneven.commitments.map(row => row.purchaseOrder))
+    const zero = planErpSourceMix({ ...input, sources: input.sources.map((row, index) => ({ ...row, shareBps: index === 0 ? 10_000 : 0 })) })
+    expect(zero.commitments).toHaveLength(1)
+    expect(zero.commitments[0].purchaseOrder.qty).toBe(10)
+  })
+
+  it('ERROR source policy rejects bad ratios and does not silently violate MOQ or credit seed=1 week=1', () => {
+    const input = mixInput()
+    expect(() => planErpSourceMix({ ...input, qty: 1 })).toThrow('MOQ')
+    expect(() => planErpSourceMix({ ...input, qty: 1.5 })).toThrow()
+    expect(() => planErpSourceMix({ ...input, sources: input.sources.map(row => ({ ...row, shareBps: 4999 })) })).toThrow('sum to 10000')
+    expect(() => planErpSourceMix({ ...input, sources: [input.sources[0], input.sources[0]] })).toThrow('Duplicate')
+    expect(() => planErpSourceMix({ ...input, limits: { ...limits, payableLimitVnd: 484 } })).toThrow('credit limit')
+    expect(() => planErpSourceMix({ ...input, sources: [{ ...input.sources[0], shareBps: -1 }] })).toThrow()
+    expect(() => planErpSourceMix({ ...input, sources: [{ ...input.sources[0], supplierId: 'missing', shareBps: 10_000 }] })).toThrow('Unknown ERP supplier')
+    expect(() => planErpSourceMix({ ...input, suppliers: input.suppliers.map(row => ({ ...row,
+      offers: row.offers.map(offer => ({ ...offer, unitCostVnd: Number.MAX_SAFE_INTEGER })) })) })).toThrow('overflow')
+  })
+})
+
+describe('ERP 2 star observed margin view', () => {
+  it('ERROR reconciles observed revenue and cost by SKU and region with explicit unallocated overhead seed=1 week=1', () => {
+    const input = freeze(marginInput())
+    const result = erpMarginView(input)
+    expect(result).toEqual({ revenueVnd: 1500, costVnd: 1100, marginVnd: 400,
+      bySku: [{ skuId: null, revenueVnd: 0, costVnd: 100, marginVnd: -100 },
+        { skuId: 'sku1', revenueVnd: 1000, costVnd: 600, marginVnd: 400 },
+        { skuId: 'sku2', revenueVnd: 500, costVnd: 400, marginVnd: 100 }],
+      byRegion: [{ regionId: null, revenueVnd: 0, costVnd: 100, marginVnd: -100 },
+        { regionId: 'r1', revenueVnd: 1000, costVnd: 600, marginVnd: 400 },
+        { regionId: 'r2', revenueVnd: 500, costVnd: 400, marginVnd: 100 }],
+    })
+    expect(erpMarginView(input)).toEqual(result)
+    expect(result.bySku.reduce((total, row) => total + row.marginVnd, 0)).toBe(result.marginVnd)
+    const capital = [...borrowErpLoan(borrow()).entries, ...receiveErpPurchase(receipt()).entries, ...buyErpWarehouseAsset(assetInput()).entries]
+    const techCapital: LedgerEntry = { ...capital[0], txId: 'techcapital', lines: [
+      { account: 'tech_asset', debit: 50, credit: 0 }, { account: 'cash', debit: 0, credit: 50 },
+    ] }
+    expect(erpMarginView({ ...input, entries: [...input.entries, ...capital, techCapital, observedEntry('foreign', 'revenue', 999, 'c2')] })).toEqual(result)
+    expect(erpCostView({ companyId: 'c1', activeErpStars: 1, entries: [techCapital] }).totalCostVnd).toBe(0)
+    expect(erpMarginView({ ...input, entries: [], attributions: [] })).toEqual({ revenueVnd: 0, costVnd: 0, marginVnd: 0, bySku: [], byRegion: [] })
+  })
+
+  it('ERROR handles returns, expense reversals and new expense accounts without double counting seed=1 week=1', () => {
+    const input = marginInput()
+    const refund = observedEntry('refund', 'revenue', 100)
+    refund.lines = refund.lines.map(line => ({ ...line, debit: line.credit, credit: line.debit }))
+    const reversal = observedEntry('reversal', 'cogs', 60)
+    reversal.lines = reversal.lines.map(line => ({ ...line, debit: line.credit, credit: line.debit }))
+    const entries = [...input.entries, refund, reversal, observedEntry('channel', 'channel_fees', 20), observedEntry('tech', 'tech_fees', 10)]
+    const result = erpMarginView({ ...input, entries })
+    expect(result).toMatchObject({ revenueVnd: 1400, costVnd: 1070, marginVnd: 330 })
+    expect(erpCostView({ companyId: 'c1', activeErpStars: 1, entries }).totalCostVnd).toBe(1070)
+    expect(erpMarginView({ ...input, entries: [observedEntry('onlycost', 'wages', 100)], attributions: [] }).marginVnd).toBe(-100)
+  })
+
+  it('ERROR rejects ambiguous, foreign and malformed tags, unbalanced entries and aggregate overflow seed=1 week=1', () => {
+    const input = marginInput()
+    expect(() => erpMarginView({ ...input, attributions: [...input.attributions, input.attributions[0]] })).toThrow('Duplicate')
+    expect(() => erpMarginView({ ...input, entries: [...input.entries, input.entries[0]] })).toThrow('Duplicate')
+    expect(() => erpMarginView({ ...input, attributions: [{ txId: 'missing', skuId: 'sku1', regionId: 'r1' }] })).toThrow('owner transaction')
+    expect(() => erpMarginView({ ...input, entries: [observedEntry('foreign', 'revenue', 100, 'c2')],
+      attributions: [{ txId: 'foreign', skuId: 'sku1', regionId: 'r1' }] })).toThrow('owner transaction')
+    expect(() => erpMarginView({ ...input, entries: [{ ...input.entries[0], lines: input.entries[0].lines.slice(0, 1) }] })).toThrow()
+    expect(() => erpMarginView({ ...input, attributions: [{ txId: 'sale1', skuId: '../invalid', regionId: 'r1' }] })).toThrow()
+    expect(() => erpMarginView({ ...input, attributions: [], entries: [observedEntry('max', 'revenue', Number.MAX_SAFE_INTEGER),
+      observedEntry('one', 'revenue', 1)] })).toThrow('overflow')
+  })
+})
+
+describe('ERP 2 star cumulative gates', () => {
+  it.each([null, 1] as const)('ERROR blocks all new 2-star features for stars=%s seed=1 week=1', activeErpStars => {
+    expect(() => signErpSupplyContract({ ...contractInput(), activeErpStars })).toThrow('ERP 2 stars')
+    expect(() => setErpBudgets({ ...budgetInput(), activeErpStars })).toThrow('ERP 2 stars')
+    expect(() => buyErpWarehouseAsset({ ...assetInput(), activeErpStars })).toThrow('ERP 2 stars')
+    expect(() => planErpSourceMix({ ...mixInput(), activeErpStars })).toThrow('ERP 2 stars')
+    expect(() => erpMarginView({ ...marginInput(), activeErpStars })).toThrow('ERP 2 stars')
+  })
+  it.each([2, 3] as const)('ERROR keeps every 2-star feature available at stars=%s seed=1 week=1', activeErpStars => {
+    expect(signErpSupplyContract({ ...contractInput(), activeErpStars }).commitments).toHaveLength(2)
+    expect(setErpBudgets({ ...budgetInput(), activeErpStars }).departments).toHaveLength(2)
+    expect(buyErpWarehouseAsset({ ...assetInput(), activeErpStars }).assets).toHaveLength(1)
+    expect(planErpSourceMix({ ...mixInput(), activeErpStars }).commitments).toHaveLength(2)
+    expect(erpMarginView({ ...marginInput(), activeErpStars }).marginVnd).toBe(400)
   })
 })

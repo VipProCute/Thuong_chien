@@ -117,14 +117,18 @@ export const PayableSchema = z.strictObject({
   id: IdSchema, companyId: CompanyIdSchema, supplierId: SupplierIdSchema, purchaseOrderId: IdSchema,
   amountVnd: MoneyVndSchema, outstandingVnd: MoneyVndSchema, dueDay: SimulationDaySchema,
 }).refine(value => value.outstandingVnd <= value.amountVnd, { message: 'Outstanding exceeds invoice' })
-const legacyAccounts = AccountSchema.exclude(['interest']).options
+const optionalAccounts = ['interest', 'loan', 'fixed_asset', 'channel_fees', 'tech_asset', 'tech_fees'] as const
+const legacyAccounts = AccountSchema.exclude(optionalAccounts).options
 type LegacyAccount = (typeof legacyAccounts)[number]
+type OptionalAccount = (typeof optionalAccounts)[number]
 const LegacyBalancesSchema = z.strictObject(Object.fromEntries(legacyAccounts.map(account => [account, SignedMoneyVndSchema])) as Record<LegacyAccount, typeof SignedMoneyVndSchema>)
+const optionalBalances = Object.fromEntries(optionalAccounts.map(account => [account, SignedMoneyVndSchema.optional()])) as Record<OptionalAccount, z.ZodOptional<typeof SignedMoneyVndSchema>>
 export const LedgerBalancesSchema = z.strictObject({
   companyId: CompanyIdSchema,
-  // Missing interest = 0; a zero balance is dropped so legacy states and replay hashes stay byte-identical.
-  balances: LegacyBalancesSchema.extend({ interest: SignedMoneyVndSchema.optional() })
-    .transform(({ interest, ...legacy }): Record<LegacyAccount, number> & { interest?: number } => interest ? { ...legacy, interest } : legacy),
+  // Missing = 0; omit zero optional accounts so legacy states and replay hashes stay byte-identical.
+  balances: LegacyBalancesSchema.extend(optionalBalances)
+    .transform(balances => Object.fromEntries(Object.entries(balances).filter(([account, value]) =>
+      !optionalAccounts.includes(account as OptionalAccount) || (value !== undefined && value !== 0))) as Record<LegacyAccount, number> & Partial<Record<OptionalAccount, number>>),
 })
 export const PublicCompanySignalSchema = z.strictObject({
   companyId: CompanyIdSchema, name: z.string().min(1).max(120),

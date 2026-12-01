@@ -1,24 +1,23 @@
 import { z } from 'zod'
 import {
-  AccountSchema, BpsSchema, CommandSchema, CompanyIdSchema, CompanySchema, IdSchema,
-  LedgerEntrySchema, MoneyVndSchema, PayableSchema, PurchaseOrderSchema, QtySchema,
-  ReceivableSchema, RoundSchema, SignedMoneyVndSchema, SimulationDaySchema, SkuIdSchema,
-  SupplierSchema, TechStarsSchema,
+  AccountSchema, BpsSchema, CommandSchema, CompanyIdSchema, CompanySchema, CreditLimitsSchema, IdSchema,
+  LedgerEntrySchema, LoanSchema, MoneyVndSchema, PayableSchema, PurchaseOrderSchema, QtySchema,
+  ReceivableSchema, RegionIdSchema, RoundSchema, SignedMoneyVndSchema, SimulationDaySchema, SkuIdSchema,
+  SupplierCreditSchema, SupplierIdSchema, SupplierSchema, TechStarsSchema,
   type Account, type Company, type LedgerEntry, type Payable, type PurchaseOrder,
 } from '@tc/contracts'
 
 // Stars are the effective, owner-specific ERP entitlement from the lock/effect resolver, not the draft board.
 const StarsSchema = TechStarsSchema.nullable()
-const LimitsSchema = z.strictObject({ receivableLimitVnd: MoneyVndSchema, payableLimitVnd: MoneyVndSchema })
 const PostingContextSchema = z.strictObject({
   companyId: CompanyIdSchema, txId: IdSchema, week: RoundSchema, day: QtySchema.min(1).max(7),
 })
 const CreditExposureSchema = z.strictObject({
-  companyId: CompanyIdSchema, limits: LimitsSchema,
+  companyId: CompanyIdSchema, limits: CreditLimitsSchema,
   receivables: z.array(ReceivableSchema), payables: z.array(PayableSchema),
 })
 
-export type ErpCreditLimits = z.infer<typeof LimitsSchema>
+export type ErpCreditLimits = z.infer<typeof CreditLimitsSchema>
 
 function checked(value: bigint): number {
   if (value < BigInt(Number.MIN_SAFE_INTEGER) || value > BigInt(Number.MAX_SAFE_INTEGER)) {
@@ -67,7 +66,7 @@ export function setErpCreditLimits(input: {
 }): ErpCreditLimits {
   requirePaid(input.activeErpStars)
   // Lower limits constrain future credit only; signed obligations are not rewritten or forgiven.
-  return LimitsSchema.parse(input.limits)
+  return CreditLimitsSchema.parse(input.limits)
 }
 
 export function validateErpCredit(input: z.infer<typeof CreditExposureSchema> & {
@@ -84,21 +83,22 @@ export function validateErpCredit(input: z.infer<typeof CreditExposureSchema> & 
   }
 }
 
+const PaymentTermSchema = z.union([z.literal(0), SupplierCreditSchema.shape.paymentTermDays])
 // Persist this alongside the canonical PO at lock: terms cannot be edited or gated again at receipt.
-const PurchaseCommitmentSchema = z.strictObject({ purchaseOrder: PurchaseOrderSchema, paymentTermDays: SimulationDaySchema })
+const PurchaseCommitmentSchema = z.strictObject({ purchaseOrder: PurchaseOrderSchema, paymentTermDays: PaymentTermSchema })
 export type ErpPurchaseCommitment = z.infer<typeof PurchaseCommitmentSchema>
 const PurchasePlanSchema = z.strictObject({
   companyId: CompanyIdSchema, activeErpStars: StarsSchema, skuId: SkuIdSchema,
   placedDay: SimulationDaySchema, suppliers: z.array(SupplierSchema),
   allocations: z.array(CommandSchema.options[2].omit({ type: true, skuId: true }).extend({
-    id: IdSchema, paymentTermDays: SimulationDaySchema,
+    id: IdSchema, paymentTermDays: PaymentTermSchema,
   })).min(1).max(50),
-  limits: LimitsSchema, payables: z.array(PayableSchema), pendingCreditVnd: MoneyVndSchema,
+  limits: CreditLimitsSchema, payables: z.array(PayableSchema), pendingCreditVnd: MoneyVndSchema,
 })
 
 /** Validate at lock; authoritative supplier offers already include this week's supply modifiers. */
 export function planErpPurchases(input: z.infer<typeof PurchasePlanSchema>): {
-  commitments: ErpPurchaseCommitment[]; totalCostVnd: number
+  commitments: ErpPurchaseCommitment[]; totalCostVnd: number; supplierCredits: z.infer<typeof SupplierCreditSchema>[]
 } {
   const plan = PurchasePlanSchema.parse(input)
   unique(plan.suppliers.map(row => row.id))
@@ -123,7 +123,10 @@ export function planErpPurchases(input: z.infer<typeof PurchasePlanSchema>): {
   if (newCredit > 0 && checked(BigInt(newCredit) + BigInt(plan.pendingCreditVnd)) > exposure.payableHeadroomVnd) {
     throw new Error('ERP credit limit exceeded')
   }
-  return { commitments, totalCostVnd: sum(commitments.map(cost)) }
+  return { commitments, totalCostVnd: sum(commitments.map(cost)),
+    supplierCredits: commitments.filter(row => row.paymentTermDays > 0).map(row => SupplierCreditSchema.parse({
+      purchaseOrderId: row.purchaseOrder.id, paymentTermDays: row.paymentTermDays,
+    })) }
 }
 
 const ReceiptSchema = z.strictObject({
@@ -174,25 +177,9 @@ export function repayErpPayable(input: {
   }
 }
 
-// Local loan slice pending coordinator finance contracts; never disguise a lender as a supplier PO.
-const LoanBase = z.strictObject({
-  id: IdSchema, companyId: CompanyIdSchema, lenderId: IdSchema,
-  principalVnd: MoneyVndSchema.positive(), outstandingPrincipalVnd: MoneyVndSchema,
-  outstandingInterestVnd: MoneyVndSchema, rateBpsPerPeriod: BpsSchema,
-  periodDays: SimulationDaySchema.positive(), openedDay: SimulationDaySchema,
-  dueDay: SimulationDaySchema, lastAccruedDay: SimulationDaySchema, interestRemainder: QtySchema,
-})
-const LoanSchema = LoanBase.superRefine((loan, ctx) => {
-  if (loan.outstandingPrincipalVnd > loan.principalVnd || loan.dueDay <= loan.openedDay
-    || loan.lastAccruedDay < loan.openedDay || loan.lastAccruedDay > loan.dueDay
-    || loan.interestRemainder >= 10_000 * loan.periodDays
-    || BigInt(loan.outstandingPrincipalVnd) + BigInt(loan.outstandingInterestVnd) > BigInt(Number.MAX_SAFE_INTEGER)) {
-    ctx.addIssue({ code: 'custom', message: 'Invalid ERP loan balance, accrual dates or remainder' })
-  }
-})
 export type ErpLoan = z.infer<typeof LoanSchema>
 
-const LoanTermsSchema = LoanBase.pick({ id: true, lenderId: true, principalVnd: true,
+const LoanTermsSchema = z.strictObject(LoanSchema.shape).pick({ id: true, lenderId: true, principalVnd: true,
   rateBpsPerPeriod: true, periodDays: true, openedDay: true, dueDay: true })
 
 export function borrowErpLoan(input: {
@@ -214,7 +201,7 @@ export function borrowErpLoan(input: {
   if (terms.openedDay !== (context.week - 1) * 7 + context.day) throw new Error('ERP loan day must match ledger period')
   return {
     company: { ...company, cash: checked(BigInt(company.cash) + BigInt(terms.principalVnd)) }, loans: [...loans, loan],
-    entries: posting(context, 'erp.loan_draw', terms.principalVnd, 'cash', 'payable'),
+    entries: posting(context, 'erp.loan_draw', terms.principalVnd, 'cash', 'loan'),
   }
 }
 
@@ -240,11 +227,7 @@ export function accrueErpLoanInterest(input: {
   const context = PostingContextSchema.parse({ companyId: input.loan.companyId, txId: input.txId, week: input.week, day: input.day })
   if (input.throughDay !== (context.week - 1) * 7 + context.day) throw new Error('ERP accrual day must match ledger period')
   const quote = quoteErpLoanInterest(input.loan, input.throughDay)
-  // Fail closed until the coordinator adds a real interest expense account; never misclassify financing costs.
-  const account = quote.interestVnd === 0 ? null : AccountSchema.safeParse('interest')
-  if (account && !account.success) throw new Error('ERP interest posting requires the contracts interest expense account')
-  return { loan: quote.loan, entries: account?.success
-    ? posting(context, 'erp.loan_interest', quote.interestVnd, account.data, 'payable') : [] }
+  return { loan: quote.loan, entries: posting(context, 'erp.loan_interest', quote.interestVnd, 'interest', 'loan') }
 }
 
 /** Settlement is deliberately ungated: downgrade cannot remove debt or the ability to pay it. */
@@ -269,9 +252,12 @@ export function repayErpLoan(input: {
     company: { ...company, cash: company.cash - total }, loan: { ...loan,
       outstandingPrincipalVnd: loan.outstandingPrincipalVnd - principal,
       outstandingInterestVnd: loan.outstandingInterestVnd - interest },
-    entries: posting(context, 'erp.loan_repayment', total, 'payable', 'cash'),
+    entries: posting(context, 'erp.loan_repayment', total, 'loan', 'cash'),
   }
 }
+
+const expenseAccounts = AccountSchema.options.filter(account =>
+  !['cash', 'inventory', 'receivable', 'payable', 'loan', 'fixed_asset', 'tech_asset', 'equity', 'revenue'].includes(account))
 
 export function erpCostView(input: {
   companyId: string; activeErpStars: z.infer<typeof StarsSchema>; entries: LedgerEntry[]
@@ -280,11 +266,10 @@ export function erpCostView(input: {
   const companyId = CompanyIdSchema.parse(input.companyId)
   const entries = input.entries.map(row => LedgerEntrySchema.parse(row))
   unique(entries.map(row => row.txId))
-  const expenses = AccountSchema.options.filter(account => !['cash', 'inventory', 'receivable', 'payable', 'equity', 'revenue'].includes(account))
   const operations = new Map<string, bigint>()
   const accounts = new Map<Account, bigint>()
   for (const row of entries.filter(row => row.companyId === companyId)) {
-    for (const line of row.lines.filter(line => expenses.includes(line.account))) {
+    for (const line of row.lines.filter(line => expenseAccounts.includes(line.account))) {
       const cost = BigInt(line.debit) - BigInt(line.credit)
       operations.set(row.cause, (operations.get(row.cause) ?? 0n) + cost)
       accounts.set(line.account, (accounts.get(line.account) ?? 0n) + cost)
@@ -295,4 +280,176 @@ export function erpCostView(input: {
   return { totalCostVnd: sum(byOperation.map(row => row.costVnd)), byOperation,
     byAccount: [...accounts].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
       .map(([account, cost]) => ({ account, costVnd: checked(cost) })) }
+}
+
+function requireTwoStars(stars: z.infer<typeof StarsSchema>): void {
+  if ((StarsSchema.parse(stars) ?? 0) < 2) throw new Error('ERP 2 stars are required for a new paid feature')
+}
+
+const SupplyContractInputSchema = PurchasePlanSchema.omit({ placedDay: true, allocations: true, suppliers: true }).extend({
+  id: IdSchema, signedDay: SimulationDaySchema, supplier: SupplierSchema,
+  deliveries: z.array(z.strictObject({
+    id: IdSchema, placedDay: SimulationDaySchema,
+    qty: CommandSchema.options[2].shape.qty, paymentTermDays: PaymentTermSchema,
+  })).min(1).max(52),
+})
+
+/** Sign the entire schedule at authoritative current prices; persist its POs, never reprice or regate at receipt. */
+export function signErpSupplyContract(input: z.infer<typeof SupplyContractInputSchema>) {
+  const data = SupplyContractInputSchema.parse(input)
+  requireTwoStars(data.activeErpStars)
+  unique(data.deliveries.map(row => row.id))
+  let pendingCreditVnd = data.pendingCreditVnd
+  const plans = data.deliveries.map(delivery => {
+    if (delivery.placedDay < data.signedDay) throw new Error('ERP contract delivery precedes signing')
+    const result = planErpPurchases({
+      companyId: data.companyId, activeErpStars: data.activeErpStars, skuId: data.skuId,
+      placedDay: delivery.placedDay, suppliers: [data.supplier], limits: data.limits,
+      payables: data.payables, pendingCreditVnd,
+      allocations: [{ id: delivery.id, supplierId: data.supplier.id, qty: delivery.qty, paymentTermDays: delivery.paymentTermDays }],
+    })
+    if (delivery.paymentTermDays > 0) pendingCreditVnd = sum([pendingCreditVnd, result.totalCostVnd])
+    return result
+  })
+  return {
+    id: data.id, companyId: data.companyId, signedDay: data.signedDay,
+    commitments: plans.flatMap(row => row.commitments), supplierCredits: plans.flatMap(row => row.supplierCredits),
+    totalCostVnd: sum(plans.map(row => row.totalCostVnd)),
+  }
+}
+
+const BudgetLimitSchema = z.strictObject({ departmentId: IdSchema, limitVnd: MoneyVndSchema })
+const BudgetDepartmentSchema = BudgetLimitSchema.extend({ reservedVnd: MoneyVndSchema })
+  .refine(row => row.reservedVnd <= row.limitVnd, 'ERP budget reservation exceeds limit')
+const BudgetSchema = z.strictObject({ companyId: CompanyIdSchema, departments: z.array(BudgetDepartmentSchema) })
+  .refine(budget => new Set(budget.departments.map(row => row.departmentId)).size === budget.departments.length, 'Duplicate ERP department')
+export type ErpBudget = z.infer<typeof BudgetSchema>
+
+/** Budget is a spending cap, not another cash account; revisions cannot erase already reserved spending. */
+export function setErpBudgets(input: {
+  activeErpStars: z.infer<typeof StarsSchema>; budget: ErpBudget;
+  limits: { departmentId: string; limitVnd: number }[]; availableVnd: number
+}): ErpBudget {
+  requireTwoStars(input.activeErpStars)
+  const budget = BudgetSchema.parse(input.budget)
+  const limits = z.array(BudgetLimitSchema).parse(input.limits)
+  unique(limits.map(row => row.departmentId))
+  if (sum(limits.map(row => row.limitVnd)) > MoneyVndSchema.parse(input.availableVnd)) throw new Error('ERP budgets exceed available funding')
+  if (budget.departments.some(row => row.reservedVnd > 0 && !limits.some(limit => limit.departmentId === row.departmentId))) {
+    throw new Error('ERP budget revision cannot remove reserved spending')
+  }
+  return BudgetSchema.parse({ companyId: budget.companyId, departments: limits.map(row => ({ ...row,
+    reservedVnd: budget.departments.find(previous => previous.departmentId === row.departmentId)?.reservedVnd ?? 0,
+  })) })
+}
+
+/** Existing commitments can still consume their signed budget after a downgrade; caller persists atomically with spending. */
+export function reserveErpBudget(input: { budget: ErpBudget; departmentId: string; amountVnd: number }): ErpBudget {
+  const budget = BudgetSchema.parse(input.budget)
+  const id = IdSchema.parse(input.departmentId)
+  const amount = MoneyVndSchema.positive().parse(input.amountVnd)
+  const department = budget.departments.find(row => row.departmentId === id)
+  if (!department) throw new Error('Unknown ERP budget department')
+  const reservedVnd = sum([department.reservedVnd, amount])
+  if (reservedVnd > department.limitVnd) throw new Error('ERP department budget exceeded')
+  return { ...budget, departments: budget.departments.map(row => row.departmentId === id ? { ...row, reservedVnd } : row) }
+}
+
+const WarehouseAssetSchema = z.strictObject({
+  id: IdSchema, companyId: CompanyIdSchema, offerId: IdSchema, purchasedDay: SimulationDaySchema,
+  costVnd: MoneyVndSchema.positive(), warehouseCapacityUnits: QtySchema.positive(),
+})
+export type ErpWarehouseAsset = z.infer<typeof WarehouseAssetSchema>
+
+/** Purchase offers are authoritative content; no depreciation or invented rent discount in Beta. */
+export function buyErpWarehouseAsset(input: {
+  company: Company; activeErpStars: z.infer<typeof StarsSchema>; assets: ErpWarehouseAsset[];
+  assetId: string; offer: { id: string; purchasePriceVnd: number; warehouseCapacityUnits: number };
+  txId: string; week: number; day: number
+}): { company: Company; assets: ErpWarehouseAsset[]; entries: LedgerEntry[] } {
+  requireTwoStars(input.activeErpStars)
+  const company = CompanySchema.parse(input.company)
+  const assets = z.array(WarehouseAssetSchema).parse(input.assets)
+  unique(assets.map(row => row.id))
+  const context = PostingContextSchema.parse({ companyId: company.id, txId: input.txId, week: input.week, day: input.day })
+  const offer = z.strictObject({ id: IdSchema, purchasePriceVnd: MoneyVndSchema.positive(), warehouseCapacityUnits: QtySchema.positive() }).parse(input.offer)
+  const asset = WarehouseAssetSchema.parse({ id: input.assetId, companyId: company.id, offerId: offer.id,
+    purchasedDay: (context.week - 1) * 7 + context.day, costVnd: offer.purchasePriceVnd, warehouseCapacityUnits: offer.warehouseCapacityUnits })
+  if (assets.some(row => row.id === asset.id)) throw new Error('Duplicate ERP asset id')
+  if (company.cash < asset.costVnd) throw new Error('Insufficient cash for ERP asset purchase')
+  return {
+    company: { ...company, cash: company.cash - asset.costVnd,
+      warehouseCapacityUnits: sum([company.warehouseCapacityUnits, asset.warehouseCapacityUnits]) },
+    assets: [...assets, asset], entries: posting(context, 'erp.asset_purchase', asset.costVnd, 'fixed_asset', 'cash'),
+  }
+}
+
+const SourceMixInputSchema = PurchasePlanSchema.omit({ allocations: true }).extend({
+  qty: CommandSchema.options[2].shape.qty,
+  sources: z.array(z.strictObject({ id: IdSchema, supplierId: SupplierIdSchema, shareBps: BpsSchema,
+    paymentTermDays: PaymentTermSchema })).min(1).max(50),
+})
+
+/** Explicit order quantity only, not auto-PO; largest remainders conserve packs with supplier-id tie breaks. */
+export function planErpSourceMix(input: z.infer<typeof SourceMixInputSchema>) {
+  const data = SourceMixInputSchema.parse(input)
+  requireTwoStars(data.activeErpStars)
+  unique(data.sources.map(row => row.id))
+  unique(data.sources.map(row => row.supplierId))
+  if (sum(data.sources.map(row => row.shareBps)) !== 10_000) throw new Error('ERP source shares must sum to 10000 bps')
+  const allocations = data.sources.map(source => {
+    const numerator = BigInt(data.qty) * BigInt(source.shareBps)
+    return { ...source, qty: Number(numerator / 10_000n), remainder: Number(numerator % 10_000n) }
+  })
+  const ranked = [...allocations].sort((a, b) => b.remainder - a.remainder
+    || (a.supplierId < b.supplierId ? -1 : a.supplierId > b.supplierId ? 1 : 0))
+  const leftover = data.qty - sum(allocations.map(row => row.qty))
+  for (let i = 0; i < leftover; i++) ranked[i]!.qty++
+  const { sources: _sources, qty: _qty, ...plan } = data
+  return planErpPurchases({ ...plan, allocations: allocations.filter(row => row.qty > 0)
+    .map(({ id, supplierId, qty, paymentTermDays }) => ({ id, supplierId, qty, paymentTermDays })) })
+}
+
+const MarginInputSchema = z.strictObject({
+  companyId: CompanyIdSchema, activeErpStars: StarsSchema, entries: z.array(LedgerEntrySchema),
+  attributions: z.array(z.strictObject({ txId: IdSchema, skuId: SkuIdSchema.nullable(), regionId: RegionIdSchema.nullable() })),
+})
+
+/** Authoritative transaction tags only; unallocated overhead stays visible rather than inventing SKU/region splits. */
+export function erpMarginView(input: z.infer<typeof MarginInputSchema>) {
+  const data = MarginInputSchema.parse(input)
+  requireTwoStars(data.activeErpStars)
+  unique(data.entries.map(row => row.txId))
+  unique(data.attributions.map(row => row.txId))
+  const entries = data.entries.filter(row => row.companyId === data.companyId)
+  const ownerIds = new Set(entries.map(row => row.txId))
+  if (data.attributions.some(row => !ownerIds.has(row.txId))) throw new Error('ERP margin attribution must reference an owner transaction')
+  const tags = new Map(data.attributions.map(row => [row.txId, row]))
+  const skuTotals = new Map<string | null, { revenueVnd: bigint; costVnd: bigint }>()
+  const regionTotals = new Map<string | null, { revenueVnd: bigint; costVnd: bigint }>()
+  let totalRevenue = 0n
+  let totalCost = 0n
+  for (const entry of entries) {
+    let revenueVnd = 0n
+    let costVnd = 0n
+    for (const line of entry.lines) {
+      if (line.account === 'revenue') revenueVnd += BigInt(line.credit) - BigInt(line.debit)
+      if (expenseAccounts.includes(line.account)) costVnd += BigInt(line.debit) - BigInt(line.credit)
+    }
+    if (revenueVnd === 0n && costVnd === 0n) continue
+    totalRevenue += revenueVnd
+    totalCost += costVnd
+    const tag = tags.get(entry.txId)
+    for (const [totals, key] of [[skuTotals, tag?.skuId ?? null], [regionTotals, tag?.regionId ?? null]] as const) {
+      const previous = totals.get(key) ?? { revenueVnd: 0n, costVnd: 0n }
+      totals.set(key, { revenueVnd: previous.revenueVnd + revenueVnd, costVnd: previous.costVnd + costVnd })
+    }
+  }
+  const amounts = (revenue: bigint, cost: bigint) => ({ revenueVnd: checked(revenue), costVnd: checked(cost), marginVnd: checked(revenue - cost) })
+  const grouped = (totals: typeof skuTotals) => [...totals].sort(([a], [b]) => a === b ? 0 : a === null ? -1 : b === null ? 1 : a < b ? -1 : 1)
+    .map(([id, row]) => ({ id, ...amounts(row.revenueVnd, row.costVnd) }))
+  return { ...amounts(totalRevenue, totalCost),
+    bySku: grouped(skuTotals).map(({ id, ...row }) => ({ skuId: id, ...row })),
+    byRegion: grouped(regionTotals).map(({ id, ...row }) => ({ regionId: id, ...row })),
+  }
 }
