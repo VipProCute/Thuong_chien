@@ -1,6 +1,25 @@
 # Thương Chiến Online
 
-Thương Chiến Online là game quản lý doanh nghiệp phân phối hàng tiêu dùng ở thành phố An Phú, chạy trên web (máy tính và điện thoại). Bạn chọn khu và ngành, đặt giá, đặt hàng, thuê nhân sự, rồi xem bảy ngày bán hàng diễn ra mỗi tuần. Một trận kéo dài 12 tuần, có mùa vụ và sự kiện thị trường: PvE gồm 1 người chơi và 3 NPC; PvP gồm 2–8 người, NPC lấp các ghế trống. PvP đã được triển khai; xem [trạng thái dự án](docs/PROGRESS.md) về nghiệm thu và các việc còn lại. Đăng nhập email đã có nhưng không bắt buộc để chơi. Phạm vi M1 ở [PLAN-M1](docs/PLAN-M1.md); các phần như cửa hàng công nghệ, bán lẻ, kênh online, thiên tai để sau M1.
+Thương Chiến Online là game quản lý doanh nghiệp phân phối hàng tiêu dùng ở thành phố An Phú, chạy trên web (máy tính và điện thoại). Bạn chọn khu và ngành, đặt giá, đặt hàng, thuê nhân sự, rồi xem bảy ngày bán hàng diễn ra mỗi tuần. Các màn hình điều hành là **DMS, ERP và HRMS**. Đăng nhập email đã có nhưng không bắt buộc để chơi.
+
+## Phạm vi Beta và trạng thái tích hợp
+
+Mục tiêu phát hành là **52 tuần cho cả PvE và PvP**, **5 khu vực, 20 ngành** trên một bản đồ An Phú; PvE có **1 người + 7 NPC**, PvP có tối đa 8 người và NPC lấp ghế trống. Beta gồm cửa hàng công nghệ (shop, sao, nhà cung cấp, bench/equipment), kênh GT/chuỗi riêng/online, rủi ro–bảo hiểm và chuyển ngành. **12 tuần chỉ còn là định dạng kiểm thử nhanh**, không phải định dạng phát hành hay lựa chọn trong setup của người chơi.
+
+**Beta đang tích hợp, chưa được nghiệm thu để phát hành.** Đối chiếu [PROGRESS — “Not wired yet”](docs/PROGRESS.md), [PLAN-BETA §1](docs/PLAN-BETA.md#1-release-boundary-and-present-state) và [quyết định Beta](docs/content-beta/decisions.md) trước khi tổ chức chơi thử. Không coi mockup hoặc UI chạy bằng fixture là tính năng đã hoạt động với server.
+
+| Phần | Đã có / giới hạn hiện tại |
+|---|---|
+| Vòng trận, nội dung, thị trường, điểm | Engine/harness/server hỗ trợ 12/26/52 tuần; nội dung `an-phu-beta` có 5 vùng, 20 ngành, 60 hàng hóa và lịch 52 tuần. Market `logit-v3`, bộ nhớ pantry và chấm điểm cuối trận đã có; nghiệm thu đầy đủ vẫn còn. |
+| Công nghệ | Shop/bench/equipment/upkeep đã nối vào vòng engine (T220). Hiệu ứng vận hành còn chờ T240; DTO/persistence/UI shop–board còn trong chuỗi tích hợp T221/T222/T223. Chưa hứa mua trên web là có toàn bộ hiệu ứng. |
+| Kênh và rủi ro | Các module thuần cho bán lẻ/online/địa điểm, thẻ gián đoạn, phòng vệ, sự cố cyber trừu tượng, thiên tai và bảo hiểm đã có ở engine; chưa phải luồng web hoàn chỉnh (T240/T241/T242 và UI). Không có hành động mạng thật. |
+| Dữ liệu và chuyển ngành | DWH/BI/Forecast và chuyển ngành có module hoặc UI fixture; còn chờ nối vòng trận, DTO và UI thực. Không coi dự báo là biết trước RNG. |
+| Số ghế và NPC | Beta cần 8 công ty, 7 hồ sơ NPC khác nhau. Luồng tạo PvE và `runMatch` hiện vẫn khởi tạo 1 người + 3 NPC; preset không tự thêm ghế. Chính sách NPC dùng shop/kênh/rủi ro/chuyển ngành còn cần tích hợp. |
+| Web | Luồng M1/PvP, đăng nhập và tiếp tục trận đã có; setup/lịch/tổng kết Beta và các panel mới chưa đồng nghĩa đã nối dữ liệu thật. Cần nghiệm thu desktop/mobile và 52 tuần. |
+
+Điểm Beta dùng trọng số **45% vốn chủ sở hữu + 30% lợi nhuận lũy kế + 15% thị phần + 10% sức chống chịu**, hiển thị trên thang **0–200**. Thị phần chấm điểm là trung bình bốn tuần cuối, mẫu số gồm bán ra toàn bản đồ kể cả nguồn cung địa phương; không chỉ là thị phần tuần 52. Mục tiêu chuẩn hóa hiện là giả định chờ cân bằng. Xem [ENGINE-INTEGRATION](docs/ENGINE-INTEGRATION.md#final-scoring-t271).
+
+[M1](docs/PLAN-M1.md) và [checklist M1](docs/ACCEPTANCE.md) được giữ để hồi quy; phần “ngoài M1” không còn có nghĩa là ngoài Beta.
 
 ## Yêu cầu
 
@@ -46,14 +65,33 @@ Bản mẫu thiết kế (mockup HTML/CSS) chạy riêng bằng `npx vite docs/d
 
 Không bật dev tools trên môi trường production; xem [hướng dẫn triển khai](docs/DEPLOY.md) để cấu hình email và các biến trên.
 
-## Kiểm thử
+## Kiểm thử và thí nghiệm
 
-- `npm test` — chạy test của tất cả workspace.
-- `npm test -w <pkg>` — chạy test của một workspace, ví dụ `npm test -w server`.
-- `npm run experiment -w packages/test-harness -- <name>` — chạy thí nghiệm, ví dụ `price-response`.
-- `npm run typecheck` — kiểm tra kiểu TypeScript ở mọi workspace.
-- `node packages/test-harness/src/cli.ts --seed 1 --weeks 12` — chạy headless 12 tuần với seed 1.
-- `npm run sweep -w packages/test-harness` — chạy 1000 seed, mỗi seed 12 tuần (cổng kiểm tra CLI của M1).
+- `npm test -w <pkg>` — chạy test workspace bị ảnh hưởng, ví dụ `npm test -w server`.
+- `npm run typecheck -w <pkg>` — kiểm tra kiểu của workspace đó.
+- `node packages/test-harness/src/cli.ts --seed 1 --weeks 12` — smoke headless M1, seed 1; không tự chọn nội dung/preset Beta.
+- [ACCEPTANCE](docs/ACCEPTANCE.md) — checklist M1 và checklist Beta **chưa thực hiện**, không phải chứng nhận PASS.
+
+**Các lượt nặng do coordinator chạy trên Modal, không chạy trên máy người dùng**: full harness, slow suite, sweep 1000 seed, cân bằng và tune NPC. Runner [scripts/modal/tune_npc.py](scripts/modal/tune_npc.py) gửi `git archive $TC_REF` (mặc định `HEAD`), **không gửi working tree**. Coordinator chọn ref đã duyệt, nhãn riêng và ngân sách trong phần credit còn lại; trần mỗi lượt là 25 USD, tổng không vượt credit 30 USD/tháng.
+
+Ví dụ cho coordinator, thay `REVIEWED_REF` bằng ref đã kiểm tra (lệnh này tạo lượt chạy có tính phí):
+
+```sh
+TC_REF=REVIEWED_REF python -m modal run --detach scripts/modal/tune_npc.py --label long-run-baseline --cmd "npm run experiment -w packages/test-harness -- long-run --seeds 10" --cores 4 --budget-usd 1
+```
+
+`long-run` mặc định 52 tuần, 10 seed, bật sự kiện; báo diễn biến lượng bán, doanh thu, tồn kho, tiền và dấu hiệu phá sản theo các khối bốn tuần. **Đây vẫn là đối chứng M1 (`an-phu-m1`, `logit-v2`, `utility-v1`, 1+3 công ty), không phải nghiệm thu toàn bộ Beta.** CSV/manifest ở `packages/test-harness/results/long-run/`; trên Modal, kết quả nằm trong volume `tc-tune-npc` dưới `results/long-run/`, log là `run-<sha>-<label>.log`. Xem [TEACHING](docs/TEACHING.md) để tải và diễn giải kết quả.
+
+Harness có preset Beta opt-in, xuất từ `@tc/test-harness`:
+
+```ts
+import { loadContent } from '@tc/content'
+import { BETA_PRESET, betaContent, runMatch } from '@tc/test-harness'
+
+const result = runMatch({ seed: 1, content: betaContent(loadContent('an-phu-beta')), ...BETA_PRESET })
+```
+
+Đây là ví dụ API cho mã nghiên cứu trong workspace, không phải lệnh CLI; các lượt nặng vẫn qua Modal. `BETA_PRESET` đặt `weeks: 52`, `model: 'logit-v3'`, `npc: 'utility-v2'`, `events: 'on'`, `stateRules: 'v2'`, `capacityRule: 'neutral'`, `priceMath: 'integer'`; `betaContent` giữ mục tiêu chấm điểm có sẵn hoặc thêm mục tiêu tạm. Preset không tự đổi nội dung, tạo 7 NPC hay nối các module đang thiếu. Giữ mặc định thí nghiệm lịch sử để đối chiếu M1; không áp preset ngầm lên save cũ.
 
 ## Cấu trúc repo
 
