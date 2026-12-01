@@ -11,6 +11,12 @@ export const NPC_PARAMS = {
   DIGITAL_OPTIMIZER: { priorElasticity: -1.5, shareWeight: 300, marginWeight: 100, lowPriceWeight: 0, cashPenaltyWeight: 3, carryingWeight: 0.1, tau: 250_000, safetyWeeks: 4, paybackWeeks: 3,
     setupOutletWeight: 100, setupMarginWeight: 900, setupCreditWeight: 0, setupRentWeight: 0.7, setupNoise: 1_000_000, newsTrust: 0.15, warningCoverDays: 1 },
 } as const
+// shortcut: the four Beta profiles reuse the closest tuned profile's parameters, until T272 gives them their own.
+const PARAMS_PROFILE = {
+  COST_LEADER: 'COST_LEADER', COVERAGE_BUILDER: 'COVERAGE_BUILDER', DIGITAL_OPTIMIZER: 'DIGITAL_OPTIMIZER',
+  LEAN_OPERATOR: 'COST_LEADER', SERVICE_CHAMPION: 'COVERAGE_BUILDER', BALANCED: 'COVERAGE_BUILDER', BRAND_BUILDER: 'DIGITAL_OPTIMIZER',
+} as const
+export const npcParams = (profile: keyof typeof PARAMS_PROFILE) => NPC_PARAMS[PARAMS_PROFILE[profile]]
 
 type History = { priceIndexBps: number; packsSold: number; stockoutDays: number }[]
 export function estimateDemand(history: History, priorElasticity: number, fallbackWeekly: number): { elasticity: number; q0: number } {
@@ -29,7 +35,7 @@ export function estimateDemand(history: History, priorElasticity: number, fallba
 
 function pickSetup(state: MatchState, companyId: string, content: Content, rng: Rng, taken?: ReadonlyMap<string, number>) {
   const profile = state.companies.find(company => company.id === companyId)?.profile ?? 'COST_LEADER'
-  const params = NPC_PARAMS[profile === 'PLAYER' ? 'COST_LEADER' : profile]
+  const params = npcParams(profile === 'PLAYER' ? 'COST_LEADER' : profile)
   const candidates = content.regions.filter(region => region.open).flatMap(region => content.categories.map(category => {
     const clusters = new Set(content.clusters.filter(cluster => cluster.regionId === region.id).map(cluster => cluster.id))
     const outlets = content.outlets.filter(outlet => clusters.has(outlet.clusterId) && outlet.storage === category.storage)
@@ -63,7 +69,7 @@ function decide(state: MatchState, companyId: string, content: Content, rng: Rng
   const company = state.companies.find(company => company.id === companyId)
   const profile = profileOverride ?? company?.profile
   if (!company || !profile || profile === 'PLAYER' || !company.regionId || !company.categoryId) return []
-  const params = NPC_PARAMS[profile]
+  const params = npcParams(profile)
   const news = newsBelief(state, company, content, params, config)
   const skus = content.skus.filter(sku => sku.categoryId === company.categoryId)
   if (!skus.length) return []

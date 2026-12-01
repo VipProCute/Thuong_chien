@@ -268,7 +268,7 @@ export const RiskTraceNoticeSchema = z.strictObject({
 })
 
 export const RiskOwnerProjectionSchema = RiskCompanyStateSchema.safeExtend({
-  matchWeeks: z.union([z.literal(12), z.literal(52)]),
+  matchWeeks: z.union([z.literal(12), z.literal(26), z.literal(52)]),
   asOfRound: RoundBoundary.max(52), asOfDay: Day, settings: RiskSettingsSchema,
   targets: z.array(RiskPublicTargetSchema).max(7), estimates: z.array(RiskEstimateSchema).max(5),
   outgoingCards: z.array(RiskCardResolutionSchema).max(45), warnings: z.array(RiskWarningSchema).max(5),

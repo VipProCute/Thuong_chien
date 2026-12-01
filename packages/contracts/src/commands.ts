@@ -1,6 +1,11 @@
 import { z } from 'zod'
 import { ClusterIdSchema, IdSchema, RegionIdSchema, RoleSchema, SkuIdSchema, SupplierIdSchema } from './ids.ts'
 import { MoneyVndSchema, QtySchema } from './money.ts'
+import { TechCommandSchemas } from './tech.ts'
+import { ChannelCommandSchemas } from './channels.ts'
+import { RiskCommandSchemas } from './risk.ts'
+import { SectorCommandSchemas } from './sector.ts'
+import { FinanceCommandSchemas } from './finance.ts'
 
 export const MAX_COMMAND_MONEY_VND = 1_000_000_000_000
 export const MAX_COMMAND_QTY = 1_000_000
@@ -21,9 +26,11 @@ export const CommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('LAYOFF'), role: RoleSchema, count: HeadcountSchema }),
   z.strictObject({ type: z.literal('SET_WAGE'), role: RoleSchema, weeklyVnd: CommandMoneySchema }),
   z.strictObject({ type: z.literal('SET_PRICE_INDEX'), indexBps: PriceIndexBpsSchema }),
+  // Beta commands append after the legacy nine so option indexes stay stable; the engine gates them by entitlement.
+  ...TechCommandSchemas, ...ChannelCommandSchemas, ...RiskCommandSchemas, ...SectorCommandSchemas, ...FinanceCommandSchemas,
 ])
 
-export const RoundSchema = z.number().int().min(1).max(12)
+export const RoundSchema = z.number().int().min(1).max(52)
 export const VersionSchema = QtySchema
 export const DraftSchema = z.strictObject({
   round: RoundSchema,

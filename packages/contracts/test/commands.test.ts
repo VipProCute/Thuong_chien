@@ -67,7 +67,7 @@ it('bounds drafts, rounds, versions and idempotency keys', () => {
   expect(DraftSchema.safeParse({ ...draft, commands: [] }).success).toBe(true)
   expect(DraftSchema.safeParse({ ...draft, commands: Array(50).fill(commands[0]) }).success).toBe(true)
   for (const patch of [
-    { commands: Array(51).fill(commands[0]) }, { round: 0 }, { round: 13 }, { round: 1.5 },
+    { commands: Array(51).fill(commands[0]) }, { round: 0 }, { round: 53 }, { round: 1.5 },
     { expectedVersion: -1 }, { expectedVersion: 0.5 }, { expectedVersion: Number.MAX_SAFE_INTEGER + 1 },
     { idempotencyKey: '' }, { idempotencyKey: 'x'.repeat(81) }, { phaseDeadline: 0 },
   ]) expect(DraftSchema.safeParse({ ...draft, ...patch }).success).toBe(false)

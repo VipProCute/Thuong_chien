@@ -1,15 +1,27 @@
 import { z } from 'zod'
 import { CategoryIdSchema, ClusterIdSchema, IdSchema, OutletIdSchema, RegionIdSchema, RoleSchema, SkuIdSchema, SupplierIdSchema } from './ids.ts'
 import { BpsSchema, MoneyVndSchema, QtySchema } from './money.ts'
+import { TechContentSchema } from './tech.ts'
+import { OnlineReachSchema, PublicChannelContentSchema } from './channels.ts'
+import { RiskContentSchema } from './risk.ts'
+import { ResearchContentSchema, SectorContentSchema } from './sector.ts'
+import { FinanceContentSchema } from './finance.ts'
 
 export const ContentVersionSchema = z.string().min(1).max(80).regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)
-export const StorageSchema = z.enum(['ambient', 'chilled'])
+export const StorageSchema = z.enum(['ambient', 'chilled', 'frozen', 'fresh'])
+export const StorageCapabilitiesSchema = z.strictObject({ ambient: z.boolean(), chilled: z.boolean(), frozen: z.boolean(), fresh: z.boolean() })
+export const ScoringTargetsSchema = z.strictObject({
+  equityVnd: MoneyVndSchema.positive(), cumulativeProfitVnd: MoneyVndSchema.positive(), marketShareBps: BpsSchema.positive(),
+})
+export type ScoringTargets = z.infer<typeof ScoringTargetsSchema>
 export const PointSchema = z.strictObject({ x: z.number().int().min(0).max(100_000), y: z.number().int().min(0).max(100_000) })
 const PublicLevelSchema = z.enum(['LOW', 'MID', 'HIGH'])
 const TraitLevelSchema = z.number().int().min(0).max(100)
 export const RegionSchema = z.strictObject({
   id: RegionIdSchema, name: z.string().min(1).max(120), open: z.boolean(),
   households: QtySchema, outletCount: QtySchema, weeklyRentVnd: MoneyVndSchema,
+  /** Missing = global role wages; Beta supplies all three regional base wages. */
+  baseWeeklyWageVndByRole: z.strictObject({ sales: MoneyVndSchema, warehouse: MoneyVndSchema, admin: MoneyVndSchema }).optional(),
   publicProfile: z.strictObject({
     purchasingPower: PublicLevelSchema,
     warehouseName: z.string().min(1).max(80), deliveryNote: z.string().min(1).max(160),
@@ -20,12 +32,15 @@ export const RegionSchema = z.strictObject({
 })
 export const ClusterSchema = z.strictObject({
   id: ClusterIdSchema, regionId: RegionIdSchema, name: z.string().min(1).max(120),
+  position: PointSchema.optional(),
 })
 export const OutletSchema = z.strictObject({
   id: OutletIdSchema, clusterId: ClusterIdSchema, position: PointSchema,
   shelfCapacityPacks: QtySchema, storage: StorageSchema,
+  /** Missing = legacy storage semantics; explicit flags are authoritative for Beta eligibility. */
+  storageCapabilities: StorageCapabilitiesSchema.optional(),
   creditLimitVnd: MoneyVndSchema, receivableDays: z.number().int().min(7).max(14),
-})
+}).refine(outlet => !outlet.storageCapabilities || outlet.storageCapabilities[outlet.storage], { message: 'Primary storage must be supported' })
 export const CategorySchema = z.strictObject({
   id: CategoryIdSchema, name: z.string().min(1).max(120), standardUnit: z.string().min(1).max(40), storage: StorageSchema,
   publicProfile: z.strictObject({ buyingPattern: z.string().min(1).max(60), regionFit: z.record(RegionIdSchema, PublicLevelSchema) }).optional(),
@@ -35,6 +50,8 @@ export const SkuSchema = z.strictObject({
   wholesalePriceVnd: MoneyVndSchema.positive(), shelfPriceVnd: MoneyVndSchema.positive(),
   pack: z.strictObject({ label: z.string().min(1).max(80), standardUnits: QtySchema.positive(), capacityUnits: QtySchema.positive() }),
   expiryDays: z.number().int().min(1).max(3650),
+  /** Only equivalent uses share a group; mix weights are normalized within a brand (clone invariance). */
+  choice: z.strictObject({ comparisonGroupId: IdSchema, brandId: IdSchema, mixWeight: QtySchema.positive(), qualityBps: BpsSchema }).optional(),
 })
 export const SupplierSchema = z.strictObject({
   id: SupplierIdSchema, name: z.string().min(1).max(120),
@@ -49,9 +66,22 @@ export const CohortSchema = z.strictObject({
   weeklyDemandUnits: z.record(CategoryIdSchema, QtySchema),
   priceSensitivityBps: z.number().int().min(1).max(100_000),
   priceSensitivityByCategoryBps: z.record(CategoryIdSchema, z.number().int().min(1).max(200_000)).optional(),
-})
+  /** Per household, including flexible money above the category envelopes; missing = legacy envelopes. */
+  weeklyWalletVnd: MoneyVndSchema.optional(),
+  maxTransactionVnd: MoneyVndSchema.optional(),
+}).refine(cohort => cohort.weeklyWalletVnd === undefined
+  || Object.values(cohort.weeklyEnvelopeVnd).reduce((sum, value) => sum + BigInt(value), 0n) <= BigInt(cohort.weeklyWalletVnd),
+{ message: 'Category envelopes must fit the household wallet' })
 export const RoleContentSchema = z.strictObject({
   role: RoleSchema, baseWeeklyWageVnd: MoneyVndSchema, dailyCapacity: QtySchema.positive(),
+})
+export const StockoutSubstitutionSchema = z.strictObject({
+  sameOutletBps: BpsSchema, otherOutletBps: BpsSchema, deferBps: BpsSchema, abandonBps: BpsSchema,
+  maxDeferralDays: QtySchema.positive(),
+}).refine(row => row.sameOutletBps + row.otherOutletBps + row.deferBps + row.abandonBps === 10_000,
+  { message: 'Stockout branches must sum to 10000' })
+export const PantryRulesSchema = z.strictObject({
+  maxWeeks: z.number().int().min(0).max(52), capacityUnitsPerHousehold: QtySchema, weeklyDecayBps: BpsSchema,
 })
 /** Market model parameters; hidden like cohorts (they reveal demand). Missing rows = logit-v1 behaviour. */
 export const MarketParamsSchema = z.strictObject({
@@ -62,7 +92,15 @@ export const MarketParamsSchema = z.strictObject({
     noBuyWeightBps: z.number().int().min(0).max(1_000_000),
     /** Outlet supplier-split price sensitivity, fixed-point beta (10000 = 1). Missing = 10000. */
     supplierBetaBps: z.number().int().min(1).max(100_000),
+    substitution: StockoutSubstitutionSchema.optional(),
+    pantry: PantryRulesSchema.optional(),
+    brandWeightBps: QtySchema.optional(), serviceWeightBps: QtySchema.optional(),
   })).default([]),
+  regions: z.array(z.strictObject({
+    regionId: RegionIdSchema, storeChoiceLambdaBps: BpsSchema.positive(), distancePenaltyBps: QtySchema,
+  })).optional(),
+  /** Directed, allowed use substitutions only; absent = no cross-group substitution. */
+  substitutions: z.array(z.strictObject({ fromGroupId: IdSchema, toGroupId: IdSchema, weightBps: BpsSchema.positive() })).optional(),
   /** Local supply (wet market, small shops) per cluster × category: shelf price in bps of each SKU's reference shelf price, packs per SKU per day. */
   localSupply: z.array(z.strictObject({
     clusterId: ClusterIdSchema, categoryId: CategoryIdSchema,
@@ -95,7 +133,7 @@ export const ModifierClampBpsSchema = z.strictObject({
   min: z.number().int().min(1).max(10_000), max: z.number().int().min(10_000),
 })
 export const EventRulesSchema = z.strictObject({
-  firstWeek: z.number().int().min(1).max(12).default(4),
+  firstWeek: z.number().int().min(1).max(52).default(4),
   gapWeeks: z.strictObject({ min: z.number().int().min(1), max: z.number().int().min(1) })
     .refine(gap => gap.min <= gap.max, { message: 'Event gap min must not exceed max' })
     .refine(gap => gap.max - gap.min < 2 ** 32, { message: 'Event gap range must fit the RNG range' }).default({ min: 3, max: 5 }),
@@ -119,6 +157,7 @@ export const ContentSchema = z.strictObject({
   startingWorkforce: z.strictObject({ sales: QtySchema, warehouse: QtySchema, admin: QtySchema }),
   startingInventory: z.array(z.strictObject({ skuId: SkuIdSchema, qty: QtySchema, unitCostVnd: MoneyVndSchema, expiryDay: QtySchema.positive() })),
   market: MarketParamsSchema.optional(),
+  scoringTargets: ScoringTargetsSchema.optional(),
   /** Logistics cost per pack delivered to an outlet; missing = 300 (the pre-0.4 engine constant). */
   logisticsPerPackVnd: MoneyVndSchema.max(1_000_000).optional(),
   // Optional output types preserve legacy in-memory constructors; Zod still applies these defaults on parse.
@@ -127,6 +166,11 @@ export const ContentSchema = z.strictObject({
   seasons: z.array(SeasonSchema).default([]).optional(),
   events: z.array(MarketEventSchema).default([]).optional(),
   eventRules: EventRulesSchema.optional(),
+  /** Beta sections; absent = the system is off. Map geometry stays in regions/clusters/outlets (routes: to measure). */
+  tech: TechContentSchema.optional(), channels: PublicChannelContentSchema.optional(), risk: RiskContentSchema.optional(),
+  sector: SectorContentSchema.optional(), research: ResearchContentSchema.optional(), finance: FinanceContentSchema.optional(),
+  /** Hidden online demand (T203 ChannelContent.onlineReach), top-level like cohorts so public content omits it. */
+  onlineReach: z.array(OnlineReachSchema).max(10_000).optional(),
 }).superRefine((content, ctx) => {
   const fail = (message: string) => ctx.addIssue({ code: 'custom', message })
   const unique = (ids: string[], label: string) => {
@@ -151,7 +195,10 @@ export const ContentSchema = z.strictObject({
   for (const category of content.categories) {
     for (const regionId of Object.keys(category.publicProfile?.regionFit ?? {})) if (!regions.has(regionId)) fail('Unknown category region fit')
   }
-  for (const cluster of content.clusters) if (!regions.has(cluster.regionId)) fail('Unknown cluster region')
+  for (const cluster of content.clusters) {
+    if (!regions.has(cluster.regionId)) fail('Unknown cluster region')
+    if (cluster.position && (cluster.position.x > content.map.width || cluster.position.y > content.map.height)) fail('Cluster outside map')
+  }
   for (const outlet of content.outlets) {
     if (!clusters.has(outlet.clusterId)) fail('Unknown outlet cluster')
     if (outlet.position.x > content.map.width || outlet.position.y > content.map.height) fail('Outlet outside map')
@@ -183,11 +230,31 @@ export const ContentSchema = z.strictObject({
     }
   }
   for (const lot of content.startingInventory) if (!skus.has(lot.skuId)) fail('Unknown opening inventory SKU')
+  for (const site of content.channels?.retailSites ?? []) {
+    if (clusters.get(site.clusterId)?.regionId !== site.regionId) fail('Unknown retail site region or cluster')
+    if (site.position.x > content.map.width || site.position.y > content.map.height) fail('Retail site outside map')
+  }
+  for (const row of content.channels?.onlineSkuEligibility ?? []) {
+    if (content.skus.find(sku => sku.id === row.skuId)?.categoryId !== row.categoryId) fail('Unknown online SKU or category')
+  }
+  const cohorts = new Set(content.cohorts.map(cohort => cohort.id))
+  unique((content.onlineReach ?? []).map(row => `${row.cohortId}|${row.categoryId}|${row.occasion}`), 'online reach')
+  for (const row of content.onlineReach ?? []) if (!cohorts.has(row.cohortId) || !categories.has(row.categoryId)) fail('Unknown online reach cohort or category')
+  for (const profile of content.sector?.profiles ?? []) if (!categories.has(profile.categoryId)) fail('Unknown sector category')
+  const suppliers = new Set(content.suppliers.map(supplier => supplier.id))
+  for (const term of content.finance?.supplierCreditTerms ?? []) if (!suppliers.has(term.supplierId)) fail('Unknown credit supplier')
   if (content.market) {
     unique(content.market.categories.map(row => row.categoryId), 'market categories')
     unique(content.market.localSupply.map(row => `${row.clusterId}|${row.categoryId}`), 'local supply rows')
     for (const row of content.market.categories) if (!categories.has(row.categoryId)) fail('Unknown market category')
     for (const row of content.market.localSupply) if (!clusters.has(row.clusterId) || !categories.has(row.categoryId)) fail('Unknown local supply cluster or category')
+    unique((content.market.regions ?? []).map(row => row.regionId), 'market regions')
+    for (const row of content.market.regions ?? []) if (!regions.has(row.regionId)) fail('Unknown market region')
+    const groups = new Set(content.skus.flatMap(sku => sku.choice ? [sku.choice.comparisonGroupId] : []))
+    unique((content.market.substitutions ?? []).map(row => `${row.fromGroupId}|${row.toGroupId}`), 'market substitutions')
+    for (const row of content.market.substitutions ?? []) {
+      if (!groups.has(row.fromGroupId) || !groups.has(row.toGroupId) || row.fromGroupId === row.toGroupId) fail('Invalid substitution groups')
+    }
   }
 })
 

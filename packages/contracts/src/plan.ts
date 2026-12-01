@@ -24,7 +24,7 @@ export const PlanRequestSchema = z.strictObject({
   firstSeed: z.number().int().min(0).max(0xffff_ffff).default(1),
   /** Server route caps this lower to bound CPU time. */
   seeds: z.number().int().min(1).max(1000).default(50),
-  weeks: z.number().int().min(1).max(12).default(12),
+  weeks: z.number().int().min(1).max(52).default(12),
   events: EventsModeSchema.default('off').optional(),
   startWeekOfYear: WeekOfYearSchema.optional(),
   /** Dev/tester override; the plan runner validates that the event exists in its content. */
@@ -37,7 +37,7 @@ export const PlanStatSchema = z.strictObject({ p10: z.number().int(), median: z.
 export type PlanStat = z.infer<typeof PlanStatSchema>
 
 export const PlanWeekSchema = z.strictObject({
-  week: z.number().int().min(1).max(12),
+  week: z.number().int().min(1).max(52),
   profit: PlanStatSchema, cash: PlanStatSchema, revenue: PlanStatSchema,
   shareBps: PlanStatSchema, alerts: PlanStatSchema, stockoutDays: PlanStatSchema,
   /** Median share of each NPC (public signal), keyed by company id. */
