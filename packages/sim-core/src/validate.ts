@@ -1,5 +1,6 @@
 import { CommandSchema, type Command, type Company, type Content, type MatchConfig, type MatchState, type ValidateCommands } from '@tc/contracts'
 import { eventSchedule, modifiersFor } from './events/index.ts'
+import { applyTechCommand, isTechCommand } from './tech/lifecycle.ts'
 
 // GDD §3.1–3.3
 const FREE_FEATURES: readonly string[] = ['dms.basic', 'erp.manual', 'hrms.manual']
@@ -23,13 +24,32 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
   const supply = config ? modifiersFor(config, content, eventSchedule(config, content), state.round).supply : undefined
   const workforce = new Map<string, number>()
   for (const group of company?.workforce ?? []) workforce.set(group.role, (workforce.get(group.role) ?? 0) + group.headcount)
+  // Tech commands replay in draft order on a copy of the slice, spending the same reserved cash as POs: no double-spend.
+  let tech = state.techState?.companies.find(row => row.companyId === companyId)
+  // Rerolls draw from the match seed, so tech needs the config (every engine caller passes it).
+  const techCtx = state.techState && content.tech && config ? { seed: config.seed, content: content.tech, durationWeeks: state.techState.durationWeeks } : undefined
 
   for (const command of commands) {
     let reason = ''
     if (!CommandSchema.safeParse(command).success) reason = 'Lệnh không hợp lệ'
     else if (state.phase !== 'PREPARE') reason = 'Không trong giai đoạn chuẩn bị'
     else if (!company) reason = 'Không tìm thấy công ty'
-    else {
+    else if (isTechCommand(command)) {
+      if (!tech || !techCtx) reason = 'Trận này chưa mở cửa hàng công nghệ'
+      else {
+        // Paying arrears also settles payables availableCash already reserved; release that reservation first.
+        const reserved = command.type === 'PAY_TECH_ARREARS'
+          ? tech.products.find(row => row.productId === command.productId)?.arrears.reduce((sum, row) => sum + row.outstandingVnd, 0) ?? 0 : 0
+        const start = (cash > 0n ? Number(cash) : 0) + reserved
+        try {
+          const step = applyTechCommand(techCtx, tech, command, start)
+          cash += BigInt(reserved) + BigInt(step.cashVnd - start)
+          tech = step.company
+        } catch (error) {
+          reason = `Lệnh công nghệ bị từ chối: ${error instanceof Error ? error.message : String(error)}`
+        }
+      }
+    } else {
       if ('skuId' in command) {
         const sku = content.skus.find(item => item.id === command.skuId)
         if (!sku || sku.categoryId !== company.categoryId) reason = 'SKU không thuộc ngành công ty'

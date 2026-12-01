@@ -1,4 +1,4 @@
-import { mulDivFloor } from '@tc/contracts'
+import { LedgerBalancesSchema, mulDivFloor } from '@tc/contracts'
 import type { Company, Content, FinalRankedResult, InventoryLot, LedgerEntry, MatchState, ResolveWeek, ScoringWeek, WeeklyReport } from '@tc/contracts'
 import { marketModels } from './market/index.ts'
 import { allocateSharedCapacity } from './market/allocation.ts'
@@ -9,6 +9,8 @@ import { buildAlerts, type AlertActivity } from './alerts.ts'
 import { consume, expire, moveToShelf, pickFefo, receive } from './inventory/index.ts'
 import { eventSchedule, modifiersFor, newsFor } from './events/index.ts'
 import { scoreFinalMatch } from './scoring.ts'
+import { applyTechCommand, isTechCommand, lockTechCompany, TECH_UPKEEP_SUPPLIER, type TechStep } from './tech/lifecycle.ts'
+import { settleTechArrear } from './tech/maintenance.ts'
 
 const checked = (n: number) => {
   if (!Number.isSafeInteger(n) || n < 0) throw new RangeError('Simulation arithmetic overflow')
@@ -80,9 +82,27 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
     const poId = id('po')
     state.purchaseOrders.push({ id: poId, companyId: company.id, supplierId, skuId, qty, unitCostVnd, placedDay: day, etaDay: checked(day + leadTimeDays), payableId: null })
   }
+  // Tech week order (docs/ENGINE-INTEGRATION.md): draft commands at lock → reactivate/bill upkeep → next week's shop.
+  const techCtx = state.techState && content.tech ? { seed: config.seed, content: content.tech, durationWeeks: state.techState.durationWeeks } : undefined
+  const tech = new Map(state.techState?.companies.map(row => [row.companyId, row]))
+  const techStep = (company: Company, step: TechStep) => {
+    company.cash = step.cashVnd
+    tech.set(company.id, step.company)
+    for (const posting of step.postings) post(1, { companyId: company.id, lines: posting.lines }, posting.cause)
+  }
+  if (techCtx) for (const row of tech.values()) if (row.shop.week !== state.round) throw new Error('Tech shop week differs from the round')
   for (const { companyId, command } of commands) {
     const company = companies.get(companyId)
     if (!company) throw new Error('Unknown command company')
+    if (isTechCommand(command)) {
+      const slice = tech.get(companyId)
+      if (!techCtx || !slice) throw new Error('Tech is not enabled for this match')
+      if (command.type === 'PAY_TECH_ARREARS') for (const arrear of slice.products.find(row => row.productId === command.productId)?.arrears ?? []) {
+        for (const ap of state.payables) if (ap.companyId === companyId && ap.supplierId === TECH_UPKEEP_SUPPLIER && ap.purchaseOrderId === arrear.payableId) ap.outstandingVnd = 0
+      }
+      techStep(company, applyTechCommand(techCtx, slice, command, company.cash))
+      continue
+    }
     switch (command.type) {
       case 'SET_PRICE_INDEX': company.policies.priceIndexBps = command.indexBps; break
       case 'SET_PRICE': company.policies.prices = [...company.policies.prices.filter(p => p.skuId !== command.skuId), { skuId: command.skuId, priceVnd: command.priceVnd }]; break
@@ -94,6 +114,14 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
       case 'SET_WAGE': for (const group of company.workforce.filter(g => g.role === command.role)) group.weeklyWageVnd = command.weeklyVnd; break
       case 'EXPAND_OUTLETS': throw new Error('Outlet expansion pricing is not defined in content')
     }
+  }
+  if (techCtx) for (const row of [...tech.values()]) {
+    const company = companies.get(row.companyId)!
+    const step = lockTechCompany(techCtx, row, company.cash)
+    techStep(company, step)
+    // Unpaid upkeep is an ordinary payable (due next week, like other expenses); the AP loop settles its arrear too.
+    for (const { payableId, amountVnd } of step.unpaid) state.payables.push({ id: id('payable'), companyId: company.id, supplierId: TECH_UPKEEP_SUPPLIER,
+      purchaseOrderId: payableId, amountVnd, outstandingVnd: amountVnd, dueDay: firstDay + 7 })
   }
   // Operating expense: cash first, the unpaid part stays owed as a payable (wages are paid first, see the daily AP loop).
   const expenseHelpers = { wages: payWages, rent: payRent, logistics: payLogistics }
@@ -380,6 +408,11 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
     for (const ap of state.payables.filter(p => p.dueDay <= day && p.outstandingVnd).sort((a, b) => +(b.supplierId === 'wages') - +(a.supplierId === 'wages'))) {
       const company = companies.get(ap.companyId)!, amount = Math.min(company.cash, ap.outstandingVnd)
       company.cash -= amount; ap.outstandingVnd -= amount; post(weekday, paySupplier(company.id, amount), 'Trả nhà cung cấp')
+      const slice = ap.supplierId === TECH_UPKEEP_SUPPLIER && amount ? tech.get(ap.companyId) : undefined
+      // A sold SKU leaves its payable behind (inventory.ts); only a still-owned arrear is settled in the tech slice.
+      if (techCtx && slice?.products.some(row => row.arrears.some(arrear => arrear.payableId === ap.purchaseOrderId))) {
+        tech.set(ap.companyId, settleTechArrear({ company: slice, content: techCtx.content, durationWeeks: techCtx.durationWeeks, payableId: ap.purchaseOrderId, paidVnd: amount }))
+      }
     }
     if (config.stateRules === 'v2') {
       state.receivables = state.receivables.filter(ar => ar.outstandingVnd > 0)
@@ -399,6 +432,11 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
   state.recentSales = history.filter(s => s.day >= firstDay)
   state.marketCarry = carry
   if (memory) state.marketMemory = memory
+  if (state.techState) {
+    state.techState = { ...state.techState, companies: state.techState.companies.map(row => tech.get(row.companyId)!) }
+    // A sold-out tech_asset can return to 0; drop zero Beta accounts so persisted (parsed) and live states hash alike.
+    state.ledgerBalances = state.ledgerBalances.map(row => LedgerBalancesSchema.parse(row))
+  }
   if (historyStockouts) {
     state.companyHistory ??= {}
     for (const company of state.companies) {

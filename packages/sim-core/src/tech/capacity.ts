@@ -8,8 +8,8 @@ export type TechCapacityInput = {
   content: TechContent
   durationWeeks: TechMatchState['durationWeeks']
 }
-// shortcut: no IT/capex account exists in the 0.10.0 ledger; rent stands in until the coordinator adds one.
-export const TECH_EXPENSE_ACCOUNT = 'rent'
+// Upkeep, rerolls and IT capacity are expenses (decisions.md tech accounting, T273b).
+export const TECH_EXPENSE_ACCOUNT = 'tech_fees'
 
 /** Shared with maintenance.ts: parse through the match schema so S3/Beta slot caps and 3-star gates apply. */
 export function readTechCompany(input: TechCapacityInput) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { loadContent } from '@tc/content'
-import { MatchStateSchema, WeeklyReportSchema, fixtureContentMini, fixtureContentSeasonsEvents, type WeeklyReport } from '@tc/contracts'
+import { MatchStateSchema, WeeklyReportSchema, fixtureContentMini, fixtureContentSeasonsEvents, isBalanced, type Command, type Content, type MatchState, type WeeklyReport } from '@tc/contracts'
 import { createInitialState, createRng, makeResolveWeek, marketModels, roundCommands, setupPicks, startMatch, type MarketModel, type ReorderInput, type SellOutInput, type ShelfSale, type ShelfStock } from '@tc/sim-core'
 import { BETA_PRESET, betaContent, matchConfig, playerCommands, runMatch, type MatchResult } from '../src/match.ts'
 import { checkInvariants } from '../src/invariants.ts'
@@ -413,4 +413,85 @@ describe('Beta preset', () => {
     }
     expect(previous!.finalResult, `ERROR beta-parity-ranking seed=${seed} week=52`).toEqual(match.reports[51].finalResult)
   }, 300_000)
+})
+
+// T220: Beta preset on an-phu-beta with the tech shop on; the player buys DMS directly, focuses it, upgrades it and buys a WMS.
+const techGoldens: string[][] = [
+  [
+    'c3a810c6', '7458d5dc', '0e945969', '9c6839e0', '2a2ec8f3', 'ce8bb503', '7b9aeccf', 'dfc8d234', 'fbc915f4', '3a01778f', '4b68c2aa', '6c48cf89', 'aba1838a',
+    'ce06b861', '2a5a6c3c', 'ba2a6b5d', 'bf996ec1', '73af06a2', '011dca5e', '9ee3e77b', '32c32c48', 'bfb996d3', '610354a2', 'bb77a561', '0abf0186', 'aced1c30',
+    '5167b1ee', 'c9b23e28', '2a6c3136', '76f087bd', '0e4a00b8', 'd13d053b', '9b7c00ec', 'b1be2c56', '5392c4b5', '77950c13', '56d4aaa6', 'd5ca2649', '83dc4143',
+    'e0379bc5', '9eb7c9d5', '1b95da89', '5b1e6885', '32c60efe', 'f50c09bb', 'ce746bba', 'd8b67efa', '958e8df2', '2a6ca767', '8afd0fc8', '8b0dfd7a', '7329f09f',
+  ],
+  [
+    '8a25394d', 'f83d9bcc', 'a60bb02a', '65acaa47', '806c6c3b', '0d4674ce', '7a56d731', '0d30a18b', 'c7fb3a6f', 'de191ff5', '53452919', '4d9e3ffd', '3ee34839',
+    '857d8374', '48e415aa', 'e1bf3600', '3575f000', '7252bfc8', 'a98ea014', '60eefef9', 'a48925ab', '27d57318', '29b40332', '595228b8', '6723cae6', 'e7715602',
+    'ec0e2b43', 'fc7b9b6b', '81f7e2d1', 'fa270e8e', 'c0d22318', 'ea13f4e8', '3726e015', '29c41f91', '0a9c402b', '3d903bf4', '8c72d47b', '97dd83a2', 'd04a0b75',
+    '456d8032', '64e5e60a', '56cdb0cd', 'dddfad83', 'c1b4eca5', 'a3aed5bf', 'be05600e', '69981228', '7d61f665', '3accb4d2', '997240d7', 'd6b04bef', 'e69686c4',
+  ],
+  [
+    '1533cdde', '191b935c', 'ea80735d', '1dc0f42c', '133976bb', 'b3b30698', '0f63316a', 'e6de4b44', '593a05b8', 'ec977116', '5868b379', '262c2ce4', 'c470addf',
+    '9b01eecc', 'b62d13da', '7e95cfd2', '61e3c130', '956f11a2', 'd5aeda82', '44770f5c', '0b522ec0', 'a9bd3f66', '47c1aa6e', 'a1bd66db', '0277d4c0', '14358a39',
+    '93b6f9c8', '45f80d11', '1249f48c', '9fefcb3b', 'ee8d9cd0', '6b744a45', 'aa199d91', '25f23233', 'ab4240e5', '8313b033', 'b0356017', 'f7ec86ff', '14d1b358',
+    '03384a2a', '26758235', '76eb80ea', '0eb8cf58', '07150c3d', 'f8dd285a', '134b3fbf', '735db516', '1a2a681d', '4a76ff9d', 'f5a1e91a', '9dc97040', '8e626752',
+  ],
+]
+
+describe('Beta preset on an-phu-beta (tech lifecycle)', () => {
+  const beta = loadContent('an-phu-beta')
+  const policy = (state: MatchState, data: Content, previous?: WeeklyReport): Command[] => {
+    const tech = state.techState!.companies.find(row => row.companyId === 'player')!
+    const dms = tech.products.find(row => row.familyId === 'dms'), wms = tech.products.find(row => row.familyId === 'wms')
+    const commands: Command[] = dms ? [] : [{ type: 'BUY_DIRECT_ACTIVE', productId: 'viettel_dms', equip: true }, { type: 'SET_TECH_FOCUS', productId: 'viettel_dms' }]
+    const upgrade = dms && dms.stars < 2 ? tech.shop.offers.find(offer => offer.status === 'AVAILABLE' && offer.productId === dms.productId) : undefined
+    const warehouse = wms ? undefined : tech.shop.offers.find(offer => offer.status === 'AVAILABLE' && offer.productId.endsWith('_wms'))
+    for (const offer of [upgrade, warehouse]) if (offer) commands.push({ type: 'BUY_OFFER', offerId: offer.offerId, equip: true })
+    return [...commands, ...playerCommands(state, data, previous)]
+  }
+  const played = new Map<number, MatchResult>()
+  const play = (seed: number) => played.get(seed) ?? played.set(seed, runMatch({ seed, content: beta, ...BETA_PRESET, player: { policy } })).get(seed)!
+
+  it.each([1, 2, 3])('ERROR tech-golden seed=%i week=52: pinned hashes, contract-valid states, balanced tech ledger', seed => {
+    const match = play(seed)
+    expect(match.stateHashes, `ERROR tech-golden seed=${seed} week=52`).toEqual(techGoldens[seed - 1])
+    match.states.forEach((state, week) => expect(() => MatchStateSchema.parse(state), `ERROR tech-state seed=${seed} week=${week}`).not.toThrow())
+    expect(match.ledger.every(isBalanced), `ERROR tech-ledger seed=${seed} week=52`).toBe(true)
+    // The cheap half of checkInvariants (its NPC projections and replay cost five more 52-week runs): cash and payables reconcile weekly.
+    for (let week = 1; week <= 52; week++) for (const company of match.states[week].companies) {
+      const cash = match.ledger.filter(row => row.week === week && row.companyId === company.id).flatMap(row => row.lines)
+        .filter(line => line.account === 'cash').reduce((sum, line) => sum + line.debit - line.credit, match.states[week - 1].companies.find(row => row.id === company.id)!.cash)
+      expect(cash, `ERROR tech-cash seed=${seed} week=${week} company=${company.id}`).toBe(company.cash)
+      expect(match.states[week].payables.filter(row => row.companyId === company.id).reduce((sum, row) => sum + row.outstandingVnd, 0)
+        + match.states[week].ledgerBalances.find(row => row.companyId === company.id)!.balances.payable, `ERROR tech-payable seed=${seed} week=${week} company=${company.id}`).toBe(0)
+    }
+    const final = match.states[52]
+    const player = final.techState!.companies.find(row => row.companyId === 'player')!
+    const own = match.ledger.filter(row => row.companyId === 'player').flatMap(row => row.lines)
+    const net = (account: string) => own.filter(line => line.account === account).reduce((sum, line) => sum + line.debit - line.credit, 0)
+    expect(net('tech_asset'), `ERROR tech-asset seed=${seed} week=52`).toBe(player.products.flatMap(row => row.purchasePaymentsVnd).reduce((sum, vnd) => sum + vnd, 0))
+    expect(final.ledgerBalances.find(row => row.companyId === 'player')!.balances.tech_fees ?? 0, `ERROR tech-fees seed=${seed} week=52`).toBe(net('tech_fees'))
+    expect(final.scoring!.companies.find(row => row.companyId === 'player')!.technologyInvestmentVnd).toBe(net('tech_asset'))
+    for (const npc of final.techState!.companies.filter(row => row.companyId !== 'player')) expect(npc.products, `ERROR tech-npc seed=${seed} week=52`).toEqual([])
+    const techRows = match.ledger.filter(row => row.companyId === 'player' && row.lines.some(line => line.account === 'tech_asset' || line.account === 'tech_fees'))
+    console.log(`tech seed=${seed} purchases=${JSON.stringify(techRows.filter(row => row.lines.some(line => line.account === 'tech_asset')).map(row => [row.week, row.cause, row.lines.map(line => `${line.account}:${line.debit || -line.credit}`).join(' ')]))}`
+      + ` upkeepWeeks=${techRows.filter(row => row.cause.includes('upkeep')).length} unpaid=${techRows.filter(row => row.lines.some(line => line.account === 'payable')).length}`)
+    console.log(`tech seed=${seed} player=${JSON.stringify(player.products.map(row => [row.productId, row.stars, row.purchasePaymentsVnd, row.equipped]))} tech_asset=${net('tech_asset')} tech_fees=${net('tech_fees')} cash=${final.companies.find(row => row.id === 'player')!.cash}`)
+  }, 600_000)
+
+  it('ERROR tech-parity seed=1 week=52: the server loop (JSON-persisted state, LOCKED resolve) gives the same hashes', () => {
+    const seed = 1, match = play(seed)
+    const config = JSON.parse(JSON.stringify(matchConfig(seed, beta, BETA_PRESET.model, BETA_PRESET.npc, BETA_PRESET.events, BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, BETA_PRESET.weeks)))
+    const resolveWeek = makeResolveWeek(marketModels)
+    let state = createInitialState(config, beta, match.states[0].companies.map(({ id, name, profile }) => ({ id, name, profile })))
+    state = startMatch(state, setupPicks(state, config, beta, { regionId: 'industrial', categoryId: 'C07' }), beta, 30_000)
+    let previous: WeeklyReport | undefined
+    for (let week = 1; week <= 52; week++) {
+      const prepare = { ...JSON.parse(JSON.stringify(state)), round: week, phase: 'PREPARE' as const, phaseDeadline: week * 30_000 }
+      const commands = roundCommands(prepare, config, beta, policy(prepare, beta, previous))
+      const resolved = resolveWeek({ ...prepare, phase: 'LOCKED', phaseDeadline: null }, commands, config, beta)
+      expect(resolved.stateHash, `ERROR tech-parity seed=${seed} week=${week}`).toBe(match.stateHashes[week - 1])
+      state = resolved.state
+      previous = resolved.report
+    }
+  }, 600_000)
 })
