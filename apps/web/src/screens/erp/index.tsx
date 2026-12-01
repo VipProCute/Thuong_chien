@@ -103,6 +103,26 @@ export default function ErpScreen({ view, content, draft, report, onOpenTech }: 
           </table></div>}
         </div>
       </section>
+      {state.finance && <section className="tc-card tc-erp-finance" aria-labelledby="finance-title">
+        <header className="tc-card__head"><div><h2 className="tc-card__title" id="finance-title">Khoản vay và hạn mức tín dụng</h2><p className="tc-card__sub">Chỉ xem · Dữ liệu tài chính của công ty bạn.</p></div></header>
+        <div className="tc-card__body tc-stack tc-stack--lg">
+          <dl className="tc-kv" aria-label="Hạn mức tín dụng">
+            <dt>Hạn mức phải thu</dt><dd>{state.finance.creditLimits === null ? 'Chưa thiết lập' : <Money value={state.finance.creditLimits.receivableLimitVnd} />}</dd>
+            <dt>Hạn mức phải trả</dt><dd>{state.finance.creditLimits === null ? 'Chưa thiết lập' : <Money value={state.finance.creditLimits.payableLimitVnd} />}</dd>
+          </dl>
+          {state.finance.loans.length === 0 ? <EmptyState title="Chưa có khoản vay" text={content.finance?.loanOffers.length ? 'Các khoản vay của công ty sẽ hiển thị tại đây. Hiện chỉ hỗ trợ xem.' : 'Khoản vay chưa khả dụng. Các gói vay sẽ được bổ sung sau đợt cân bằng.'} /> : state.finance.loans.map(loan => <article key={loan.id} className="tc-erp-finance__loan tc-stack" aria-label={`Khoản vay ${loan.id}`}>
+            <div className="tc-row tc-row--between tc-row--wrap"><h3 className="tc-card__title">{loan.id}</h3>{loan.outstandingPrincipalVnd === 0 && loan.outstandingInterestVnd === 0 ? <Badge tone="ok">Đã tất toán</Badge> : dueBadge(loan.dueDay)}</div>
+            <dl className="tc-kv">
+              <dt>Gốc ban đầu</dt><dd><Money value={loan.principalVnd} /></dd>
+              <dt>Dư nợ gốc</dt><dd><Money value={loan.outstandingPrincipalVnd} /></dd>
+              <dt>Lãi chưa trả</dt><dd><Money value={loan.outstandingInterestVnd} /></dd>
+              <dt>Lãi suất</dt><dd>{(loan.rateBpsPerPeriod / 100).toLocaleString('vi-VN')}% / {loan.periodDays} ngày</dd>
+              <dt>Ngày vay</dt><dd>Ngày {loan.openedDay}</dd>
+              <dt>Ngày đáo hạn</dt><dd>Ngày {loan.dueDay}</dd>
+            </dl>
+          </article>)}
+        </div>
+      </section>}
       <Card title="Quy tắc bổ sung hàng (tự động)" subtitle="Tự đặt PO theo mức tối thiểu và mục tiêu mở khi có ERP 3★. Hiện bạn nhập hàng thủ công bằng PO ở trên.">
         <DataTable<SkuRow> caption="Quy tắc bổ sung tồn theo SKU" rows={skus} rowKey={item => item.id} empty={<EmptyState title="Không có SKU trong ngành này" />} columns={[
           { key: 'name', header: 'SKU', render: item => <span className="tc-table__sku">{item.name}</span> },

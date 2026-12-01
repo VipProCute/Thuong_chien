@@ -10,6 +10,7 @@ import { techShopProps } from './api/techShop.tsx'
 import TechShop, { TechDraftCash, TechShopShortcut } from './screens/tech-shop/index.tsx'
 import './shell/tech-hud.css'
 import DmsScreen from './screens/dms/index.tsx'
+import ChannelsMatch from './screens/channels/ChannelsMatch.tsx'
 import ErpScreen from './screens/erp/index.tsx'
 import HrmsScreen from './screens/hrms/index.tsx'
 import ReportScreen from './screens/report/index.tsx'
@@ -105,6 +106,7 @@ function MatchShell({ matchId }: { matchId: string }) {
   const [focusClusterId, setFocusClusterId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [shopOpen, setShopOpen] = useState(false)
+  const [channelsOpen, setChannelsOpen] = useState(false)
   const techDraft = useTechDraft(state, draft, seatReady || busy)
   const [acknowledgedRound, setAcknowledgedRound] = useState<number | null>(null)
   const ackPending = useRef(false)
@@ -144,10 +146,11 @@ function MatchShell({ matchId }: { matchId: string }) {
   const navigate = useCallback((to: Route, options?: { clusterId?: string }) => {
     if (to === 'dms' || to === 'erp' || to === 'hrms') setTab(to)
     setShopOpen(false)
+    setChannelsOpen(false)
     setFocusClusterId(options?.clusterId ?? null)
   }, [])
-  const openShop = () => { setTab('erp'); setShopOpen(true); setFocusClusterId(null) }
-  const changeTab = (next: Tab) => { setTab(next); setShopOpen(false) }
+  const openShop = () => { setTab('erp'); setShopOpen(true); setChannelsOpen(false); setFocusClusterId(null) }
+  const changeTab = (next: Tab) => { setTab(next); setShopOpen(false); setChannelsOpen(false) }
   const submit = async () => {
     if (!state || state.phase !== 'PREPARE' || busy || techDraft.pending || techDraft.error || (state.room ? seatReady : confirmed)) return
     setBusy(true)
@@ -235,9 +238,15 @@ function MatchShell({ matchId }: { matchId: string }) {
   const waiting = Boolean(state.room && ((state.phase === 'PREPARE' && seatReady) || resolving))
   const alertCount = report?.alerts.length ?? 0
   const phaseLabel = { SETUP: 'Chọn khu', PREPARE: 'Chuẩn bị', LOCKED: 'Đã chốt', RESOLVING: 'Đang chạy', REPORT: 'Báo cáo', FINISHED: 'Kết thúc' }[state.phase]
-  const screenLabel = showingShop ? 'ERP · Cửa hàng công nghệ' : { setup: 'Chọn khu và ngành', dms: 'DMS · Điều hành kinh doanh', erp: 'ERP · Kho và tài chính', hrms: 'HRMS · Nhân sự', report: 'Báo cáo tuần' }[route]
-  const screen = showingShop && techProps ? <div className="tc-page"><TechShop {...techProps} /></div>
-    : route === 'erp' ? <ErpScreen {...props} onOpenTech={hasTech ? openShop : undefined} /> : <Screen {...props} />
+  const showingChannels = Boolean(state.channels && channelsOpen && (route === 'dms' || route === 'erp'))
+  const screenLabel = showingChannels ? `${tab.toUpperCase()} · Kênh bán` : showingShop ? 'ERP · Cửa hàng công nghệ' : { setup: 'Chọn khu và ngành', dms: 'DMS · Điều hành kinh doanh', erp: 'ERP · Kho và tài chính', hrms: 'HRMS · Nhân sự', report: 'Báo cáo tuần' }[route]
+  const screen = showingChannels ? <ChannelsMatch key={`${state.matchId}:${state.company.id}:${state.round}`} state={state} preview={techDraft.state} content={content} draft={screenDraft}
+    rejected={techDraft.rejected} pending={techDraft.pending} error={techDraft.error} mode={route === 'erp' ? 'erp' : 'dms'}
+    lockedReason={draftLocked ? 'Đã chốt hoặc đã hết pha chuẩn bị; không thể sửa kênh bán.' : undefined}
+    onRetry={() => { retry(); techDraft.retry() }} onBack={() => setChannelsOpen(false)} onOpenTech={openShop} onViewChange={setTab} />
+    : showingShop && techProps ? <div className="tc-page"><TechShop {...techProps} /></div>
+    : route === 'erp' ? <ErpScreen {...props} onOpenTech={hasTech ? openShop : undefined} />
+    : route === 'dms' ? <DmsScreen {...props} onOpenChannels={state.channels ? () => setChannelsOpen(true) : undefined} /> : <Screen {...props} />
   return <div className="tc-viewport"><div className={`tc-app${hasTech ? ' tc-app--tech' : ''}`}>
     <style>{'@container tc (max-width: 767px) { :is(.tc-dms, .tc-hrms) .tc-stepper--sm .tc-stepper__btn { width: var(--tc-touch); min-width: var(--tc-touch); min-height: var(--tc-touch); } }'}</style>
     <div className="tc-sr-only" role="status" aria-live="polite" aria-atomic="true">Tuần {Math.max(1, state.round)} · {phaseLabel} · {screenLabel}</div>
@@ -258,7 +267,7 @@ function MatchShell({ matchId }: { matchId: string }) {
       {resolving && !state.room && <div className="tc-page" role="status">Đang chạy 7 ngày…</div>}
       {/* The report screen is separately owned; suppress its PvE-only action at the shell boundary. */}
       {state.room && <style>{'.tc-pvp-match .tc-report-next { display: none; }'}</style>}
-      {route === 'report' && state.phase !== 'FINISHED' && (reportLoading || reportError) ? <div className="tc-page">{reportError ? <ErrorState title="Không tải được báo cáo" text={reportError instanceof Error ? reportError.message : 'Vui lòng thử lại.'} onRetry={() => { setReportError(null); setReportLoading(true); setReportAttempt(n => n + 1) }} /> : <LoadingState title="Đang tải báo cáo…" />}</div> : operationalPhase ? <fieldset disabled={draftLocked} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+      {route === 'report' && state.phase !== 'FINISHED' && (reportLoading || reportError) ? <div className="tc-page">{reportError ? <ErrorState title="Không tải được báo cáo" text={reportError instanceof Error ? reportError.message : 'Vui lòng thử lại.'} onRetry={() => { setReportError(null); setReportLoading(true); setReportAttempt(n => n + 1) }} /> : <LoadingState title="Đang tải báo cáo…" />}</div> : operationalPhase ? <fieldset disabled={draftLocked && !showingChannels} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         <ScreenErrorBoundary key={showingShop ? 'tech' : route}>{screen}</ScreenErrorBoundary>
       </fieldset> : <ScreenErrorBoundary key={showingShop ? 'tech' : route}>{screen}</ScreenErrorBoundary>}
     </main>

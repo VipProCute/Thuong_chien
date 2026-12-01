@@ -11,6 +11,7 @@ export type SiteView = {
   siteId: RetailSiteContent['id']
   regionName: string
   unavailableReason?: string
+  availabilityText?: string
   bidders?: number
   overlapText?: string
   staffText?: string
@@ -42,6 +43,16 @@ export type ChannelsProps = {
   loading?: boolean
   error?: string
   lockedReason?: string
+  pending?: boolean
+  draftError?: string
+  undoReason?: string
+  rejections?: { label: string; reason: string }[]
+  canUndo?: boolean
+  onUndo?: () => void
+  overflowReason?: string
+  productToggleReason?: string
+  pricesEditable?: boolean
+  shelfProducts?: { id: string; name: string }[]
   marketplaceOpenReason?: string
   selectedSiteId: RetailSiteContent['id'] | null
   rentVnd: number
