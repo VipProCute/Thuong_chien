@@ -1,0 +1,43 @@
+.tc-data-screen .tc-history-chart { min-width: 0; }
+.tc-data-screen .tc-chart-box { display: block; width: 100%; }
+.tc-data-screen .tc-chart-box--phone { display: none; }
+.tc-data-screen .tc-chart { display: block; width: 100%; height: auto; overflow: visible; }
+.tc-data-screen .tc-chart text { font-family: var(--tc-font-sans); font-size: 12px; fill: var(--tc-text-muted); font-variant-numeric: tabular-nums; }
+.tc-data-screen .tc-chart__grid { stroke: var(--tc-border); stroke-width: 1; }
+.tc-data-screen .tc-chart__now { stroke: var(--tc-border-control); stroke-width: 1; stroke-dasharray: 4 4; }
+.tc-data-screen .tc-chart__line { fill: none; stroke: var(--tc-ink-900); stroke-width: 2.5; stroke-linejoin: round; }
+.tc-data-screen .tc-chart__dot { fill: var(--tc-surface); stroke: var(--tc-ink-900); stroke-width: 2; }
+.tc-data-screen .tc-chart__fc { fill: none; stroke: var(--tc-primary); stroke-width: 2.5; stroke-dasharray: 7 4; stroke-linejoin: round; }
+.tc-data-screen .tc-chart__fdot { fill: var(--tc-surface); stroke: var(--tc-primary); stroke-width: 2; }
+.tc-data-screen .tc-chart__band { fill: var(--tc-primary-soft); stroke: var(--tc-primary); stroke-width: 1; stroke-dasharray: 2 3; }
+.tc-data-screen .tc-chart__gap { fill: var(--tc-surface-2); stroke: var(--tc-border-control); stroke-width: 1; stroke-dasharray: 3 3; }
+.tc-data-screen .tc-chart__lab { font-weight: 600; fill: var(--tc-text); }
+.tc-data-screen .tc-chart__crosshair { stroke: var(--tc-text-muted); stroke-width: 1; stroke-dasharray: 2 3; pointer-events: none; }
+.tc-data-screen .tc-chart__hit { fill: transparent; stroke: none; cursor: crosshair; outline: none; }
+.tc-data-screen .tc-chart__hit:focus-visible { stroke: var(--tc-focus); stroke-width: 3; vector-effect: non-scaling-stroke; }
+.tc-data-screen .tc-chart__readout { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 44px; margin-top: var(--tc-space-1); padding: var(--tc-space-2) var(--tc-space-3); border: 1px solid var(--tc-border); border-radius: var(--tc-radius-control); background: var(--tc-surface-2); color: var(--tc-text-muted); font-family: var(--tc-font-sans); font-size: var(--tc-text-sm); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tc-data-screen .tc-chart__readout strong { color: var(--tc-text); font-weight: var(--tc-weight-semibold); }
+.tc-data-screen .tc-chart__readout-key { position: relative; flex: 0 0 24px; width: 24px; height: 12px; }
+.tc-data-screen .tc-chart__readout-key::before { content: ''; position: absolute; top: 5px; left: 0; width: 24px; border-top: 2px solid var(--tc-ink-900); }
+.tc-data-screen .tc-chart__readout-key::after { content: ''; position: absolute; top: 2px; left: 8px; width: 8px; height: 8px; box-sizing: border-box; border: 2px solid var(--tc-ink-900); border-radius: 50%; background: var(--tc-surface); }
+.tc-data-screen .tc-chart__readout-key--forecast::before { border-top-style: dashed; border-top-color: var(--tc-primary); }
+.tc-data-screen .tc-chart__readout-key--forecast::after { border-color: var(--tc-primary); border-radius: 0; transform: rotate(45deg); }
+.tc-data-screen .tc-chart-key { display: flex; flex-wrap: wrap; gap: var(--tc-space-2) var(--tc-space-4); font-size: var(--tc-text-sm); color: var(--tc-text-muted); }
+.tc-data-screen .tc-chart-key > span { display: inline-flex; align-items: center; gap: 6px; }
+.tc-data-screen .tc-chart-key svg { width: 28px; height: 12px; flex: none; }
+
+@container tc (max-width: 767px) {
+  .tc-data-screen .tc-chart-box--desktop { display: none; }
+  .tc-data-screen .tc-chart-box--phone { display: block; }
+  .tc-data-screen .tc-chart__readout { min-height: 64px; }
+}
+
+@media (forced-colors: active) {
+  .tc-data-screen .tc-chart__line, .tc-data-screen .tc-chart__fc, .tc-data-screen .tc-chart__band { stroke: CanvasText; }
+  .tc-data-screen .tc-chart__dot, .tc-data-screen .tc-chart__fdot { fill: Canvas; stroke: CanvasText; }
+  .tc-data-screen .tc-chart__band { fill: Canvas; }
+  .tc-data-screen .tc-chart__gap { fill: Canvas; stroke: GrayText; }
+  .tc-data-screen .tc-chart__hit:focus-visible { stroke: Highlight; }
+  .tc-data-screen .tc-chart__crosshair { stroke: Highlight; }
+  .tc-data-screen .tc-chart__readout-key::before, .tc-data-screen .tc-chart__readout-key::after { border-color: CanvasText; }
+}
