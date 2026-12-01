@@ -6,6 +6,8 @@ import type { ClusterId, CompanyId, Content, GtOrder, MarketMemory, MatchConfig,
 export type ShelfStock = {
   outletId: OutletId; skuId: SkuId; supplierCompanyId: CompanyId
   qty: number; shelfPriceVnd: number
+  /** Source quantities for FEFO (expiry, receipt, id); absent only for legacy/injected market callers. */
+  lots?: { id: string; qty: number; receivedDay: number; expiryDay: number }[]
 }
 
 /** Consumer purchase from a shelf on one day. Lot picking (FEFO) is done by the round runner. */
@@ -25,6 +27,8 @@ export type MarketCarry = Record<string, number>
 
 export type SellOutInput = {
   day: number; content: Content; shelves: ShelfStock[]; carry: MarketCarry; rng: Rng
+  /** Inclusive final simulation day; the runner always supplies config.weeks * 7. */
+  endDay?: number
   /** CohortId:categoryId → multipliers; missing entries mean 10,000 bps. */
   modifiers?: Map<string, { demandBps: number; budgetBps: number; sensitivityBps: number }>
   priceMath?: MatchConfig['priceMath']

@@ -8,6 +8,7 @@ import {
 import { createBetaChannels } from '../src/beta-channels.ts'
 import { publicContent } from '../src/public.ts'
 import { anPhuM1 } from '../src/an-phu-m1.ts'
+import { anPhuBeta } from '../src/an-phu-beta.ts'
 
 const regionIds = ['industrial', 'residential', 'central_market', 'new_urban', 'suburban']
 const categoryIds = Array.from({ length: 20 }, (_, index) => `C${String(index + 1).padStart(2, '0')}`)
@@ -137,9 +138,10 @@ describe('T238 Beta channel, site and online seeds', () => {
     const disabled = ['C04', 'C06', 'C14', 'C15']
     for (const categoryId of categoryIds) {
       const rows = channels.onlineSkuEligibility.filter(row => row.categoryId === categoryId)
-      expect(rows.map(row => row.packClass), `ERROR T238 pack classes ${categoryId}`).toEqual(['STANDARD', 'STANDARD', 'LARGE'])
+      const largest = ['C02', 'C08'].includes(categoryId) ? 0 : 2
+      expect(rows.map(row => row.packClass), `ERROR T238 pack classes ${categoryId}`).toEqual(rows.map((_, i) => i === largest ? 'LARGE' : 'STANDARD'))
       expect(rows.map(row => row.onlineAllowed), `ERROR T238 eligibility ${categoryId}`).toEqual(
-        disabled.includes(categoryId) ? [false, false, false] : restricted.includes(categoryId) ? [false, false, true] : [true, true, true],
+        rows.map((_, i) => !disabled.includes(categoryId) && (!restricted.includes(categoryId) || i === largest)),
       )
       expect(rows.map(row => row.handling), `ERROR T238 SKU handling ${categoryId}`).toEqual([storage(categoryId), storage(categoryId), storage(categoryId)])
     }
@@ -147,10 +149,16 @@ describe('T238 Beta channel, site and online seeds', () => {
     expect(coldCoffee.channels.onlineSkuEligibility.filter(row => row.categoryId === 'C03').every(row => !row.onlineAllowed), 'ERROR T238 nonambient exclusion').toBe(true)
   })
 
-  it('treats equal largest standard-unit packs equally without relying on SKU suffixes', () => {
-    const tied = createBetaChannels({ ...base, skus: skus.map(sku => sku.id === 'C01-01' ? { ...sku, pack: { ...sku.pack, standardUnits: 12 } } : sku) })
-    expect(tied.channels.onlineSkuEligibility.filter(row => row.categoryId === 'C01').map(row => [row.packClass, row.onlineAllowed]), 'ERROR T238 co-largest packs')
-      .toEqual([['LARGE', true], ['STANDARD', false], ['LARGE', true]])
+  it('ERROR F11 #9: uses the real C07 physical-pack eligibility, not its equal meal quanta', () => {
+    const meals = anPhuBeta.skus.filter(sku => sku.categoryId === 'C07')
+    expect(meals.map(sku => sku.pack.standardUnits)).toEqual([1, 1, 1])
+    expect(meals.map(sku => sku.pack.label)).toEqual(['gói 75 g', 'ly 65 g', 'gói 90 g'])
+    const eligibility = createBetaChannels(anPhuBeta).channels.onlineSkuEligibility
+    expect(eligibility.filter(row => row.categoryId === 'C07').map(row => [row.skuId, row.packClass, row.onlineAllowed]))
+      .toEqual([['C07-01', 'STANDARD', false], ['C07-02', 'STANDARD', false], ['C07-03', 'LARGE', true]])
+    const reordered = createBetaChannels({ ...anPhuBeta, skus: [...anPhuBeta.skus].reverse() }).channels.onlineSkuEligibility
+    expect(reordered.filter(row => row.categoryId === 'C07').sort((a, b) => a.skuId.localeCompare(b.skuId)))
+      .toEqual(eligibility.filter(row => row.categoryId === 'C07'))
   })
 
   it('covers every cohort/category/occasion, with zero immediate-use and disabled-category reach', () => {

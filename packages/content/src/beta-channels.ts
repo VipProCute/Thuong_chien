@@ -8,7 +8,11 @@ const regionSeeds = [
   { regionId: 'suburban', name: 'Cửa hàng Vườn Ven', weeklyRentVnd: 1_000_000, reachBps: 400 },
 ] as const
 
-const largePackCategories = new Set(['C01', 'C02', 'C05', 'C07', 'C08', 'C09', 'C10', 'C11', 'C12', 'C13'])
+// V01 §6 / V02 §6 rank physical catalogue packs, not unlike consumption quanta (C07 is one meal each).
+const largestPhysicalPack: Record<string, string> = {
+  C01: 'C01-03', C02: 'C02-01', C05: 'C05-03', C07: 'C07-03', C08: 'C08-01',
+  C09: 'C09-03', C10: 'C10-03', C11: 'C11-03', C12: 'C12-03', C13: 'C13-03',
+}
 const disabledCategories = new Set(['C04', 'C06', 'C14', 'C15'])
 const fulfilment = {
   packingPerOrderVnd: null, sellerShippingPerOrderVnd: null, returnHandlingPerOrderVnd: null,
@@ -49,11 +53,12 @@ export function createBetaChannels(content: Content): Required<Pick<Content, 'ch
       const category = content.categories.find(row => row.id === sku.categoryId)
       if (!category) throw new Error(`Unknown Beta channel SKU category ${sku.categoryId}`)
       const largest = Math.max(...content.skus.filter(row => row.categoryId === sku.categoryId).map(row => row.pack.standardUnits))
-      const packClass = sku.pack.standardUnits === largest ? 'LARGE' : 'STANDARD'
+      const physicalWinner = largestPhysicalPack[sku.categoryId]
+      const packClass = (physicalWinner ? sku.id === physicalWinner : sku.pack.standardUnits === largest) ? 'LARGE' : 'STANDARD'
       return {
         skuId: sku.id, categoryId: sku.categoryId, handling: category.storage, packClass,
         onlineAllowed: category.storage === 'ambient' && !disabledCategories.has(category.id)
-          && (!largePackCategories.has(category.id) || packClass === 'LARGE'),
+          && (!physicalWinner || packClass === 'LARGE'),
       }
     }),
   }

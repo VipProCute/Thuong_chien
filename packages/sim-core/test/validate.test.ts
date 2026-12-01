@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest'
-import { fixtureContentMini, fixtureInventoryCase, type Command } from '@tc/contracts'
+import { fixtureContentMini, fixtureInventoryCase, fixtureMatchConfig, type Command, type Content } from '@tc/contracts'
+import { betaTech } from '../../content/src/beta-tech.ts'
+import { createTechState, TECH_UPKEEP_SUPPLIER } from '../src/tech/lifecycle.ts'
 import { validateCommands } from '../src/validate.ts'
 
 const { state, companyId } = fixtureInventoryCase
@@ -16,6 +18,62 @@ describe('validateCommands', () => {
     expect(result.rejected.map(row => row.command)).toEqual([po])
     expect(input).toEqual(snapshot)
   })
+
+  test.each<[number, boolean]>([[500_000, false], [699_999, false], [700_000, true], [770_000, true]])(
+    'ERROR signed-arrears cash=%s seed=1 week=2: release arrears before clamping, preserve other reservations', (cash, affordable) => {
+      const input = structuredClone(state)
+      input.round = 2
+      input.companies[0] = { ...input.companies[0], cash, workforce: [] }
+      input.purchaseOrders = []
+      input.payables = [
+        { id: 'arrears', companyId, supplierId: TECH_UPKEEP_SUPPLIER, purchaseOrderId: 'upkeep', amountVnd: 400_000, outstandingVnd: 400_000, dueDay: 8 },
+        { id: 'other', companyId, supplierId: 'noodle_supplier', purchaseOrderId: 'other', amountVnd: 300_000, outstandingVnd: 300_000, dueDay: 8 },
+      ]
+      input.techState = createTechState({ seed: 1, content: betaTech, durationWeeks: 52 }, [companyId])
+      const tech = input.techState.companies[0]
+      tech.shop.week = 2
+      tech.everOwnedActiveFamilies = ['hrms']
+      tech.products = [{ productId: 'viettel_hrms', familyId: 'hrms', vendorId: 'viettel', stars: 1,
+        equipped: true, purchasePaymentsVnd: [betaTech.families.find(row => row.id === 'hrms')!.basePriceVnd], lastUpkeepWeek: 1, suspendedFromWeek: 2,
+        arrears: [{ payableId: 'upkeep', week: 1, outstandingVnd: 400_000 }] }]
+      const content: Content = { ...fixtureContentMini, tech: betaTech }
+      const config = { ...fixtureMatchConfig, seed: 1, weeks: 52 as const }
+      const pay: Command = { type: 'PAY_TECH_ARREARS', productId: 'viettel_hrms' }
+      const snapshot = structuredClone(input)
+      const result = validateCommands(input, companyId, [pay, po, po], content, config)
+      expect(result.accepted.some(row => row.command === pay)).toBe(affordable)
+      expect(result.accepted.map(row => row.command)).toEqual(affordable ? (cash === 770_000 ? [pay, po] : [pay]) : [])
+      if (!affordable) expect(result.rejected[0].reason).toContain('Insufficient cash')
+      expect(input).toEqual(snapshot)
+    },
+  )
+
+  test.each([[], [14, 15, 16], [13, 14, 15, 16], [1, 2, 3, 16]].map(rounds => ({ rounds })))(
+    'ERROR validator-dwh-history rounds=$rounds seed=1 week=17: Forecast purchase requires four owner-visible observations', ({ rounds }) => {
+      const input = structuredClone(state)
+      input.round = 17
+      input.companies[0] = { ...input.companies[0], cash: 100_000_000, workforce: [] }
+      input.purchaseOrders = []
+      input.payables = []
+      input.techState = createTechState({ seed: 1, content: betaTech, durationWeeks: 52 }, [companyId])
+      const tech = input.techState.companies[0]
+      tech.shop.week = 17
+      tech.products = [{ productId: 'fpt_dwh', familyId: 'dwh', vendorId: 'fpt', stars: 1,
+        equipped: true, purchasePaymentsVnd: [betaTech.families.find(row => row.id === 'dwh')!.basePriceVnd],
+        lastUpkeepWeek: 16, suspendedFromWeek: null, arrears: [] }]
+      tech.shop.offers[1] = { offerId: 'forecast', slot: 2, generatedWeek: 17, refreshIndex: 0, status: 'AVAILABLE',
+        productId: 'fpt_ai_forecast', targetStars: 1, priceVnd: betaTech.families.find(row => row.id === 'ai_forecast')!.basePriceVnd }
+      input.researchState = { matchId: input.matchId, throughRound: 16, companies: [{ companyId, throughRound: 16,
+        history: rounds.map(round => ({ companyId, round, sectors: [], cashVnd: 0, inventoryCostVnd: 0,
+          receivablesVnd: 0, payablesVnd: 0, wagesVnd: 0, profitVnd: 0 })) }] }
+      const content: Content = { ...fixtureContentMini, tech: betaTech,
+        research: { historyWeeksByStar: [4, 12, 52], forecastMinHistoryWeeks: 4 } }
+      const command: Command = { type: 'BUY_OFFER', offerId: 'forecast', equip: true }
+      const result = validateCommands(input, companyId, [command], content, { ...fixtureMatchConfig, weeks: 52 })
+      expect(result.accepted).toHaveLength(rounds[0] === 13 ? 1 : 0)
+      if (rounds[0] !== 13) expect(result.rejected[0].reason).toContain('ineligible')
+    },
+  )
 
   test('reserves wages, due payables and open POs before accepting a PO', () => {
     const cost = 70_000, wages = state.companies[0]!.workforce.reduce((s, g) => s + g.headcount * g.weeklyWageVnd, 0)

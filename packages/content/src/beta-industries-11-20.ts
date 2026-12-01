@@ -26,6 +26,7 @@ export const betaIndustries11To20: Pick<Content, 'categories' | 'skus' | 'suppli
     { id: 'C12-02', categoryId: 'C12', name: 'Kẹo túi 200g', wholesalePriceVnd: 20_000, shelfPriceVnd: 24_000,
       pack: { label: 'túi 200g', standardUnits: 10, capacityUnits: 1 }, expiryDays: 365 },
     { id: 'C12-03', categoryId: 'C12', name: 'Hộp bánh quà 700g', wholesalePriceVnd: 224_000, shelfPriceVnd: 280_000,
+      outletMarkupBps: 2500, priceSensitivityBps: 80_000,
       pack: { label: 'hộp quà 700g', standardUnits: 35, capacityUnits: 6 }, expiryDays: 180 },
     { id: 'C13-01', categoryId: 'C13', name: 'Snack khoai 50g', wholesalePriceVnd: 10_000, shelfPriceVnd: 12_000,
       pack: { label: 'gói 50g', standardUnits: 5, capacityUnits: 2 }, expiryDays: 180 },

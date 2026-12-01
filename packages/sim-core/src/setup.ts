@@ -77,7 +77,8 @@ export function startMatch(state: MatchState, picks: SetupPick[], content: Conte
     const skus = data.skus.filter(sku => openingStock.get(company.id)!.has(sku.id))
     skus.forEach((sku, skuIndex) => {
       const wholesalePriceVnd = Math.floor(mulDivFloor(sku.wholesalePriceVnd, company.policies.priceIndexBps, 10000) / 100) * 100
-      const shelfPriceVnd = shelfPrice(wholesalePriceVnd, sku.categoryId, data.market?.categories.find(row => row.categoryId === sku.categoryId)?.outletMarkupBps)
+      const shelfPriceVnd = shelfPrice(wholesalePriceVnd, sku.categoryId, sku.outletMarkupBps
+        ?? data.market?.categories.find(row => row.categoryId === sku.categoryId)?.outletMarkupBps)
       const eligibleOutlets = company.partnerOutletIds.filter(outletId => acceptsStorage(data.outlets.find(outlet => outlet.id === outletId)!,
         data.categories.find(category => category.id === company.categoryId)!))
       eligibleOutlets.forEach((outletId, outletIndex) => {

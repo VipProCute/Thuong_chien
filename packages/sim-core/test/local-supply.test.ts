@@ -47,6 +47,8 @@ describe('runner local supply', () => {
       expect(call.shelves.filter(shelf => shelf.supplierCompanyId === 'local')).toEqual([{
         outletId: 'local_factory_gate', skuId: 'noodle_cup', supplierCompanyId: 'local', qty: 3,
         shelfPriceVnd: mulDivFloor(12000, 9501, 10000),
+        lots: [{ id: `local_local_factory_gate_noodle_cup_${call.day}`, qty: 3, receivedDay: call.day,
+          expiryDay: call.day + content.skus[0].expiryDays }],
       }])
     }
     expect(sell.mock.results.flatMap(call => call.value.sales).some(sale => sale.supplierCompanyId === 'local' && sale.qty > 0)).toBe(true)

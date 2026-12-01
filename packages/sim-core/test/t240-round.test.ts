@@ -170,6 +170,26 @@ describe('T240 round finance, locked supply gear and DWH integration', () => {
     expect(amount(inactive.ledger, 'logistics')).toBe(6000)
   })
 
+  test('ERROR late-DWH-uses-completed-observations seed=11 week=17: validator and round share the real history window', () => {
+    let start = opening()
+    for (let round = 1; round <= 11; round++) start = play(start, round).state
+    const bought = play(start, 12, offerGear(start, ['dwh']))
+    expect(bought.state.researchState!.companies[0].history).toEqual([])
+    const forecast = content.tech!.products.find(row => row.familyId === 'ai_forecast' && row.enabled)!
+    const offer = { offerId: 'test_forecast', slot: 2, generatedWeek: 13, refreshIndex: 0, status: 'AVAILABLE' as const,
+      productId: forecast.id, targetStars: 1 as const, priceVnd: content.tech!.families.find(row => row.id === 'ai_forecast')!.basePriceVnd }
+    bought.state.techState!.companies[0].shop.offers[1] = offer
+    const buy: Command = { type: 'BUY_OFFER', offerId: offer.offerId, equip: true }
+    const week13 = { ...bought.state, round: 13, phase: 'PREPARE' as const, phaseDeadline: 30_000 }
+    expect(validateCommands(week13, companyId, [buy], content, config).rejected).toHaveLength(1)
+    let state = bought.state
+    for (let round = 13; round <= 16; round++) state = play(state, round).state
+    expect(state.researchState!.companies[0].history).toHaveLength(4)
+    state.techState!.companies[0].shop.offers[1] = { ...offer, generatedWeek: 17 }
+    const purchased = play(state, 17, [buy])
+    expect(purchased.state.techState!.companies[0].products.some(row => row.productId === forecast.id)).toBe(true)
+  })
+
   test('ERROR round-DWH-collects-own-active-weeks-and-retains-history-after-unequip seed=11 week=3', () => {
     const start = opening()
     const bought = play(start, 1, offerGear(start, ['dwh']))

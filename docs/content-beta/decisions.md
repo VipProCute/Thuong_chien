@@ -47,3 +47,13 @@ Source of truth for choices the GDD leaves open. Gap ids refer to `gaps.md`.
 - Insurance gets its own **`insurance`** account (premium expense; payouts credited back to it), added with the next contracts change like the other Beta accounts; until then `INSURANCE_ACCOUNT = 'spoilage'` (shortcut in risk/insurance.ts). Deductible and ceiling: none in Beta (the GDD's 80 % of lost cost after 14 days is the only rule); revisit only if balance shows an insurance exploit.
 - Beta scoring targets (no GDD numbers): equity 1,000,000,000 VND (2× opening cash), cumulative profit 500,000,000 VND, market share 1250 bps (fair 1/8). Placeholders for the balance pass (T262).
 - ERP loans and supplier credit: no offers in `an-phu-beta` yet, so ERP 1★ loans are unavailable until the balance pass adds game-assumption offers (T262 owns them; must not create a free-money loop).
+
+## Coordinator decisions from the R09/R11 fixes (2026-12-02)
+- Shop offer ids use public company identity plus week/refresh/slot, never seed-derived state.
+- Mandatory payroll pays the available unreserved cash; the rest becomes a wage payable due next week. Discretionary HRMS buckets are funded in full after payroll, KPI before retention; unfunded retention gives no protection.
+- HRMS suspension keeps past decisions and staff commitments but disables current and future automation; regaining stars does not re-enable it.
+- ERP auto-PO waits for the supplier MOQ instead of overshooting the target. DMS allocation serves signed expansions first, then routine routes in region-id order.
+- Demand per use group is content data: optional cohort-total weekly milli-units with deterministic fractional carry; absent fields keep the legacy equal split.
+- Opening inventory: every company starts with the same cost-value target (17,401,263 VND, whole packs; shortfall bounded by one pack of each SKU). Starting cash stays 500M.
+- Online eligibility uses explicit catalogue pack rankings. Gift SKU C12-03: markup 2,500 bps, price sensitivity 80,000 (SKU-level overrides).
+- Known limit kept on purpose: use-group seasons (tea and gift profiles in weeks 47–6) wait for group-scoped season targets plus calendar week at the market seam; Beta is playable without them.

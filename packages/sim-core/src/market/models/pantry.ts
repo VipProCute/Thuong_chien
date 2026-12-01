@@ -5,6 +5,7 @@ import { compare, safe, valueVnd } from '../allocation.ts'
 
 const NeedSchema = z.strictObject({
   cohortId: IdSchema, categoryId: IdSchema, day: SimulationDaySchema, units: QtySchema,
+  comparisonGroupId: IdSchema.optional(),
 })
 export type PantryNeed = z.infer<typeof NeedSchema>
 type PantryLot = MarketMemory['pantry'][number]
@@ -17,7 +18,7 @@ const PurchaseSchema = z.strictObject({
 })
 export type PantryPurchase = z.infer<typeof PurchaseSchema>
 
-const key = (cohortId: string, categoryId: string, day: number) => `${cohortId}|${categoryId}|${day}`
+const key = (cohortId: string, categoryId: string, day: number, group?: string) => JSON.stringify([cohortId, categoryId, day, ...(group === undefined ? [] : [group])])
 // The contract has no lot→debit link; the due day in our private lot IDs preserves that link across saves.
 function dueDay(lot: PantryLot): number {
   const match = /^pantry_([1-9]\d*)_(0|[1-9]\d*)$/.exec(lot.id)
@@ -52,13 +53,18 @@ function snapshot(content: Content, memory?: MarketMemory) {
     const parsed = z.array(NeedSchema).parse(rows)
     const seen = new Set<string>()
     for (const row of parsed) {
-      const id = key(row.cohortId, row.categoryId, row.day)
-      if (!cohorts.has(row.cohortId) || !categories.has(row.categoryId) || seen.has(id)) {
+      const id = key(row.cohortId, row.categoryId, row.day, row.comparisonGroupId)
+      const scoped = cohorts.get(row.cohortId)?.weeklyDemandByGroupMilliUnits !== undefined
+      if (!cohorts.has(row.cohortId) || !categories.has(row.categoryId) || seen.has(id)
+        || scoped !== (row.comparisonGroupId !== undefined)
+        || (scoped && !content.skus.some(sku => sku.categoryId === row.categoryId
+          && (sku.choice?.comparisonGroupId ?? sku.categoryId) === row.comparisonGroupId))) {
         throw new RangeError('Unknown or duplicate pantry need')
       }
       seen.add(id)
     }
-    return parsed.sort((a, b) => a.day - b.day || compare(a.cohortId, b.cohortId) || compare(a.categoryId, b.categoryId))
+    return parsed.sort((a, b) => a.day - b.day || compare(a.cohortId, b.cohortId) || compare(a.categoryId, b.categoryId)
+      || compare(a.comparisonGroupId ?? '', b.comparisonGroupId ?? ''))
   }
   const finish = () => {
     const debits = new Map<string, MarketMemory['futureDemandDebits'][number]>()
@@ -92,7 +98,7 @@ export function advancePantryDay(input: {
   const state = snapshot(input.content, input.memory)
   const needs = state.validateNeeds(input.needs)
   if (needs.some(row => row.day !== day)) throw new RangeError('Pantry needs must be for today')
-  const byKey = new Map(needs.map(row => [key(row.cohortId, row.categoryId, day), row]))
+  const byKey = new Map(needs.map(row => [key(row.cohortId, row.categoryId, day, row.comparisonGroupId), row]))
   const consumed: PantryLot[] = [], discarded: PantryLot[] = [], retained: PantryLot[] = []
   for (const lot of state.next.pantry.sort((a, b) => a.expiryDay - b.expiryDay || compare(a.id, b.id))) {
     if (lot.receivedDay >= day || dueDay(lot) < day) throw new RangeError('Advance pantry on consecutive days before purchases')
@@ -110,7 +116,9 @@ export function advancePantryDay(input: {
     }
     if (!lot.qty) continue
     if (dueDay(lot) === day) {
-      const need = byKey.get(key(lot.cohortId, sku.categoryId, day))
+      const group = state.cohorts.get(lot.cohortId)!.weeklyDemandByGroupMilliUnits
+        ? sku.choice?.comparisonGroupId ?? sku.categoryId : undefined
+      const need = byKey.get(key(lot.cohortId, sku.categoryId, day, group))
       const qty = Math.min(lot.qty, Math.floor((need?.units ?? 0) / sku.pack.standardUnits))
       if (qty) {
         consumed.push({ ...lot, qty })
@@ -155,10 +163,19 @@ export function stockpilePantry(input: PantryPurchase & { content: Content; memo
   let remaining = Math.min(purchase.maxQty, Math.floor(Math.max(0, capacity - occupied) / sku.pack.capacityUnits))
   let qty = 0, serial = 0
   const usedIds = new Set(state.next.pantry.map(lot => lot.id))
-  const debits = new Map(state.next.futureDemandDebits.map(row => [key(row.cohortId, row.categoryId, row.day), row.units]))
+  const group = cohort.weeklyDemandByGroupMilliUnits ? sku.choice?.comparisonGroupId ?? sku.categoryId : undefined
+  const debits = new Map<string, number>()
+  for (const lot of state.next.pantry) {
+    const source = state.skus.get(lot.skuId)!
+    if (lot.cohortId !== cohortId || source.categoryId !== sku.categoryId
+      || (group !== undefined && (source.choice?.comparisonGroupId ?? source.categoryId) !== group)) continue
+    const id = key(cohortId, sku.categoryId, dueDay(lot))
+    debits.set(id, safe((debits.get(id) ?? 0) + valueVnd(lot.qty, source.pack.standardUnits)))
+  }
   for (const need of futureNeeds) {
     if (!remaining) break
-    if (need.cohortId !== cohortId || need.categoryId !== sku.categoryId || need.day > lastDay) continue
+    if (need.cohortId !== cohortId || need.categoryId !== sku.categoryId || need.day > lastDay
+      || need.comparisonGroupId !== group) continue
     const reserved = debits.get(key(cohortId, sku.categoryId, need.day)) ?? 0
     const packs = Math.min(remaining, Math.floor(Math.max(0, need.units - reserved) / sku.pack.standardUnits))
     if (!packs) continue

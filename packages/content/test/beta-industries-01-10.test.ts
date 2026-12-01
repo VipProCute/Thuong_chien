@@ -209,6 +209,6 @@ describe('T250 C01–C10 standalone Beta content', () => {
     expect(numbers, 'ERROR T250 numeric coverage').toBe(552)
     expect(rationale, 'ERROR T250 blocked tea everyday').toContain('T: 11000 / 9000')
     expect(rationale, 'ERROR T250 blocked tea gift').toContain('G: 13000 / 7000')
-    expect(rationale, 'ERROR T250 representation blocker').toContain('SKU-scoped seasons')
+    expect(rationale, 'ERROR T250 representation blocker').toContain('use-group seasons')
   })
 })
