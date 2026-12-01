@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { loadContent } from '@tc/content'
-import { fixtureContentMini, fixtureContentSeasonsEvents } from '@tc/contracts'
-import { createRng, marketModels, type MarketModel, type ReorderInput, type SellOutInput, type ShelfSale, type ShelfStock } from '@tc/sim-core'
-import { matchConfig, runMatch } from '../src/match.ts'
+import { MatchStateSchema, WeeklyReportSchema, fixtureContentMini, fixtureContentSeasonsEvents, type WeeklyReport } from '@tc/contracts'
+import { createInitialState, createRng, makeResolveWeek, marketModels, roundCommands, setupPicks, startMatch, type MarketModel, type ReorderInput, type SellOutInput, type ShelfSale, type ShelfStock } from '@tc/sim-core'
+import { BETA_PRESET, betaContent, matchConfig, playerCommands, runMatch, type MatchResult } from '../src/match.ts'
 import { checkInvariants } from '../src/invariants.ts'
 
 const content = loadContent('an-phu-m1')
@@ -335,4 +335,82 @@ describe('market model selection and compatibility', () => {
     expect(match.rerun().stateHashes).toEqual(match.stateHashes)
     expect(calls).toBe(14)
   })
+})
+
+// T271: Beta preset (logit-v3, utility-v2, events on, 52 weeks) on An Phu with placeholder scoring targets.
+const betaGoldens: string[][] = [
+  [
+    'fb7283e7', '620eb86b', '9e95d40a', '9faa1972', '89faefcc', '870cd9c7', 'e7032aad', '60675aa7', '9e4426bb', 'ea5c36fb', '18a684c8', 'fd89ff9f', 'a29ca5e6',
+    '6459c432', '20addfeb', 'ab5061d0', 'c04c1927', '05fdf403', '973718a5', 'e426587d', 'b90cf8d7', '5b524fa7', '6ad82de1', '8f6becc8', '710bd15e', '1c327bc5',
+    'ed034e80', '603af861', '87e22643', 'd5381070', 'd0251e35', '17abfca0', '33a9016d', 'cd52aec4', '86085282', '4fd02f8f', '3f3db8a1', 'cb8d8173', 'e1b8fc3a',
+    'ae79ed24', 'b74e18a8', '0d0baf3a', '86c57b06', 'feefd146', '7226da5e', 'bc18ef69', 'c42031ed', 'eac9b6be', '6b06e513', '53bb4fad', 'ab4e1126', '8482f486',
+  ],
+  [
+    'dfe5ccd2', 'ba42371e', '4abb930e', '1f160ad9', '13bb7a00', '5bdd8aa6', '7a449b50', '8bb9ac5d', '4f700cad', '383db568', '16428005', '4675d1e7', '08b94ed0',
+    '68296ebc', 'ba6745be', 'a3f9311e', '0e9222e8', '6c813767', '0ffdda94', 'c471c715', '63926f16', '834d6699', '0c68509d', '5d298277', '1a9f30c4', '945262bf',
+    '7c74f8ef', '7e1f97fb', '42151caf', '43c51efa', 'da781a9e', 'fa27dc0f', '41d9c59d', 'c4035016', '9f553584', 'edefe4e6', '100d80b8', 'a9156493', '5283155f',
+    '39c7bcb9', '35fcb340', '96bac01a', 'ee78ed43', 'a147c83c', '7b1cb2da', '1dc0f1e9', 'b4570efd', '4b905f42', 'b7936349', '640f3ed4', '5d811522', 'df78fbfd',
+  ],
+  [
+    'a5674a83', 'b1fe83c3', '1fc91e8b', '6679c21c', '5645c1eb', '6cd43f46', 'cdbbe8df', '5bc09609', 'ead0fe51', '59a4c169', '3f82b6f5', '62876bf6', '3d8f7f04',
+    'a407ab4b', 'd51d0a32', '68ee3e3a', '2dc14116', 'e6075808', 'a091a06d', '44010692', 'c452ef75', '5b6d57f0', '4c1465b1', 'a44cc508', '9ddc7323', '6f7de007',
+    '0a162520', 'd8682baf', '92a15f9e', '45332a09', '54c68836', '9780ca50', '617043c3', '5b7f76d8', 'db38a9db', '60f13cc7', '3acaea1c', 'c74aad88', 'fec46986',
+    '3bbbac97', '1b4909c9', '3ee049da', '9474491c', 'cae152a2', '863604e5', 'd96b84d2', '01bdd58b', '9c09e75f', 'eef10410', '256612ed', 'd5851221', 'fa84ca85',
+  ],
+]
+
+describe('Beta preset', () => {
+  const beta = betaContent(content)
+  const played = new Map<number, MatchResult>()
+  const play = (seed: number) => played.get(seed) ?? played.set(seed, runMatch({ seed, content: beta, ...BETA_PRESET })).get(seed)!
+
+  it('ERROR beta-preset seed=1 week=1: harness default stays logit-v2 12 weeks; the preset adds targets only when content has none', () => {
+    expect(matchConfig(1, content)).toMatchObject({ marketModel: 'logit-v2', weeks: 12 })
+    expect(content.scoringTargets).toBeUndefined()
+    expect(beta.scoringTargets).toEqual({ equityVnd: 2 * content.startingCashVnd, cumulativeProfitVnd: content.startingCashVnd, marketShareBps: 1250 })
+    expect(betaContent(beta)).toBe(beta)
+  })
+
+  it.each([1, 2, 3])('ERROR beta-golden seed=%i week=52: pinned hashes, contract-valid state/reports and one final ranking', seed => {
+    const match = play(seed)
+    expect(match.stateHashes, `ERROR beta-golden seed=${seed} week=52`).toEqual(betaGoldens[seed - 1])
+    const final = MatchStateSchema.parse(match.states[52])
+    expect(final.phase, `ERROR beta-finish seed=${seed} week=52`).toBe('FINISHED')
+    expect(final.marketMemory, `ERROR beta-memory seed=${seed} week=52`).toBeDefined()
+    expect(Object.keys(final.marketCarry!).every(key => key.startsWith('v3:')), `ERROR beta-carry seed=${seed} week=52`).toBe(true)
+    match.reports.forEach((report, i) => {
+      expect(() => WeeklyReportSchema.parse(report), `ERROR beta-report seed=${seed} week=${i + 1}`).not.toThrow()
+      expect(report.finalResult === undefined, `ERROR beta-final-once seed=${seed} week=${i + 1}`).toBe(i < 51)
+      const week = final.scoring!.weeks[i]
+      // M11: the denominator is whole-map sell-out including local supply, so it exceeds the companies' own sales.
+      expect(week.totalMarketSellOutVnd, `ERROR beta-m11 seed=${seed} week=${i + 1}`).toBeGreaterThan(week.companies.reduce((sum, row) => sum + row.shelfValueSold, 0))
+      expect(report.scoring, `ERROR beta-report-scoring seed=${seed} week=${i + 1}`).toEqual({ ...week.companies.find(row => row.companyId === 'player')!, companyId: undefined, shelfValueSold: undefined, totalMarketSellOutVnd: week.totalMarketSellOutVnd })
+    })
+    const result = match.reports[51].finalResult!
+    expect(result.rankings.map(row => row.companyId).sort(), `ERROR beta-ranking seed=${seed} week=52`).toEqual([...companyIds].sort())
+    console.log(`beta seed=${seed} final=${JSON.stringify(result.rankings.map(row => [row.rank, row.companyId, row.scoreBps, row.weightedPartsBps, row.insolvent]))}`)
+  }, 300_000)
+
+  it('ERROR beta-invariants seed=1 week=52: ledger, stock, cash, projection and replay invariants hold', () => {
+    expect(checkInvariants(play(1))).toEqual([])
+  }, 600_000)
+
+  it('ERROR beta-parity seed=1 week=52: the server loop (JSON-persisted state, LOCKED resolve) gives the same hashes and ranking', () => {
+    const seed = 1, match = play(seed)
+    const config = JSON.parse(JSON.stringify(matchConfig(seed, beta, BETA_PRESET.model, BETA_PRESET.npc, BETA_PRESET.events, BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, BETA_PRESET.weeks)))
+    const resolveWeek = makeResolveWeek(marketModels)
+    let state = createInitialState(config, beta, match.states[0].companies.map(({ id, name, profile }) => ({ id, name, profile })))
+    state = startMatch(state, setupPicks(state, config, beta, { regionId: 'industrial', categoryId: 'C07' }), beta, 30_000)
+    let previous: WeeklyReport | undefined
+    for (let week = 1; week <= 52; week++) {
+      const label = `ERROR beta-parity seed=${seed} week=${week}`
+      const prepare = { ...JSON.parse(JSON.stringify(state)), round: week, phase: 'PREPARE' as const, phaseDeadline: week * 30_000 }
+      const commands = roundCommands(prepare, config, beta, playerCommands(prepare, beta, previous))
+      const resolved = resolveWeek({ ...prepare, phase: 'LOCKED', phaseDeadline: null }, commands, config, beta)
+      expect(resolved.stateHash, label).toBe(match.stateHashes[week - 1])
+      state = resolved.state
+      previous = resolved.report
+    }
+    expect(previous!.finalResult, `ERROR beta-parity-ranking seed=${seed} week=52`).toEqual(match.reports[51].finalResult)
+  }, 300_000)
 })

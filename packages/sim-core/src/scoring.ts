@@ -1,38 +1,11 @@
 import { z } from 'zod'
 import {
-  BpsSchema, CompanyHistoryRowSchema, CompanyIdSchema, MatchStateSchema,
-  MoneyVndSchema, SignedMoneyVndSchema,
-  type Company, type MatchState, type WeeklyReport,
+  MatchStateSchema, ScoringCompanySchema, ScoringTargetsSchema, ScoringWeekSchema,
+  type MatchState, type RankedCompany, type ScoreParts, type ScoringCompany, type ScoringTargets, type ScoringWeek, type TieBreakReason,
 } from '@tc/contracts'
 
 export const SCORING_WEIGHTS_BPS = Object.freeze({ equity: 4500, profit: 3000, marketShare: 1500, resilience: 1000 })
 
-export type ScoringTargets = { equityVnd: number; cumulativeProfitVnd: number; marketShareBps: number }
-export type ScoringCompany = {
-  companyId: Company['id']
-  /** Purchase + upgrade spend for currently owned technology; excludes recurring fees and rerolls. */
-  technologyInvestmentVnd: number
-  /** Non-tech assets at their final carrying value; excludes cash, inventory and receivables. */
-  otherAssetsVnd: number
-  /** All remaining liabilities, excluding the payables already in state. */
-  otherLiabilitiesVnd: number
-  /** Engine verdict (GDD §4.4); negative equity alone does not establish insolvency. */
-  insolvent: boolean
-}
-export type ScoringWeek = {
-  round: WeeklyReport['round']
-  /** Whole-map consumer spend, including local supply and every channel exactly once. */
-  totalMarketSellOutVnd: number
-  companies: {
-    companyId: WeeklyReport['companyId']
-    shelfValueSold: WeeklyReport['shelfValueSold']
-    /** Accrual net profit: tech purchases/upgrades are assets, not expenses; weekly fees are expenses. */
-    netProfitVnd: WeeklyReport['kpi']['profitLastWeek']
-    mandatoryOpexVnd: number
-    operatingCashFlowVnd: number
-    debtServiceDueVnd: number
-  }[]
-}
 export type FinalScoringInput = {
   state: MatchState
   targets: ScoringTargets
@@ -40,52 +13,10 @@ export type FinalScoringInput = {
   /** Complete, explicit rows for every company/week, including zero-activity weeks. */
   weeks: ScoringWeek[]
 }
-export type ScoreParts = { equity: number; profit: number; marketShare: number; resilience: number }
-export type TieBreakReason = 'INSOLVENCY' | 'EQUITY' | 'CASH_COVERAGE' | 'COMPANY_ID'
-export type RankedCompany = {
-  rank: number
-  companyId: Company['id']
-  insolvent: boolean
-  equityVnd: number
-  technologyLiquidationVnd: number
-  cumulativeProfitVnd: number
-  lastFourWeekShareBps: number
-  mandatoryOpex4WeeksVnd: number
-  operatingCashFlow4WeeksVnd: number
-  debtServiceDue4WeeksVnd: number
-  /** Ratios are capped at 20000; 10000 represents the scenario target (100 points). */
-  cashCoverageBps: number
-  debtServiceBps: number
-  componentsBps: ScoreParts
-  weightedPartsBps: ScoreParts
-  scoreBps: number
-  /** Why this row outranks the next row when score alone does not decide; last row = null. */
-  tieBreakReason: TieBreakReason | null
-}
 
-const RoundSchema = z.number().int().min(1).max(52)
-// shortcut: local Beta duration validation until T201/T206 widen the shared state/history contracts.
-const FinalStateSchema = MatchStateSchema.safeExtend({
-  round: RoundSchema,
-  companyHistory: z.record(CompanyIdSchema, z.array(CompanyHistoryRowSchema.extend({ round: RoundSchema })).max(52)).optional(),
-})
 const InputSchema = z.strictObject({
-  state: FinalStateSchema,
-  targets: z.strictObject({
-    equityVnd: MoneyVndSchema.positive(), cumulativeProfitVnd: MoneyVndSchema.positive(),
-    marketShareBps: BpsSchema.positive(),
-  }),
-  companies: z.array(z.strictObject({
-    companyId: CompanyIdSchema, technologyInvestmentVnd: MoneyVndSchema,
-    otherAssetsVnd: MoneyVndSchema, otherLiabilitiesVnd: MoneyVndSchema, insolvent: z.boolean(),
-  })).min(1).max(8),
-  weeks: z.array(z.strictObject({
-    round: RoundSchema, totalMarketSellOutVnd: MoneyVndSchema,
-    companies: z.array(z.strictObject({
-      companyId: CompanyIdSchema, shelfValueSold: MoneyVndSchema, netProfitVnd: SignedMoneyVndSchema,
-      mandatoryOpexVnd: MoneyVndSchema, operatingCashFlowVnd: SignedMoneyVndSchema, debtServiceDueVnd: MoneyVndSchema,
-    })).min(1).max(8),
-  })).min(1).max(52),
+  state: MatchStateSchema, targets: ScoringTargetsSchema,
+  companies: z.array(ScoringCompanySchema).min(1).max(8), weeks: z.array(ScoringWeekSchema).min(1).max(52),
 })
 
 function checked(value: bigint): number {
@@ -122,12 +53,8 @@ export function scoreFinalMatch(input: FinalScoringInput): RankedCompany[] {
     || weeks.some(week => week.round > state.round)) {
     throw new Error('Scoring requires every completed week exactly once')
   }
-  for (const week of weeks) {
-    requireCompanyRows(week.companies, companyIds)
-    if (sum(week.companies.map(company => company.shelfValueSold)) > week.totalMarketSellOutVnd) {
-      throw new Error('Company sell-out exceeds whole-map sell-out')
-    }
-  }
+  // ScoringWeekSchema already rejects company sell-out above the whole-map total.
+  for (const week of weeks) requireCompanyRows(week.companies, companyIds)
   for (const owner of [...state.receivables, ...state.payables]) {
     if (!companyIds.has(owner.companyId)) throw new Error('Unknown scoring invoice company')
   }

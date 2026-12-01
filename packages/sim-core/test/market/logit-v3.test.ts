@@ -3,9 +3,10 @@ import { describe, expect, it } from 'vitest'
 import { marketModels } from '../../src/market/models/index.ts'
 import { resolveWeek } from '../../src/round.ts'
 import { chooseDay, choiceNeeds, type ChoiceInput } from '../../src/market/models/choice.ts'
-import { decodeChoiceMemory, encodeChoiceMemory, logitV3 } from '../../src/market/models/logit-v3.ts'
+import { logitV3 } from '../../src/market/models/logit-v3.ts'
 import { logitV2 } from '../../src/market/models/logit-v2.ts'
 import { integerUtilityWeight, WEIGHT_SCALE } from '../../src/market/allocation.ts'
+import type { MarketCarry } from '../../src/market/types.ts'
 import { lcg, scenario, shelf } from './fixtures.ts'
 
 const total = (rows: { qty: number }[]) => rows.reduce((sum, row) => sum + row.qty, 0)
@@ -47,6 +48,8 @@ describe('logit-v3 choice', () => {
     expect(resolveWeek(state, [], selected, fixtureContentMini)).toEqual(result)
     expect(state).toEqual(before)
     expect(Object.keys(result.state.marketCarry!).some(key => key.startsWith('v3:'))).toBe(true)
+    // T271: typed memory persists as its own state field, never inside the numeric carry.
+    expect(MarketMemorySchema.parse(result.state.marketMemory)).toEqual(result.state.marketMemory)
   })
 
   it.each(['integer', 'float'] as const)('ERROR clones-%s seed=1 week=1: M09 sellers split exactly without gaining category attraction', priceMath => {
@@ -234,18 +237,18 @@ describe('logit-v3 choice', () => {
     const content = setup(100)
     Object.assign(content.market!.categories[0].substitution!, { deferBps: 10_000, abandonBps: 0 })
     const first = logitV3.sellOutDay({ day: 7, content, shelves: [shelf({ qty: 0 })], carry: {}, rng: lcg(1) })
-    const memory = decodeChoiceMemory(first.carry)
+    const memory = first.memory!
     expect(memory.deferredNeeds).toHaveLength(1)
     expect(memory.deferredNeeds[0]).toMatchObject({ units: 100, createdDay: 7, expiryDay: 9, budgetVnd: 1_000_000_000 })
     content.cohorts[0].weeklyDemandUnits.C07 = 0
-    const fulfilled = logitV3.sellOutDay({ day: 8, content, shelves: [shelf()], carry: first.carry, rng: lcg(1) })
+    const fulfilled = logitV3.sellOutDay({ day: 8, content, shelves: [shelf()], carry: first.carry, memory, rng: lcg(1) })
     expect(total(fulfilled.sales)).toBe(100)
-    expect(decodeChoiceMemory(fulfilled.carry).deferredNeeds).toEqual([])
-    const retryFailed = logitV3.sellOutDay({ day: 8, content, shelves: [shelf({ qty: 0 })], carry: first.carry, rng: lcg(1) })
+    expect(fulfilled.memory!.deferredNeeds).toEqual([])
+    const retryFailed = logitV3.sellOutDay({ day: 8, content, shelves: [shelf({ qty: 0 })], carry: first.carry, memory, rng: lcg(1) })
     expect(total(retryFailed.unmet)).toBe(100)
     expect(retryFailed.unmet[0].branch).toBe('LOST')
-    expect(decodeChoiceMemory(retryFailed.carry).deferredNeeds).toEqual([])
-    const expired = logitV3.sellOutDay({ day: 10, content, shelves: [shelf()], carry: first.carry, rng: lcg(1) })
+    expect(retryFailed.memory!.deferredNeeds).toEqual([])
+    const expired = logitV3.sellOutDay({ day: 10, content, shelves: [shelf()], carry: first.carry, memory, rng: lcg(1) })
     expect(expired.sales).toEqual([])
   })
 
@@ -317,12 +320,12 @@ describe('logit-v3 choice', () => {
   it('ERROR bounded-memory seed=1 week=1..52: daily model-only carry does not grow with elapsed weeks', () => {
     const content = setup(2)
     Object.assign(content.market!.categories[0].substitution!, { deferBps: 10_000, abandonBps: 0 })
-    let carry = {}, largest = 0
+    let carry = {}, memory: MarketMemory | undefined, largest = 0
     for (let day = 1; day <= 364; day++) {
-      const result = logitV3.sellOutDay({ day, content, shelves: [shelf({ qty: 0 })], carry, rng: lcg(day) })
-      carry = result.carry
+      const result = logitV3.sellOutDay({ day, content, shelves: [shelf({ qty: 0 })], carry, memory, rng: lcg(day) })
+      carry = result.carry; memory = result.memory
       largest = Math.max(largest, Object.keys(carry).length)
-      expect(decodeChoiceMemory(carry).deferredNeeds).toHaveLength(1)
+      expect(memory!.deferredNeeds).toHaveLength(1)
     }
     expect(largest).toBeLessThanOrEqual(3)
   })
@@ -337,16 +340,6 @@ describe('logit-v3 choice', () => {
     const memory = blank()
     memory.loyalty.push({ kind: 'OUTLET', cohortId: 'missing', outletId: 'missing', affinityBps: 1 })
     expect(() => run(setup(), [shelf()], { memory })).toThrow('Unknown loyalty reference')
-    expect(() => decodeChoiceMemory({ 'v3-memory:["__proto__",{}]': 1 })).toThrow('Invalid choice memory kind')
-    expect(() => decodeChoiceMemory({ 'v3-memory:["pantry",{}]': 2 })).toThrow('Invalid choice memory marker')
-  })
-
-  it('ERROR codec seed=1 week=1: typed memory is round-tripped without changing unrelated numeric carry', () => {
-    const memory = blank()
-    memory.loyalty.push({ kind: 'BRAND', cohortId: 'factory_households', brandId: 'brand_a', affinityBps: 3000 })
-    const carry = encodeChoiceMemory({ daily: 3 }, memory)
-    expect(MarketMemorySchema.parse(decodeChoiceMemory(JSON.parse(JSON.stringify(carry))))).toEqual(memory)
-    expect(encodeChoiceMemory(carry, blank())).toEqual({ daily: 3 })
   })
 
   it('ERROR integer-utility seed=1 week=1: additive utility shares deterministic integer exp quantization', () => {
@@ -363,14 +356,14 @@ describe('logit-v3 pantry wiring', () => {
     content.market!.categories[0].pantry = { maxWeeks: 1, capacityUnitsPerHousehold: 10_000, weeklyDecayBps: 0 }
     return ContentSchema.parse(content)
   }
-  const day = (content: ReturnType<typeof setup>, n: number, shelves: ReturnType<typeof shelf>[], carry = {}) =>
-    logitV3.sellOutDay({ day: n, content, shelves, carry, rng: lcg(n), priceMath: 'integer' })
+  const day = (content: ReturnType<typeof setup>, n: number, shelves: ReturnType<typeof shelf>[], previous: { carry?: MarketCarry; memory?: MarketMemory } = {}) =>
+    logitV3.sellOutDay({ day: n, content, shelves, carry: previous.carry ?? {}, memory: previous.memory, rng: lcg(n), priceMath: 'integer' })
   const cheap = (overrides = {}) => shelf({ qty: 10_000, shelfPriceVnd: 10_000, ...overrides })
 
-  it('ERROR no-pantry seed=1 week=1: without pantry rules or a price cut v3 is choice plus the memory codec', () => {
+  it('ERROR no-pantry seed=1 week=1: without pantry rules or a price cut v3 is choice with its typed memory', () => {
     for (const [content, shelves] of [[setup(100), [cheap()]], [pantry(), [shelf({ qty: 10_000 })]]] as const) {
       const direct = chooseDay({ day: 1, content, shelves: [...shelves], carry: {}, rng: lcg(1), priceMath: 'integer' })
-      expect(day(content, 1, [...shelves])).toEqual({ sales: direct.sales, unmet: direct.unmet, carry: encodeChoiceMemory(direct.carry, direct.memory) })
+      expect(day(content, 1, [...shelves])).toEqual({ sales: direct.sales, unmet: direct.unmet, carry: direct.carry, memory: direct.memory })
     }
   })
 
@@ -378,14 +371,14 @@ describe('logit-v3 pantry wiring', () => {
     const content = pantry()
     const first = day(content, 1, [cheap()])
     expect(total(first.sales)).toBe(800) // today 100 + days 2..8 reserved
-    expect(decodeChoiceMemory(first.carry).futureDemandDebits.map(row => row.day)).toEqual([2, 3, 4, 5, 6, 7, 8])
-    const second = day(content, 2, [shelf({ qty: 10_000 })], first.carry)
+    expect(first.memory!.futureDemandDebits.map(row => row.day)).toEqual([2, 3, 4, 5, 6, 7, 8])
+    const second = day(content, 2, [shelf({ qty: 10_000 })], first)
     expect(second.sales).toEqual([])
-    expect(decodeChoiceMemory(second.carry).futureDemandDebits).toHaveLength(6)
-    let carry = second.carry, units = 800
-    for (let n = 3; n <= 14; n++) { const result = day(content, n, [shelf({ qty: 10_000 })], carry); carry = result.carry; units += total(result.sales) }
+    expect(second.memory!.futureDemandDebits).toHaveLength(6)
+    let previous = second, units = 800
+    for (let n = 3; n <= 14; n++) { previous = day(content, n, [shelf({ qty: 10_000 })], previous); units += total(previous.sales) }
     expect(units).toBe(1400) // exactly 14 days of need over the two weeks
-    expect(decodeChoiceMemory(carry).pantry).toEqual([])
+    expect(previous.memory!.pantry).toEqual([])
   })
 
   it('ERROR pantry-bounds seed=1 week=1: fresh expiry, remaining envelope and transaction cap limit extra buys', () => {
@@ -406,6 +399,6 @@ describe('logit-v3 pantry wiring', () => {
     const content = pantry()
     const pair = day(content, 1, [cheap(), cheap({ supplierCompanyId: 'company_b' })])
     expect(pair.sales.map(row => row.qty)).toEqual([400, 400])
-    expect(decodeChoiceMemory(pair.carry)).toEqual(decodeChoiceMemory(day(content, 1, [cheap()]).carry))
+    expect(pair.memory).toEqual(day(content, 1, [cheap()]).memory)
   })
 })

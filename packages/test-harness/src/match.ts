@@ -38,6 +38,14 @@ export type PlayerOptions = {
 /** Same default as new server matches (server/src/app.ts); pass `model` for another one. */
 export const DEFAULT_MARKET_MODEL = 'logit-v2'
 
+/** Beta release options, same as new server matches (server/src/app.ts makeConfig). Not the default: G1–G4 history stays comparable. */
+export const BETA_PRESET = { weeks: 52, model: 'logit-v3', npc: 'utility-v2', events: 'on', stateRules: 'v2', capacityRule: 'neutral', priceMath: 'integer' } as const
+
+/** Content with scenario targets, which switch final scoring on. shortcut: placeholder targets ("to measure", decisions.md T271) until S0 calibration on headless seeds. */
+export function betaContent(content: Content): Content {
+  return content.scoringTargets ? content : { ...content, scoringTargets: { equityVnd: 2 * content.startingCashVnd, cumulativeProfitVnd: content.startingCashVnd, marketShareBps: 1250 } }
+}
+
 export function matchConfig(seed: number, content: Content, model = DEFAULT_MARKET_MODEL, npc?: string, events?: MatchConfig['events'], capacityRule: MatchConfig['capacityRule'] = 'neutral', priceMath: MatchConfig['priceMath'] = 'integer', stateRules: MatchConfig['stateRules'] | null = 'v2', weeks: MatchConfig['weeks'] = 12): MatchConfig {
   const mode = EventsModeSchema.optional().parse(events)
   const starts = content.scenarioStarts ?? []

@@ -484,12 +484,12 @@ describe('game API', () => {
       expect(await h.db.get('SELECT COUNT(*) AS count FROM round_results WHERE match_id=?', id)).toEqual({ count: 1 })
     } finally { release.resolve(); await h.app.close() }
   })
-  it('new matches name logit-v2 as their market model', async () => {
+  it('new matches name logit-v3 as their market model (T271 Beta default)', async () => {
     const configs: any[] = []
     const h = harness({ resolveWeek: (state: MatchState, _commands: unknown[], config: any) => { configs.push(config); throw new Error('stop') } }); try {
       const { id, cookie, version } = await createStart(h)
       await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/1/ready`, headers: { cookie }, payload: { expectedVersion: version, idempotencyKey: 'model' } })
-      expect(configs[0]?.marketModel).toBe('logit-v2')
+      expect(configs[0]?.marketModel).toBe('logit-v3')
     } finally { await h.app.close() }
   })
   it('does not return engine exception details', async () => {

@@ -1,5 +1,5 @@
 import { mulDivFloor } from '@tc/contracts'
-import type { Company, Content, InventoryLot, LedgerEntry, MatchState, ResolveWeek, WeeklyReport } from '@tc/contracts'
+import type { Company, Content, FinalRankedResult, InventoryLot, LedgerEntry, MatchState, ResolveWeek, ScoringWeek, WeeklyReport } from '@tc/contracts'
 import { marketModels } from './market/index.ts'
 import { allocateSharedCapacity } from './market/allocation.ts'
 import type { MarketCarry, MarketModel, ShelfSale, ShelfStock } from './market/types.ts'
@@ -8,6 +8,7 @@ import { applyEntries, collect, costOfSale, entry, payLogistics, payRent, paySup
 import { buildAlerts, type AlertActivity } from './alerts.ts'
 import { consume, expire, moveToShelf, pickFefo, receive } from './inventory/index.ts'
 import { eventSchedule, modifiersFor, newsFor } from './events/index.ts'
+import { scoreFinalMatch } from './scoring.ts'
 
 const checked = (n: number) => {
   if (!Number.isSafeInteger(n) || n < 0) throw new RangeError('Simulation arithmetic overflow')
@@ -15,6 +16,14 @@ const checked = (n: number) => {
 }
 // Default for content without logisticsPerPackVnd (GDD §2.2: transport cost per delivery, no figure given; 300đ/pack ≈ 3% of a 10,000đ pack is an assumption).
 const LOGISTICS_PER_PACK_VND = 300
+// Beta expense accounts are never posted by legacy rounds, so legacy profit is unchanged.
+const PROFIT_ACCOUNTS: string[] = ['revenue', 'cogs', 'wages', 'logistics', 'rent', 'spoilage', 'hiring', 'severance', 'interest', 'channel_fees', 'tech_fees']
+// Obligations due every week whatever is sold (GDD §8.3 resilience); logistics and COGS scale with sales.
+const MANDATORY_OPEX_ACCOUNTS: string[] = ['wages', 'rent', 'tech_fees']
+const signed = (n: number) => {
+  if (!Number.isSafeInteger(n)) throw new RangeError('Simulation arithmetic overflow')
+  return n
+}
 const product = (a: number, b: number) => checked(checked(a) * checked(b)) || 0
 const wholesalePrice = (company: Company, sku: Content['skus'][number]) => Math.floor(mulDivFloor(sku.wholesalePriceVnd, company.policies.priceIndexBps, 10000) / 100) * 100
 const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
@@ -154,6 +163,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
   const cancelledPos = new Map<string, { skuId: string; count: number }>()
   const rng = createRng(seedFor(config.seed, 'market', state.round))
   let carry: MarketCarry = state.marketCarry ?? {}
+  let memory = state.marketMemory
   const history = [...state.recentSales]
   const companyOffers = new Map(state.companies.map(company => [company.id, content.skus.filter(sku => sku.categoryId === company.categoryId)
     .map(sku => ({ skuId: sku.id, wholesalePriceVnd: wholesalePrice(company, sku) }))]))
@@ -306,7 +316,8 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
       if (group) group.push(shelf)
       else playerShelves.set(key, [shelf])
     }
-    const result = model.sellOutDay({ day, content: marketContent, shelves: dayShelves, carry, rng, priceMath: config.priceMath, modifiers: modifiers.cohort }); carry = result.carry
+    const result = model.sellOutDay({ day, content: marketContent, shelves: dayShelves, carry, memory, rng, priceMath: config.priceMath, modifiers: modifiers.cohort })
+    carry = result.carry; memory = result.memory ?? memory
     const missedToday = new Set<string>() // unmet is split by branch; count each cluster x SKU once per day
     for (const miss of result.unmet) {
       if (miss.branch === 'LOST') { const d = demandRow(miss.clusterId, miss.skuId); d.lost = checked(d.lost + miss.qty) }
@@ -387,6 +398,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
   state.inventoryLots = state.inventoryLots.filter(l => l.qty > 0)
   state.recentSales = history.filter(s => s.day >= firstDay)
   state.marketCarry = carry
+  if (memory) state.marketMemory = memory
   if (historyStockouts) {
     state.companyHistory ??= {}
     for (const company of state.companies) {
@@ -414,6 +426,39 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
     return total ? mulDivFloor(soldValue(id), 10000, total) : null
   }
   state.publicSignals = state.companies.map(c => ({ companyId: c.id, name: c.name, regionId: c.regionId, categoryId: c.categoryId, observedPrices: content.skus.filter(s => s.categoryId === c.categoryId).map(s => ({ skuId: s.id, priceVnd: wholesalePrice(c, s) })), marketShareBps: share(c.id), activeOutletCount: c.partnerOutletIds.length }))
+  const lines = (companyId: string) => ledger.filter(e => e.companyId === companyId).flatMap(e => e.lines)
+  const profitOf = (companyId: string) => {
+    const profit = lines(companyId).reduce((s, l) => PROFIT_ACCOUNTS.includes(l.account) ? s + l.credit - l.debit : s, 0)
+    if (!Number.isSafeInteger(profit)) throw new RangeError('Profit overflow')
+    return profit
+  }
+  state.version = checked(state.version + 1); state.phase = state.round === config.weeks ? 'FINISHED' : 'REPORT'; state.phaseDeadline = null
+  // Scenario targets switch scoring on (Beta content); inputs come from this week's ledger and totals only.
+  let week: ScoringWeek | undefined, finalResult: FinalRankedResult | undefined
+  if (content.scoringTargets) {
+    const balance = (companyId: string, account: 'tech_asset' | 'fixed_asset' | 'loan') => state.ledgerBalances.find(b => b.companyId === companyId)?.balances[account] ?? 0
+    const previous = state.scoring
+    week = { round: state.round, totalMarketSellOutVnd: [...totals.values()].reduce((s, t) => checked(s + t.value), 0),
+      companies: state.companies.map(company => {
+        const own = lines(company.id), entries = ledger.filter(e => e.companyId === company.id && !e.lines.some(l => l.account === 'loan' || l.account === 'interest'))
+        return { companyId: company.id, shelfValueSold: soldValue(company.id), netProfitVnd: profitOf(company.id),
+          mandatoryOpexVnd: own.filter(l => MANDATORY_OPEX_ACCOUNTS.includes(l.account)).reduce((s, l) => checked(s + l.debit), 0),
+          operatingCashFlowVnd: signed(entries.flatMap(e => e.lines).filter(l => l.account === 'cash').reduce((s, l) => s + l.debit - l.credit, 0)),
+          // shortcut: the round has no loans yet, so nothing is due; finance wiring (T228b/T240) supplies principal + interest due.
+          debtServiceDueVnd: 0 }
+      }) }
+    state.scoring = {
+      companies: state.companies.map(company => ({ companyId: company.id,
+        technologyInvestmentVnd: Math.max(0, balance(company.id, 'tech_asset')), otherAssetsVnd: Math.max(0, balance(company.id, 'fixed_asset')),
+        otherLiabilitiesVnd: Math.max(0, -balance(company.id, 'loan')),
+        // GDD §4.4: insolvent after two rounds of unpaid obligations (a payable due by last round is still open); the verdict sticks.
+        // shortcut: no financing option exists in the round yet, so "no valid financing left" is always true.
+        insolvent: (previous?.companies.find(row => row.companyId === company.id)?.insolvent ?? false)
+          || state.payables.some(p => p.companyId === company.id && p.outstandingVnd > 0 && p.dueDay < firstDay) })),
+      weeks: [...previous?.weeks ?? [], week],
+    }
+    if (state.phase === 'FINISHED') finalResult = { round: state.round, rankings: scoreFinalMatch({ state, targets: content.scoringTargets, companies: state.scoring.companies, weeks: state.scoring.weeks }) }
+  }
   const buildReport = (companyId: string): WeeklyReport => {
     const company = companies.get(companyId)!
     const { revenue, cashCollected, wages, wageShortfall, activity } = reportData.get(companyId)!
@@ -425,18 +470,19 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
     const stock = state.inventoryLots.filter(l => l.location.kind === 'WAREHOUSE' ? l.location.companyId === companyId : l.supplierCompanyId === companyId).reduce((s, l) => checked(s + l.qty), 0)
     const sold = clusterSku.reduce((s, row) => checked(s + row.shelfSold), 0)
     const stockDays = sold ? Math.min(999, mulDivFloor(stock, 7, sold)) : null
-    const companyEntries = ledger.filter(e => e.companyId === companyId)
-    const profit = companyEntries.flatMap(e => e.lines).reduce((s, l) => ['revenue', 'cogs', 'wages', 'logistics', 'rent', 'spoilage', 'hiring', 'severance'].includes(l.account) ? s + l.credit - l.debit : s, 0)
-    if (!Number.isSafeInteger(profit)) throw new RangeError('Profit overflow')
+    const profit = profitOf(companyId)
+    const mine = week?.companies.find(row => row.companyId === companyId)
     const alerts = buildAlerts({ state, content, companyId, day: firstDay + 6, clusterSku, activity: [...activity.values()], wageShortfall, marketEvents: activeNews })
     const cancelled = cancelledPos.get(companyId)
     if (cancelled) alerts.unshift({ kind: 'CAPACITY', skuId: cancelled.skuId,
       clusterId: content.clusters.find(cluster => cluster.regionId === company.regionId)!.id,
       message: `Đã hủy ${cancelled.count} đơn nhập hàng: kho vẫn thiếu chỗ sau 7 ngày quá ETA; chưa thanh toán` })
-    return { matchId: state.matchId, companyId, round: state.round, kpi: { cash: company.cash, profitLastWeek: profit, marketShareBps: share(companyId), stockDays }, alerts: alerts.slice(0, 3), marketNews, clusterSku, revenue, shelfValueSold: soldValue(companyId), cashCollected, receivablesOpen: state.receivables.filter(r => r.companyId === companyId).reduce((s, r) => checked(s + r.outstandingVnd), 0), wages, competitors: state.publicSignals.filter(s => s.companyId !== companyId) }
+    return { matchId: state.matchId, companyId, round: state.round, kpi: { cash: company.cash, profitLastWeek: profit, marketShareBps: share(companyId), stockDays }, alerts: alerts.slice(0, 3), marketNews, clusterSku, revenue, shelfValueSold: soldValue(companyId), cashCollected, receivablesOpen: state.receivables.filter(r => r.companyId === companyId).reduce((s, r) => checked(s + r.outstandingVnd), 0), wages, competitors: state.publicSignals.filter(s => s.companyId !== companyId),
+      ...(mine ? { scoring: { netProfitVnd: mine.netProfitVnd, mandatoryOpexVnd: mine.mandatoryOpexVnd, operatingCashFlowVnd: mine.operatingCashFlowVnd,
+        debtServiceDueVnd: mine.debtServiceDueVnd, totalMarketSellOutVnd: week!.totalMarketSellOutVnd } } : {}),
+      ...(finalResult ? { finalResult } : {}) }
   }
   const reports = players.map(company => buildReport(company.id))
-  state.version = checked(state.version + 1); state.phase = state.round === config.weeks ? 'FINISHED' : 'REPORT'; state.phaseDeadline = null
   return { state, report: reports[0], reports, ledger, stateHash: hash(state) }
 }
 
