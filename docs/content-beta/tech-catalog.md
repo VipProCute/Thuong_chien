@@ -281,3 +281,172 @@ The source supplies every family base price, weekly fee, star effect coefficient
 | U-T12 | Refund basis for direct-purchase markup/discounted purchases and discount eligibility for IT capacity | Source says 40% of actual product purchase payments and Vin applies only to eligible facility expansion; confirm actual cash-paid basis includes direct markup, history survives sale for the direct-purchase ban, and IT capacity is not silently treated as facility expansion. Explicit edge-case policy `to measure` | §5.5 L500; §5.7 L513; §5.6 L505; §6.3 L576 |
 
 **Gap count:** 28 grouped entries = 10 data research + 6 balance experiments + 12 user/coordinator decisions. Some contain multiple linked fields; these are grouped issues, not 28 scalar missing coefficients. Base catalog tables and vendor matrix agree with their §15 mirrors; wording mismatches and slice/profile ambiguity are retained above rather than silently resolved.
+
+## T226 / T214 encoded catalogue and value provenance
+
+Implementation: `packages/content/src/beta-tech.ts`; regression fixtures: `packages/content/test/beta-tech.test.ts`. This section records the actual encoding and supersedes the draft's pre-contract ID/schema uncertainties; it does **not** resolve the economic baseline gaps by inventing numbers. The strict boundary is now `TechContentSchema` from `packages/contracts/src/tech.ts`, documented in `docs/contracts-beta/tech.md`.
+
+### Exports and readiness boundary
+
+- `betaTech`: parsed full `BETA` catalogue, exactly 20 families, 60 family/star configurations, 8 vendors, 76 products and 28 thresholds. All full-catalogue family/vendor/product/threshold `enabled` fields are `true`: full Beta, not the YAML's restricted slice (§5.2, §6.3–6.4; profile distinction in the tech contract).
+- `S3_FAMILIES`: five **family objects** filtered from `betaTech.families`, in order `dms, erp, hrms, wms, tms`. No second balance seed.
+- `betaTechS3`: parsed `S3` profile, same five family rows, only internal vendor keys `viettel, vnpt, misa`, and the 12 products at their matrix intersection. Family economics, effects, labels and rules are unchanged. Vendor thresholds retain their full values; only `viettel:3`, `vnpt:2`, `misa:2` are enabled, matching §15 `slice_enabled_tiers` L1364–1365, L1392–1393, L1462–1463. The other 8 retained milestones are disabled, not deleted. The `sliceMaxSlots:8` rule is S3-only; Beta duration does not turn it on.
+- `techToMeasure`: separate named operational-input placeholders, each literally `to measure`, listed below. They are not zero-valued economics or properties silently added to a strict contract.
+- `isPlayable(content)`: requires successful `TechContentSchema` parsing **and no remaining `to measure` entry** in that register. Both exported profiles currently return `false`. This is a catalogue-wide readiness check, not a runtime entitlement/exposure evaluator, and not a claim that the corresponding engine modules exist. Structural validity alone never authorizes playing this draft. Completing the register and integration is coordinator work; no measurement-resolution API or schema change is introduced here.
+
+These five exports need coordinator wiring in `packages/content/src/index.ts`; this task does not edit that file or register a new legacy content version.
+
+### Family encoding — every price, fee and star vector
+
+All amounts below are integer VND. Fee/effect vectors are ordered 1★ / 2★ / 3★. Target purchase prices are exactly `[P,2P,3P]` and cumulative spend `[P,3P,6P]` using the shared rules (§5.5 L484–492; §15 L1563–1568), not new per-product overrides. Full numerical purchase vectors are also listed in the earlier purchase-price table. Names in this table are the public **family** names; IDs come from the frozen tech contract's canonical mapping, not a new naming convention.
+
+| ID / public family name | Kind / tier | P (VND) | Weekly fees (VND) | Metric → all three values | GDD source |
+|---|---|---:|---|---|---|
+| `dms` / DMS | ACTIVE / 1 | 15000000 | 400000 / 800000 / 1600000 | Paid feature lists below | §5.2 L448; §15 L1633–1661 |
+| `erp` / ERP | ACTIVE / 2 | 25000000 | 600000 / 1200000 / 2400000 | Paid feature lists below | §5.2 L449; §15 L1662–1690 |
+| `hrms` / HRMS | ACTIVE / 1 | 15000000 | 400000 / 800000 / 1600000 | Paid feature lists below | §5.2 L450; §15 L1691–1719 |
+| `wms` / WMS | PASSIVE / 2 | 20000000 | 500000 / 1000000 / 2000000 | `process_loss` → 1500 / 3500 / 6500; `pick_capacity` → 500 / 1200 / 2500 | §5.2 L451; §15 L1720–1737 |
+| `tms` / TMS | PASSIVE / 2 | 20000000 | 500000 / 1000000 / 2000000 | `transport_cost` → 800 / 2000 / 3500 | §5.2 L452; §15 L1738–1751 |
+| `crm` / CRM | PASSIVE / 1 | 15000000 | 300000 / 600000 / 1200000 | `retention` → 200 / 500 / 1000 | §5.2 L453; §15 L1752–1765 |
+| `camera_ai` / Camera AI | PASSIVE / 2 | 20000000 | 300000 / 600000 / 1200000 | `theft_loss` → 2000 / 4500 / 8000 | §5.2 L454; §15 L1766–1779 |
+| `scm` / SCM | PASSIVE / 3 | 35000000 | 700000 / 1400000 / 2800000 | `supplier_delay_risk` → 1000 / 2500 / 5000 | §5.2 L455; §15 L1780–1793 |
+| `dwh` / DWH | PASSIVE / 3 | 40000000 | 700000 / 1400000 / 2800000 | `cross_app_history` → 4 / 12 / 52 **weeks** | §5.2 L456; §15 L1794–1807 |
+| `bi` / BI | PASSIVE / 2 | 25000000 | 500000 / 1000000 / 2000000 | `diagnosis` → 1 / 2 / 3 **levels** | §5.2 L457; §15 L1808–1822 |
+| `ai_forecast` / AI Forecast | PASSIVE / 4 | 60000000 | 1000000 / 2000000 / 4000000 | `forecast_error` → 1000 / 3000 / 6000 | §5.2 L458; §15 L1823–1840 |
+| `rpa` / RPA | PASSIVE / 3 | 35000000 | 600000 / 1200000 / 2400000 | `admin_workload` → 1000 / 2500 / 5000 | §5.2 L459; §15 L1841–1854 |
+| `cloud` / Cloud | PASSIVE / 2 | 25000000 | 500000 / 1000000 / 2000000 | `infra_cost` → 500 / 1200 / 2500 | §5.2 L460; §15 L1855–1868 |
+| `ipaas` / iPaaS | PASSIVE / 3 | 35000000 | 600000 / 1200000 / 2400000 | `sync_latency` → 1000 / 3000 / 6000 | §5.2 L461; §15 L1869–1884 |
+| `anti_ddos` / Anti-DDoS | PASSIVE / 1 | 10000000 | 150000 / 300000 / 600000 | `ddos_impact` → 4000 / 7000 / 9500 | §5.2 L462; §15 L1885–1898 |
+| `waf` / WAF | PASSIVE / 1 | 10000000 | 150000 / 300000 / 600000 | `web_incident_risk` → 3500 / 6000 / 9000 | §5.2 L463; §15 L1899–1912 |
+| `edr` / EDR | PASSIVE / 2 | 20000000 | 200000 / 400000 / 800000 | `malware_risk` → 3000 / 5500 / 8500 | §5.2 L464; §15 L1913–1926 |
+| `backup_dr` / Backup/DR | PASSIVE / 2 | 20000000 | 200000 / 400000 / 800000 | `data_loss` → 3000 / 6000 / 9000 | §5.2 L465; §15 L1927–1940 |
+| `ngfw` / NGFW | PASSIVE / 2 | 20000000 | 200000 / 400000 / 800000 | `network_risk` → 2000 / 4500 / 7500 | §5.2 L466; §15 L1941–1954 |
+| `soc_siem` / SOC/SIEM | PASSIVE / 3 | 35000000 | 400000 / 800000 / 1600000 | `cyber_recovery_time` → 2000 / 4000 / 7000 | §5.2 L467; §15 L1955–1968 |
+
+Paid ACTIVE stars contain **new** feature tokens only, retaining earlier permissions at consumption time. None of the free 0★ tokens is a paid feature (§15 `features_by_star`; same line ranges as the ACTIVE rows above):
+
+| Family | 1★ | 2★ | 3★ |
+|---|---|---|---|
+| DMS | `dms.sku_price`, `dms.region_expand`, `dms.sales_assignment`, `dms.discount` | `dms.region_price`, `dms.promotion`, `dms.segment`, `dms.marketing`, `dms.credit_policy` | `dms.segment_price`, `dms.competitor_rule`, `dms.exclusive`, `dms.auto_price`, `dms.auto_expand` |
+| ERP | `erp.multi_supplier`, `erp.credit`, `erp.loan`, `erp.cost_view` | `erp.long_contract`, `erp.budget`, `erp.asset_buy`, `erp.source_mix`, `erp.margin_view` | `erp.auto_po`, `erp.investment_plan`, `erp.refinance`, `erp.cash_floor`, `erp.auto_budget` |
+| HRMS | `hrms.role_hire`, `hrms.wage`, `hrms.transfer`, `hrms.productivity` | `hrms.expert`, `hrms.kpi`, `hrms.training`, `hrms.manager`, `hrms.retention` | `hrms.executive`, `hrms.auto_hire`, `hrms.budget`, `hrms.auto_allocate`, `hrms.delegate` |
+
+### Effect scopes, caps and prerequisites
+
+The following mapping applies identically to family and synergy effects. `REDUCE_REMAINDER_BPS` means relative reduction; `ADD_BPS` means additive bonus (percentage points for probability metrics). History/diagnosis are not percentages. `source` on each passive effect points to its §5.2 family and §15 family block; each synergy effect points to its §6.3 vendor/count and §15 vendor tiers. These are provenance strings, not public display-name fields.
+
+| Metric | Encoded scope / eligible bucket | Operation | Cap | GDD source / boundary |
+|---|---|---|---:|---|
+| `process_loss` | `process_loss` | REDUCE_REMAINDER_BPS | 7500 | §5.2 WMS; §5.3; §15 L1324 |
+| `pick_capacity` | `warehouse_pick` | ADD_BPS | 6000 | §5.2 WMS; §6.3 Vin; §5.3; §15 L1326 |
+| `transport_cost` | `variable_freight` | REDUCE_REMAINDER_BPS | 4500 | §5.2 TMS; §5.3; §15 L1323; not fixed logistics costs |
+| `retention` | `repeat_customers` | ADD_BPS | 9500 | §5.2 CRM; §6.3 VNG; §15 L1327; ceiling applies to resulting probability, not just bonus |
+| `theft_loss` | `theft_loss` | REDUCE_REMAINDER_BPS | 8500 | §5.2 Camera AI; §5.3; §15 L1325 |
+| `supplier_delay_risk` | `supplier_orders` | REDUCE_REMAINDER_BPS | 10000 | §5.2 SCM; mathematical bound only; never advance ETA before supplier lead time |
+| `cross_app_history` | `observed_history` | SET_WEEKS | 52 | §5.2 DWH; §15 L1804–1807, maximum source window; no ledger deletion |
+| `diagnosis` | `observed_data` | SET_LEVEL | 3 | §5.2 BI; §15 L1819–1822, maximum source level; no new screen |
+| `forecast_error` | `forecast_residual` | REDUCE_REMAINDER_BPS | 10000 | §5.2 Forecast; §6.3 FPT; mathematical bound only; no future RNG access |
+| `admin_workload` | `admin_workload` | REDUCE_REMAINDER_BPS | 10000 | §5.2 RPA; §6.3 FPT; mathematical bound only; not paid wages |
+| `infra_cost` | `digital_infrastructure` | REDUCE_REMAINDER_BPS | 4500 | §5.2 Cloud; §6.3 CMC; §5.3 / §15 L1323; distinct from recurring software |
+| `sync_latency` | `data_sync` | REDUCE_REMAINDER_BPS | 10000 | §5.2 iPaaS; mathematical bound / zero latency floor |
+| `ddos_impact` | `digital_orders` | REDUCE_REMAINDER_BPS | 9700 | §5.2 Anti-DDoS; §5.3; §15 L1329; impact, not hazard probability |
+| `web_incident_risk` | `web` | REDUCE_REMAINDER_BPS | 9500 | §5.2 WAF; §5.3; §15 L1328 |
+| `malware_risk` | `endpoint` | REDUCE_REMAINDER_BPS | 9500 | §5.2 EDR; §5.3; §15 L1328 |
+| `data_loss` | `data` | REDUCE_REMAINDER_BPS | 10000 | §5.2 Backup/DR includes ordinary data incidents; mathematical bound, with the separate 9700 global impact cap additionally applying to cyber incidents |
+| `network_risk` | `network` | REDUCE_REMAINDER_BPS | 9500 | §5.2 NGFW; §5.3; §15 L1328 |
+| `cyber_recovery_time` | `cyber_incidents` | REDUCE_REMAINDER_BPS | 8500 | §5.2 SOC/SIEM; §6.3 Bkav; §15 L1330; contract U15 treats detection/handling/recovery as one modifier, never twice |
+| `it_fee` | `recurring_it` | REDUCE_REMAINDER_BPS | 4500 | §6.3 Viettel; §5.3 / §15 L1323; excludes purchase price, wages, tax and interest |
+| `admin_cost` | `variable_admin` | REDUCE_REMAINDER_BPS | 4500 | §6.3 Viettel/MISA; §5.3 / §15 L1323; excludes fixed wages and IT fees |
+| `outlet_acquisition` | `prospective_outlets` | ADD_BPS | 8500 | §6.3 VNPT L572; ceiling on resulting probability; funding, sales and demand constraints remain |
+| `sales_capacity` | `sales` | ADD_BPS | 6000 | §6.3 VNPT; §5.3 / §15 L1326; existing asset/personnel bottlenecks remain |
+| `infra_recovery_time` | `ordinary_infra_incidents` | REDUCE_REMAINDER_BPS | 8500 | §6.3 CMC; §5.3 / §15 L1330; ordinary infrastructure incidents only |
+| `receivable_collection_time` | `controllable_collection_delay` | REDUCE_REMAINDER_BPS | 10000 | §6.3 MISA; mathematical bound only; contractual minimum remains, fractional carry required |
+| `facility_expansion_cost` | `facility_investment` | REDUCE_REMAINDER_BPS | 4500 | §6.3 Vin; §5.3 / §15 L1323; company-paid warehouse/outlet investment, never IT capacity, inventory or refunds |
+| `residual_cyber_loss` | `countered_cyber_loss` | REDUCE_REMAINDER_BPS | 9700 | §6.3 Bkav; §5.3 / §15 L1329; requires applicable active counter, total cap versus no defense |
+| `marketing_efficiency` | `marketing_prospects` | ADD_BPS | 10000 | §6.3 VNG; contract mathematical bound only, **not** a sourced balance cap; prospects per budget, bounded by market demand |
+
+10000 is the existing contract's 100%-scale representational bound for metrics with no narrower GDD cap, not an invented efficiency coefficient. Effect consumers must additionally clamp to the eligible base and the shared rules' context-specific caps. In particular the cyber-impact cap is not a new cap on ordinary data loss, and retention/outlet caps apply after adding the baseline probability.
+
+- Default family/effect prerequisites: `{equippedFamilyIds:[], minHistoryWeeks:0, minPaidActiveApps:0}` (no extra prerequisite supplied by source).
+- Forecast family **and each of its three effects**: `{equippedFamilyIds:['dwh'], minHistoryWeeks:4, minPaidActiveApps:0}` (§5.2 L458; §15 L1837–1840).
+- iPaaS family **and each of its three effects**: `{equippedFamilyIds:[], minHistoryWeeks:0, minPaidActiveApps:2}` (§5.2 L461; §15 L1883–1884; contract counts equipped, applicable, unsuspended paid ACTIVE apps, not free tools).
+- FPT forecast synergy effect at **every threshold**: `{equippedFamilyIds:['dwh','ai_forecast'], minHistoryWeeks:4, minPaidActiveApps:0}` (§6.3 L573). This gates the forecast effect, not ownership or the independent workload effect. All other synergy effects use the default numeric prerequisites; their business/counter/exposure conditions remain in their scopes and must be checked by consumers.
+- ACTIVE `applicability` is `[]`. Each PASSIVE `applicability` lists its effect scopes in the order above (WMS has `['process_loss','warehouse_pick']`; every other passive has its single scope). These are content-defined eligible-base/exposure keys using the contract's existing scope vocabulary, not industry exclusions or assertions that a baseline is positive. The business-state predicate mapping remains explicitly `to measure`; until it is wired, `isPlayable` prevents treating these keys as unconditional applicability. No engine gate vocabulary is silently changed.
+
+### Vendors, all 28 threshold values, products and public aliases
+
+Aliases below are newly authored **fictional display labels** to satisfy GDD Q20, not researched companies, GDD numerical values or claims of rights clearance. Real names remain internal IDs/provenance only. Product names are exactly `<public vendor alias> <public family name>`, with one ASCII space; product IDs are exactly `<vendorId>_<familyId>` per the frozen contract. No vendor-specific price, fee or base-effect override exists (§6.4 L582).
+
+| Internal key → public alias | Threshold count → total metric values (bps) | GDD source |
+|---|---|---|
+| `viettel` → Tre Xanh | 3 → `it_fee:500`; 5 → `it_fee:1000, admin_cost:300`; 7 → `it_fee:1500, admin_cost:500`; 9 → `it_fee:2000, admin_cost:800` | §6.3 L540–543, L571; §15 L1352–1363 |
+| `vnpt` → Mây Biếc | 2 → `outlet_acquisition:300`; 4 → `outlet_acquisition:600`; 6 → `outlet_acquisition:900, sales_capacity:500`; 8 → `outlet_acquisition:1200, sales_capacity:1000` | §6.3 L544–547, L572; §15 L1381–1391 |
+| `fpt` → Sao Khuê | 2 → `forecast_error:500`; 4 → `forecast_error:1000, admin_workload:500`; 6 → `forecast_error:2000, admin_workload:1000`; 8 → `forecast_error:3000, admin_workload:1500` | §6.3 L548–551, L573; §15 L1409–1420 |
+| `cmc` → Đá Tảng | 2 → `infra_cost:1000`; 3 → `infra_cost:1500, infra_recovery_time:1500`; 5 → `infra_cost:2000, infra_recovery_time:3000` | §6.3 L552–554, L574; §15 L1434–1442 |
+| `misa` → Sổ Ngọc | 2 → `admin_cost:500`; 3 → `admin_cost:1000, receivable_collection_time:500`; 4 → `admin_cost:1500, receivable_collection_time:1000` | §6.3 L555–557, L575; §15 L1453–1461 |
+| `vin` → Cánh Buồm | 2 → `facility_expansion_cost:500`; 4 → `facility_expansion_cost:1000, pick_capacity:500`; 6 → `facility_expansion_cost:1500, pick_capacity:1000` | §6.3 L558–560, L576; §15 L1474–1482 |
+| `bkav` → Khiên Đồng | 2 → `residual_cyber_loss:1000`; 3 → `residual_cyber_loss:2000`; 4 → `residual_cyber_loss:3000, cyber_recovery_time:1500`; 5 → `residual_cyber_loss:4000, cyber_recovery_time:2500` | §6.3 L561–564, L577; §15 L1493–1503 |
+| `vng` → Cầu Vồng | 2 → `retention:200`; 3 → `retention:400, marketing_efficiency:500`; 5 → `retention:700, marketing_efficiency:1000` | §6.3 L565–567, L578; §15 L1515–1523 |
+
+The complete 76 encoded product IDs are the expansion of these exact internal-key lists. Every cell is checked independently against the earlier §6.4 family-oriented matrix, not just the total count:
+
+| Vendor key | Encoded family IDs | Count | GDD §15 source |
+|---|---|---:|---|
+| `viettel` | `dms, erp, hrms, wms, tms, camera_ai, scm, dwh, rpa, cloud, ipaas, anti_ddos, waf, edr, backup_dr, ngfw, soc_siem` | 17 | L1334–1351 |
+| `vnpt` | `dms, hrms, wms, tms, crm, camera_ai, scm, dwh, bi, ai_forecast, cloud, ipaas` | 12 | L1368–1380 |
+| `fpt` | `dms, erp, hrms, wms, crm, scm, dwh, bi, ai_forecast, rpa, cloud, ipaas` | 12 | L1396–1408 |
+| `cmc` | `dwh, bi, cloud, ipaas, anti_ddos, waf, backup_dr, ngfw, soc_siem` | 9 | L1424–1433 |
+| `misa` | `dms, erp, hrms, crm, bi, rpa` | 6 | L1446–1452 |
+| `vin` | `dms, erp, wms, tms, camera_ai, scm, cloud` | 7 | L1466–1473 |
+| `bkav` | `anti_ddos, waf, edr, backup_dr, ngfw, soc_siem` | 6 | L1486–1492 |
+| `vng` | `dms, crm, dwh, bi, ai_forecast, cloud, ipaas` | 7 | L1507–1514 |
+
+### Every shared rule encoded
+
+| Contract field | Encoded value | GDD source |
+|---|---|---|
+| `starRule`, `purchaseMultipliers` | `REPURCHASE_UPGRADES`, `[1,2,3]` | §5.5 L484–492; §15 L1563–1568 |
+| `star3MinWeek` | `{weeks12:6,weeks26And52:10}` | §5.5 L494; §15 L1567; no fallback mixed in |
+| `benchSize`, `sellRefundBps`, `oneEquippedPerFamily` | `8`, `4000`, `true` | §5.5 L498–500; §15 L1569–1571 |
+| `capacitySlots` | `[4,6,8,10,12,15]` | §5.6 L505; §15 L1572–1579 |
+| `capacityUpgradeCostsVnd` | `[50000000,90000000,150000000,230000000,350000000]` | §5.6 L505; §15 L1580–1585 |
+| `capacityUnlockWeeks`, `sliceMaxSlots` | `[5,10,17,26,36]`, `8` | §5.6 L505; §15 L1586–1592 |
+| `shopSlots`, `activeSlot` | `5`, `1` | §5.7 L509–511; §15 L1598,L1605 |
+| `rerollCostVnd`, `maxRerollsPerWeek` | `5000000`, `3` | §5.7 L509; §15 L1599–1600 |
+| `lockDurationWeeks` | `1` | §5.7 L509; §15 L1601 |
+| `focusSlot`, `focusChanceBps`, `focusGuaranteeAfterMisses` | `5`, `2500`, `3` | §5.7 L512; §15 L1602–1604 |
+| `directFirstActivePriceBps` | `12500` | §5.7 L513; §15 L1606; 125% of base, not a surcharge |
+| `tierWeightsByWeek` | week 1 `[7500,2500,0,0]`; week 5 `[5500,3500,1000,0]`; week 13 `[3500,4000,2000,500]`; week 26 `[2000,3500,3000,1500]` | §5.7 L511; §15 L1607–1631; percent ×100 → bps, arithmetic only |
+| `caps.costReductionBps` | `4500` | §5.3; §15 L1323 |
+| `caps.processLossReductionBps` | `7500` | §5.3; §15 L1324 |
+| `caps.theftLossReductionBps` | `8500` | §5.3; §15 L1325 |
+| `caps.capacityBonusBps` | `6000` | §5.3; §15 L1326 |
+| `caps.retentionBps` | `9500` | §5.3; §6.3 L578; §15 L1327 |
+| `caps.cyberPreventionBps` | `9500` | §5.3; §15 L1328 |
+| `caps.cyberImpactReductionBps` | `9700` | §5.3; §6.3 L577; §15 L1329 |
+| `caps.recoveryTimeReductionBps` | `8500` | §5.3; §15 L1330 |
+| `caps.outletAcquisitionBps` | `8500` | §6.3 L572 |
+
+There is no new draw-distribution field or draw implementation. In particular this catalogue does not adjudicate the earlier proposed U10 bypass of tier odds versus the later coordinator decision that slot 1 uses the open tiers; the shop owner must follow `decisions.md`. Likewise no command, timing, refund or effect-composition implementation is claimed by merely exporting these constants.
+
+### Explicit `to measure` operational inputs
+
+Each field below has the encoded value **`to measure`**. These are references needed before safe playability, not omissions from the sourced coefficient tables. Their grouping preserves the earlier DR-T01–DR-T10 gaps without inventing units, rates, ledger amounts or exposure defaults.
+
+| Exported `techToMeasure` field | Missing operational reference / why it blocks readiness | Source |
+|---|---|---|
+| `processLossBaselineAndWarehousePickUnits` | Eligible process loss and warehouse pick base/units | DR-T01; §5.2 WMS |
+| `theftLossBaseline` | Eligible theft-loss base distinct from process loss and expiry | DR-T01; §5.2 Camera AI; §5.3 |
+| `variableFreightBaselineAndSupplierDelayDistribution` | Eligible variable freight, supplier lateness probability/distribution and lead-time references | DR-T02; §5.2 TMS/SCM |
+| `forecastResidualModelAndObservedHistoryAvailability` | Residual-error model, observed-data granularity and history availability | DR-T03; §5.2 DWH/Forecast; §6.3 FPT |
+| `retentionEligibilityAndMarketingProspectsPerVnd` | Repeat-customer baseline/eligibility and market-bounded prospects per VND | DR-T04; §5.2 CRM; §6.3 VNG |
+| `adminWorkloadUnitsAndVariableAdminLedgerBucket` | Workload base/units and variable admin bucket excluding wages/IT | DR-T05; §5.2 RPA; §6.3 Viettel/FPT/MISA |
+| `recurringItAndDistinctDigitalInfrastructureLedgerBuckets` | Eligible recurring IT and non-overlapping infrastructure buckets; CMC cost stays conditional until separated | DR-T06; §5.3; §6.3 Viettel/CMC |
+| `syncLatencyAndOrdinaryInfrastructureRecoveryModel` | Sync latency and ordinary recovery duration/model; missing CMC recovery is conditional, not cyber hazard | DR-T06; §5.2 iPaaS; §6.3 CMC |
+| `controllableCollectionDelayAndFractionalCarryUnits` | Administrative delay, contractual minimum and fractional timing/carry | DR-T07; §6.3 MISA |
+| `eligibleFacilityInvestmentAndWarehousePickBase` | Company-paid eligible expansion costs and warehouse pick base | DR-T08; §6.3 Vin |
+| `cyberExposureCounterAndDamageRecoveryModels` | Exposure/counter mapping, risk/impact/recovery bases, ordinary data-loss base and non-duplicated duration damage | DR-T09; §5.2 defenses; §6.3 Bkav |
+| `activePolicyLimitsAndBiDiagnosticCriteria` | Numerical policies behind ACTIVE permissions and diagnostic/alert criteria for BI levels | DR-T10; §5.2 ACTIVE/BI; §15 feature/diagnosis lists |
+| `applicabilityScopeToBusinessExposureMapping` | Consumer predicates joining the exported scope keys to actual eligible business/exposure state | U-T01/U-T10; §5.3 L476; §5.6 L505; §6.3 conditions |
+
+Content/engine owners must link approved existing baselines or explicitly approve measured assumptions; do not replace these placeholders with zero or enable unconditional effects. Applicability keys, conditional CMC bonuses, active-counter checks, demand/bottleneck limits, fractional collection carry and total cyber-impact clamping must be integrated by their respective engine owners. No dependencies, legacy defaults, package versions, golden fixtures or existing content exports change in T226.
