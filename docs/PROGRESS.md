@@ -1,7 +1,7 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-12-01 01:15, session 5 night run (resumed 2026-11-30 22:36). Everything merged is on `main`. Only **T82** (week-1 orders) is still in flight; T112/T114/T115 and content validation (R08-07/08) wait for it.
+Last update: 2026-12-01 07:05, session 5 paused by the user (machine off for the day). Everything accepted is on `main`. **T82 is merged** (week-1 orders). One WIP branch: `task/T112-neutral-outlet-capacity`.
 Also read before any market, content-balance or engine work: `docs/PLAN-MARKET.md` (status table, gates G1–G4) and `docs/ENGINE-INTEGRATION.md` (how market models plug in). For NPCs: `docs/model/npc-utility-v1.md`.
 
 ## Where we are
@@ -67,9 +67,11 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
 
 **Suites on the clean branch at the pause (2026-11-30 ~17:10):** contracts 246, content 11, web 153, server 193 (+4 Postgres skipped, run with `--no-file-parallelism`), sim-core 637 (+1 skipped, serial). Harness: see the merge commit message. Two sim-core cases and one stock-days case are skipped until T82 brings week-1 orders back (`shortcut:` comments).
 
-## In flight
-- **T82** week-1 pending GT orders (gpt-6.1-sol; WIP in the worktree and on `task/T82-week1-pending-orders`): finishing G2 (residential C06 optimum still flips to 110 % on some seed sets) and the 1,000-seed sweep; it also re-enables the three tests skipped for it.
-- **NPC tuning (T111 follow-up):** run `npm run tune-npc -w packages/test-harness -- --iterations 300 --seeds 25` in the background **after T82 merges** (it exceeded a worker's 2-hour command limit), then freeze θ and run the 50-seed strength experiment.
+## In flight (paused; nothing running)
+- **`task/T112-neutral-outlet-capacity`** (WIP, gpt-6.1-sol): neutral shared outlet capacity behind an optional `capacityRule` config field (legacy saves keep company order). G3 was 5/6 (G3.c failing) and the sweep was unfinished when paused. Resume: `git checkout task/T112-neutral-outlet-capacity -- $(git diff --name-only $(git merge-base HEAD task/T112-neutral-outlet-capacity) task/T112-neutral-outlet-capacity)`, append a resume note, relaunch `docs/tasks/T112-neutral-outlet-capacity.md` with gpt-6.1-sol. Contracts are at 0.9.7, so T112 bumps to 0.9.8.
+- **Open gates:** G2.4 max margin 25.21 % vs ~25 % cap (since T82); G4.1 78 % vs 55–70 % (measured on a tree with T112 in progress; re-measure after T112). Both may move with NPC round 2.
+- **NPC tuning** was stopped at iteration 0/300 (it takes hours): run `npm run tune-npc -w packages/test-harness -- --iterations 300 --seeds 25` when the machine can stay on, then freeze θ and run the 50-seed strength experiment.
+- After T112: T114 (integer price weights) and T115 (stuck POs, settled balances) from `docs/reviews/r06-open-findings-plan.md`, one at a time (both change goldens). Then `npm run test:slow -w packages/test-harness`.
 
 ## Next steps (in order)
 0. **Resume after the pause:** check GPT with the proxycli probe, then relaunch the five WIP tasks above (T82 first: T112/T114/T115 from `docs/reviews/r06-open-findings-plan.md` wait for it).
@@ -85,6 +87,7 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
 - Afternoon merges: T106a async Db + T106b PostgreSQL adapter (pg 8.23.1); T109a/T109b PvP and atomicity fixes from R03/R04; T105 allowed origins (Origin check vs proxies); T96c–T96i PvP UI (wait panel, ack bar, heartbeat fix, setup wait, 7 rivals, home page, room links, own pick restore, background-tab notice); T107 web robustness; T108a–h email magic-link login (module, Resend mailer, storage, routes, screens, account↔owner link); T97 PvP e2e tests; T99c PvP rounds load (10×4×3, 0 errors); R03/R04 reviews; D01 TEACHING, D02 README, D03 ACCEPTANCE.
 - Late afternoon merges: T110a/b my matches + home "Tiếp tục trận" (contracts 0.9.5, `TC_TRUST_PROXY`); T102 NPC strength after seat spreading (sensible player 57 %, best plan 61 %); T65b experiment events flag; R05 login review; R06 plan for findings #14/#16/#17/#21.
 - Night merges (2026-11-30 22:36 → 12-01 01:15): T116 SHA-256 state digest + T108i login hardening (confirm page, browser-bound link, fixed public URL, logout-all; contracts 0.9.6); T65c smarter news player (G4.1 72 %, one win above the band; re-check after T82); T113 Node pinned to 25.0.0; T117/T117b harness speed-up (fast suite ~4 min, `npm run test:slow` for gates, G2 on worker threads 174 s vs 619 s); T111 tuner `--seeds` (no new θ); R07 + T118/T118b all 17 accessibility fixes; R08 audit + T119 safer merge script, T120 draft safety, T121 temp-dir experiment output, T122 indexes + batched ledger, T123 report/ERP truthfulness, T125 auth cleanup; D04 docs refresh.
+- Early-morning merges (2026-12-01): T82 week-1 pending GT orders (G2.5 fixed, G2.4 25.21 %); T126 server routes split into modules (app.ts 749 -> 295 lines); T124 content validation (contracts 0.9.7); T65d G4 re-measure (78 %).
 - User decisions: NPCs spread over seats; PostgreSQL via `pg`; email magic-link login; G4 via a smarter news player; burn GPT's weekly limit until 2026-12-01 (reset card).
 - Dev tools: the plan route now needs `TC_DEV_TOOLS=1` or `--dev-tools` (the local `npm run dev -w server` passes it).
 
