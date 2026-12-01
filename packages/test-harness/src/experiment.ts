@@ -2,7 +2,7 @@ import { availableParallelism } from 'node:os'
 import { MessageChannel, receiveMessageOnPort, Worker } from 'node:worker_threads'
 import { z } from 'zod'
 import { EventsModeSchema, IdSchema, QtySchema, RoundSchema, SeedSchema, SignedMoneyVndSchema, WeekOfYearSchema, type Content } from '@tc/contracts'
-import { DEFAULT_MARKET_MODEL, runMatch, type PlayerOptions } from './match.ts'
+import { DEFAULT_MARKET_MODEL, runMatch, type MatchResult, type PlayerOptions } from './match.ts'
 import { plans as pricePlans } from './experiments/price-response.ts'
 
 type Events = 'off' | 'on'
@@ -10,11 +10,14 @@ const paramsSchema = z.record(z.string(), z.json())
 type Params = z.infer<typeof paramsSchema>
 export type Plans = Record<string, (params: Params) => NonNullable<PlayerOptions['policy']>>
 export type Arm = { id: string; content?: (base: Content) => Content; player?: PlayerOptions; playerForMatch?: (seed: number, content: Content) => PlayerOptions; planId?: string; params?: Params; model?: string; npc?: string; events?: Events; startWeekOfYear?: number }
-export type Experiment = { name: string; seeds: number[]; weeks: number; arms: Arm[]; plans?: Plans; events?: Events; startWeekOfYear?: number; summary?: (rows: Row[]) => string }
+export type Experiment = { name: string; seeds: number[]; weeks: number; arms: Arm[]; plans?: Plans; events?: Events; startWeekOfYear?: number; summary?: (rows: Row[]) => string
+  /** Optional extra CSV columns per company-week (T208 long-run); such experiments run serially because a closure cannot be cloned into workers. */
+  extra?: (match: MatchResult, week: number, companyId: string) => Record<string, number | ''> }
 export type Row = {
   arm: string; seed: number; week: number; companyId: string; profile: string; events: Events
   packsSold: number; shelfValueVnd: number | ''; marketShareBps: number | ''
   revenueVnd: number | ''; profitVnd: number | ''; cashVnd: number | ''; delivered: number | ''; stockoutDays: number | ''
+  extra?: Record<string, number | ''>
 }
 export type Manifest = {
   name: string; gitCommit: string; contractsVersion: string; contentVersion: string
@@ -127,7 +130,7 @@ export function runExperiment(experiment: Experiment, base: Content,
   const requested = process.env.TC_THREADS === undefined ? Math.max(1, availableParallelism() - 1) : Number(process.env.TC_THREADS)
   if (!Number.isSafeInteger(requested) || requested < 1) throw new Error('TC_THREADS must be a positive integer')
   // Arbitrary closures can capture mutable state and cannot be cloned into workers.
-  const parallel = requested > 1 && experiment.arms.length * experiment.seeds.length > 1
+  const parallel = requested > 1 && !experiment.extra && experiment.arms.length * experiment.seeds.length > 1
     && experiment.arms.every(arm => (!arm.content || arm.planId) && !arm.playerForMatch && !arm.player?.policy
       && (!arm.planId || (['price-response', 'g2-balance', 'g3-events'].includes(experiment.name)
         && Object.hasOwn(pricePlans, arm.planId) && experiment.plans![arm.planId] === pricePlans[arm.planId])))
@@ -155,6 +158,7 @@ export function runExperiment(experiment: Experiment, base: Content,
             cashVnd: player ? report.kpi.cash : '',
             delivered: player ? QtySchema.parse(report.clusterSku.reduce((sum, row) => sum + row.delivered, 0)) : '',
             stockoutDays: player ? report.clusterSku.reduce((sum, row) => sum + row.stockoutDays, 0) : '',
+            ...(experiment.extra ? { extra: experiment.extra(match, week, company.id) } : {}),
           })
         }
       })
@@ -174,8 +178,9 @@ const columns = ['arm', 'seed', 'week', 'companyId', 'profile', 'packsSold', 'sh
   'revenueVnd', 'profitVnd', 'cashVnd', 'delivered', 'stockoutDays', 'events'] as const
 
 export function toCsv(rows: Row[]): string {
-  return [columns.join(','), ...rows.map(row => columns.map(column => {
-    const value = String(row[column])
+  const extras = [...new Set(rows.flatMap(row => Object.keys(row.extra ?? {})))]
+  return [[...columns, ...extras].join(','), ...rows.map(row => [...columns, ...extras].map(column => {
+    const value = String(column in row ? row[column as typeof columns[number]] : row.extra?.[column] ?? '')
     if (/[,"\r\n]/.test(value)) throw new Error(`CSV ${column} must not need quoting`)
     return value
   }).join(','))].join('\n') + '\n'

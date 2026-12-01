@@ -21,11 +21,12 @@ registerHooks({
 
 try {
   const { z } = await import('zod')
-  const { positionals, values } = parseArgs({ allowPositionals: true, options: { seeds: { type: 'string' }, 'output-dir': { type: 'string' } } })
+  const { positionals, values } = parseArgs({ allowPositionals: true, options: { seeds: { type: 'string' }, weeks: { type: 'string' }, 'output-dir': { type: 'string' } } })
   const [name] = z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/)).length(1).parse(positionals)
   const seedCount = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().positive().safe()).optional().parse(values.seeds)
+  const weeks = z.string().regex(/^\d+$/).transform(Number).optional().parse(values.weeks)
   const { default: loaded } = await import(`./experiments/${name}.ts`) as { default: import('./experiment.ts').Experiment }
-  const experiment = { ...loaded, seeds: seedCount === undefined ? loaded.seeds : loaded.seeds.slice(0, seedCount) }
+  const experiment = { ...loaded, ...(weeks === undefined ? {} : { weeks }), seeds: seedCount === undefined ? loaded.seeds : loaded.seeds.slice(0, seedCount) }
   const { loadContent } = await import('@tc/content')
   const { runExperiment, toCsv, medianTable } = await import('./experiment.ts')
   const { version } = z.object({ version: z.string().min(1) }).parse(JSON.parse(
