@@ -5,6 +5,7 @@ import {
   type TechCommand, type TechCompanyState, type TechOwnedProduct,
 } from '@tc/contracts'
 import { betaTech } from '../../content/src/beta-tech.ts'
+import { anPhuBeta } from '../../content/src/an-phu-beta.ts'
 import { decideNpcTechCommands, type NpcTechPolicyInput } from '../src/npc/tech-policy.ts'
 import { applyTechCommand, type TechContext } from '../src/tech/lifecycle.ts'
 
@@ -79,6 +80,31 @@ describe('NPC public tech policy', () => {
     foreignChannel.business!.channels!.onlineChannels = [{ companyId: 'another-company', kind: 'D2C', status: 'OPEN',
       openedWeek: 1, activationWeek: 2, closedWeek: null }]
     expect(() => decideNpcTechCommands(foreignChannel, view)).toThrow('another company')
+  })
+
+  it('ERROR tech-policy-research seed=11 week=17: Forecast preserves authoritative history and fails closed without it', () => {
+    const view = input(company([owned('fpt_dwh')], ['', 'fpt_ai_forecast'], 17),
+      [estimate('fpt_ai_forecast', 30_000_000, 30_000_000, 30_000_000)])
+    const research: NonNullable<TechContext['research']> = {
+      content: anPhuBeta.research!, state: { matchId: 'match', throughRound: 16,
+        companies: [{ companyId: 'npc', throughRound: 16, history: [13, 14, 15, 16].map(round => ({
+          companyId: 'npc', round, sectors: [], cashVnd: 0, inventoryCostVnd: 0,
+          receivablesVnd: 0, payablesVnd: 0, wagesVnd: 0, profitVnd: 0,
+        })) }] },
+    }
+    const context = { ...ctx, research }
+    const before = structuredClone({ context, view })
+    const commands = decideNpcTechCommands(context, view)
+    expect(commands).toEqual([{ type: 'BUY_OFFER', offerId: 'offer-2', equip: true }])
+    expect(replay(view, commands, context).company.products.find(row => row.familyId === 'ai_forecast')?.equipped).toBe(true)
+    expect({ context, view }).toEqual(before)
+    expect(decideNpcTechCommands(ctx, view)).toEqual([])
+    const short = structuredClone(context)
+    short.research.state.companies[0].history.shift()
+    expect(decideNpcTechCommands(short, view)).toEqual([])
+    const inactive = structuredClone(view)
+    inactive.company.products[0].equipped = false
+    expect(decideNpcTechCommands(context, inactive)).toEqual([])
   })
 
   it.each(profiles)('ERROR tech-policy-buy %s seed=11 week=10: all seven profiles buy and equip through the player lifecycle', profile => {
