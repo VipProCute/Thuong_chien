@@ -145,6 +145,25 @@ for (const seed of [0, 1, 7, 42, 0xffff_ffff]) {
   }
 }
 
+it('ERROR public offer IDs contain no match-seed state across refreshes seed=42 week=10', () => {
+  const input = fixture()
+  input.companyId = 'c'.repeat(80)
+  const before = roundTrip(input)
+  const ids = (shop: TechShopState) => shop.offers.map(offer => offer.offerId)
+  const expected = [1, 2, 3, 4, 5].map(slot => `shop_${seedFor(0, input.companyId, 0).toString(16)}_10_0_${slot}`)
+  for (const seed of [0, 1, 42, 0xffff_ffff]) {
+    const data = { ...input, seed }
+    const shop = createTechShop(data, 10)
+    expect(ids(shop)).toEqual(expected)
+    expect(ids(rerollTechShop(data, shop, 5_000_000).shop))
+      .toEqual(expected.map(id => id.replace('_10_0_', '_10_1_')))
+    const disabled = roundTrip(data)
+    disabled.content.products.forEach(product => { product.enabled = false })
+    expect(ids(createTechShop(disabled, 10))).toEqual(expected)
+  }
+  expect(input).toEqual(before)
+})
+
 it('ERROR company pools are independent, duplicate-allowed and catalogue-order invariant seed=42 week=10', () => {
   const input = singleProduct()
   const shop = createTechShop(input, 10)

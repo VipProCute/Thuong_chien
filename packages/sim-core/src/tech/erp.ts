@@ -519,11 +519,16 @@ export function planErpAutoPurchase(input: z.infer<typeof AutoPurchaseInputSchem
   if (data.activeErpStars !== 3 || !policy?.enabled) return empty
   const position = sum([data.stockQty, data.inboundQty])
   if (position >= policy.minQty) return empty
+  const qty = policy.targetQty - position
+  const offer = data.suppliers.find(row => row.id === policy.supplierId)?.offers.find(row => row.skuId === data.skuId)
+  if (!offer) throw new Error('Unknown ERP supplier offer')
+  // Do not overshoot the CEO's target to meet MOQ; wait until the shortage is large enough.
+  if (qty < offer.moq) return empty
   const result = planErpPurchases({
     companyId: data.companyId, activeErpStars: data.activeErpStars, skuId: data.skuId,
     placedDay: data.placedDay, suppliers: data.suppliers, limits: data.limits,
     payables: data.payables, pendingCreditVnd: data.pendingCreditVnd,
-    allocations: [{ id: data.id, supplierId: policy.supplierId, qty: policy.targetQty - position,
+    allocations: [{ id: data.id, supplierId: policy.supplierId, qty,
       paymentTermDays: policy.paymentTermDays }],
   })
   const available = erpSpendableCash({ ...data, cashFloor: data.policies.cashFloor })

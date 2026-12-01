@@ -183,11 +183,32 @@ function assignedSales(context: Context, regionId: string): number {
   return regionId === context.company.regionId ? activeSales(context.company, context.day) : 0
 }
 
-/** Persist on every entitlement change, even with an empty draft; re-equipping never re-enables automation. */
+function reconcileSalesAssignments(context: Context): DmsState['salesAssignments'] {
+  const assignments = context.dms.salesAssignments.map(row => ({ ...row, headcount: 0 }))
+  const ordered = [...assignments].sort((a, b) => a.regionId < b.regionId ? -1 : a.regionId > b.regionId ? 1 : 0)
+  let remaining = activeSales(context.company, context.day)
+  // Signed expansion work takes priority over routine routes, even after workforce losses.
+  for (const row of ordered) {
+    const requested = context.dms.salesAssignments.find(item => item.regionId === row.regionId)!.headcount
+    row.headcount = Math.min(requested, pendingSales(context.dms, row.regionId), remaining)
+    remaining -= row.headcount
+  }
+  remaining = Math.max(0, activeSales(context.company, context.day) - pendingSales(context.dms))
+  for (const row of ordered) {
+    const requested = context.dms.salesAssignments.find(item => item.regionId === row.regionId)!.headcount
+    const extra = Math.min(requested - row.headcount, remaining)
+    row.headcount += extra
+    remaining -= extra
+  }
+  return assignments
+}
+
+/** Persist on entitlement/workforce changes, even with an empty draft; restored rights never re-enable automation. */
 export function reconcileDmsEntitlements(input: z.infer<typeof ContextSchema>): DmsState {
   const context = ContextSchema.parse(input)
   checkContext(context)
   const dms = structuredClone(context.dms)
+  dms.salesAssignments = reconcileSalesAssignments(context)
   if ((context.activeDmsStars ?? 0) < 3) {
     for (const policy of [...(dms.competitorRules ?? []), ...(dms.autoPrices ?? [])]) policy.enabled = false
     if (dms.autoExpand) dms.autoExpand.enabled = false
@@ -491,10 +512,7 @@ export function getDmsSalesCapacity(input: z.infer<typeof ContextSchema>): {
     const headcount = Math.max(0, total - pendingSales(context.dms))
     return [{ regionId: null, headcount, outletsPerDay: checked(BigInt(headcount) * BigInt(perSales)) }]
   }
-  if (context.dms.salesAssignments.reduce((sum, row) => sum + BigInt(row.headcount), 0n) > BigInt(total)) {
-    throw new Error('Sales assignments exceed active headcount')
-  }
-  return context.dms.salesAssignments.map(row => {
+  return reconcileSalesAssignments(context).map(row => {
     const headcount = Math.max(0, row.headcount - pendingSales(context.dms, row.regionId))
     return { regionId: row.regionId, headcount, outletsPerDay: checked(BigInt(headcount) * BigInt(perSales)) }
   })

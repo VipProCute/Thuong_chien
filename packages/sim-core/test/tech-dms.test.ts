@@ -161,6 +161,45 @@ describe('DMS 1-star standalone features', () => {
     expect(capacity(next)).toEqual([{ regionId: 'industrial', headcount: 2, outletsPerDay: 24 }])
   })
 
+  it('ERROR workforce loss reconciles retained sales routes without creating staff seed=1 week=2', () => {
+    let value = input()
+    value.commands = [assign]
+    value = apply(value)
+    value.company.workforce.find(row => row.role === 'sales')!.headcount = 1
+    const before = structuredClone(value)
+    expect(capacity(value)).toEqual([
+      { regionId: 'industrial', headcount: 1, outletsPerDay: 12 },
+      { regionId: 'residential', headcount: 0, outletsPerDay: 0 },
+    ])
+    expect(capacity({ ...value, dms: { ...value.dms, salesAssignments: [...value.dms.salesAssignments].reverse() } }))
+      .toEqual([...capacity(value)].reverse())
+    const next = apply(value)
+    expect(next.dms.salesAssignments.map(row => row.headcount)).toEqual([1, 0])
+    expect(capacity(next)).toEqual(capacity(value))
+    expect(value).toEqual(before)
+    next.company.workforce.find(row => row.role === 'sales')!.headcount = 0
+    expect(capacity(next).every(row => row.headcount === 0)).toBe(true)
+  })
+
+  it('ERROR workforce loss keeps signed expansion reservations ahead of routine routes seed=1 week=2', () => {
+    const value = input()
+    value.commands = [assign, expandAway]
+    const next = apply(value)
+    next.company.workforce.find(row => row.role === 'sales')!.headcount = 1
+    const before = structuredClone(next)
+    expect(capacity(next).every(row => row.headcount === 0)).toBe(true)
+    const reconciled = apply(next)
+    expect(reconciled.dms.salesAssignments.map(row => row.headcount)).toEqual([0, 1])
+    expect(reconciled.dms.expansions).toEqual(next.dms.expansions)
+    expect(capacity({ ...reconciled, activeDmsStars: null })[0].headcount).toBe(0)
+    const done = advanceDmsExpansions({ company: reconciled.company, dms: reconciled.dms, day: 14 })
+    expect(capacity({ ...reconciled, ...done, day: 14 })[1].headcount).toBe(1)
+    expect(done.company.cash).toBe(next.company.cash)
+    next.company.workforce.find(row => row.role === 'sales')!.headcount = 0
+    expect(capacity(next).every(row => row.headcount === 0)).toBe(true)
+    expect(apply(next).dms.expansions).toEqual(before.dms.expansions)
+  })
+
   it('ERROR future hires cannot be assigned before their effective day seed=1 week=2', () => {
     const value = input()
     value.company.workforce.push({ ...value.company.workforce[0], effectiveDay: 8, headcount: 1 })

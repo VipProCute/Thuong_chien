@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fixtureContentMini, isBalanced, RoleSchema, type Company } from '@tc/contracts'
+import { fixtureContentMini, isBalanced, PayableSchema, RoleSchema, type Company } from '@tc/contracts'
 import {
   applyHrmsAutomation, applyHrmsDraft, createHrmsState, getHrmsProductivity, HrmsCommandSchema, HrmsStateSchema,
   HrmsAdvancedContentSchema, settleHrmsWeek, validateHrmsDraft, type HrmsDraftInput, type HrmsWeekInput,
@@ -689,16 +689,67 @@ describe('T278 HRMS 2 star', () => {
     expect(() => applyHrmsDraft(policy)).toThrow('Insufficient cash')
   })
 
-  test('weekly settlement rejects insufficient cash atomically rather than losing wages or returning partial churn', () => {
-    const input = advancedFixture()
-    input.company.cash = 7_399_999
-    input.advancedContent.churnBpsByRole.sales = 10_000
-    const before = structuredClone(input)
-    expect(() => settleHrmsWeek(weeklyInput(input))).toThrow('Insufficient cash')
-    expect(input).toEqual(before)
-    input.company.cash = 7_400_000
-    input.reservedCashVnd = 1
-    expect(() => settleHrmsWeek(weeklyInput(input))).toThrow('Insufficient cash')
+  test('F09 payroll shortfalls settle cash and matching wage payables atomically, including zero cash and reservations', () => {
+    for (const [cash, reserve, paid, unpaid] of [
+      [7_399_999, 0, 7_399_999, 1], [7_400_000, 1, 7_399_999, 1], [0, 0, 0, 7_400_000], [1, 2, 0, 7_400_000],
+    ]) {
+      const input = advancedFixture()
+      input.company.cash = cash
+      input.reservedCashVnd = reserve
+      input.advancedContent.churnBpsByRole.sales = 10_000
+      const before = structuredClone(input)
+      const data = weeklyInput(input)
+      const result = settleHrmsWeek(data)
+      expect(input).toEqual(before)
+      expect(settleHrmsWeek(data)).toEqual(result)
+      expect(result).toMatchObject({ cashVnd: cash - paid, chargedVnd: paid, payrollVnd: 7_400_000, unpaidPayrollVnd: unpaid,
+        departures: [{ regionId: 'industrial', role: 'sales', count: 2 }] })
+      expect(result.state.advanced!.lastSettledWeek).toBe(1)
+      expect(result.entries.every(isBalanced)).toBe(true)
+      expect(result.entries[0].lines).toEqual([
+        { account: 'wages', debit: 7_400_000, credit: 0 },
+        ...(paid ? [{ account: 'cash', debit: 0, credit: paid }] : []),
+        { account: 'payable', debit: 0, credit: unpaid },
+      ])
+      expect(result.payables).toEqual([{
+        id: 'hrms_payroll_company_hrms_w1', companyId: 'company_hrms', supplierId: 'wages',
+        purchaseOrderId: result.entries[0].txId, amountVnd: unpaid, outstandingVnd: unpaid, dueDay: 8,
+      }])
+      expect(PayableSchema.safeParse(result.payables[0]).success).toBe(true)
+      expect(() => settleHrmsWeek({ ...data, state: result.state })).toThrow('sequential and once')
+      const next = settleHrmsWeek({ ...data, state: HrmsStateSchema.parse(JSON.parse(JSON.stringify(result.state))),
+        company: { ...data.company, cash: result.cashVnd }, week: 2 })
+      expect(next.state.advanced!.lastSettledWeek).toBe(2)
+      expect(next.payables[0].id).not.toBe(result.payables[0].id)
+      expect(next.entries.every(isBalanced)).toBe(true)
+      expect(result.payables[0].outstandingVnd).toBe(unpaid)
+    }
+    const funded = settleHrmsWeek(weeklyInput(advancedFixture()))
+    expect(funded.unpaidPayrollVnd).toBe(0)
+    expect(funded.payables).toEqual([])
+  })
+
+  test('F09 discretionary policies cannot block payroll or grant unfunded retention protection', () => {
+    for (const [extraCash, bonusVnd, retentionVnd, departures] of [
+      [-1, 0, 0, 2], [99_999, 0, 0, 2], [100_000, 100_000, 0, 2], [300_000, 100_000, 200_000, 1],
+    ]) {
+      const input = advancedFixture()
+      input.company.cash = 7_400_000 + extraCash
+      input.advancedContent.churnBpsByRole.sales = 10_000
+      input.state.advanced = { policies: [
+        { kind: 'KPI', regionId: 'industrial', role: 'sales', ruleId: 'sales_kpi', effectiveDay: 0 },
+        { kind: 'RETENTION', regionId: 'industrial', role: 'sales', ruleId: 'sales_retention', effectiveDay: 0 },
+      ], churnRemainders: [], lastSettledWeek: 0 }
+      const before = structuredClone(input)
+      const result = settleHrmsWeek(weeklyInput(input, salesObservation(20)))
+      const paidPayroll = Math.min(7_400_000, input.company.cash)
+      expect(result).toMatchObject({ payrollVnd: 7_400_000, unpaidPayrollVnd: 7_400_000 - paidPayroll, bonusVnd, retentionVnd,
+        chargedVnd: paidPayroll + bonusVnd + retentionVnd, cashVnd: input.company.cash - paidPayroll - bonusVnd - retentionVnd,
+        departures: [{ regionId: 'industrial', role: 'sales', count: departures }] })
+      expect(result.entries.every(isBalanced)).toBe(true)
+      expect(result.entries[0].lines.find(line => line.account === 'wages')!.debit).toBe(7_400_000 + bonusVnd + retentionVnd)
+      expect(input).toEqual(before)
+    }
   })
 
   test('observation boundaries reject missing, duplicate, foreign and client-forged KPI data', () => {
@@ -1123,12 +1174,65 @@ describe('T279 HRMS 3 star', () => {
     for (const activeHrmsStars of [null, 1, 2] as const) {
       const downgraded = applyHrmsAutomation({ ...input, activeHrmsStars })
       expect(downgraded.automatedCommands).toEqual([])
-      expect(downgraded.state).toEqual(before)
+      expect(downgraded.state.groups).toEqual(before.groups)
+      expect(downgraded.state.leadership!.autoHire[0]).toEqual(before.leadership!.autoHire[0])
+      expect(downgraded.state.leadership!.autoHire.at(-1)).toMatchObject({ effectiveDay: 15, policy: null })
+      const restored = applyHrmsAutomation({ ...input, state: downgraded.state })
+      expect(restored.automatedCommands).toEqual([])
+      expect(restored.state.groups).toEqual(before.groups)
     }
     input.activeHrmsStars = 1
     expect(row(input, 'industrial', 'warehouse', 15)).toMatchObject({ activeHeadcount: 3, dailyCapacity: 3200 })
     input.activeHrmsStars = null
     expect(advance(input).payrollVnd).toBe(12_900_000)
+  }, 3)
+
+  test('F09 downgrade persists null hiring, allocation and delegation through restoration until explicit commands', () => {
+    const input: HrmsDraftInput = leadershipFixture()
+    const delegation: HrmsDraftInput['commands'][number] = { type: 'SET_HRMS_DELEGATION', title: 'COO', scope: {
+      regionIds: ['industrial', 'residential'], roles: ['sales'], actions: ['HIRE', 'TRANSFER_STAFF'], maxWeeklySpendVnd: 10_000_000,
+    } }
+    activate(input, [
+      { type: 'HIRE_EXECUTIVE', regionId: 'industrial', profileId: 'coo' },
+      autoHire('industrial', 'COO'), allocation('COO'), delegation, { type: 'SET_HRMS_BUDGET', weeklyVnd: 30_000_000 },
+    ])
+    advance(input)
+    const leadership = input.state.leadership!
+    leadership.autoHire.push({ ...leadership.autoHire[0], effectiveDay: 22 })
+    leadership.allocations.push({ ...leadership.allocations[0], effectiveDay: 22 })
+    leadership.delegations.push({ ...leadership.delegations[0], effectiveDay: 22 })
+    const before = structuredClone(input)
+    input.activeHrmsStars = 2
+    const downgraded = applyHrmsDraft(input)
+    expect(downgraded.state.groups).toEqual(before.state.groups)
+    expect(downgraded.state.leadership!.budgets).toEqual(before.state.leadership!.budgets)
+    expect(downgraded.state.leadership!.autoHire[0]).toEqual(before.state.leadership!.autoHire[0])
+    expect(downgraded.state.leadership!.autoHire.find(row => row.effectiveDay === 22)!.policy).toBeNull()
+    expect(downgraded.state.leadership!.autoHire.find(row => row.effectiveDay === 15)!.policy).toBeNull()
+    expect(downgraded.state.leadership!.allocations.find(row => row.effectiveDay === 22)!.policy).toBeNull()
+    expect(downgraded.state.leadership!.delegations.find(row => row.effectiveDay === 22)!.scope).toBeNull()
+    expect(downgraded.state.leadership!.allocations.at(-1)).toMatchObject({ effectiveDay: 15, policy: null })
+    expect(downgraded.state.leadership!.delegations.at(-1)).toMatchObject({ effectiveDay: 15, scope: null })
+    expect(input.state).toEqual(before.state)
+    expect(applyHrmsDraft({ ...input, state: downgraded.state }).state).toEqual(downgraded.state)
+    const settled = settleHrmsWeek(weeklyInput(input))
+    expect(settled.state.leadership).toEqual(downgraded.state.leadership)
+    const restored = { ...input, state: HrmsStateSchema.parse(JSON.parse(JSON.stringify(settled.state))),
+      company: { ...input.company, cash: settled.cashVnd }, round: 4, activeHrmsStars: 3 as const }
+    expect(applyHrmsAutomation(restored).automatedCommands).toEqual([])
+    input.state = HrmsStateSchema.parse(JSON.parse(JSON.stringify(downgraded.state)))
+    input.activeHrmsStars = 3
+    expect(applyHrmsAutomation(input).automatedCommands).toEqual([])
+    input.commands = [autoHire('industrial', 'COO'), allocation('COO'), delegation]
+    const enabled = applyHrmsAutomation(input)
+    expect(enabled.automatedCommands).toEqual([])
+    input.state = enabled.state
+    input.company.cash = enabled.cashVnd
+    input.commands = []
+    advance(input)
+    const resumed = applyHrmsAutomation(input)
+    expect(resumed.automatedCommands.map(command => command.type)).toEqual(['TRANSFER_STAFF', 'HIRE'])
+    expect(resumed.state.groups.some(group => group.executiveProfileId === 'coo')).toBe(true)
   }, 3)
 
   test('a budget below existing obligations stops new decisions, never deletes staff or avoids settlement', () => {

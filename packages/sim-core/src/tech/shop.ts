@@ -138,7 +138,8 @@ function generate(input: TechShopInput, shop: TechShopState, preserve?: TechShop
     }
     const rng = createRng(seedFor(input.seed, `tech-shop:${input.companyId}:refresh:${shop.rerollsUsed}:slot:${slot}`, shop.week))
     const provenance = {
-      offerId: `shop_${seedFor(input.seed, `tech-shop-id:${input.companyId}`, shop.week).toString(16)}_${shop.week}_${shop.rerollsUsed}_${slot}`,
+      // Only public company facts enter IDs; the compact hash keeps even 80-character company IDs within IdSchema.
+      offerId: `shop_${seedFor(0, input.companyId, 0).toString(16)}_${shop.week}_${shop.rerollsUsed}_${slot}`,
       slot, generatedWeek: shop.week, refreshIndex: shop.rerollsUsed,
     }
     let selected: string | undefined

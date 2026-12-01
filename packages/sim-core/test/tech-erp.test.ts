@@ -617,6 +617,25 @@ const refinanceInput = () => ({ company, activeErpStars: 3 as const, loans: [loa
   maxOutstandingPrincipalVnd: 1001, maxCashContributionVnd: 12, reservedCashVnd: 0,
   cashFloor: automationPolicies().cashFloor, txIds: { accrual: 'refinterest', draw: 'refdraw', repayment: 'refpay' }, week: 2, day: 1 })
 
+it('ERROR auto-PO waits for supplier MOQ without overshooting target seed=1 week=2', () => {
+  const input = autoPurchaseInput()
+  input.policies.autoPo = { enabled: true, supplierId: 's1', paymentTermDays: 0,
+    minQty: 100, targetQty: 110, maxSpendVnd: 10_000 }
+  input.suppliers = [{ ...suppliers[0], offers: [{ ...suppliers[0].offers[0], moq: 50 }] }]
+  input.stockQty = 95
+  input.inboundQty = 0
+  const before = structuredClone(input)
+  expect(planErpAutoPurchase(input)).toEqual({ commitments: [], totalCostVnd: 0, supplierCredits: [] })
+  expect(input).toEqual(before)
+  expect(planErpAutoPurchase({ ...input, stockQty: 61 }).commitments).toEqual([])
+  const ready = planErpAutoPurchase({ ...input, stockQty: 60 })
+  expect(ready.commitments[0].purchaseOrder.qty).toBe(50)
+  expect(ready.totalCostVnd).toBe(5050)
+  expect(planErpAutoPurchase({ ...input, stockQty: 60, reservedCashVnd: 5000 }).commitments).toEqual([])
+  expect(planErpAutoPurchase({ ...input, stockQty: 60, policies: { ...input.policies,
+    autoPo: { ...input.policies.autoPo, maxSpendVnd: 5049 } } }).commitments).toEqual([])
+})
+
 describe('ERP 3 star opt-in and safe entitlement loss', () => {
   it.each([null, 1, 2] as const)('ERROR suspends retained policies and all automatic actions at stars=%s seed=1 week=2', activeErpStars => {
     const policies = freeze(automationPolicies())
@@ -706,8 +725,8 @@ describe('ERP 3 star cash floor and min-target auto-PO', () => {
       autoPo: { ...input.policies.autoPo!, paymentTermDays: 7 } }, limits: { ...limits, payableLimitVnd: 707 } }
     expect(planErpAutoPurchase(credit).supplierCredits).toEqual([{ purchaseOrderId: 'autopo1', paymentTermDays: 7 }])
     expect(() => planErpAutoPurchase({ ...credit, pendingCreditVnd: 1 })).toThrow('credit limit')
-    expect(() => planErpAutoPurchase({ ...input, policies: { ...input.policies,
-      autoPo: { ...input.policies.autoPo!, minQty: 10 } }, stockQty: 9, inboundQty: 0 })).toThrow('MOQ')
+    expect(planErpAutoPurchase({ ...input, policies: { ...input.policies,
+      autoPo: { ...input.policies.autoPo!, minQty: 10 } }, stockQty: 9, inboundQty: 0 }).commitments).toEqual([])
     expect(() => planErpAutoPurchase({ ...input, suppliers: [] })).toThrow('Unknown ERP supplier')
     expect(() => planErpAutoPurchase({ ...input, stockQty: Number.MAX_SAFE_INTEGER, inboundQty: 1 })).toThrow('overflow')
     expect(() => planErpAutoPurchase({ ...input, suppliers: [{ ...suppliers[0], offers: [
