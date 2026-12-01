@@ -1,0 +1,71 @@
+import { ContentSchema, type Content, type PublicChannelContent } from '@tc/contracts'
+
+const regionSeeds = [
+  { regionId: 'industrial', name: 'Cửa hàng Cổng Xưởng', weeklyRentVnd: 1_800_000, reachBps: 600 },
+  { regionId: 'residential', name: 'Cửa hàng Phố Nhà', weeklyRentVnd: 1_500_000, reachBps: 1200 },
+  { regionId: 'central_market', name: 'Cửa hàng Chợ Giữa', weeklyRentVnd: 4_000_000, reachBps: 900 },
+  { regionId: 'new_urban', name: 'Cửa hàng Phố Mới', weeklyRentVnd: 3_000_000, reachBps: 1600 },
+  { regionId: 'suburban', name: 'Cửa hàng Vườn Ven', weeklyRentVnd: 1_000_000, reachBps: 400 },
+] as const
+
+const largePackCategories = new Set(['C01', 'C02', 'C05', 'C07', 'C08', 'C09', 'C10', 'C11', 'C12', 'C13'])
+const disabledCategories = new Set(['C04', 'C06', 'C14', 'C15'])
+const fulfilment = {
+  packingPerOrderVnd: null, sellerShippingPerOrderVnd: null, returnHandlingPerOrderVnd: null,
+  returnRateBps: null, returnDelayDays: null, newCustomerMarketingPerOrderVnd: null, deliveryDays: null,
+}
+
+// Join the actual Beta catalogue instead of inventing another owner's map, SKU or cohort IDs.
+export function createBetaChannels(content: Content): Required<Pick<Content, 'channels' | 'onlineReach'>> {
+  const channels: PublicChannelContent = {
+    openingRules: {
+      gt: { startAvailable: true, receivableDays: 7 },
+      ownedStore: { requiredActiveStars: { DMS: 2, ERP: 2, TMS: 2 }, existingCommitmentsSurviveDowngrade: true },
+    },
+    retailSites: regionSeeds.map(seed => {
+      const cluster = content.clusters.filter(row => row.regionId === seed.regionId)
+        .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)[0]
+      const outlet = content.outlets.filter(row => row.clusterId === cluster?.id)
+        .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)[0]
+      const position = cluster?.position ?? outlet?.position
+      if (!cluster || !position) throw new Error(`Beta channel site needs a positioned cluster or outlet in ${seed.regionId}`)
+      return {
+        id: `site_${seed.regionId}`, name: seed.name, regionId: seed.regionId, clusterId: cluster.id,
+        position: { ...position }, shelfCapacityPacks: 1500, dailyServiceCapacityPacks: 300,
+        permittedHandling: ['ambient', 'chilled', 'frozen', 'fresh'],
+        openingCostVnd: 60_000_000, weeklyRentVnd: seed.weeklyRentVnd, weeklyFixedCashCostVnd: 6_000_000, buildDays: 7,
+      }
+    }),
+    onlineChannels: [
+      { kind: 'MARKETPLACE', requiredActiveStars: { ERP: 0 }, setupVnd: 0, buildDays: 0,
+        weeklyFixedVnd: null, platformFeeBps: 1800, settlementDays: 7, createsWebExposure: false,
+        fulfilment: { ...fulfilment } },
+      { kind: 'D2C', requiredActiveStars: { DMS: 1, CRM: 1 }, setupVnd: 20_000_000, buildDays: 7,
+        weeklyFixedVnd: 2_000_000, paymentFeeBps: 200, prepaidSettlementDays: 2,
+        cod: { refusalBps: null, settlementDaysAfterDelivery: null }, createsWebExposure: true,
+        fulfilment: { ...fulfilment } },
+    ],
+    onlineSkuEligibility: content.skus.map(sku => {
+      const category = content.categories.find(row => row.id === sku.categoryId)
+      if (!category) throw new Error(`Unknown Beta channel SKU category ${sku.categoryId}`)
+      const largest = Math.max(...content.skus.filter(row => row.categoryId === sku.categoryId).map(row => row.pack.standardUnits))
+      const packClass = sku.pack.standardUnits === largest ? 'LARGE' : 'STANDARD'
+      return {
+        skuId: sku.id, categoryId: sku.categoryId, handling: category.storage, packClass,
+        onlineAllowed: category.storage === 'ambient' && !disabledCategories.has(category.id)
+          && (!largePackCategories.has(category.id) || packClass === 'LARGE'),
+      }
+    }),
+  }
+  const onlineReach = content.cohorts.flatMap(cohort => {
+    const seed = regionSeeds.find(row => row.regionId === cohort.regionId)
+    if (!seed) throw new Error(`Unknown Beta online reach region ${cohort.regionId}`)
+    return content.categories.flatMap(category => [
+      { cohortId: cohort.id, categoryId: category.id, occasion: 'PLANNED' as const,
+        reachBps: channels.onlineSkuEligibility.some(row => row.categoryId === category.id && row.onlineAllowed) ? seed.reachBps : 0 },
+      { cohortId: cohort.id, categoryId: category.id, occasion: 'IMMEDIATE_USE' as const, reachBps: 0 },
+    ])
+  })
+  const parsed = ContentSchema.parse({ ...content, channels, onlineReach })
+  return { channels: parsed.channels!, onlineReach: parsed.onlineReach! }
+}
