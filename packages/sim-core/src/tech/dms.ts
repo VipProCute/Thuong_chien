@@ -15,6 +15,7 @@ const ExpansionTermsSchema = z.strictObject({
 }).refine(value => new Set(value.outletIds).size === value.outletIds.length, 'Duplicate expansion outlet')
 const ExpansionSchema = ExpansionTermsSchema.safeExtend({
   committedDay: SimulationDaySchema, readyDay: SimulationDaySchema, completedDay: SimulationDaySchema.nullable(),
+  automated: z.literal(true).optional(),
 }).refine(value => value.readyDay === value.committedDay + value.leadTimeDays
   && (value.completedDay === null || value.completedDay >= value.readyDay), 'Invalid expansion timing')
 
@@ -22,6 +23,27 @@ const SegmentSchema = z.enum(['BUDGET', 'BALANCED', 'PREMIUM'])
 const RegionPriceSchema = z.strictObject({
   regionId: RegionIdSchema, skuId: SkuIdSchema, priceVnd: CommandSchema.options[0].shape.priceVnd,
 })
+const SegmentPriceSchema = RegionPriceSchema.extend({ segment: SegmentSchema })
+const PricePolicySchema = z.strictObject({
+  regionId: RegionIdSchema, skuId: SkuIdSchema, enabled: z.boolean(), priceBps: QtySchema,
+  minPriceVnd: CommandSchema.options[0].shape.priceVnd, maxPriceVnd: CommandSchema.options[0].shape.priceVnd,
+}).refine(row => row.minPriceVnd <= row.maxPriceVnd, 'Invalid price bounds')
+const CompetitorRuleSchema = PricePolicySchema.safeExtend({ rivalCompanyId: CompanyIdSchema })
+const AutoExpandSchema = z.strictObject({
+  enabled: z.boolean(), regionIds: z.array(RegionIdSchema).min(1), budgetVnd: CommandSchema.options[4].shape.budgetVnd,
+}).refine(row => new Set(row.regionIds).size === row.regionIds.length, 'Duplicate automation region')
+const ExclusiveTermsSchema = z.strictObject({
+  id: IdSchema, txId: IdSchema, outletId: OutletIdSchema, skuId: SkuIdSchema,
+  costVnd: MoneyVndSchema.positive(), durationDays: SimulationDaySchema.positive(),
+})
+const ExclusiveSchema = ExclusiveTermsSchema.extend({
+  companyId: CompanyIdSchema, committedDay: SimulationDaySchema, endDay: SimulationDaySchema,
+}).refine(row => row.endDay === row.committedDay + row.durationDays, 'Invalid exclusive timing')
+const PublicPriceReportSchema = z.strictObject({
+  week: RoundSchema,
+  prices: z.array(z.strictObject({ companyId: CompanyIdSchema, ...RegionPriceSchema.shape, priceVnd: MoneyVndSchema })),
+}).refine(report => new Set(report.prices.map(row => `${row.companyId}:${row.regionId}:${row.skuId}`)).size === report.prices.length,
+  'Duplicate public price observation')
 const CreditPolicySchema = z.strictObject({ outletId: OutletIdSchema, creditLimitVnd: MoneyVndSchema })
 const CampaignTermsSchema = z.strictObject({
   id: IdSchema, txId: IdSchema, kind: z.enum(['PROMOTION', 'MARKETING']),
@@ -37,13 +59,20 @@ export const DmsStateSchema = z.strictObject({
   discounts: z.array(DiscountSchema), expansions: z.array(ExpansionSchema),
   regionPrices: z.array(RegionPriceSchema).optional(), targetSegment: SegmentSchema.nullable().optional(),
   creditPolicies: z.array(CreditPolicySchema).optional(), campaigns: z.array(CampaignSchema).optional(),
+  segmentPrices: z.array(SegmentPriceSchema).optional(), competitorRules: z.array(CompetitorRuleSchema).optional(),
+  autoPrices: z.array(PricePolicySchema).optional(), autoExpand: AutoExpandSchema.optional(),
+  exclusives: z.array(ExclusiveSchema).optional(),
 }).superRefine((state, ctx) => {
   for (const keys of [state.salesAssignments.map(row => row.regionId),
     state.discounts.map(row => `${row.outletId}:${row.skuId}`), state.expansions.map(row => row.id),
     state.expansions.flatMap(row => row.outletIds),
     (state.regionPrices ?? []).map(row => `${row.regionId}:${row.skuId}`),
     (state.creditPolicies ?? []).map(row => row.outletId),
-    (state.campaigns ?? []).map(row => row.id), (state.campaigns ?? []).map(row => row.txId)]) {
+    (state.segmentPrices ?? []).map(row => `${row.regionId}:${row.skuId}:${row.segment}`),
+    (state.competitorRules ?? []).map(row => `${row.regionId}:${row.skuId}`),
+    (state.autoPrices ?? []).map(row => `${row.regionId}:${row.skuId}`),
+    [...(state.campaigns ?? []), ...(state.exclusives ?? [])].map(row => row.id),
+    [...(state.campaigns ?? []), ...(state.exclusives ?? [])].map(row => row.txId)]) {
     if (new Set(keys).size !== keys.length) ctx.addIssue({ code: 'custom', message: 'Duplicate DMS scope or commitment' })
   }
 })
@@ -55,6 +84,11 @@ export const DmsCommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('SET_DISCOUNT'), ...DiscountSchema.shape }),
   z.strictObject({ type: z.literal('SET_REGION_PRICE'), ...RegionPriceSchema.shape }),
   z.strictObject({ type: z.literal('SET_TARGET_SEGMENT'), segment: SegmentSchema.nullable() }),
+  z.strictObject({ type: z.literal('SET_SEGMENT_PRICE'), ...SegmentPriceSchema.shape }),
+  PricePolicySchema.safeExtend({ type: z.literal('SET_DMS_AUTO_PRICE') }),
+  CompetitorRuleSchema.safeExtend({ type: z.literal('SET_COMPETITOR_RULE') }),
+  AutoExpandSchema.safeExtend({ type: z.literal('SET_DMS_AUTO_EXPAND') }),
+  z.strictObject({ type: z.literal('SIGN_DMS_EXCLUSIVE'), exclusiveId: IdSchema, budgetVnd: CommandSchema.options[4].shape.budgetVnd }),
   z.strictObject({ type: z.literal('SET_DMS_CREDIT_POLICY'), ...CreditPolicySchema.shape }),
   z.strictObject({ type: z.literal('RUN_PROMOTION'), campaignId: IdSchema, budgetVnd: CommandSchema.options[4].shape.budgetVnd }),
   z.strictObject({ type: z.literal('RUN_MARKETING'), campaignId: IdSchema, budgetVnd: CommandSchema.options[4].shape.budgetVnd }),
@@ -68,6 +102,7 @@ const DraftSchema = ContextSchema.extend({
   phase: PhaseSchema, commands: z.array(z.unknown()).max(50), reservedCashVnd: MoneyVndSchema,
   // Authoritative content/quote inputs, never client-supplied prices, staffing or activation times.
   expansionTerms: z.array(ExpansionTermsSchema), campaignTerms: z.array(CampaignTermsSchema).optional(),
+  exclusiveTerms: z.array(ExclusiveTermsSchema).optional(), rivalExclusives: z.array(ExclusiveSchema).optional(),
 })
 export type DmsState = z.infer<typeof DmsStateSchema>
 export type DmsCommand = z.infer<typeof DmsCommandSchema>
@@ -100,6 +135,17 @@ function regionForOutlet(content: Content, outletId: string): string | undefined
   const outlet = content.outlets.find(row => row.id === outletId)
   return content.clusters.find(row => row.id === outlet?.clusterId)?.regionId
 }
+function checkExclusives(contracts: z.infer<typeof ExclusiveSchema>[], content: Content, day: number): void {
+  if (new Set(contracts.map(row => row.id)).size !== contracts.length
+    || new Set(contracts.map(row => row.txId)).size !== contracts.length) throw new Error('Duplicate exclusive commitment')
+  for (const [index, row] of contracts.entries()) {
+    if (row.committedDay < 1 || row.committedDay > day
+      || !content.outlets.some(outlet => outlet.id === row.outletId)
+      || !content.skus.some(sku => sku.id === row.skuId)) throw new Error('Invalid exclusive scope or commitment')
+    if (contracts.slice(0, index).some(other => other.outletId === row.outletId && other.skuId === row.skuId
+      && other.committedDay < row.endDay && row.committedDay < other.endDay)) throw new Error('Overlapping exclusive commitments')
+  }
+}
 function checkContext({ company, dms, content, day }: Context): void {
   if (company.id !== dms.companyId) throw new Error('DMS state must belong to the company')
   if (!content.regions.some(row => row.id === company.regionId)
@@ -114,6 +160,14 @@ function checkContext({ company, dms, content, day }: Context): void {
     || (dms.campaigns ?? []).some(row => row.committedDay > day
       || !content.regions.some(region => region.id === row.regionId)
       || !content.skus.some(sku => sku.id === row.skuId))) throw new Error('Invalid DMS 2★ scope or commitment')
+  if ([...(dms.segmentPrices ?? []), ...(dms.competitorRules ?? []), ...(dms.autoPrices ?? [])].some(row =>
+    !content.regions.some(region => region.id === row.regionId) || !content.skus.some(sku => sku.id === row.skuId))
+    || (dms.competitorRules ?? []).some(row => row.rivalCompanyId === company.id)
+    || dms.autoExpand?.regionIds.some(id => !content.regions.some(region => region.id === id))
+    || (dms.exclusives ?? []).some(row => row.companyId !== company.id || !company.partnerOutletIds.includes(row.outletId))) {
+    throw new Error('Invalid DMS 3★ scope or commitment')
+  }
+  checkExclusives(dms.exclusives ?? [], content, day)
   for (const project of dms.expansions) {
     if (project.committedDay > day || (project.completedDay !== null && project.completedDay > day)
       || project.outletIds.some(id => regionForOutlet(content, id) !== project.regionId)
@@ -129,6 +183,18 @@ function assignedSales(context: Context, regionId: string): number {
   return regionId === context.company.regionId ? activeSales(context.company, context.day) : 0
 }
 
+/** Persist on every entitlement change, even with an empty draft; re-equipping never re-enables automation. */
+export function reconcileDmsEntitlements(input: z.infer<typeof ContextSchema>): DmsState {
+  const context = ContextSchema.parse(input)
+  checkContext(context)
+  const dms = structuredClone(context.dms)
+  if ((context.activeDmsStars ?? 0) < 3) {
+    for (const policy of [...(dms.competitorRules ?? []), ...(dms.autoPrices ?? [])]) policy.enabled = false
+    if (dms.autoExpand) dms.autoExpand.enabled = false
+  }
+  return dms
+}
+
 function evaluate(input: DmsInput): DmsValidation & DmsTransition {
   checkContext(input)
   if (input.reservedCashVnd > input.company.cash) throw new Error('Reserved cash exceeds company cash')
@@ -139,7 +205,13 @@ function evaluate(input: DmsInput): DmsValidation & DmsTransition {
   const campaignTerms = input.campaignTerms ?? []
   if (new Set(campaignTerms.map(row => row.id)).size !== campaignTerms.length
     || new Set(campaignTerms.map(row => row.txId)).size !== campaignTerms.length) throw new Error('Ambiguous campaign terms')
-  const company = structuredClone(input.company), dms = structuredClone(input.dms)
+  const exclusiveTerms = input.exclusiveTerms ?? [], rivalExclusives = input.rivalExclusives ?? []
+  if (new Set(exclusiveTerms.map(row => row.id)).size !== exclusiveTerms.length
+    || new Set(exclusiveTerms.map(row => row.txId)).size !== exclusiveTerms.length) throw new Error('Ambiguous exclusive terms')
+  if (rivalExclusives.some(row => row.companyId === input.company.id)) throw new Error('Rival exclusives must belong to rivals')
+  checkExclusives([...(input.dms.exclusives ?? []), ...rivalExclusives], input.content, input.day)
+  const { content, day, activeDmsStars } = input
+  const company = structuredClone(input.company), dms = reconcileDmsEntitlements({ company: input.company, dms: input.dms, content, day, activeDmsStars })
   const context = { ...input, company, dms }
   const result: DmsValidation & DmsTransition = {
     company, dms, accepted: [], rejected: [], reservedCashVnd: 0, chargedCostVnd: 0,
@@ -153,10 +225,64 @@ function evaluate(input: DmsInput): DmsValidation & DmsTransition {
     if (command.type !== 'EXPAND_OUTLETS' && input.activeDmsStars === null) reason = 'Requires active DMS 1★'
     if (!reason && ['SET_REGION_PRICE', 'SET_TARGET_SEGMENT', 'SET_DMS_CREDIT_POLICY', 'RUN_PROMOTION', 'RUN_MARKETING'].includes(command.type)
       && (input.activeDmsStars ?? 0) < 2) reason = 'Requires active DMS 2★'
+    if (!reason && ['SET_SEGMENT_PRICE', 'SET_COMPETITOR_RULE', 'SIGN_DMS_EXCLUSIVE', 'SET_DMS_AUTO_PRICE', 'SET_DMS_AUTO_EXPAND'].includes(command.type)
+      && (input.activeDmsStars ?? 0) < 3) reason = 'Requires active DMS 3★'
     if (!reason && 'skuId' in command && !input.content.skus.some(sku => sku.id === command.skuId && sku.categoryId === company.categoryId)) {
       reason = 'SKU does not belong to the company sector'
     }
     if (!reason) switch (command.type) {
+      case 'SET_SEGMENT_PRICE':
+        if (!input.content.regions.some(row => row.id === command.regionId && row.open)) reason = 'Segment price requires an open region'
+        else dms.segmentPrices = [...(dms.segmentPrices ?? []).filter(row => row.regionId !== command.regionId
+          || row.skuId !== command.skuId || row.segment !== command.segment), SegmentPriceSchema.parse({
+          regionId: command.regionId, skuId: command.skuId, segment: command.segment, priceVnd: command.priceVnd,
+        })]
+        break
+      case 'SET_COMPETITOR_RULE':
+      case 'SET_DMS_AUTO_PRICE': {
+        if (!input.content.regions.some(row => row.id === command.regionId && row.open)) reason = 'Price policy requires an open region'
+        else if (command.type === 'SET_COMPETITOR_RULE' && command.rivalCompanyId === company.id) reason = 'Competitor rule requires a rival'
+        else {
+          const { type, ...policy } = command
+          if (type === 'SET_COMPETITOR_RULE') dms.competitorRules = [...(dms.competitorRules ?? [])
+            .filter(row => row.regionId !== command.regionId || row.skuId !== command.skuId), CompetitorRuleSchema.parse(policy)]
+          else dms.autoPrices = [...(dms.autoPrices ?? []).filter(row => row.regionId !== command.regionId || row.skuId !== command.skuId),
+            PricePolicySchema.parse(policy)]
+        }
+        break
+      }
+      case 'SET_DMS_AUTO_EXPAND': {
+        if (command.regionIds.some(id => !input.content.regions.some(row => row.id === id && row.open))) reason = 'Auto expansion requires open regions'
+        else { const { type: _type, ...policy } = command; dms.autoExpand = policy }
+        break
+      }
+      case 'SIGN_DMS_EXCLUSIVE': {
+        const terms = exclusiveTerms.find(row => row.id === command.exclusiveId)
+        const commitments = [...(dms.campaigns ?? []), ...(dms.exclusives ?? []), ...rivalExclusives]
+        if (!terms) reason = 'Missing authoritative exclusive terms'
+        else if (!company.partnerOutletIds.includes(terms.outletId)
+          || !input.content.skus.some(row => row.id === terms.skuId && row.categoryId === company.categoryId)) reason = 'Invalid exclusive scope'
+        else if (commitments.some(row => row.id === terms.id || row.txId === terms.txId)) reason = 'Exclusive already committed or transaction id reused'
+        else if ([...(dms.exclusives ?? []), ...rivalExclusives].some(row => row.outletId === terms.outletId
+          && row.skuId === terms.skuId && input.day < row.endDay)) reason = 'Outlet SKU is already exclusive'
+        else if (input.day < 1 || input.day > 52 * 7) reason = 'Exclusive requires a match day'
+        else if (terms.costVnd > command.budgetVnd) reason = 'Exclusive exceeds its budget'
+        else if (terms.costVnd > company.cash - input.reservedCashVnd) reason = 'Insufficient unreserved cash'
+        else {
+          const endDay = SimulationDaySchema.parse(checked(BigInt(input.day) + BigInt(terms.durationDays)))
+          company.cash -= terms.costVnd
+          result.chargedCostVnd = checked(BigInt(result.chargedCostVnd) + BigInt(terms.costVnd))
+          result.reservedCashVnd = result.chargedCostVnd
+          dms.exclusives = [...(dms.exclusives ?? []), { ...terms, companyId: company.id, committedDay: input.day, endDay }]
+          // Acquisition fees use the same family-local marketing expense as campaigns, pending shared ledger approval.
+          result.entries = [...(result.entries ?? []), {
+            txId: terms.txId, companyId: company.id, week: RoundSchema.parse(Math.ceil(input.day / 7)),
+            day: (input.day - 1) % 7 + 1, cause: 'dms.exclusive',
+            lines: [{ account: 'marketing', debit: terms.costVnd, credit: 0 }, { account: 'cash', debit: 0, credit: terms.costVnd }],
+          }]
+        }
+        break
+      }
       case 'SET_REGION_PRICE':
         if (!input.content.regions.some(row => row.id === command.regionId && row.open)) reason = 'Regional price requires an open region'
         else dms.regionPrices = [...(dms.regionPrices ?? []).filter(row => row.regionId !== command.regionId || row.skuId !== command.skuId),
@@ -179,7 +305,7 @@ function evaluate(input: DmsInput): DmsValidation & DmsTransition {
         else if (!input.content.skus.some(row => row.id === terms.skuId && row.categoryId === company.categoryId)
           || !input.content.regions.some(row => row.id === terms.regionId && row.open)) reason = 'Invalid campaign scope'
         else if (terms.segment !== (dms.targetSegment ?? null)) reason = 'Campaign audience does not match the target segment'
-        else if ((dms.campaigns ?? []).some(row => row.id === terms.id || row.txId === terms.txId)) reason = 'Campaign already committed or transaction id reused'
+        else if ([...(dms.campaigns ?? []), ...(dms.exclusives ?? [])].some(row => row.id === terms.id || row.txId === terms.txId)) reason = 'Campaign already committed or transaction id reused'
         else if (input.day < 1 || input.day > 52 * 7) reason = 'Campaign requires a match day'
         else if (terms.costVnd > command.budgetVnd) reason = 'Campaign exceeds its budget'
         else if (terms.costVnd > company.cash - input.reservedCashVnd) reason = 'Insufficient unreserved cash'
@@ -264,6 +390,31 @@ export function applyDmsCommands(input: DmsInput): DmsTransition {
     ...(result.entries ? { entries: result.entries } : {}) }
 }
 
+/** After manual commands: ordered opt-in expansion with a persisted weekly budget and ordinary cash/sales/delay checks. */
+export function applyDmsAutoExpansion(input: Omit<DmsInput, 'commands'>): DmsTransition & DmsValidation {
+  const parsed = DraftSchema.parse({ ...input, commands: [] })
+  const result = evaluate(parsed)
+  const policy = result.dms.autoExpand
+  if (!policy?.enabled || parsed.activeDmsStars !== 3) return result
+  const spentVnd = checked(result.dms.expansions.filter(row => row.automated
+    && Math.ceil(row.committedDay / 7) === Math.ceil(parsed.day / 7)).reduce((sum, row) => sum + BigInt(row.costVnd), 0n))
+  if (spentVnd >= policy.budgetVnd) return result
+  for (const regionId of policy.regionIds) {
+    const next = evaluate({ ...parsed, company: result.company, dms: result.dms,
+      commands: [{ type: 'EXPAND_OUTLETS', regionId, budgetVnd: policy.budgetVnd - spentVnd - result.chargedCostVnd }] })
+    for (const row of next.dms.expansions) {
+      if (!result.dms.expansions.some(previous => previous.id === row.id)) row.automated = true
+    }
+    result.company = next.company
+    result.dms = next.dms
+    result.accepted.push(...next.accepted)
+    result.rejected.push(...next.rejected)
+    result.chargedCostVnd = checked(BigInt(result.chargedCostVnd) + BigInt(next.chargedCostVnd))
+    result.reservedCashVnd = result.chargedCostVnd
+  }
+  return result
+}
+
 /** Signed expansion terms survive loss of software; reaching readyDay never creates stock or revenue. */
 export function advanceDmsExpansions(input: Pick<Context, 'company' | 'dms' | 'day'>): DmsTransition {
   const { company, dms, day } = ContextSchema.pick({ company: true, dms: true, day: true }).parse(input)
@@ -281,10 +432,11 @@ export function advanceDmsExpansions(input: Pick<Context, 'company' | 'dms' | 'd
 
 const PriceInputSchema = ContextSchema.extend({
   skuId: SkuIdSchema, outletId: OutletIdSchema, signedOrder: GtOrderSchema.nullable(),
+  segment: SegmentSchema.optional(), previousPublicReport: PublicPriceReportSchema.optional(),
 })
 /** GT price only: discounts change the next net wholesale offer, not GT shelf prices or signed invoices. */
 export function resolveDmsPrice(input: z.infer<typeof PriceInputSchema>): {
-  unitPriceVnd: number; source: 'SIGNED' | 'REGION' | 'SKU' | 'GENERIC'; discountBps: number
+  unitPriceVnd: number; source: 'SIGNED' | 'SEGMENT' | 'COMPETITOR' | 'AUTO' | 'REGION' | 'SKU' | 'GENERIC'; discountBps: number
 } {
   const context = PriceInputSchema.parse(input)
   checkContext(context)
@@ -300,10 +452,31 @@ export function resolveDmsPrice(input: z.infer<typeof PriceInputSchema>): {
   const regional = (activeDmsStars ?? 0) < 2 ? undefined : dms.regionPrices?.find(row => row.skuId === skuId
     && row.regionId === regionForOutlet(content, outletId))
   const override = activeDmsStars === null ? undefined : company.policies.prices.find(row => row.skuId === skuId)
+  const regionId = regionForOutlet(content, outletId)
+  const segmented = activeDmsStars === 3 ? dms.segmentPrices?.find(row => row.skuId === skuId
+    && row.regionId === regionId && row.segment === context.segment) : undefined
+  const report = context.previousPublicReport
+  if (report && report.week !== Math.ceil(context.day / 7) - 1) throw new Error('Price rules require the previous week public report')
+  if (report?.prices.some(row => !content.regions.some(region => region.id === row.regionId)
+    || !content.skus.some(item => item.id === row.skuId))) throw new Error('Unknown public price scope')
+  const rule = activeDmsStars === 3 ? dms.competitorRules?.find(row => row.enabled && row.regionId === regionId && row.skuId === skuId) : undefined
+  const auto = activeDmsStars === 3 ? dms.autoPrices?.find(row => row.enabled && row.regionId === regionId && row.skuId === skuId) : undefined
+  const observed = (companyId: string) => report?.prices.find(row => row.companyId === companyId && row.regionId === regionId && row.skuId === skuId)
+  const bounded = (row: z.infer<typeof PricePolicySchema>, priceVnd: number) => Math.max(row.minPriceVnd,
+    Math.min(row.maxPriceVnd, mulDivFloor(priceVnd, row.priceBps, 10_000)))
+  const rival = rule ? observed(rule.rivalCompanyId) : undefined
+  const own = auto ? observed(company.id) : undefined
+  // Rival rules supply the reference for auto-price; without a rule, automation uses the public own-price observation.
+  const ruledPrice = rule && rival ? bounded(rule, rival.priceVnd) : undefined
+  const autoReference = ruledPrice ?? own?.priceVnd
+  const automaticPrice = auto && autoReference !== undefined ? bounded(auto, autoReference) : undefined
   // Match the existing generic quote's 100-VND tick; new overrides retain integer-VND precision.
-  const gross = regional?.priceVnd ?? override?.priceVnd ?? Math.floor(mulDivFloor(sku.wholesalePriceVnd, company.policies.priceIndexBps, 10_000) / 100) * 100
+  const gross = segmented?.priceVnd ?? automaticPrice ?? ruledPrice ?? regional?.priceVnd ?? override?.priceVnd
+    ?? Math.floor(mulDivFloor(sku.wholesalePriceVnd, company.policies.priceIndexBps, 10_000) / 100) * 100
   const discountBps = activeDmsStars === null ? 0 : dms.discounts.find(row => row.outletId === outletId && row.skuId === skuId)?.discountBps ?? 0
-  return { unitPriceVnd: mulDivFloor(gross, 10_000 - discountBps, 10_000), source: regional ? 'REGION' : override ? 'SKU' : 'GENERIC', discountBps }
+  const source = segmented ? 'SEGMENT' : automaticPrice !== undefined ? 'AUTO' : ruledPrice !== undefined ? 'COMPETITOR'
+    : regional ? 'REGION' : override ? 'SKU' : 'GENERIC'
+  return { unitPriceVnd: mulDivFloor(gross, 10_000 - discountBps, 10_000), source, discountBps }
 }
 
 /** Null region is one shared manual pool, not a full copy of capacity for every region. */
@@ -352,6 +525,19 @@ export function getDmsCampaignReach(input: z.infer<typeof ReachInputSchema>): nu
     && row.committedDay <= context.day && context.day < row.endDay)
     .reduce((total, row) => total + BigInt(row.dailyProspects), 0n)
   return Number(prospects < BigInt(context.availableProspects) ? prospects : BigInt(context.availableProspects))
+}
+
+const ExclusiveInputSchema = z.strictObject({
+  content: ContentSchema, day: SimulationDaySchema, outletId: OutletIdSchema, skuId: SkuIdSchema,
+  contracts: z.array(ExclusiveSchema),
+})
+/** New GT offers only; signed orders survive, and software rights do not cancel a paid exclusive. */
+export function resolveDmsExclusiveSupplier(input: z.infer<typeof ExclusiveInputSchema>): string | null {
+  const { content, day, outletId, skuId, contracts } = ExclusiveInputSchema.parse(input)
+  if (!content.outlets.some(row => row.id === outletId) || !content.skus.some(row => row.id === skuId)) throw new Error('Unknown exclusive scope')
+  checkExclusives(contracts, content, day)
+  return contracts.find(row => row.outletId === outletId && row.skuId === skuId
+    && row.committedDay <= day && day < row.endDay)?.companyId ?? null
 }
 
 const CreditInputSchema = ContextSchema.extend({
