@@ -102,6 +102,12 @@ function expWeight(utility: bigint): number {
   return result
 }
 
+/** Additive logit utility in integer basis points; shares the integer price-math quantization. */
+export function integerUtilityWeight(utilityBps: number): number {
+  if (!Number.isSafeInteger(utilityBps)) throw new RangeError('Unsafe market utility')
+  return expWeight(BigInt(utilityBps) * FIXED / 10_000n)
+}
+
 /** Beta is integer basis points, never a rounded decimal beta; rejects fractional/unsafe inputs. */
 export function integerPriceWeights(prices: number[], references: number[], betaBps: number, anchored = false): number[] {
   safe(betaBps)
