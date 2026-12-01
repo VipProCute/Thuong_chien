@@ -31,7 +31,7 @@ const cookieOf = (header: string | string[] | undefined) => {
 }
 
 async function setup(h: Harness) {
-  const created = await h.app.inject({ method: 'POST', url: '/api/rooms', payload: { contentVersion: 'an-phu-m1', displayName: 'Alice' } })
+  const created = await h.app.inject({ method: 'POST', url: '/api/rooms', payload: { contentVersion: 'an-phu-m1', displayName: 'Alice', weeks: 12 } })
   expect(created.statusCode).toBe(200)
   const room = RoomResponseSchema.parse(created.json()).room, a = cookieOf(created.headers['set-cookie']), id = room.matchId
   const joined = await h.app.inject({ method: 'POST', url: '/api/rooms/join', payload: { inviteCode: room.inviteCode, displayName: 'Bob' } })

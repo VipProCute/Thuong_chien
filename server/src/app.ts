@@ -124,7 +124,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       WHERE ready_round IS NOT NULL AND ready_key IS NOT NULL AND ready_payload IS NOT NULL
       ON CONFLICT(match_id,round,company_id,idempotency_key) DO NOTHING`)
     // The report deadline belongs to the room, not the engine's PREPARE-only deadline.
-    await addColumns('rooms', [`report_deadline ${integer}`])
+    await addColumns('rooms', [`report_deadline ${integer}`, `weeks ${integer}`])
     const mode = postgres ? "(config_json::json->>'mode')" : "json_extract(config_json, '$.mode')"
     await db.run(`UPDATE rooms SET report_deadline=? WHERE report_deadline IS NULL AND match_id IN (SELECT id FROM matches WHERE phase='REPORT' AND ${mode}='PVP')`, deps.now() + 30_000)
     await addColumns('round_results', ['commands_json TEXT', 'prepare_state_json TEXT', 'state_digest TEXT', 'resolved_state_json TEXT'])
@@ -146,9 +146,14 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       ? state.companies.map(c => ({ companyId: c.id, name: c.name, regionId: null, categoryId: null, observedPrices: [], marketShareBps: null, activeOutletCount: 0 }))
       : state.publicSignals
     const balances = state.ledgerBalances.find(b => b.companyId === own.id)
+    const saved = state.phase === 'FINISHED' ? await result(db, state.matchId, state.round) : undefined
+    if (saved) verifySavedResult(saved)
+    const finalResult = saved ? WeeklyReportSchema.parse(JSON.parse(saved.report_json)).finalResult : undefined
     return OwnerMatchStateSchema.parse({
       matchId: state.matchId, contentVersion: state.contentVersion, round: state.round, phase: state.phase,
       phaseDeadline: state.phaseDeadline, version: state.version, company: own,
+      ...(cfg.weeks === undefined ? {} : { weeks: cfg.weeks }),
+      ...(finalResult === undefined ? {} : { finalResult }),
       ...(cfg.startWeekOfYear === undefined ? {} : { startWeekOfYear: cfg.startWeekOfYear }),
       ...(cfg.mode === 'PVP' ? { room: (await roomView(db, state.matchId, (await db.get<{ owner_id: string }>('SELECT owner_id FROM room_seats WHERE match_id=? AND company_id=?', state.matchId, companyId))!.owner_id, deps.now()))!.room } : {}),
       marketNews: state.round === 0 ? [] : newsFor(cfg, content, eventSchedule(cfg, content), state.round).slice(0, 8),
@@ -242,6 +247,8 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     return next
   }
   const advanceReport = async (db: Db, state: MatchState, now: number) => {
+    const row = await get(db, state.matchId), cfg: MatchConfig = JSON.parse(row.config_json)
+    if (state.phase !== 'REPORT' || state.round >= cfg.weeks) return state
     const room = (await db.get<{ report_deadline: number | null }>('SELECT report_deadline FROM rooms WHERE match_id=?', state.matchId))!
     const seats = await db.all<{ company_id: string; ack_round: number | null; last_seen_at: number }>('SELECT company_id,ack_round,last_seen_at FROM room_seats WHERE match_id=?', state.matchId)
     if (room.report_deadline === null || !shouldAdvanceReport(seats.map(seat => ({ companyId: seat.company_id, acked: seat.ack_round === state.round, connected: isConnected(seat.last_seen_at, now) })), room.report_deadline, now)) return state
@@ -277,9 +284,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   const setOwner = (reply: any, owner: string) => reply.header('set-cookie', `${cookieName}=${owner}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000${production ? '; Secure' : ''}`)
   const matchCount = async (db: Db, owner: string) => (await db.get<{ count: number }>(`SELECT (SELECT COUNT(*) FROM matches WHERE owner_id=?) +
     (SELECT COUNT(*) FROM rooms WHERE host_owner_id=? AND NOT EXISTS (SELECT 1 FROM matches WHERE matches.id=rooms.match_id)) AS count`, owner, owner))!.count
-  const makeConfig = (id: string, version: string, mode: MatchConfig['mode'], content: Content): MatchConfig => {
+  const makeConfig = (id: string, version: string, mode: MatchConfig['mode'], content: Content, weeks: MatchConfig['weeks'] = 52): MatchConfig => {
     const seed = randomBytes(4).readUInt32BE(), starts = content.scenarioStarts ?? []
-    return { matchId: id, seed, contentVersion: version, weeks: 12, prepareSeconds: 30, mode,
+    return { matchId: id, seed, contentVersion: version, weeks, prepareSeconds: 30, mode,
       marketModel: DEFAULT_MARKET_MODEL, npcModel: DEFAULT_NPC_MODEL, events: DEFAULT_EVENTS, capacityRule: 'neutral', priceMath: 'integer', stateRules: 'v2',
       ...(starts.length ? { startWeekOfYear: starts[createRng(seedFor(seed, 'start-week', 0)).nextInt(starts.length)] } : {}) }
   }

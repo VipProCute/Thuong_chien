@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, onTestFailed } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -14,9 +14,18 @@ afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: tru
 function harness() {
   const dir = mkdtempSync(join(tmpdir(), 'tc-pvp-e2e-')); dirs.push(dir)
   const dbPath = join(dir, 'test.sqlite')
-  let now = 1_800_000_000_000
-  const app = buildServer({ engine, loadContent, dbPath, now: () => now })
-  return { app, dbPath, advance: (ms: number) => { now += ms } }
+  let now = 1_800_000_000_000, seed = 0, week = 0
+  const takeovers: { round: number; companyIds: string[] }[] = []
+  onTestFailed(({ task }) => { console.error(`ERROR ${task.name} seed=${seed} week=${week}`) })
+  const app = buildServer({ engine: { ...engine,
+    createInitialState: (...args) => { seed = args[0].seed; return engine.createInitialState(...args) },
+    roundCommands: (...args) => {
+      takeovers.push({ round: args[0].round, companyIds: [...(args[4] ?? [])] })
+      return engine.roundCommands(...args)
+    },
+    resolveWeek: (...args) => { week = args[0].round; return engine.resolveWeek(...args) },
+  }, loadContent, dbPath, now: () => now })
+  return { app, dbPath, takeovers, advance: (ms: number) => { now += ms } }
 }
 type Harness = ReturnType<typeof harness>
 const cookieOf = (header: string | string[] | undefined) => {
@@ -39,8 +48,8 @@ function checkPrivate(body: any, companyId: string) {
   }
   if (body.report) expect(body.report.companyId).toBe(companyId)
 }
-async function setup(h: Harness, humans: number) {
-  const created = await h.app.inject({ method: 'POST', url: '/api/rooms', payload: { contentVersion: 'an-phu-m1', displayName: 'Player 1' } })
+async function setup(h: Harness, humans: number, weeks?: 12 | 26 | 52) {
+  const created = await h.app.inject({ method: 'POST', url: '/api/rooms', payload: { contentVersion: 'an-phu-m1', displayName: 'Player 1', ...(weeks === undefined ? {} : { weeks }) } })
   expect(created.statusCode).toBe(200)
   const room = RoomResponseSchema.parse(created.json()).room, id = room.matchId
   const cookies = [cookieOf(created.headers['set-cookie'])]
@@ -103,7 +112,7 @@ async function reportsAndAck(h: Harness, id: string, cookies: string[], round: n
 it('plays twelve simultaneous-ready rounds with private reports and deterministic replay', async () => {
   const h = harness()
   try {
-    const { id, cookies } = await setup(h, 2)
+    const { id, cookies } = await setup(h, 2, 12)
     for (let round = 1; round <= 12; round++) {
       await play(h, id, cookies, round)
       await reportsAndAck(h, id, cookies, round)
@@ -113,6 +122,53 @@ it('plays twelve simultaneous-ready rounds with private reports and deterministi
     const saved = rows(h, 'SELECT round, state_hash, prepare_state_json, commands_json FROM round_results WHERE match_id=? ORDER BY round', id)
     expect(saved).toHaveLength(12)
     for (const result of saved) expect(engine.resolveWeek(JSON.parse(result.prepare_state_json), JSON.parse(result.commands_json), config, loadContent('an-phu-m1')).stateHash, `replay week=${result.round}`).toBe(result.state_hash)
+  } finally { await h.app.close() }
+}, 60_000)
+
+it('finishes a default 52-week room with deadline NPC takeover and no week 53', async () => {
+  const h = harness()
+  try {
+    const { id, cookies } = await setup(h, 2), cookie = cookies[0]!
+    const config = JSON.parse(rows(h, 'SELECT config_json FROM matches WHERE id=?', id)[0]!.config_json)
+    expect(config).toMatchObject({ weeks: 52, stateRules: 'v2' })
+    for (let round = 1; round <= 52; round++) {
+      const current = await state(h, id, cookie, 'player_1')
+      expect(current).toMatchObject({ round, phase: 'PREPARE', weeks: 52, room: { weeks: 52 } })
+      if (round >= 51) await state(h, id, cookies[1]!, 'player_2')
+      const payload = { expectedVersion: current.version, idempotencyKey: `host-${round}` }
+      const waiting = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/${round}/ready`, headers: { cookie }, payload })
+      expect(waiting.statusCode).toBe(200)
+      if (waiting.json().state.phase === 'PREPARE') h.advance(30_000)
+      const resolved = await state(h, id, cookie, 'player_1')
+      expect(resolved).toMatchObject({ round, phase: round === 52 ? 'FINISHED' : 'REPORT' })
+      const retry = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/${round}/ready`, headers: { cookie }, payload })
+      expect(retry.statusCode).toBe(200)
+      expect(retry.json().report.companyId).toBe('player_1')
+      expect(rows(h, 'SELECT * FROM round_results WHERE match_id=? AND round=?', id, round)).toHaveLength(1)
+      if (round < 52) {
+        const ack = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/${round}/ack`, headers: { cookie }, payload: { round } })
+        expect(ack.statusCode).toBe(200)
+        expect(ack.json().state).toMatchObject({ round: round + 1, phase: 'PREPARE' })
+      }
+    }
+    expect(h.takeovers).toHaveLength(52)
+    expect(h.takeovers.every(row => row.companyIds.includes('player_2'))).toBe(true)
+    const before = rows(h, 'SELECT * FROM round_results WHERE match_id=? AND round=52', id)
+    const reports = await Promise.all(cookies.map(cookie => h.app.inject({ method: 'GET', url: `/api/matches/${id}/rounds/52/report`, headers: { cookie } })))
+    for (let i = 0; i < cookies.length; i++) {
+      expect(reports[i]!.statusCode).toBe(200)
+      expect(reports[i]!.json().report.companyId).toBe(`player_${i + 1}`)
+      const ack = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/52/ack`, headers: { cookie: cookies[i]! }, payload: { round: 52 } })
+      expect(ack.json().state).toMatchObject({ round: 52, phase: 'FINISHED', room: { status: 'FINISHED' } })
+    }
+    h.advance(1_000_000)
+    expect(await state(h, id, cookie, 'player_1')).toMatchObject({ round: 52, phase: 'FINISHED' })
+    expect((await h.app.inject({ method: 'GET', url: `/api/matches/${id}/rounds/53/report`, headers: { cookie } })).statusCode).toBe(400)
+    expect((await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/53/ack`, headers: { cookie }, payload: { round: 53 } })).statusCode).toBe(400)
+    expect(rows(h, 'SELECT * FROM round_results WHERE match_id=? AND round=52', id)).toEqual(before)
+    expect(rows(h, 'SELECT * FROM round_results WHERE match_id=?', id)).toHaveLength(52)
+    expect(rows(h, 'SELECT * FROM round_reports WHERE match_id=?', id)).toHaveLength(104)
+    expect(h.takeovers).toHaveLength(52)
   } finally { await h.app.close() }
 }, 60_000)
 

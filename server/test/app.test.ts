@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, onTestFailed } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fixtureContentMini, fixtureInventoryCase } from '@tc/contracts'
+import { fixtureContentMini, fixtureFinalRankedResult, fixtureInventoryCase } from '@tc/contracts'
 import type { MatchState, WeeklyReport } from '@tc/contracts'
 import { buildServer } from '../src/app.ts'
 import { sqliteDb, type Db } from '../src/db.ts'
@@ -12,7 +12,8 @@ const dirs: string[] = []
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
 function harness(over: Record<string, unknown> = {}, throwOnCommands = false, wrapDb: (db: Db) => Db = db => db) {
   const dir = mkdtempSync(join(tmpdir(), 'tc-server-')); dirs.push(dir)
-  let now = 1_800_000_000_000, resolves = 0
+  let now = 1_800_000_000_000, resolves = 0, week = 0
+  onTestFailed(({ task }) => { console.error(`ERROR ${task.name} week=${week}`) })
   const initial = structuredClone(fixtureInventoryCase.state)
   const engine = {
     createInitialState: (config: any) => ({ ...structuredClone(initial), matchId: config.matchId, contentVersion: config.contentVersion, round: 0, phase: 'SETUP' as const, phaseDeadline: null, version: 0 }),
@@ -23,11 +24,12 @@ function harness(over: Record<string, unknown> = {}, throwOnCommands = false, wr
     roundCommands: (_s: MatchState, _config: unknown, _content: unknown, commands: any) => commands.map((command: unknown) => ({ companyId: 'company_player', command })),
     resolveWeek: (state: MatchState, commands: unknown[]): any => {
       if (throwOnCommands && commands.length) throw new Error('boom')
-      resolves++
+      resolves++; week = state.round
       const next = { ...state, phase: 'RESOLVING' as const, phaseDeadline: null }
       const report: WeeklyReport = { matchId: state.matchId, companyId: state.companies[0]!.id, round: state.round as 1,
         kpi: { cash: 500_000_000, profitLastWeek: 0, marketShareBps: null }, alerts: [], clusterSku: [], revenue: 0,
-        shelfValueSold: 0, cashCollected: 0, receivablesOpen: 0, wages: 0, competitors: [] }
+        shelfValueSold: 0, cashCollected: 0, receivablesOpen: 0, wages: 0, competitors: [],
+        ...(state.round === 52 ? { finalResult: structuredClone(fixtureFinalRankedResult) } : {}) }
       return { state: next, report, ledger: [], stateHash: 'hash' }
     },
     ...over,
@@ -37,8 +39,8 @@ function harness(over: Record<string, unknown> = {}, throwOnCommands = false, wr
   const app = buildServer({ engine, loadContent: () => fixtureContentMini, dbPath, db: wrapDb(db), now: () => now })
   return { app, engine, db, dbPath, now: (v: number) => now = v, resolves: () => resolves }
 }
-async function createStart(h: ReturnType<typeof harness>) {
-  const created = await h.app.inject({ method: 'POST', url: '/api/matches', payload: { contentVersion: fixtureContentMini.contentVersion } })
+async function createStart(h: ReturnType<typeof harness>, weeks?: 12 | 26 | 52) {
+  const created = await h.app.inject({ method: 'POST', url: '/api/matches', payload: { contentVersion: fixtureContentMini.contentVersion, ...(weeks === undefined ? {} : { weeks }) } })
   const setCookie = created.headers['set-cookie']!
   const cookie = (Array.isArray(setCookie) ? setCookie[0]! : setCookie).split(';')[0]!
   const id = created.json().state.matchId
@@ -53,6 +55,100 @@ function gate() {
 }
 
 describe('game API', () => {
+  it.each([undefined, 12, 26, 52] as const)('stores and projects duration %s with v2 rules', async weeks => {
+    const h = harness(); try {
+      const { id, cookie } = await createStart(h, weeks)
+      const saved = await h.db.get<{ config_json: string }>('SELECT config_json FROM matches WHERE id=?', id)
+      expect(JSON.parse(saved!.config_json)).toMatchObject({ weeks: weeks ?? 52, stateRules: 'v2' })
+      const state = await h.app.inject({ method: 'GET', url: `/api/matches/${id}/state`, headers: { cookie } })
+      expect(state.statusCode).toBe(200)
+      expect(state.json().state.weeks).toBe(weeks ?? 52)
+    } finally { await h.app.close() }
+  })
+  it.each([0, 13, 53, '52'])('rejects unsupported match/room duration %s', async weeks => {
+    const h = harness(); try {
+      for (const url of ['/api/matches', '/api/rooms']) {
+        const payload = { contentVersion: fixtureContentMini.contentVersion, weeks, ...(url === '/api/rooms' ? { displayName: 'Host' } : {}) }
+        expect((await h.app.inject({ method: 'POST', url, payload })).statusCode).toBe(400)
+      }
+      expect(await h.db.get('SELECT COUNT(*) AS count FROM matches')).toEqual({ count: 0 })
+      expect(await h.db.get('SELECT COUNT(*) AS count FROM rooms')).toEqual({ count: 0 })
+    } finally { await h.app.close() }
+  })
+  it.each([12, 13, 51, 52])('resolves boundary week %i once at the deadline and freezes the final result', async round => {
+    const h = harness(); try {
+      const { id, cookie } = await createStart(h)
+      const saved = await h.db.get<{ state_json: string }>('SELECT state_json FROM matches WHERE id=?', id)
+      const prepare = { ...JSON.parse(saved!.state_json), round }
+      await h.db.run('UPDATE matches SET state_json=?,round=? WHERE id=?', JSON.stringify(prepare), round, id)
+      const draftBody = { round, expectedVersion: prepare.version, idempotencyKey: 'boundary-draft', commands: [] }
+      const draft = await h.app.inject({ method: 'PUT', url: `/api/matches/${id}/rounds/${round}/draft`, headers: { cookie }, payload: draftBody })
+      expect(draft.statusCode).toBe(200)
+      h.now(prepare.phaseDeadline)
+      const readyBody = { expectedVersion: draft.json().version, idempotencyKey: 'boundary-ready' }
+      const [late, ready, poll] = await Promise.all([
+        h.app.inject({ method: 'PUT', url: `/api/matches/${id}/rounds/${round}/draft`, headers: { cookie }, payload: { ...draftBody, idempotencyKey: 'late', expectedVersion: draft.json().version } }),
+        h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/${round}/ready`, headers: { cookie }, payload: readyBody }),
+        h.app.inject({ method: 'GET', url: `/api/matches/${id}/state`, headers: { cookie } }),
+      ])
+      expect(late.statusCode).toBe(409)
+      expect(ready.statusCode).toBe(200)
+      expect(poll.statusCode).toBe(200)
+      expect(ready.json().state).toEqual(poll.json().state)
+      expect(ready.json().state).toMatchObject({ round, weeks: 52, phase: round === 52 ? 'FINISHED' : 'REPORT', phaseDeadline: null })
+      expect(h.resolves()).toBe(1)
+      const report = await h.app.inject({ method: 'GET', url: `/api/matches/${id}/rounds/${round}/report`, headers: { cookie } })
+      expect(report.json().report).toEqual(ready.json().report)
+      const retry = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/${round}/ready`, headers: { cookie }, payload: readyBody })
+      expect(retry.json()).toEqual(ready.json())
+      if (round < 52) {
+        const request = { method: 'POST' as const, url: `/api/matches/${id}/next?round=${round}`, headers: { cookie } }
+        const next = await h.app.inject(request), repeated = await h.app.inject(request)
+        expect(next.statusCode).toBe(200)
+        expect(next.json().state).toMatchObject({ round: round + 1, phase: 'PREPARE' })
+        expect(repeated.json()).toEqual(next.json())
+      } else {
+        expect(ready.json().state.finalResult).toEqual(fixtureFinalRankedResult)
+        const before = await h.db.get('SELECT * FROM round_results WHERE match_id=? AND round=52', id)
+        expect((await h.app.inject({ method: 'POST', url: `/api/matches/${id}/next?round=52`, headers: { cookie } })).statusCode).toBe(409)
+        for (const action of ['report', 'ready', 'draft']) {
+          const response = await h.app.inject({ method: action === 'report' ? 'GET' : action === 'ready' ? 'POST' : 'PUT', url: `/api/matches/${id}/rounds/53/${action}`, headers: { cookie }, ...(action === 'report' ? {} : { payload: action === 'ready' ? readyBody : { ...draftBody, round: 53 } }) })
+          expect(response.statusCode).toBe(400)
+        }
+        h.now(prepare.phaseDeadline + 1_000_000)
+        const after = await h.app.inject({ method: 'GET', url: `/api/matches/${id}/state`, headers: { cookie } })
+        expect(after.json()).toEqual(poll.json())
+        expect(await h.db.get('SELECT * FROM round_results WHERE match_id=? AND round=52', id)).toEqual(before)
+      }
+      expect(await h.db.get('SELECT COUNT(*) AS count FROM round_results WHERE match_id=?', id)).toEqual({ count: 1 })
+      expect(h.resolves()).toBe(1)
+    } finally { await h.app.close() }
+  })
+  it('loads a legacy 12-week save after restart and finishes without rewriting its config', async () => {
+    const h = harness()
+    let reopened: ReturnType<typeof buildServer> | undefined
+    try {
+      const { id, cookie } = await createStart(h, 12)
+      const saved = await h.db.get<{ config_json: string; state_json: string }>('SELECT config_json,state_json FROM matches WHERE id=?', id)
+      const cfg = JSON.parse(saved!.config_json)
+      for (const key of ['stateRules', 'capacityRule', 'priceMath', 'npcModel', 'events', 'startWeekOfYear']) delete cfg[key]
+      const configJson = JSON.stringify(cfg), state = { ...JSON.parse(saved!.state_json), round: 11, phase: 'REPORT', phaseDeadline: null }
+      await h.db.run('UPDATE matches SET config_json=?,state_json=?,round=11,phase=?,deadline=NULL WHERE id=?', configJson, JSON.stringify(state), 'REPORT', id)
+      await h.app.close()
+      reopened = buildServer({ engine: h.engine, loadContent: () => fixtureContentMini, dbPath: h.dbPath, now: () => 1_800_000_000_000 })
+      const loaded = await reopened.inject({ method: 'GET', url: `/api/matches/${id}/state`, headers: { cookie } })
+      expect(loaded.json().state).toMatchObject({ weeks: 12, round: 11, phase: 'REPORT' })
+      const next = await reopened.inject({ method: 'POST', url: `/api/matches/${id}/next?round=11`, headers: { cookie } })
+      expect(next.statusCode).toBe(200)
+      expect(next.json().state).toMatchObject({ round: 12, phase: 'PREPARE' })
+      const ready = await reopened.inject({ method: 'POST', url: `/api/matches/${id}/rounds/12/ready`, headers: { cookie }, payload: { expectedVersion: next.json().state.version, idempotencyKey: 'legacy-final' } })
+      expect(ready.statusCode).toBe(200)
+      expect(ready.json().state).toMatchObject({ round: 12, phase: 'FINISHED' })
+      expect((await reopened.inject({ method: 'POST', url: `/api/matches/${id}/next`, headers: { cookie } })).statusCode).toBe(409)
+      const db = new DatabaseSync(h.dbPath)
+      try { expect((db.prepare('SELECT config_json FROM matches WHERE id=?').get(id) as { config_json: string }).config_json).toBe(configJson) } finally { db.close() }
+    } finally { if (reopened) await reopened.close(); else await h.app.close() }
+  })
   it('creates, starts, drafts, locks and returns the immutable report', async () => {
     const h = harness(), { app } = h
     try {
@@ -141,7 +237,7 @@ describe('game API', () => {
   it('preserves PREPARE phaseDeadline across drafts, rejects null PREPARE deadlines on write, and ends week 12 in FINISHED', async () => {
     const h = harness(), { app } = h
     try {
-      const { id, cookie, version } = await createStart(h)
+      const { id, cookie, version } = await createStart(h, 12)
       const initialRead = await app.inject({ method: 'GET', url: `/api/matches/${id}/state`, headers: { cookie } })
       const deadline = initialRead.json().state.phaseDeadline
       expect(deadline).toBe(1_800_000_030_000)
