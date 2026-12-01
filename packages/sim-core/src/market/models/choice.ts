@@ -1,5 +1,5 @@
-import { MarketMemorySchema, mulDivFloor, type MarketMemory, type Rng, type Sku } from '@tc/contracts'
-import { allocate, compare, integerPriceWeights, integerUtilityWeight, priceWeights, safe, shelvesSnapshot, sum, valueVnd, WEIGHT_SCALE } from '../allocation.ts'
+import { MarketMemorySchema, type MarketMemory, type Rng, type Sku } from '@tc/contracts'
+import { allocate, compare, mulDivFloor, integerPriceWeights, integerUtilityWeight, priceWeights, safe, shelvesSnapshot, sum, valueVnd, WEIGHT_SCALE } from '../allocation.ts'
 import type { MarketCarry, SellOutInput, SellOutResult, ShelfSale, ShelfStock, UnmetDemand } from '../types.ts'
 
 const BPS = 10_000
@@ -12,7 +12,10 @@ type Offer = { key: string; place: string; sku: Sku; indices: number[]; price: n
 type Need = { cohortId: string; categoryId: string; group: string; sku: Sku; units: number; retry: boolean; budget?: number }
 const groupId = (sku: Sku) => sku.choice?.comparisonGroupId ?? sku.categoryId
 const brandId = (sku: Sku) => sku.choice?.brandId ?? sku.id
-const variantKey = (sku: Sku) => JSON.stringify([groupId(sku), brandId(sku), sku.categoryId, sku.pack.standardUnits,
+// Content is immutable during a match, so per-SKU keys are memoised by object identity.
+const variantKeys = new WeakMap<Sku, string>()
+const variantKey = (sku: Sku) => variantKeys.get(sku) ?? variantKeys.set(sku, variantKeyOf(sku)).get(sku)!
+const variantKeyOf = (sku: Sku) => JSON.stringify([groupId(sku), brandId(sku), sku.categoryId, sku.pack.standardUnits,
   sku.shelfPriceVnd, sku.choice?.qualityBps ?? 0, sku.choice?.mixWeight ?? 1])
 export const key = (...parts: (string | number)[]) => `v3:${JSON.stringify(parts)}`
 const emptyMemory = (): MarketMemory => ({ pantry: [], futureDemandDebits: [], deferredNeeds: [], loyalty: [] })
@@ -80,9 +83,14 @@ export function chooseDay(input: ChoiceInput): ChoiceResult {
     : Math.max(1, Math.min(WEIGHT_SCALE * 1000, Math.round(WEIGHT_SCALE * (weight / WEIGHT_SCALE) ** (exponentBps / BPS))))
   const exp = (utilityBps: number) => priceMath === 'integer' ? integerUtilityWeight(utilityBps)
     : Math.max(1, Math.round(Math.exp(Math.min(utilityBps / BPS, Math.log(1000))) * WEIGHT_SCALE))
+  const places = new Map<string, string>()
   const placeOf = (outletId: string) => {
-    const outlet = outlets.get(outletId)!
-    return JSON.stringify([outlet.clusterId, outlet.position.x, outlet.position.y])
+    let place = places.get(outletId)
+    if (place === undefined) {
+      const outlet = outlets.get(outletId)!
+      places.set(outletId, place = JSON.stringify([outlet.clusterId, outlet.position.x, outlet.position.y]))
+    }
+    return place
   }
   const note = (need: Need, units: number, branch: UnmetDemand['branch'], sku = need.sku) => {
     if (!units) return

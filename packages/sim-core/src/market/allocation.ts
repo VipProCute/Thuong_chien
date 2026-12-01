@@ -1,11 +1,22 @@
-import { MoneyVndSchema, QtySchema } from '@tc/contracts'
+import { MoneyVndSchema, QtySchema, mulDivFloor as checkedMulDivFloor } from '@tc/contracts'
 import type { Content, Rng } from '@tc/contracts'
 import type { ShelfStock } from './types.ts'
 
 export const WEIGHT_SCALE = 1_000_000
 
+// Fast path for valid inputs; anything else goes through the schema so errors stay identical.
 export function safe(value: number): number {
-  return QtySchema.parse(value)
+  return Number.isSafeInteger(value) && value >= 0 ? value : QtySchema.parse(value)
+}
+
+/** Same result as contracts mulDivFloor, without building zod schemas per call (hot in choice.ts). */
+export function mulDivFloor(a: number, b: number, c: number): number {
+  const product = a * b
+  if (Number.isSafeInteger(a) && Number.isSafeInteger(b) && Number.isSafeInteger(c) && a >= 0 && b >= 0 && c > 0 && product <= 2 ** 52) {
+    const q = Math.floor(product / c)
+    return q * c > product ? q - 1 : (q + 1) * c <= product ? q + 1 : q
+  }
+  return checkedMulDivFloor(a, b, c)
 }
 
 export function sum(values: number[]): number {
