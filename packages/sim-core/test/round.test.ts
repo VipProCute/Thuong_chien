@@ -133,7 +133,7 @@ describe('weekly round with the real market', () => {
     resolveWeek(input, [], fixtureInventoryCase.config, fixtureContentMini)
     expect(vi.mocked(sellOutDay).mock.calls[0][0].shelves[0].qty).toBe(5)
     for (const [call] of vi.mocked(sellOutDay).mock.calls.slice(1)) {
-      expect(call.shelves).toEqual([{ outletId: 'gt_factory_01', skuId: 'noodle_cup', supplierCompanyId: 'company_player', qty: 0, shelfPriceVnd: 12_000 }])
+      expect(call.shelves).toEqual([{ outletId: 'gt_factory_01', skuId: 'noodle_cup', supplierCompanyId: 'company_player', qty: 0, shelfPriceVnd: 12_000, lots: [] }])
     }
   })
 

@@ -12,7 +12,7 @@ import { scoreFinalMatch } from './scoring.ts'
 import { applyTechCommand, isTechCommand, lockTechCompany, techEffects, TECH_UPKEEP_SUPPLIER, type TechStep } from './tech/lifecycle.ts'
 import { settleTechArrear } from './tech/maintenance.ts'
 import { applySupplyPassiveEffects, type SupplyEffectBases } from './tech/supply.ts'
-import { collectOwnResearchReport } from './tech/data.ts'
+import { collectOwnResearchReport, getResearchOwnerView } from './tech/data.ts'
 import { activateSites, weeklySiteCosts } from './channels/sites.ts'
 import { activateOnlineChannels, collectOnlineSettlement, deliverOnlineOrder, plannedReturnDay, returnOnlineOrder, weeklyOnlineFixed } from './channels/online.ts'
 import { sellOwnedShelf, transferOwnedStock } from './channels/retail.ts'
@@ -29,7 +29,7 @@ const LOGISTICS_PER_PACK_VND = 300
 // Beta expense accounts are never posted by legacy rounds, so legacy profit is unchanged.
 const PROFIT_ACCOUNTS: string[] = ['revenue', 'cogs', 'wages', 'logistics', 'rent', 'spoilage', 'hiring', 'severance', 'interest', 'channel_fees', 'tech_fees']
 // Obligations due every week whatever is sold (GDD §8.3 resilience); logistics and COGS scale with sales.
-const MANDATORY_OPEX_ACCOUNTS: string[] = ['wages', 'rent', 'tech_fees']
+const MANDATORY_OPEX_ACCOUNTS: string[] = ['wages', 'rent']
 const signed = (n: number) => {
   if (!Number.isSafeInteger(n)) throw new RangeError('Simulation arithmetic overflow')
   return n || 0
@@ -91,7 +91,8 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
     state.purchaseOrders.push({ id: poId, companyId: company.id, supplierId, skuId, qty, unitCostVnd, placedDay: day, etaDay: checked(day + leadTimeDays), payableId: null })
   }
   // Tech week order (docs/ENGINE-INTEGRATION.md): draft commands at lock → reactivate/bill upkeep → next week's shop.
-  const techCtx = state.techState && content.tech ? { seed: config.seed, content: content.tech, durationWeeks: state.techState.durationWeeks } : undefined
+  const techCtx = state.techState && content.tech ? { seed: config.seed, content: content.tech, durationWeeks: state.techState.durationWeeks,
+    research: state.researchState && content.research ? { state: state.researchState, content: content.research } : undefined } : undefined
   const tech = new Map(state.techState?.companies.map(row => [row.companyId, row]))
   if (content.channels && state.channelsState) {
     state.channelsState = activateSites(state.channelsState, state.round)
@@ -105,10 +106,12 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
   const effects = new Map([...effective].map(([companyId, equipment]) => {
     const active = new Set(equipment.activeProducts.map(row => row.familyId))
     const paidApps = content.tech!.families.filter(family => family.kind === 'ACTIVE' && active.has(family.id)).length
+    const historyWeeks = state.researchState && content.research
+      ? getResearchOwnerView(state.researchState, companyId, activeStars(companyId, 'dwh'), content.research).history.filter(row => row.round < state.round).length : 0
     return [companyId, [...equipment.activeProducts.flatMap(product => {
       const family = content.tech!.families.find(row => row.id === product.familyId)!
       return family.kind === 'PASSIVE' ? family.stars[product.stars - 1]!.effects : []
-    }), ...equipment.vendors.flatMap(vendor => vendor.effects)].filter(effect => effect.requires.minHistoryWeeks <= state.round - 1
+    }), ...equipment.vendors.flatMap(vendor => vendor.effects)].filter(effect => effect.requires.minHistoryWeeks <= historyWeeks
       && effect.requires.minPaidActiveApps <= paidApps && effect.requires.equippedFamilyIds.every(id => active.has(id)))]
   }))
   const supplyBases: SupplyEffectBases = { processLossPacks: 0, theftLossPacks: 0, expiredLossPacks: 0,
@@ -121,6 +124,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
     tech.set(company.id, step.company)
     for (const posting of step.postings) post(1, { companyId: company.id, lines: posting.lines }, posting.cause)
   }
+  const mandatoryTechUpkeep = new Map<string, number>()
   const fixedChannelOpex = new Map<string, number>()
   // Channel obligations cannot disappear on downgrade or consume negative cash; shortfalls become ordinary payables.
   const channelEntries = (entries: LedgerEntry[], fixed = false) => {
@@ -205,6 +209,8 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
   if (techCtx) for (const row of [...tech.values()]) {
     const company = companies.get(row.companyId)!
     const step = lockTechCompany({ ...techCtx, business: business(company) }, row, company.cash)
+    mandatoryTechUpkeep.set(company.id, step.postings.flatMap(posting => posting.lines)
+      .filter(line => line.account === 'tech_fees').reduce((sum, line) => checked(sum + line.debit), 0))
     techStep(company, step)
     // Unpaid upkeep is an ordinary payable (due next week, like other expenses); the AP loop settles its arrear too.
     for (const { payableId, amountVnd } of step.unpaid) state.payables.push({ id: id('payable'), companyId: company.id, supplierId: TECH_UPKEEP_SUPPLIER,
@@ -278,7 +284,8 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
       const qty = lots.reduce((sum, lot) => checked(sum + lot.qty), 0)
       const first = pickFefo(lots, () => true, 1).picks[0]
       const lot = first && lots.find(l => l.id === first.lotId)
-      return { ...shelf, qty, shelfPriceVnd: lot ? lot.shelfPriceVnd ?? skus.get(lot.skuId)!.shelfPriceVnd : shelf.shelfPriceVnd }
+      return { ...shelf, qty, shelfPriceVnd: lot ? lot.shelfPriceVnd ?? skus.get(lot.skuId)!.shelfPriceVnd : shelf.shelfPriceVnd,
+        lots: lots.map(({ id, qty, receivedDay, expiryDay }) => ({ id, qty, receivedDay, expiryDay })) }
     }), ...localShelves]
   }
   const reportData = new Map(players.map(company => [company.id, {
@@ -540,14 +547,25 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
         const allowed = allocateSharedCapacity(stocks.map(stock => ({ qty: stock.qty, price: 0 })), site.dailyServiceCapacityPacks,
           Number.MAX_SAFE_INTEGER, createRng(seedFor(config.seed, `owned-service:${site.id}`, day)))
         stocks.forEach(({ sku }, index) => {
+          let remaining = allowed[index]
+          const lots = channels.ownedShelfLots.filter(lot => lot.location.siteId === site.id && lot.skuId === sku.id
+            && lot.receivedDay <= day && lot.expiryDay >= day)
+            .sort((a, b) => a.expiryDay - b.expiryDay || a.receivedDay - b.receivedDay || compare(a.id, b.id))
+            .flatMap(lot => {
+              const qty = Math.min(remaining, lot.qty)
+              remaining -= qty
+              return qty ? [{ id: lot.id, qty, receivedDay: lot.receivedDay, expiryDay: lot.expiryDay }] : []
+            })
           if (allowed[index]) ownedShelves.push({ outletId: `owned_${site.id}`, skuId: sku.id, supplierCompanyId: company.id,
-            qty: allowed[index], shelfPriceVnd: mulDivFloor(sku.shelfPriceVnd, company.policies.priceIndexBps, 10_000) })
+            qty: allowed[index], shelfPriceVnd: mulDivFloor(sku.shelfPriceVnd, company.policies.priceIndexBps, 10_000), lots })
         })
       }
     }
     // An order still open 2 days after its delivery day will never ship; nothing was invoiced, so dropping it has no ledger effect.
     state.gtOrders = state.gtOrders.filter(o => o.remainingQty > 0 && day < o.deliveryDay + 2)
-    const dayShelves = [...shelves(), ...ownedShelves]
+    const dayShelves = [...shelves().map(shelf => shelf.supplierCompanyId !== 'local' ? shelf : { ...shelf,
+      lots: [{ id: `local_${shelf.outletId}_${shelf.skuId}_${day}`, qty: shelf.qty, receivedDay: day,
+        expiryDay: day + skus.get(shelf.skuId)!.expiryDays }] }), ...ownedShelves]
     const playerShelves = new Map<string, ShelfStock[]>()
     for (const shelf of dayShelves) if (reportData.has(shelf.supplierCompanyId)) {
       const key = `${shelf.supplierCompanyId}|${outletsById.get(shelf.outletId)?.clusterId}|${shelf.skuId}`
@@ -555,7 +573,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
       if (group) group.push(shelf)
       else playerShelves.set(key, [shelf])
     }
-    const result = model.sellOutDay({ day, content: marketContent, shelves: dayShelves, carry, memory, rng, priceMath: config.priceMath, modifiers: modifiers.cohort })
+    const result = model.sellOutDay({ day, endDay: config.weeks * 7, content: marketContent, shelves: dayShelves, carry, memory, rng, priceMath: config.priceMath, modifiers: modifiers.cohort })
     carry = result.carry; memory = result.memory ?? memory
     const missedToday = new Set<string>() // unmet is split by branch; count each cluster x SKU once per day
     for (const miss of result.unmet) {
@@ -719,9 +737,11 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
     const previous = state.scoring
     week = { round: state.round, totalMarketSellOutVnd: [...totals.values()].reduce((s, t) => checked(s + t.value), 0),
       companies: state.companies.map(company => {
-        const own = lines(company.id), entries = ledger.filter(e => e.companyId === company.id && !e.lines.some(l => l.account === 'loan' || l.account === 'interest'))
+        const own = lines(company.id), entries = ledger.filter(e => e.companyId === company.id
+          && !e.lines.some(l => ['loan', 'interest', 'tech_asset', 'fixed_asset'].includes(l.account)))
         return { companyId: company.id, shelfValueSold: soldValue(company.id), netProfitVnd: profitOf(company.id),
-          mandatoryOpexVnd: own.filter(l => MANDATORY_OPEX_ACCOUNTS.includes(l.account)).reduce((s, l) => checked(s + l.debit), fixedChannelOpex.get(company.id) ?? 0),
+          mandatoryOpexVnd: own.filter(l => MANDATORY_OPEX_ACCOUNTS.includes(l.account)).reduce((s, l) => checked(s + l.debit),
+            checked((fixedChannelOpex.get(company.id) ?? 0) + (mandatoryTechUpkeep.get(company.id) ?? 0))),
           operatingCashFlowVnd: signed(entries.flatMap(e => e.lines).filter(l => l.account === 'cash').reduce((s, l) => s + l.debit - l.credit, 0)),
           debtServiceDueVnd: debtServiceDue.get(company.id) ?? 0 }
       }) }

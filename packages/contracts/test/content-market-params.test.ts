@@ -1,6 +1,47 @@
 import { describe, expect, it } from 'vitest'
 import { ContentSchema, fixtureContentMini } from '../src/index.ts'
 
+describe('F11 optional use-group demand and SKU economics', () => {
+  it('ERROR F11 demand: accepts complete cohort-total milli-unit demand without adding legacy defaults', () => {
+    const content = structuredClone(fixtureContentMini)
+    content.cohorts[0].weeklyDemandByGroupMilliUnits = { C07: 7_425_000 }
+    content.skus[0].outletMarkupBps = 2500
+    content.skus[0].priceSensitivityBps = 80_000
+    expect(ContentSchema.parse(content)).toEqual(content)
+    expect(ContentSchema.parse(fixtureContentMini)).toEqual(fixtureContentMini)
+  })
+
+  it.each<Record<string, number>>([{}, { unknown: 1000 }, { C07: -1 }, { C07: 0.5 }, { C07: Number.MAX_SAFE_INTEGER + 1 }])(
+    'ERROR F11 demand: rejects invalid group totals %j', weeklyDemandByGroupMilliUnits => {
+      const content = structuredClone(fixtureContentMini)
+      content.cohorts[0].weeklyDemandByGroupMilliUnits = weeklyDemandByGroupMilliUnits
+      expect(ContentSchema.safeParse(content).success).toBe(false)
+    })
+
+  it('ERROR F11 demand: rejects an ambiguous use group shared across categories', () => {
+    const content = structuredClone(fixtureContentMini)
+    content.skus[0].choice = { comparisonGroupId: 'C07', brandId: 'brand', mixWeight: 1, qualityBps: 0 }
+    content.categories.push({ ...content.categories[0], id: 'C01' })
+    content.skus.push({ ...content.skus[0], id: 'other', categoryId: 'C01' })
+    for (const cohort of content.cohorts) {
+      cohort.weeklyDemandUnits.C01 = 1
+      cohort.weeklyEnvelopeVnd.C01 = 1
+      cohort.weeklyDemandByGroupMilliUnits = { C07: 1000 }
+    }
+    expect(ContentSchema.safeParse(content).success).toBe(false)
+  })
+
+  it.each([-1, 10001, 0.5, null, '2500', Infinity])('ERROR F11 SKU markup: rejects %s', outletMarkupBps => {
+    const skus = fixtureContentMini.skus.map(sku => ({ ...sku, outletMarkupBps }))
+    expect(ContentSchema.safeParse({ ...fixtureContentMini, skus }).success).toBe(false)
+  })
+
+  it.each([0, -1, 200001, 0.5, null, '80000', Infinity])('ERROR F11 SKU beta: rejects %s', priceSensitivityBps => {
+    const skus = fixtureContentMini.skus.map(sku => ({ ...sku, priceSensitivityBps }))
+    expect(ContentSchema.safeParse({ ...fixtureContentMini, skus }).success).toBe(false)
+  })
+})
+
 describe('0.5.0 content market parameters', () => {
   it('ERROR optional-markup-beta: legacy content parses without adding fields', () => {
     expect(ContentSchema.parse(fixtureContentMini)).toEqual(fixtureContentMini)

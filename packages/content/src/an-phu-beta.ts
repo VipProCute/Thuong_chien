@@ -7,8 +7,8 @@ import { createBetaChannels } from './beta-channels.ts'
 import { betaRisk, riskToMeasure } from './beta-risk.ts'
 import { betaTech, techToMeasure } from './beta-tech.ts'
 
-// T253: joins the Beta fragments into one playable content. Every number not in a fragment is a game
-// assumption with its reason in docs/seed-rationale.md ("Beta: T253 ...").
+// T253 assembles playable Beta data, not balance approval; see rationale's documented limits.
+// Every assumption is explained in docs/seed-rationale.md ("Beta: T253 ...").
 const REGIONS = ['industrial', 'residential', 'central_market', 'new_urban', 'suburban']
 const CATEGORY_IDS = [...ind1.categories, ...ind2.categories].map(category => category.id)
 type Vec = number[]
@@ -68,9 +68,17 @@ const groupOf = (id: string) => skuById.get(id)!.choice!.comparisonGroupId
 const eps = 1e-9
 
 const rowsOf = (categoryId: string) => demandRows.filter(([id]) => id.startsWith(`${categoryId}-`))
-// Expected standard units per average household and week: sum f x units x eligible share x fit (round half up).
+// Legacy category compatibility only; v3 uses cohort-total group expectations before whole-unit rounding.
 const demandUnits = (categoryId: string, r: number) => Math.round(rowsOf(categoryId).reduce(
   (sum, [id, f, fit, elig = 'all']) => sum + f * skuById.get(id)!.pack.standardUnits * V[elig]![r]! / 1e4 * V[fit]![r]! / 1e4, 0) + eps)
+function groupDemandMilliUnits(r: number, count: number): Record<string, number> {
+  const groups = new Map<string, number>()
+  for (const [id, f, fit, elig = 'all'] of demandRows) {
+    const group = groupOf(id)
+    groups.set(group, (groups.get(group) ?? 0) + f * skuById.get(id)!.pack.standardUnits * V[elig]![r]! / 1e4 * V[fit]![r]! / 1e4)
+  }
+  return Object.fromEntries([...groups].map(([group, units]) => [group, Math.round(units * count * 1000 + eps)]))
+}
 
 // C01-C10 envelopes are given vectors (V01 §5).
 const envelopes1: Record<string, Vec> = {
@@ -100,6 +108,7 @@ const cohorts = regionData.cohorts.map(cohort => {
   return CohortSchema.parse({
     ...cohort, weeklyEnvelopeVnd,
     weeklyDemandUnits: Object.fromEntries(CATEGORY_IDS.map(id => [id, demandUnits(id, r)])),
+    weeklyDemandByGroupMilliUnits: groupDemandMilliUnits(r, cohort.count),
     priceSensitivityBps: 100_000,
     priceSensitivityByCategoryBps: { ...ind1.cohortOverrides.find(row => row.regionId === cohort.regionId)!.priceSensitivityByCategoryBps, ...sensitivities2 },
     // No flexible money above the envelopes until the wallet headroom is measured.
@@ -194,13 +203,23 @@ const events = anPhuM1.events!.map(event => event.scope.regionIds?.includes('res
 
 const suppliers = [...ind1.suppliers, ...ind2.suppliers]
 const cheapest = (skuId: string) => Math.min(...suppliers.flatMap(s => s.offers.filter(o => o.skuId === skuId).map(o => o.unitCostVnd)))
-// Opening stock (M1 T32 rule): split ~6000 capacity units (half the warehouse) over a category's SKUs by expected weekly packs.
-const startingInventory = CATEGORY_IDS.flatMap(categoryId => {
-  const rows = rowsOf(categoryId).map(([id, f, , elig = 'all']) => ({
-    id, k: skuById.get(id)!.pack.capacityUnits, w: f * REGIONS.reduce((sum, _, r) => sum + regionData.regions[r]!.households * V[elig]![r]! / 1e4, 0),
+// 600 is the common denominator of all f values; the shared eligibility bps denominator cancels.
+const openingBaskets = CATEGORY_IDS.map(categoryId => rowsOf(categoryId).map(([id, f, , elig = 'all']) => ({
+  id, capacity: BigInt(skuById.get(id)!.pack.capacityUnits), cost: BigInt(cheapest(id)),
+  weight: BigInt(Math.round(f * 600)) * REGIONS.reduce((sum, _, r) => sum + BigInt(regionData.regions[r]!.households) * BigInt(V[elig]![r]!), 0n),
+})))
+// GDD §4.6: one asset-value target, derived from the least costly weighted half-warehouse basket.
+const openingInventoryTargetVnd = openingBaskets.reduce((target, rows) => {
+  const value = 6000n * rows.reduce((sum, row) => sum + row.weight * row.cost, 0n)
+    / rows.reduce((sum, row) => sum + row.weight * row.capacity, 0n)
+  return target === 0n || value < target ? value : target
+}, 0n)
+const startingInventory = openingBaskets.flatMap(rows => {
+  const weightedCost = rows.reduce((sum, row) => sum + row.weight * row.cost, 0n)
+  return rows.map(row => ({
+    skuId: row.id, qty: Number(openingInventoryTargetVnd * row.weight / weightedCost),
+    unitCostVnd: Number(row.cost), expiryDay: skuById.get(row.id)!.expiryDays,
   }))
-  const scale = 6000 / rows.reduce((sum, row) => sum + row.w * row.k, 0)
-  return rows.map(row => ({ skuId: row.id, qty: Math.max(1, Math.round(row.w * scale)), unitCostVnd: cheapest(row.id), expiryDay: skuById.get(row.id)!.expiryDays }))
 })
 
 const sectorProfiles: [string, string, string][] = [
@@ -249,8 +268,8 @@ export const betaToMeasure: Record<string, 'to measure'> = {
   crossUseSubstitutionEdges: 'to measure',
   scoringTargets: 'to measure',
   loanOffersAndSupplierCreditTerms: 'to measure',
-  openingInventoryNormalization: 'to measure',
+  openingInventoryTargetBalance: 'to measure',
   logisticsPerPackAndRoleCapacity: 'to measure',
-  skuScopedSeasonsAndMarkupForGiftSkus: 'to measure',
+  useGroupSeasonCalendarIntegration: 'to measure',
   eventsOutsideFourSeedCategories: 'to measure',
 }

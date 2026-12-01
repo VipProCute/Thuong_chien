@@ -7,7 +7,7 @@ import { logitV3 } from '../../src/market/models/logit-v3.ts'
 import { logitV2 } from '../../src/market/models/logit-v2.ts'
 import { integerUtilityWeight, WEIGHT_SCALE } from '../../src/market/allocation.ts'
 import type { MarketCarry } from '../../src/market/types.ts'
-import { lcg, scenario, shelf } from './fixtures.ts'
+import { lcg, scenario, shelf, reorderInput } from './fixtures.ts'
 
 const total = (rows: { qty: number }[]) => rows.reduce((sum, row) => sum + row.qty, 0)
 const spend = (rows: { shelfValueVnd: number }[]) => rows.reduce((sum, row) => sum + row.shelfValueVnd, 0)
@@ -351,6 +351,97 @@ describe('logit-v3 choice', () => {
   })
 })
 
+describe('F11 group demand and SKU economics', () => {
+  function grouped() {
+    const content = setup(100)
+    content.skus.push({ ...structuredClone(content.skus[0]), id: 'paper',
+      choice: { comparisonGroupId: 'paper', brandId: 'brand_b', mixWeight: 1, qualityBps: 0 } })
+    content.cohorts[0].weeklyDemandByGroupMilliUnits = { meal: 10_500, paper: 252_000 }
+    return ContentSchema.parse(content)
+  }
+
+  it('ERROR F11 #6 seed=1 week=1: group totals survive daily allocation and whole-pack checkout', () => {
+    const content = grouped(), before = structuredClone(content)
+    const sold = new Map<string, number>()
+    let carry: MarketCarry = {}
+    for (let day = 1; day <= 14; day++) {
+      const result = run(content, [shelf(), shelf({ skuId: 'paper' })], { day, carry })
+      for (const sale of result.sales) sold.set(sale.skuId, (sold.get(sale.skuId) ?? 0) + sale.qty)
+      carry = result.carry
+    }
+    expect(sold.get('noodle_cup')).toBe(21)
+    expect(sold.get('paper')).toBe(504)
+    expect(content).toEqual(before)
+    expect(Object.keys(carry).filter(id => id.includes('daily-milli'))).toHaveLength(0)
+  })
+
+  it('ERROR F11 #8 seed=1 week=1: milli-unit and modifier fractions carry before daily rounding', () => {
+    const content = setup(1)
+    content.cohorts[0].weeklyDemandByGroupMilliUnits = { meal: 7_425_000 }
+    const totals = [0, 0]
+    let carry: MarketCarry = {}
+    const input = { day: 1, content, shelves: [], carry, rng: lcg(1) }
+    for (let day = 1; day <= 14; day++) {
+      const result = choiceNeeds({ ...input, day, carry })
+      totals[Math.floor((day - 1) / 7)] += result.needs[0].units
+      carry = result.carry
+    }
+    expect(totals).toEqual([7425, 7425])
+    content.cohorts[0].weeklyDemandByGroupMilliUnits.meal = 1000
+    carry = {}
+    let total = 0
+    const modifiers = new Map([[`${content.cohorts[0].id}:C07`, { demandBps: 5000, budgetBps: 10000, sensitivityBps: 10000 }]])
+    for (let day = 1; day <= 14; day++) {
+      const result = choiceNeeds({ ...input, day, carry, modifiers })
+      total += result.needs[0].units; carry = result.carry
+    }
+    expect(total).toBe(1)
+    expect(carry).toEqual({})
+  })
+
+  it('ERROR F11 #10 seed=1 week=1: SKU beta overrides category beta and modifiers apply once', () => {
+    const content = setup(1000, 2500)
+    content.cohorts[0].priceSensitivityByCategoryBps = { C07: 100_000 }
+    const shelves = [shelf({ shelfPriceVnd: 24_000 })]
+    const high = run(content, shelves)
+    const overridden = structuredClone(content)
+    overridden.skus[0].priceSensitivityBps = 80_000
+    const category = structuredClone(content)
+    category.cohorts[0].priceSensitivityByCategoryBps = { C07: 80_000 }
+    const low = run(overridden, shelves)
+    expect(low.sales).toEqual(run(category, shelves).sales)
+    expect(total(low.sales)).toBeGreaterThan(total(high.sales))
+    const modifiers = new Map([[`${content.cohorts[0].id}:C07`, { demandBps: 10000, budgetBps: 10000, sensitivityBps: 5000 }]])
+    expect(run(overridden, shelves, { modifiers }).sales).toEqual(run(category, shelves, { modifiers }).sales)
+  })
+
+  it('ERROR F11 #10 seed=1 week=1: v3 generated shelf prices honor SKU markup, absent retains the legacy hook', () => {
+    const content = setup()
+    const input = () => reorderInput({ content, rng: lcg(1) })
+    expect(logitV3.outletReorderDay(input())).toEqual(logitV2.outletReorderDay(input()))
+    content.skus[0].outletMarkupBps = 2500
+    const orders = logitV3.outletReorderDay(input())
+    expect(orders.length).toBeGreaterThan(0)
+    expect(orders.every(order => order.shelfPriceVnd === 12500)).toBe(true)
+  })
+
+  it('ERROR F11 group-pantry seed=1 week=1: stockpiling never borrows or debits an unlike use', () => {
+    const content = grouped()
+    content.market!.categories[0].pantry = { maxWeeks: 1, capacityUnitsPerHousehold: 10000, weeklyDecayBps: 0 }
+    content.cohorts[0].weeklyDemandByGroupMilliUnits = { meal: 70_000, paper: 140_000 }
+    const shelves = [shelf({ shelfPriceVnd: 10000 }), shelf({ skuId: 'paper' })]
+    const first = logitV3.sellOutDay({ day: 1, content, shelves, carry: {}, rng: lcg(1), priceMath: 'integer' })
+    expect(first.sales.find(row => row.skuId === 'noodle_cup')!.qty).toBe(80)
+    expect(first.sales.find(row => row.skuId === 'paper')!.qty).toBe(20)
+    const second = logitV3.sellOutDay({ day: 2, content, shelves: [shelf(), shelf({ skuId: 'paper' })],
+      carry: first.carry, memory: first.memory, rng: lcg(2), priceMath: 'integer' })
+    expect(second.sales).toHaveLength(1)
+    expect(second.sales[0].skuId).toBe('paper')
+    expect(second.sales[0].qty).toBe(20)
+    expect(second.memory!.futureDemandDebits.every(row => row.units === 10)).toBe(true)
+  })
+})
+
 describe('logit-v3 pantry wiring', () => {
   const pantry = (content = setup(100)) => {
     content.market!.categories[0].pantry = { maxWeeks: 1, capacityUnitsPerHousehold: 10_000, weeklyDecayBps: 0 }
@@ -393,6 +484,76 @@ describe('logit-v3 pantry wiring', () => {
     const capped = pantry()
     capped.cohorts[0].maxTransactionVnd = 9_999
     expect(day(capped, 1, [cheap()]).sales).toEqual([])
+  })
+
+  it.each(['company_b', 'local'])('ERROR pantry-stock-%s seed=1 week=1: final attribution and residual stock conserve each supplier', seller => {
+    const content = pantry(setup(10))
+    const shelves = [cheap({ qty: 10 }), cheap({ qty: 10, supplierCompanyId: seller })]
+    const before = structuredClone(shelves)
+    const ordinary = run(content, shelves)
+    expect(ordinary.sales.map(row => row.qty)).toEqual([5, 5])
+    for (const residual of ordinary.stock) {
+      const source = shelves.find(row => row.supplierCompanyId === residual.supplierCompanyId)!
+      const sold = ordinary.sales.find(row => row.supplierCompanyId === residual.supplierCompanyId)!.qty
+      expect(residual.qty).toBe(source.qty - sold)
+    }
+    const result = day(content, 1, shelves)
+    expect(result.sales.map(row => row.qty)).toEqual([10, 10])
+    expect(total(result.memory!.pantry)).toBe(10)
+    for (const sale of result.sales) {
+      expect(sale.qty).toBeLessThanOrEqual(shelves.find(row => row.supplierCompanyId === sale.supplierCompanyId)!.qty)
+      expect(sale.shelfValueVnd).toBe(sale.qty * 10_000)
+    }
+    expect(day(content, 1, [...shelves].reverse())).toEqual(result)
+    expect(shelves).toEqual(before)
+  })
+
+  it('ERROR F12 match-end seed=364 week=52: the final day cannot borrow post-match consumption', () => {
+    const content = pantry(setup(10))
+    const result = logitV3.sellOutDay({ day: 364, endDay: 364, content, shelves: [cheap()], carry: {}, rng: lcg(364), priceMath: 'integer' })
+    expect(total(result.sales)).toBe(10)
+    expect(result.memory!.pantry).toEqual([])
+    expect(result.memory!.futureDemandDebits).toEqual([])
+    const penultimate = logitV3.sellOutDay({ day: 363, endDay: 364, content, shelves: [cheap()], carry: {}, rng: lcg(363), priceMath: 'integer' })
+    expect(total(penultimate.sales)).toBe(20)
+    expect(penultimate.memory!.futureDemandDebits.map(row => row.day)).toEqual([364])
+  })
+
+  it('ERROR F12 source-expiry seed=1 week=1: consume ordinary and residual goods FEFO without renewing expiry', () => {
+    const content = pantry(setup(10))
+    const shelves = [cheap({ qty: 80, lots: [
+      { id: 'young', qty: 65, receivedDay: 0, expiryDay: 30 },
+      { id: 'old', qty: 10, receivedDay: 0, expiryDay: 2 },
+      { id: 'middle', qty: 5, receivedDay: 0, expiryDay: 3 },
+    ] })]
+    const before = structuredClone(shelves)
+    const result = day(content, 1, shelves)
+    expect(total(result.sales)).toBe(80)
+    expect(total(result.memory!.pantry.filter(lot => lot.expiryDay === 3))).toBe(5)
+    expect(total(result.memory!.pantry.filter(lot => lot.expiryDay === 30))).toBe(65)
+    expect(result.memory!.pantry.every(lot => lot.expiryDay > Number(lot.id.split('_')[1]))).toBe(true)
+    expect(day(content, 2, [shelf()], result).sales).toEqual([])
+    expect(shelves).toEqual(before)
+    const blocked = day(content, 1, [cheap({ qty: 80, lots: [
+      { id: 'old', qty: 15, receivedDay: 0, expiryDay: 2 },
+      { id: 'young', qty: 65, receivedDay: 0, expiryDay: 30 },
+    ] })])
+    expect(total(blocked.sales)).toBe(10)
+    expect(blocked.memory!.pantry).toEqual([])
+  })
+
+  it('ERROR F12 supplier-expiry seed=1 week=1: reservations fit the actual residual source seller', () => {
+    const content = pantry(setup(10))
+    const shelves = [
+      cheap({ qty: 20, lots: [{ id: 'a', qty: 20, receivedDay: 0, expiryDay: 2 }] }),
+      cheap({ qty: 20, supplierCompanyId: 'company_b', lots: [{ id: 'b', qty: 20, receivedDay: 0, expiryDay: 30 }] }),
+    ]
+    const result = day(content, 1, shelves)
+    expect(result.sales.map(row => row.qty)).toEqual([5, 20])
+    expect(total(result.memory!.pantry)).toBe(15)
+    expect(result.memory!.pantry.every(lot => lot.expiryDay === 30)).toBe(true)
+    expect(day(content, 1, [...shelves].reverse())).toEqual(result)
+    expect(() => day(content, 1, [cheap({ qty: 20, lots: [{ id: 'bad', qty: 21, receivedDay: 0, expiryDay: 30 }] })])).toThrow('Invalid shelf lot provenance')
   })
 
   it('ERROR pantry-clones seed=1 week=1: M09 identical sellers split stockpile purchases exactly', () => {

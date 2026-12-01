@@ -6,6 +6,7 @@ import {
 import { anPhuBeta } from '../../content/src/an-phu-beta.ts'
 import { betaTech, betaTechS3 } from '../../content/src/beta-tech.ts'
 import { techEquipmentCosts } from '../src/tech/equipment.ts'
+import { checkForecastPrerequisites, getResearchOwnerView } from '../src/tech/data.ts'
 import { applyTechCommand, createTechState, lockTechCompany, techApplicabilityKeys, techEffects, type TechContext } from '../src/tech/lifecycle.ts'
 
 const bare: TechContext = { seed: 11, content: betaTech, durationWeeks: 52 }
@@ -33,6 +34,11 @@ function company(products: TechOwnedProduct[] = [], week = 10): TechCompanyState
 }
 function online(kind: 'D2C' | 'MARKETPLACE', status: 'OPEN' | 'BUILDING' | 'CLOSED' = 'OPEN'): CompanyChannelState['onlineChannels'][number] {
   return { companyId: 'c1', kind, status, openedWeek: kind === 'D2C' ? 9 : 10, activationWeek: 10, closedWeek: status === 'CLOSED' ? 10 : null }
+}
+function research(rounds: number[], throughRound: number): NonNullable<TechContext['research']> {
+  return { content: anPhuBeta.research!, state: { matchId: 'match', throughRound,
+    companies: [{ companyId: 'c1', throughRound, history: rounds.map(round => ({ companyId: 'c1', round, sectors: [],
+      cashVnd: 0, inventoryCostVnd: 0, receivablesVnd: 0, payablesVnd: 0, wagesVnd: 0, profitVnd: 0 })) }] } }
 }
 const keys = (ctx: TechContext, week = 10) => techApplicabilityKeys(ctx.content, ctx.business, week)
 const ids = (ctx: TechContext, state: TechCompanyState) => techEffects(ctx, state).activeProducts.map(row => row.productId)
@@ -138,14 +144,59 @@ describe('T240 lifecycle applicability and timing', () => {
     expect(JSON.stringify(before)).toBe(snapshot)
   })
 
-  it('ERROR completed-history seed=11 week=10: Forecast cannot bootstrap history or missing DWH', () => {
+  it('ERROR completed-history seed=11 week=17: Forecast uses the same completed owner-visible observations as its output', () => {
     const ctx = context()
-    const initial = company([owned('fpt_dwh'), owned('fpt_ai_forecast')])
-    const at = (week: number) => ({ ...initial, capacityLevel: 1 as const, capacityUpgradeWeek: 0,
-      shop: { ...initial.shop, week, offers: initial.shop.offers.map(offer => ({ ...offer, generatedWeek: week })) } })
-    expect(ids(ctx, at(4))).toEqual(['fpt_dwh'])
-    expect(ids(ctx, at(5))).toEqual(['fpt_dwh', 'fpt_ai_forecast'])
-    expect(ids(ctx, company([owned('fpt_ai_forecast')]))).toEqual([])
+    const initial = company([owned('fpt_dwh'), owned('fpt_ai_forecast')], 17)
+    expect(ids(ctx, initial)).toEqual(['fpt_dwh'])
+    for (const rounds of [[14, 15, 16], [13, 14, 15, 16], [1, 2, 3, 16]]) {
+      ctx.research = research(rounds, 16)
+      const view = getResearchOwnerView(ctx.research.state, 'c1', 1, ctx.research.content)
+      const eligible = checkForecastPrerequisites(view, ctx.research.content).eligible
+      expect(ids(ctx, initial).includes('fpt_ai_forecast')).toBe(eligible)
+      expect(eligible).toBe(rounds[0] === 13)
+    }
+    ctx.research = research([13, 14, 15, 16], 16)
+    expect(ids(ctx, company([owned('fpt_ai_forecast')], 17))).toEqual([])
+    expect(ids(ctx, company([owned('fpt_dwh', { equipped: false }), owned('fpt_ai_forecast')], 17))).toEqual([])
+    expect(ids(ctx, company([owned('fpt_dwh', { suspendedFromWeek: 17 }), owned('fpt_ai_forecast')], 17))).toEqual([])
+  })
+
+  it('ERROR late-dwh seed=11 week=13: locking DWH in week 12 cannot grant Forecast offers or purchases next week', () => {
+    const ctx = context()
+    ctx.research = research([], 11)
+    ctx.content.profile = 'S3'
+    ctx.content.products.forEach(product => { product.enabled = ['fpt_dwh', 'fpt_ai_forecast'].includes(product.id) })
+    const locked = lockTechCompany(ctx, company([owned('fpt_dwh')], 12), 100_000_000).company
+    expect(locked.shop.week).toBe(13)
+    expect(locked.shop.offers.some(offer => offer.status === 'AVAILABLE' && offer.productId === 'fpt_ai_forecast')).toBe(false)
+    ctx.research = research([], 12)
+    const offered = { ...locked, shop: { ...locked.shop, offers: locked.shop.offers.map(offer => offer.slot === 2
+      ? { offerId: 'forecast', slot: 2, generatedWeek: 13, refreshIndex: 0, status: 'AVAILABLE' as const,
+        productId: 'fpt_ai_forecast', targetStars: 1 as const, priceVnd: betaTech.families.find(row => row.id === 'ai_forecast')!.basePriceVnd }
+      : offer) } }
+    const buy = { type: 'BUY_OFFER' as const, offerId: 'forecast', equip: true }
+    expect(() => applyTechCommand(ctx, offered, buy, 100_000_000)).toThrow('ineligible')
+    ctx.research = research([13, 14, 15], 15)
+    expect(ids(ctx, company([owned('fpt_dwh'), owned('fpt_ai_forecast')], 16))).toEqual(['fpt_dwh'])
+    ctx.research = research([13, 14, 15, 16], 16)
+    const ready = { ...offered, shop: { ...offered.shop, week: 17 } }
+    const bought = applyTechCommand(ctx, ready, buy, 100_000_000)
+    expect(ids(ctx, bought.company)).toEqual(['fpt_dwh', 'fpt_ai_forecast'])
+    expect(bought.cashVnd).toBe(100_000_000 - betaTech.families.find(row => row.id === 'ai_forecast')!.basePriceVnd)
+  })
+
+  it('ERROR research-boundary seed=11 week=17: current rows never count, future, foreign and duplicate observations are rejected', () => {
+    const ctx = context()
+    const state = company([owned('fpt_dwh'), owned('fpt_ai_forecast')], 17)
+    ctx.research = research([14, 15, 16, 17], 17)
+    expect(ids(ctx, state)).toEqual(['fpt_dwh'])
+    ctx.research = research([14, 15, 16, 17], 18)
+    expect(() => techEffects(ctx, state)).toThrow('ahead of the shop week')
+    ctx.research = research([13, 14, 15, 16], 16)
+    ctx.research.state.companies[0].history[0].companyId = 'c2'
+    expect(() => techEffects(ctx, state)).toThrow()
+    ctx.research = research([13, 14, 15, 15], 16)
+    expect(() => techEffects(ctx, state)).toThrow()
   })
 })
 

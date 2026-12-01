@@ -4,7 +4,7 @@ import type { MarketCarry, SellOutInput, SellOutResult, ShelfSale, ShelfStock, U
 
 const BPS = 10_000
 const DAYS = 7
-export type ChoiceNeed = { cohortId: string; categoryId: string; day: number; units: number }
+export type ChoiceNeed = { cohortId: string; categoryId: string; day: number; units: number; comparisonGroupId?: string }
 export type ChoiceInput = SellOutInput & { memory?: MarketMemory; needs?: ChoiceNeed[] }
 /** stock = shelves left after today's choices (aggregated snapshot), for extra pantry purchases. */
 export type ChoiceResult = SellOutResult & { memory: MarketMemory; stock: ShelfStock[] }
@@ -16,7 +16,8 @@ const brandId = (sku: Sku) => sku.choice?.brandId ?? sku.id
 const variantKeys = new WeakMap<Sku, string>()
 const variantKey = (sku: Sku) => variantKeys.get(sku) ?? variantKeys.set(sku, variantKeyOf(sku)).get(sku)!
 const variantKeyOf = (sku: Sku) => JSON.stringify([groupId(sku), brandId(sku), sku.categoryId, sku.pack.standardUnits,
-  sku.shelfPriceVnd, sku.choice?.qualityBps ?? 0, sku.choice?.mixWeight ?? 1])
+  sku.shelfPriceVnd, sku.choice?.qualityBps ?? 0, sku.choice?.mixWeight ?? 1,
+  ...(sku.priceSensitivityBps === undefined ? [] : [sku.priceSensitivityBps])])
 export const key = (...parts: (string | number)[]) => `v3:${JSON.stringify(parts)}`
 const emptyMemory = (): MarketMemory => ({ pantry: [], futureDemandDebits: [], deferredNeeds: [], loyalty: [] })
 
@@ -25,6 +26,21 @@ export function choiceNeeds(input: SellOutInput): { needs: ChoiceNeed[]; carry: 
   const needs: ChoiceNeed[] = [], carry: MarketCarry = {}
   for (const cohort of [...input.content.cohorts].sort((a, b) => compare(a.id, b.id))) {
     for (const category of [...input.content.categories].sort((a, b) => compare(a.id, b.id))) {
+      if (cohort.weeklyDemandByGroupMilliUnits) {
+        const groups = [...new Set(input.content.skus.filter(sku => sku.categoryId === category.id).map(groupId))].sort(compare)
+        for (const group of groups) {
+          const id = key('daily-milli', cohort.id, category.id, group)
+          // Carry both milli-unit and daily division fractions, including modifier fractions.
+          const divisor = BigInt(BPS * DAYS * 1000)
+          const numerator = BigInt(safe(cohort.weeklyDemandByGroupMilliUnits[group]))
+            * BigInt(safe(input.modifiers?.get(`${cohort.id}:${category.id}`)?.demandBps ?? BPS))
+            + BigInt(safe(input.carry[id] ?? 0))
+          needs.push({ cohortId: cohort.id, categoryId: category.id, comparisonGroupId: group,
+            day: input.day, units: safe(Number(numerator / divisor)) })
+          if (numerator % divisor) carry[id] = Number(numerator % divisor)
+        }
+        continue
+      }
       const id = key('daily', cohort.id, category.id)
       const weekly = mulDivFloor(valueVnd(cohort.count, cohort.weeklyDemandUnits[category.id]),
         input.modifiers?.get(`${cohort.id}:${category.id}`)?.demandBps ?? BPS, BPS)
@@ -56,8 +72,9 @@ export function chooseDay(input: ChoiceInput): ChoiceResult {
   const needs = input.needs ?? daily.needs
   const dailyUnits = new Map<string, number>()
   for (const row of needs) {
-    const id = key(row.cohortId, row.categoryId)
-    if (row.day !== day || dailyUnits.has(id) || !daily.needs.some(need => need.cohortId === row.cohortId && need.categoryId === row.categoryId)) throw new RangeError('Invalid daily choice need')
+    const id = row.comparisonGroupId === undefined ? key(row.cohortId, row.categoryId) : key(row.cohortId, row.categoryId, row.comparisonGroupId)
+    if (row.day !== day || dailyUnits.has(id) || !daily.needs.some(need => need.cohortId === row.cohortId
+      && need.categoryId === row.categoryId && need.comparisonGroupId === row.comparisonGroupId)) throw new RangeError('Invalid daily choice need')
     dailyUnits.set(id, safe(row.units))
   }
   const memory = MarketMemorySchema.parse(input.memory ?? emptyMemory())
@@ -110,7 +127,10 @@ export function chooseDay(input: ChoiceInput): ChoiceResult {
     const baseEnvelope = sum(categories.map(category => valueVnd(cohort.count, cohort.weeklyEnvelopeVnd[category.id])))
     const weeklyWallet = cohort.weeklyWalletVnd === undefined ? baseEnvelope : valueVnd(cohort.count, cohort.weeklyWalletVnd)
     const flexible = Math.max(0, weeklyWallet - baseEnvelope)
-    const priority = categories.map(category => cohort.weeklyDemandUnits[category.id])
+    const priority = categories.map(category => cohort.weeklyDemandByGroupMilliUnits
+      ? sum([...new Set(catalog.filter(sku => sku.categoryId === category.id).map(groupId))]
+        .map(group => cohort.weeklyDemandByGroupMilliUnits![group]))
+      : cohort.weeklyDemandUnits[category.id])
     const extra = flexible && priority.some(Boolean) ? allocate(flexible, priority, rng) : categories.map(() => 0)
     const proposed = budgets.map((budget, i) => safe(budget + extra[i]))
     const initial = sum(proposed) > weeklyWallet ? allocate(weeklyWallet, proposed, rng) : proposed
@@ -124,7 +144,9 @@ export function chooseDay(input: ChoiceInput): ChoiceResult {
       const groups = [...new Set(rows.map(groupId))].sort(compare)
       const units = dailyUnits.get(key(cohort.id, category.id)) ?? 0
       // Groups represent distinct uses, not the number of sellers or cloned catalogue rows.
-      const shares = allocate(units, groups.map(() => 1), rng)
+      const shares = cohort.weeklyDemandByGroupMilliUnits
+        ? groups.map(group => dailyUnits.get(key(cohort.id, category.id, group)) ?? 0)
+        : allocate(units, groups.map(() => 1), rng)
       groups.forEach((group, i) => {
         const representative = rows.find(sku => groupId(sku) === group)!
         const remainderKey = key('units', cohort.id, category.id, group)
@@ -169,7 +191,7 @@ export function chooseDay(input: ChoiceInput): ChoiceResult {
           < BigInt(best.shelfPriceVnd) * BigInt(row.pack.standardUnits) ? row : best, sku)
         const category = params.get(need.categoryId)
         const modifier = modifiers?.get(`${cohort.id}:${need.categoryId}`)
-        const beta = mulDivFloor(cohort.priceSensitivityByCategoryBps?.[need.categoryId] ?? cohort.priceSensitivityBps, modifier?.sensitivityBps ?? BPS, BPS)
+        const beta = mulDivFloor(sku.priceSensitivityBps ?? cohort.priceSensitivityByCategoryBps?.[need.categoryId] ?? cohort.priceSensitivityBps, modifier?.sensitivityBps ?? BPS, BPS)
         const price = valueVnd(offer.price, reference.pack.standardUnits)
         const ref = valueVnd(reference.shelfPriceVnd, sku.pack.standardUnits)
         const priceWeight = priceMath === 'integer' ? integerPriceWeights([price], [ref], beta, true)[0]
@@ -268,6 +290,8 @@ export function chooseDay(input: ChoiceInput): ChoiceResult {
     nextCarry[key('wallet', week, cohort.id)] = wallet
     for (const [category, remaining] of envelopes) nextCarry[key('envelope', week, cohort.id, category)] = remaining
   }
+  // Checkout reserves pooled stock; rebuild the residual from the final supplier attribution.
+  stock.forEach((shelf, i) => { shelf.qty = openingQty[i] })
   for (const { offer, qty } of [...purchases].sort(([a], [b]) => compare(a, b)).map(([, row]) => row)) {
     const sellers = [...new Set(offer.indices.map(i => stock[i].supplierCompanyId))].sort(compare)
     const capacities = sellers.map(seller => sum(offer.indices.filter(i => stock[i].supplierCompanyId === seller).map(i => openingQty[i])))
@@ -275,9 +299,10 @@ export function chooseDay(input: ChoiceInput): ChoiceResult {
     sellers.forEach((seller, n) => {
       let rest = sold[n]
       for (const i of offer.indices.filter(i => stock[i].supplierCompanyId === seller)) {
-        const shelf = stock[i], taken = Math.min(rest, openingQty[i])
+        const shelf = stock[i], taken = Math.min(rest, shelf.qty)
         if (!taken) continue
         rest -= taken
+        shelf.qty -= taken
         const id = key(shelf.outletId, shelf.skuId, seller)
         const previous = sales.get(id)
         sales.set(id, { outletId: shelf.outletId, clusterId: outlets.get(shelf.outletId)!.clusterId, skuId: shelf.skuId, supplierCompanyId: seller,

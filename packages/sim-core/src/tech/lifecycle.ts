@@ -1,15 +1,18 @@
 import { z } from 'zod'
 import { CompanyChannelStateSchema, CompanySchema, ContentSchema, MoneyVndSchema, TechCommandSchemas, TechMatchStateSchema } from '@tc/contracts'
-import type { Command, Company, CompanyChannelState, Content, LedgerEntry, TechCommand, TechCompanyState, TechContent, TechMatchState } from '@tc/contracts'
+import type { Command, Company, CompanyChannelState, Content, LedgerEntry, ResearchContent, ResearchMatchState, TechCommand, TechCompanyState, TechContent, TechMatchState } from '@tc/contracts'
 import { advanceTechShop, createTechShop, lockTechShop, quoteDirectActivePurchase, quoteTechShopOffer, reconcileTechShop, rerollTechShop, setTechShopFocus, settleTechShopOffer, type TechShopInput } from './shop.ts'
 import { purchaseTechInventory, sellTechInventory, unequipTechInventory, type TechInventoryUpdate } from './inventory.ts'
 import { equipTechInventory, resolveTechEquipment, type TechEquipmentResolution } from './equipment.ts'
 import { upgradeItCapacity } from './capacity.ts'
 import { billTechUpkeep, isTechSuspended, payTechArrears, reactivateTechProducts } from './maintenance.ts'
+import { getResearchOwnerView } from './data.ts'
 
 /** The one tech context a round, its validator and its tests share. */
 export type TechContext = {
   seed: number; content: TechContent; durationWeeks: TechMatchState['durationWeeks']
+  /** Completed authoritative observations; absent research never grants history prerequisites. */
+  research?: { state: ResearchMatchState; content: ResearchContent }
   /** Authoritative business/channel snapshot for this company and the week being resolved, never a future draft. */
   business?: { company: Company; content: Pick<Content, 'regions' | 'categories' | 'skus' | 'clusters' | 'outlets' | 'suppliers' | 'channels'>;
     channels?: Pick<CompanyChannelState, 'companyId' | 'retailSites' | 'onlineChannels'> }
@@ -83,11 +86,21 @@ const applicabilityKeys = (ctx: TechContext, companyId: string, week: number): s
   return techApplicabilityKeys(ctx.content, ctx.business, week)
 }
 
+function prerequisites(ctx: TechContext, company: TechCompanyState) {
+  const keys = applicabilityKeys(ctx, company.companyId, company.shop.week)
+  if (!ctx.research) return { applicabilityKeys: keys, historyWeeks: 0 }
+  if (ctx.research.state.throughRound > company.shop.week) throw new Error('Tech research is ahead of the shop week')
+  // Resolve DWH without history so Forecast cannot bootstrap the observations that enable itself.
+  const dwh = resolveTechEquipment({ company, content: ctx.content, durationWeeks: ctx.durationWeeks,
+    applicabilityKeys: keys, historyWeeks: 0 }).activeProducts.find(row => row.familyId === 'dwh')
+  const view = getResearchOwnerView(ctx.research.state, company.companyId, dwh?.stars ?? null, ctx.research.content)
+  return { applicabilityKeys: keys, historyWeeks: view.history.filter(row => row.round < company.shop.week).length }
+}
+
 const shopInput = (ctx: TechContext, company: TechCompanyState): TechShopInput => ({
   seed: ctx.seed, durationWeeks: ctx.durationWeeks, content: ctx.content, companyId: company.companyId,
   products: company.products, everOwnedActiveFamilies: company.everOwnedActiveFamilies,
-  // Completed match weeks only: the current week is never history yet.
-  applicabilityKeys: applicabilityKeys(ctx, company.companyId, company.shop.week), historyWeeks: company.shop.week - 1,
+  ...prerequisites(ctx, company),
 })
 const pay = (account: 'tech_asset' | 'tech_fees', vnd: number, cause: string): TechPosting =>
   ({ cause, lines: [{ account, debit: vnd, credit: 0 }, { account: 'cash', debit: 0, credit: vnd }] })
@@ -204,5 +217,5 @@ export function lockTechCompany(ctx: TechContext, company: TechCompanyState, cas
 /** Equipment and vendor stacks in force for the company's current shop week (locked one week earlier). T240 applies them. */
 export function techEffects(ctx: TechContext, company: TechCompanyState): TechEquipmentResolution {
   return resolveTechEquipment({ company, content: ctx.content, durationWeeks: ctx.durationWeeks,
-    applicabilityKeys: applicabilityKeys(ctx, company.companyId, company.shop.week), historyWeeks: company.shop.week - 1 })
+    ...prerequisites(ctx, company) })
 }

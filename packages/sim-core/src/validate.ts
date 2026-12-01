@@ -172,6 +172,7 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
   const techCtx = state.techState && content.tech && config && company ? {
     seed: config.seed, content: content.tech, durationWeeks: state.techState.durationWeeks,
     business: { company, content, channels: activeChannels },
+    research: state.researchState && content.research ? { state: state.researchState, content: content.research } : undefined,
   } : undefined
   const effectiveProducts = tech && techCtx ? techEffects(techCtx, tech).activeProducts : []
   const activeErpStars = effectiveProducts.find(row => row.familyId === 'erp')?.stars ?? null
@@ -192,13 +193,14 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
       else {
         // Paying arrears also settles payables availableCash already reserved; release that reservation first.
         const reserved = command.type === 'PAY_TECH_ARREARS'
-          ? tech.products.find(row => row.productId === command.productId)?.arrears.reduce((sum, row) => sum + row.outstandingVnd, 0) ?? 0 : 0
-        const start = (cash > 0n ? Number(cash) : 0) + reserved
+          ? tech.products.find(row => row.productId === command.productId)?.arrears.reduce((sum, row) => sum + BigInt(row.outstandingVnd), 0n) ?? 0n : 0n
+        const released = cash + reserved
         try {
+          const start = MoneyVndSchema.parse(Number(released > 0n ? released : 0n))
           const step = applyTechCommand(techCtx, tech, command, start)
           const delta = step.cashVnd - start
           const nextCompany = CompanySchema.parse({ ...draftCompany!, cash: draftCompany!.cash + delta })
-          cash += BigInt(reserved) + BigInt(delta)
+          cash += reserved + BigInt(delta)
           draftCompany = nextCompany
           tech = step.company
         } catch (error) {

@@ -88,7 +88,14 @@ describe('Beta industries C11–C20', () => {
       expect(sku.wholesalePriceVnd, id).toBe(firstNumber(wholesale!))
       expect(sku.shelfPriceVnd, id).toBe(firstNumber(reference!))
       expect(sku.shelfPriceVnd, id).toBeGreaterThan(sku.wholesalePriceVnd)
-      const retail = Math.floor(sku.wholesalePriceVnd * (10_000 + firstNumber(markup!)) / 10_000)
+      if (sku.id === 'C12-03') {
+        expect(sku.outletMarkupBps, id).toBe(firstNumber(markup!))
+        expect(sku.priceSensitivityBps, id).toBe(80_000)
+      } else {
+        expect(sku.outletMarkupBps, id).toBeUndefined()
+        expect(sku.priceSensitivityBps, id).toBeUndefined()
+      }
+      const retail = Math.floor(sku.wholesalePriceVnd * (10_000 + (sku.outletMarkupBps ?? firstNumber(markup!))) / 10_000)
       if (sku.categoryId === 'C16') expect(retail, id).toBeLessThan(sku.shelfPriceVnd)
       else expect(retail, id).toBe(sku.shelfPriceVnd)
     }
@@ -129,6 +136,7 @@ describe('Beta industries C11–C20', () => {
     for (const category of categories) documented(`${category.id}.standardUnit`, category.standardUnit)
     for (const sku of skus) {
       for (const key of ['wholesalePriceVnd', 'shelfPriceVnd', 'expiryDays'] as const) documented(`${sku.id}.${key}`, sku[key])
+      for (const key of ['outletMarkupBps', 'priceSensitivityBps'] as const) if (sku[key] !== undefined) documented(`${sku.id}.${key}`, sku[key])
       for (const key of ['label', 'standardUnits', 'capacityUnits'] as const) documented(`${sku.id}.pack.${key}`, sku.pack[key])
     }
     for (const supplier of suppliers) {

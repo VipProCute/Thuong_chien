@@ -50,6 +50,9 @@ export const SkuSchema = z.strictObject({
   wholesalePriceVnd: MoneyVndSchema.positive(), shelfPriceVnd: MoneyVndSchema.positive(),
   pack: z.strictObject({ label: z.string().min(1).max(80), standardUnits: QtySchema.positive(), capacityUnits: QtySchema.positive() }),
   expiryDays: z.number().int().min(1).max(3650),
+  /** Missing = category economics; explicit gift/use overrides apply only to this SKU. */
+  outletMarkupBps: z.number().int().min(0).max(10_000).optional(),
+  priceSensitivityBps: z.number().int().min(1).max(200_000).optional(),
   /** Only equivalent uses share a group; mix weights are normalized within a brand (clone invariance). */
   choice: z.strictObject({ comparisonGroupId: IdSchema, brandId: IdSchema, mixWeight: QtySchema.positive(), qualityBps: BpsSchema }).optional(),
 })
@@ -64,6 +67,8 @@ export const CohortSchema = z.strictObject({
   id: IdSchema, regionId: RegionIdSchema, clusterId: ClusterIdSchema, count: QtySchema.positive(),
   weeklyEnvelopeVnd: z.record(CategoryIdSchema, MoneyVndSchema),
   weeklyDemandUnits: z.record(CategoryIdSchema, QtySchema),
+  /** Cohort-total expected weekly milli-standard-units per use group; aggregate households before rounding. */
+  weeklyDemandByGroupMilliUnits: z.record(IdSchema, QtySchema).optional(),
   priceSensitivityBps: z.number().int().min(1).max(100_000),
   priceSensitivityByCategoryBps: z.record(CategoryIdSchema, z.number().int().min(1).max(200_000)).optional(),
   /** Per household, including flexible money above the category envelopes; missing = legacy envelopes. */
@@ -224,6 +229,18 @@ export const ContentSchema = z.strictObject({
   }
   for (const cohort of content.cohorts) {
     if (!regions.has(cohort.regionId) || clusters.get(cohort.clusterId)?.regionId !== cohort.regionId) fail('Invalid cohort catchment')
+    if (cohort.weeklyDemandByGroupMilliUnits) {
+      const groupCategories = new Map<string, Set<string>>()
+      for (const sku of content.skus) {
+        const group = sku.choice?.comparisonGroupId ?? sku.categoryId
+        const members = groupCategories.get(group) ?? new Set<string>()
+        members.add(sku.categoryId)
+        groupCategories.set(group, members)
+      }
+      const keys = Object.keys(cohort.weeklyDemandByGroupMilliUnits)
+      if (keys.length !== groupCategories.size || keys.some(key => !groupCategories.has(key))) fail('Incomplete cohort use-group demand')
+      if ([...groupCategories.values()].some(members => members.size !== 1)) fail('Use-group demand requires category-unique groups')
+    }
     for (const categoryId of Object.keys(cohort.priceSensitivityByCategoryBps ?? {})) {
       if (!categories.has(categoryId)) fail('Unknown cohort price sensitivity category')
     }
