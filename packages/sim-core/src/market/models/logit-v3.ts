@@ -1,32 +1,8 @@
-import { MarketMemorySchema, type MarketMemory } from '@tc/contracts'
-import type { MarketCarry, MarketModel, SellOutInput } from '../types.ts'
+import type { MarketModel, SellOutInput } from '../types.ts'
 import { makeOutletReorderDay } from '../reorder.ts'
 import { compare, safe, sum, valueVnd } from '../allocation.ts'
 import { chooseDay, choiceNeeds, key, splitSellers, type ChoiceNeed, type ChoiceResult } from './choice.ts'
 import { advancePantryDay, stockpilePantry } from './pantry.ts'
-
-const PREFIX = 'v3-memory:'
-
-/** Numeric carry remains the runner seam until T271 propagates typed marketMemory. */
-export function decodeChoiceMemory(carry: MarketCarry): MarketMemory {
-  const memory: MarketMemory = { pantry: [], futureDemandDebits: [], deferredNeeds: [], loyalty: [] }
-  for (const [key, value] of Object.entries(carry)) {
-    if (!key.startsWith(PREFIX)) continue
-    if (value !== 1) throw new RangeError('Invalid choice memory marker')
-    const [kind, row] = JSON.parse(key.slice(PREFIX.length)) as [keyof MarketMemory, never]
-    if (!Object.hasOwn(memory, kind)) throw new RangeError('Invalid choice memory kind')
-    memory[kind].push(row)
-  }
-  return MarketMemorySchema.parse(memory)
-}
-
-export function encodeChoiceMemory(carry: MarketCarry, memory: MarketMemory): MarketCarry {
-  const result = Object.fromEntries(Object.entries(carry).filter(([key]) => !key.startsWith(PREFIX)))
-  for (const [kind, rows] of Object.entries(MarketMemorySchema.parse(memory))) {
-    for (const row of rows) result[`${PREFIX}${JSON.stringify([kind, row])}`] = 1
-  }
-  return result
-}
 
 /**
  * Extra pantry buys after today's choices: a household stockpiles a SKU only while its shelf price is below the
@@ -105,10 +81,10 @@ export const logitV3: MarketModel = {
   // Order per day: pantry consumes due reservations → choice on the reduced needs → extra pantry buys.
   sellOutDay: input => {
     const daily = choiceNeeds(input)
-    const pantry = advancePantryDay({ day: input.day, content: input.content, memory: decodeChoiceMemory(input.carry), needs: daily.needs })
+    const pantry = advancePantryDay({ day: input.day, content: input.content, memory: input.memory, needs: daily.needs })
     const chosen = chooseDay({ ...input, memory: pantry.memory, needs: pantry.needs })
     const result = stockpileDay(input, chosen, daily.needs)
-    return { sales: result.sales, unmet: result.unmet, carry: encodeChoiceMemory(result.carry, result.memory) }
+    return { sales: result.sales, unmet: result.unmet, carry: result.carry, memory: result.memory }
   },
   outletReorderDay: makeOutletReorderDay({ supplierBetaFromContent: true }),
   // Integer packing, wallets and one retry do not promise per-seller monotonicity after rounding.

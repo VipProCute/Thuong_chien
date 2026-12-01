@@ -1,5 +1,8 @@
-import { expect, it } from 'vitest'
-import { fixtureInventoryCase, type MatchState } from '@tc/contracts'
+import { describe, expect, it } from 'vitest'
+import { loadContent } from '@tc/content'
+import { fixtureContentMini, fixtureInventoryCase, type MatchState } from '@tc/contracts'
+import { runMatch } from '../../test-harness/src/match.ts'
+import { marketModels, resolveWeek, type MarketModel, type ShelfSale } from '../src/index.ts'
 import { SCORING_WEIGHTS_BPS, scoreFinalMatch, type FinalScoringInput } from '../src/scoring.ts'
 
 function fixture(round = 12): FinalScoringInput {
@@ -221,7 +224,8 @@ it.each(['assets', 'liabilities', 'profit', 'opex', 'cash flow', 'debt service',
     if (kind === 'cash flow') for (const week of input.weeks) week.companies[0].operatingCashFlowVnd = max
     if (kind === 'debt service') for (const week of input.weeks) week.companies[0].debtServiceDueVnd = max
     if (kind === 'map total') for (const row of input.weeks[0].companies) row.shelfValueSold = max
-    expect(() => scoreFinalMatch(input)).toThrow(RangeError)
+    // The contract week schema rejects the map total before the scorer's own overflow check.
+    expect(() => scoreFinalMatch(input)).toThrow(kind === 'map total' ? 'Company sell-out exceeds whole-map sell-out' : RangeError)
   },
 )
 
@@ -232,4 +236,56 @@ it('ERROR scoring week=12: accepts safe money values even when ratio and liquida
   const result = scoreFinalMatch(input)[0]
   expect(result.technologyLiquidationVnd).toBe(Number(BigInt(Number.MAX_SAFE_INTEGER) * 2n / 5n))
   expect(result.componentsBps.equity).toBe(20000)
+})
+
+// T271 wiring: the round records engine-owned scoring inputs and publishes one final ranking.
+describe('round integration', () => {
+  const anPhu = loadContent('an-phu-m1')
+  const targets = { equityVnd: 1_000_000_000, cumulativeProfitVnd: 500_000_000, marketShareBps: 1250 }
+
+  it('ERROR scoring-m11 seed=1 week=12: whole-map sell-out includes local supply, rows match the reports, ranking is the scorer on the final state', () => {
+    const sales = new Map<number, ShelfSale[]>()
+    const base = marketModels['logit-v2']
+    const spy: MarketModel = { ...base, sellOutDay: input => {
+      const result = base.sellOutDay(input)
+      const week = Math.ceil(input.day / 7)
+      sales.set(week, [...sales.get(week) ?? [], ...result.sales])
+      return result
+    } }
+    const match = runMatch({ seed: 1, weeks: 12, content: { ...anPhu, scoringTargets: targets }, models: { 'logit-v2': spy } })
+    const final = match.states[12]
+    expect(final.scoring!.weeks.map(week => week.round)).toEqual(Array.from({ length: 12 }, (_, i) => i + 1))
+    for (const week of final.scoring!.weeks) {
+      const rows = sales.get(week.round)!, value = (rows: ShelfSale[]) => rows.reduce((sum, row) => sum + row.shelfValueVnd, 0)
+      const label = `ERROR scoring-m11 seed=1 week=${week.round}`
+      expect(value(rows.filter(row => row.supplierCompanyId === 'local')), label).toBeGreaterThan(0)
+      expect(week.totalMarketSellOutVnd, label).toBe(value(rows))
+      for (const row of week.companies) expect(row.shelfValueSold, label).toBe(value(rows.filter(sale => sale.supplierCompanyId === row.companyId)))
+      const report = match.reports[week.round - 1], player = week.companies.find(row => row.companyId === 'player')!
+      expect(player.netProfitVnd, label).toBe(report.kpi.profitLastWeek)
+      expect(player.shelfValueSold, label).toBe(report.shelfValueSold)
+      expect(player.mandatoryOpexVnd, label).toBeGreaterThan(0)
+      expect(player.debtServiceDueVnd, label).toBe(0)
+    }
+    expect(match.reports.slice(0, 11).every(report => report.finalResult === undefined)).toBe(true)
+    expect(match.reports[11].finalResult).toEqual({ round: 12, rankings: scoreFinalMatch({ state: final, targets, companies: final.scoring!.companies, weeks: final.scoring!.weeks }) })
+  }, 60_000)
+
+  it('ERROR scoring-off seed=1 week=1: content without targets adds no scoring state or report fields', () => {
+    const match = runMatch({ seed: 1, weeks: 1, content: anPhu })
+    expect(match.states[1]).not.toHaveProperty('scoring')
+    expect(match.reports[0]).not.toHaveProperty('scoring')
+    expect(match.reports[0]).not.toHaveProperty('finalResult')
+  })
+
+  it('ERROR scoring-insolvency seed=1 week=1: only a payable due before this round and still open marks insolvency', () => {
+    const content = { ...fixtureContentMini, scoringTargets: targets }
+    const verdict = (dueDay: number) => {
+      const state = structuredClone(fixtureInventoryCase.state)
+      state.payables.push({ id: 'ap_old', companyId: 'company_player', supplierId: 'noodle_supplier', purchaseOrderId: 'po_old', amountVnd: 1e12, outstandingVnd: 1e12, dueDay })
+      return resolveWeek(state, [], fixtureInventoryCase.config, content).state.scoring!.companies[0].insolvent
+    }
+    expect(verdict(0)).toBe(true)
+    expect(verdict(7)).toBe(false)
+  })
 })

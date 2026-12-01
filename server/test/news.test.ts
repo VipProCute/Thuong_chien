@@ -69,7 +69,7 @@ describe('public market news', () => {
     const cfg: MatchConfig = JSON.parse(stored(h.dbPath, h.id).config_json)
     const error = `ERROR news-defaults seed=${cfg.seed} week=0`
     expect(cfg.events, error).toBe('on')
-    expect(cfg.npcModel, error).toBe('utility-v1')
+    expect(cfg.npcModel, error).toBe('utility-v2')
     if (scenarioStarts?.length) {
       const picked = scenarioStarts[engine.createRng(engine.seedFor(cfg.seed, 'start-week', 0)).nextInt(scenarioStarts.length)]
       expect(cfg.startWeekOfYear, error).toBe(picked)
