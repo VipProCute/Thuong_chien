@@ -1,0 +1,160 @@
+import { afterEach, expect, it, onTestFailed } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import * as engine from '@tc/sim-core'
+import { loadContent } from '@tc/content'
+import { ApiErrorSchema, GetStateResponseSchema, MatchChannelStateSchema, MatchFinanceStateSchema } from '@tc/contracts'
+import type { Content, MatchState } from '@tc/contracts'
+import { buildServer } from '../src/app.ts'
+import { sqliteDb } from '../src/db.ts'
+
+const dirs: string[] = []
+afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+const now = 1_800_000_000_000, seed = 242
+const pick = { regionId: 'industrial', categoryId: 'C07' }
+const cookieOf = (header: string | string[] | undefined) => String(header).split(';')[0]!
+
+function harness(contentLoader = loadContent) {
+  const dir = mkdtempSync(join(tmpdir(), 'tc-owner-beta-')); dirs.push(dir)
+  const dbPath = join(dir, 'game.sqlite'), db = sqliteDb(dbPath)
+  const app = buildServer({ engine: { ...engine, createInitialState: (...args) => {
+    args[0].seed = seed
+    return engine.createInitialState(...args)
+  } }, loadContent: contentLoader, db, dbPath, now: () => now })
+  return { app, db }
+}
+
+async function create(h: ReturnType<typeof harness>, pvp: boolean, seats = 1, contentVersion = 'an-phu-beta') {
+  if (!pvp) {
+    const response = await h.app.inject({ method: 'POST', url: '/api/matches', payload: { contentVersion } })
+    expect(response.statusCode).toBe(200)
+    return { id: response.json().state.matchId as string, cookies: [cookieOf(response.headers['set-cookie'])] }
+  }
+  const response = await h.app.inject({ method: 'POST', url: '/api/rooms', payload: { displayName: 'Host', contentVersion } })
+  expect(response.statusCode).toBe(200)
+  const room = response.json().room, cookies = [cookieOf(response.headers['set-cookie'])]
+  for (let i = 1; i < seats; i++) {
+    const joined = await h.app.inject({ method: 'POST', url: '/api/rooms/join', payload: { inviteCode: room.inviteCode, displayName: `Guest ${i}` } })
+    expect(joined.statusCode).toBe(200)
+    cookies.push(cookieOf(joined.headers['set-cookie']))
+  }
+  expect((await h.app.inject({ method: 'POST', url: `/api/rooms/${room.matchId}/start`, headers: { cookie: cookies[0]! } })).statusCode).toBe(200)
+  return { id: room.matchId as string, cookies }
+}
+
+function addPrivateSlices(state: MatchState) {
+  state.channelsState = MatchChannelStateSchema.parse({ companies: state.companies.map(({ id }) => ({
+    companyId: id,
+    retailSites: [{ siteId: `site-${id}`, companyId: id, status: 'OPEN', signedWeek: 1, activationWeek: 2, closedWeek: null,
+      openingCostVnd: 1_000, weeklyRentVnd: 100, weeklyFixedCashCostVnd: 200 }],
+    onlineChannels: [{ companyId: id, kind: 'MARKETPLACE', status: 'OPEN', openedWeek: 1, activationWeek: 1, closedWeek: null }],
+    ownedShelfLots: [{ id: `shelf-${id}`, skuId: 'C07-01', owner: { kind: 'COMPANY', companyId: id },
+      location: { kind: 'OWNED_SHELF', companyId: id, siteId: `site-${id}` }, supplierCompanyId: null,
+      qty: 10, unitCostVnd: 100, costRemainderVnd: 0, receivedDay: 7, expiryDay: 30 }],
+    channelMix: [{ skuId: 'C07-01', gtBps: 5000, ownedStoreBps: 3000, marketplaceBps: 2000, d2cBps: 0 }],
+    onlinePrices: [{ skuId: 'C07-01', kind: 'MARKETPLACE', priceVnd: 1_000 }],
+    onlineOrders: [{ id: `order-${id}`, companyId: id, kind: 'MARKETPLACE', payment: 'PLATFORM', status: 'DELIVERED',
+      cohortId: `secret-cohort-${id}`, demandOriginId: `secret-origin-${id}`,
+      lines: [{ skuId: 'C07-01', qty: 1, unitPriceVnd: 1_000 }], allocations: [{ lotId: `shipped-${id}`, skuId: 'C07-01', qty: 1 }],
+      placedDay: 8, dispatchedDay: 8, deliveredDay: 9, refusedDay: null, returnedDay: null,
+      grossVnd: 1_000, recognizedRevenueVnd: 1_000,
+      fees: { platformVnd: 100, paymentVnd: 0, packingVnd: 0, sellerShippingVnd: 0, returnHandlingVnd: 0, marketingVnd: 0 },
+      settlement: { dueDay: 10, amountVnd: 900, outstandingVnd: 900 } }],
+  })) })
+  state.financeState = MatchFinanceStateSchema.parse({ companies: state.companies.map(({ id }, index) => ({
+    companyId: id, creditLimits: { receivableLimitVnd: 10_000 + index, payableLimitVnd: 20_000 + index },
+    loans: [{ id: `loan-${id}`, companyId: id, lenderId: 'lender', principalVnd: 100_000, outstandingPrincipalVnd: 90_000,
+      outstandingInterestVnd: 200, rateBpsPerPeriod: 100, periodDays: 7, openedDay: 0, dueDay: 100, lastAccruedDay: 14, interestRemainder: 12 }],
+    supplierCredits: [{ purchaseOrderId: `credit-po-${id}`, paymentTermDays: 14 }],
+  })) })
+}
+
+it.each([false, true])('projects only own channels and finance across match/round views (PvP=%s)', async pvp => {
+  onTestFailed(({ task }) => { console.error(`ERROR ${task.name} seed=${seed} week=3`) })
+  const h = harness()
+  try {
+    const { id, cookies } = await create(h, pvp, pvp ? 8 : 1)
+    for (const cookie of cookies) {
+      const started = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/start`, headers: { cookie }, payload: pick })
+      expect(started.statusCode).toBe(200)
+    }
+    const row = (await h.db.get<{ state_json: string }>('SELECT state_json FROM matches WHERE id=?', id))!
+    const state: MatchState = JSON.parse(row.state_json)
+    expect(state.companies).toHaveLength(pvp ? 8 : 4)
+    state.round = 3
+    for (const tech of state.techState!.companies) tech.shop.week = 3
+    addPrivateSlices(state)
+    await h.db.run('UPDATE matches SET state_json=?,round=3 WHERE id=?', JSON.stringify(state), id)
+    for (const [index, cookie] of cookies.entries()) {
+      const companyId = pvp ? `player_${index + 1}` : 'player'
+      const channel = state.channelsState!.companies.find(row => row.companyId === companyId)!
+      const finance = state.financeState!.companies.find(row => row.companyId === companyId)!
+      for (const suffix of ['state', 'rounds/3/draft/preview']) {
+        const response = await h.app.inject({ method: 'GET', url: `/api/matches/${id}/${suffix}`, headers: { cookie } })
+        expect(response.statusCode).toBe(200)
+        const owner = GetStateResponseSchema.parse(response.json()).state
+        expect(owner.channels).toEqual({ ...channel, onlineOrders: channel.onlineOrders.map(({ cohortId: _cohort, demandOriginId: _origin, ...order }) => order) })
+        expect(owner.finance).toEqual(finance)
+        expect(owner.channels!.onlineOrders[0]!.settlement).toEqual({ dueDay: 10, amountVnd: 900, outstandingVnd: 900 })
+        expect(owner).not.toHaveProperty('channelsState')
+        expect(owner).not.toHaveProperty('financeState')
+        expect(response.body).not.toContain('secret-cohort')
+        expect(response.body).not.toContain('secret-origin')
+        for (const rival of state.companies.filter(row => row.id !== companyId)) {
+          for (const prefix of ['site-', 'shelf-', 'order-', 'loan-', 'credit-po-']) expect(response.body).not.toContain(`${prefix}${rival.id}`)
+        }
+      }
+    }
+    if (pvp) {
+      const ready = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/3/ready`, headers: { cookie: cookies[0]! },
+        payload: { expectedVersion: state.version, idempotencyKey: 'owner-channels' } })
+      expect(ready.statusCode).toBe(200)
+      expect(ready.json().state.finance).toEqual(state.financeState!.companies[0])
+      expect(ready.json().state.channels.companyId).toBe('player_1')
+      expect(ready.json().report).toBeNull()
+    }
+  } finally { await h.app.close() }
+})
+
+it.each([false, true])('rejects direct setup without regional storage before saving the pick (PvP=%s)', async pvp => {
+  onTestFailed(({ task }) => { console.error(`ERROR ${task.name} seed=${seed} week=0`) })
+  const beta = structuredClone(loadContent('an-phu-beta'))
+  const frozen = beta.categories.find(row => row.storage === 'frozen')!
+  expect(frozen).toBeDefined()
+  const industrialClusters = new Set(beta.clusters.filter(row => row.regionId === 'industrial').map(row => row.id))
+  for (const outlet of beta.outlets.filter(row => industrialClusters.has(row.clusterId))) {
+    outlet.storage = 'ambient'
+    outlet.storageCapabilities = { ambient: true, chilled: false, frozen: false, fresh: false }
+  }
+  const h = harness(version => version === 'an-phu-beta' ? beta : loadContent(version))
+  try {
+    const { id, cookies } = await create(h, pvp, pvp ? 2 : 1)
+    const headers = { cookie: cookies[0]! }
+    const before = await h.db.get('SELECT state_json FROM matches WHERE id=?', id)
+    const rejected = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/start`, headers,
+      payload: { regionId: 'industrial', categoryId: frozen.id } })
+    expect(rejected.statusCode).toBe(400)
+    expect(ApiErrorSchema.parse(rejected.json())).toEqual({ error: { code: 'INVALID_START', message: 'Could not start the match' } })
+    expect(await h.db.get('SELECT state_json FROM matches WHERE id=?', id)).toEqual(before)
+    if (pvp) expect(await h.db.get('SELECT setup_pick_json FROM room_seats WHERE match_id=? AND company_id=?', id, 'player_1')).toEqual({ setup_pick_json: null })
+    const allowed = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/start`, headers, payload: pick })
+    expect(allowed.statusCode).toBe(200)
+    if (pvp) expect(await h.db.get('SELECT setup_pick_json FROM room_seats WHERE match_id=? AND company_id=?', id, 'player_1'))
+      .toEqual({ setup_pick_json: JSON.stringify(pick) })
+  } finally { await h.app.close() }
+})
+
+it('keeps legacy setup without explicit storage capabilities unchanged and Beta slices absent', async () => {
+  onTestFailed(({ task }) => { console.error(`ERROR ${task.name} seed=${seed} week=0`) })
+  const h = harness()
+  try {
+    const content: Content = loadContent('an-phu-m1')
+    expect(content.outlets.every(row => row.storageCapabilities === undefined)).toBe(true)
+    const { id, cookies } = await create(h, false, 1, 'an-phu-m1')
+    const response = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/start`, headers: { cookie: cookies[0]! }, payload: pick })
+    expect(response.statusCode).toBe(200)
+    expect(response.json().state).not.toHaveProperty('channels')
+    expect(response.json().state).not.toHaveProperty('finance')
+  } finally { await h.app.close() }
+})

@@ -151,12 +151,30 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     if (saved) verifySavedResult(saved)
     const finalResult = saved ? WeeklyReportSchema.parse(JSON.parse(saved.report_json)).finalResult : undefined
     const tech = techOwnerProjection(state, cfg, content, companyId)
+    const channels = state.channelsState?.companies.find(row => row.companyId === companyId)
+    const finance = state.financeState?.companies.find(row => row.companyId === companyId)
     return OwnerMatchStateSchema.parse({
       matchId: state.matchId, contentVersion: state.contentVersion, round: state.round, phase: state.phase,
       phaseDeadline: state.phaseDeadline, version: state.version, company: own,
       ...(cfg.weeks === undefined ? {} : { weeks: cfg.weeks }),
       ...(finalResult === undefined ? {} : { finalResult }),
       ...(tech === undefined ? {} : { tech }),
+      ...(channels === undefined ? {} : { channels: {
+        companyId: channels.companyId, retailSites: channels.retailSites, onlineChannels: channels.onlineChannels,
+        ownedShelfLots: channels.ownedShelfLots, channelMix: channels.channelMix, onlinePrices: channels.onlinePrices,
+        onlineOrders: channels.onlineOrders.map(order => ({
+          id: order.id, companyId: order.companyId, kind: order.kind, payment: order.payment, status: order.status,
+          lines: order.lines, allocations: order.allocations,
+          ...(order.transitLots === undefined ? {} : { transitLots: order.transitLots }),
+          ...(order.fulfilmentEndDay === undefined ? {} : { fulfilmentEndDay: order.fulfilmentEndDay }),
+          placedDay: order.placedDay, dispatchedDay: order.dispatchedDay, deliveredDay: order.deliveredDay,
+          refusedDay: order.refusedDay, returnedDay: order.returnedDay,
+          grossVnd: order.grossVnd, recognizedRevenueVnd: order.recognizedRevenueVnd, fees: order.fees, settlement: order.settlement,
+        })),
+      } }),
+      ...(finance === undefined ? {} : { finance: {
+        companyId: finance.companyId, creditLimits: finance.creditLimits, loans: finance.loans, supplierCredits: finance.supplierCredits,
+      } }),
       ...(cfg.startWeekOfYear === undefined ? {} : { startWeekOfYear: cfg.startWeekOfYear }),
       ...(cfg.mode === 'PVP' ? { room: (await roomView(db, state.matchId, (await db.get<{ owner_id: string }>('SELECT owner_id FROM room_seats WHERE match_id=? AND company_id=?', state.matchId, companyId))!.owner_id, deps.now()))!.room } : {}),
       marketNews: state.round === 0 ? [] : newsFor(cfg, content, eventSchedule(cfg, content), state.round).slice(0, 8),
