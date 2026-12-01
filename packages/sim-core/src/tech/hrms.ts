@@ -2,9 +2,9 @@ import { z } from 'zod'
 import {
   BpsSchema, CommandSchema, CompanyIdSchema, CompanySchema, IdSchema, LedgerEntrySchema,
   MAX_COMMAND_HEADCOUNT, MoneyVndSchema, type LedgerEntry,
-  PhaseSchema, QtySchema, RegionIdSchema, RegionSchema, RoleContentSchema, RoleSchema,
+  PayableSchema, PhaseSchema, QtySchema, RegionIdSchema, RegionSchema, RoleContentSchema, RoleSchema,
   RoundSchema, SimulationDaySchema, TechStarsSchema, WorkforceGroupSchema,
-  type Company, type Content,
+  type Company, type Content, type Payable,
 } from '@tc/contracts'
 
 // Local opt-in DTOs until the coordinator approves workforce contracts; never parse legacy saves with these.
@@ -283,6 +283,33 @@ function leadershipState(state: HrmsState): NonNullable<HrmsState['leadership']>
   return state.leadership ??= { budgets: [], autoHire: [], allocations: [], delegations: [], lastAutomatedWeek: 0 }
 }
 
+function suspendHrmsAutomation(state: HrmsState, day: number): void {
+  const leadership = state.leadership
+  if (!leadership) return
+  // Keep past decisions, but cancel scheduled policies too so restoration cannot revive them.
+  for (const row of [...leadership.autoHire]) {
+    if (!row.policy) continue
+    if (row.effectiveDay >= day) row.policy = null
+    else if (!leadership.autoHire.some(other => other.regionId === row.regionId && other.role === row.role && other.effectiveDay === day)) {
+      leadership.autoHire.push({ ...row, effectiveDay: day, policy: null })
+    }
+  }
+  for (const row of [...leadership.allocations]) {
+    if (!row.policy) continue
+    if (row.effectiveDay >= day) row.policy = null
+    else if (!leadership.allocations.some(other => other.role === row.role && other.effectiveDay === day)) {
+      leadership.allocations.push({ ...row, effectiveDay: day, policy: null })
+    }
+  }
+  for (const row of [...leadership.delegations]) {
+    if (!row.scope) continue
+    if (row.effectiveDay >= day) row.scope = null
+    else if (!leadership.delegations.some(other => other.title === row.title && other.effectiveDay === day)) {
+      leadership.delegations.push({ ...row, effectiveDay: day, scope: null })
+    }
+  }
+}
+
 function latest<T extends { effectiveDay: number }>(rows: T[], day: number): T | undefined {
   return rows.filter(row => row.effectiveDay <= day).sort((a, b) => b.effectiveDay - a.effectiveDay)[0]
 }
@@ -346,13 +373,15 @@ function policyAt(state: HrmsState, kind: 'KPI' | 'RETENTION', regionId: string,
     .sort((a, b) => b.effectiveDay - a.effectiveDay)[0]?.ruleId ?? null
 }
 
-function hrmsPosting(companyId: string, week: number, cause: string, amounts: Partial<Record<'hiring' | 'wages' | 'severance' | 'logistics', number>>): LedgerEntry[] {
+function hrmsPosting(companyId: string, week: number, cause: string, amounts: Partial<Record<'hiring' | 'wages' | 'severance' | 'logistics', number>>, unpaidVnd = 0): LedgerEntry[] {
   const lines = Object.entries(amounts).filter(([, amount]) => amount > 0).map(([account, debit]) => ({ account, debit, credit: 0 }))
   if (!lines.length) return []
   const total = checked(lines.reduce((sum, row) => sum + BigInt(row.debit), 0n))
+  const paid = checked(BigInt(total) - BigInt(unpaidVnd))
   return [LedgerEntrySchema.parse({
     companyId, txId: `hrms_${cause}_${companyId}_w${week}`, week, day: cause === 'lock' ? 1 : 7, cause: `hrms.${cause}`,
-    lines: [...lines, { account: 'cash', debit: 0, credit: total }],
+    lines: [...lines, ...(paid ? [{ account: 'cash', debit: 0, credit: paid }] : []),
+      ...(unpaidVnd ? [{ account: 'payable', debit: 0, credit: unpaidVnd }] : [])],
   })]
 }
 
@@ -446,6 +475,7 @@ function applyDraft(raw: HrmsDraftInput, automatedFrom: number): HrmsDraftResult
   if (input.reservedCashVnd > input.company.cash) throw new Error('Reserved cash exceeds company cash')
   const state = input.state
   const day = (input.round - 1) * 7 + 1
+  if (input.activeHrmsStars !== 3) suspendHrmsAutomation(state, day)
   if (state.advanced && state.advanced.lastSettledWeek !== input.round - 1) throw new Error('HRMS draft must follow the last settled week')
   let hiringVnd = 0n, transferVnd = 0n, severanceVnd = 0n
   let expertHiringVnd = 0n, trainingVnd = 0n, managerAppointmentVnd = 0n, executiveHiringVnd = 0n
@@ -729,10 +759,10 @@ function policyCosts(input: HrmsContext, day: number, observations: HrmsWeekInpu
   return { bonusVnd: checked(bonus), retentionVnd: checked(retention) }
 }
 
-/** Opt-in weekly payroll replacement: persist state, cash and postings atomically, never also run legacy payroll. */
+/** Opt-in payroll replacement: persist state, cash, payables and postings atomically; never also run legacy payroll. */
 export function settleHrmsWeek(raw: HrmsWeekInput): {
-  state: HrmsState; cashVnd: number; chargedVnd: number; payrollVnd: number; bonusVnd: number; retentionVnd: number
-  departures: { regionId: string; role: Group['role']; count: number }[]; entries: LedgerEntry[]
+  state: HrmsState; cashVnd: number; chargedVnd: number; payrollVnd: number; unpaidPayrollVnd: number; bonusVnd: number; retentionVnd: number
+  departures: { regionId: string; role: Group['role']; count: number }[]; entries: LedgerEntry[]; payables: Payable[]
 } {
   const input = SettlementSchema.parse(raw)
   checkContext(input)
@@ -743,11 +773,18 @@ export function settleHrmsWeek(raw: HrmsWeekInput): {
   const advanced = state.advanced!
   if (advanced.lastSettledWeek !== week - 1) throw new Error('HRMS settlement must be sequential and once per week')
   const day = (week - 1) * 7 + 1
+  if (input.activeHrmsStars !== 3) suspendHrmsAutomation(state, day)
   const payrollVnd = checked(state.groups.filter(row => row.payrollFromDay <= day + 6)
     .reduce((sum, row) => sum + BigInt(row.headcount) * weeklyWage(row, day + 6), 0n))
   const costs = policyCosts(input, day, input.observations)
-  const chargedVnd = checked(BigInt(payrollVnd) + BigInt(costs.bonusVnd) + BigInt(costs.retentionVnd))
-  if (checked(BigInt(chargedVnd) + BigInt(input.reservedCashVnd)) > input.company.cash) throw new Error('Insufficient cash for HRMS weekly obligations')
+  const available = Math.max(0, input.company.cash - input.reservedCashVnd)
+  const paidPayrollVnd = Math.min(payrollVnd, available)
+  const unpaidPayrollVnd = payrollVnd - paidPayrollVnd
+  // Fund each discretionary bucket in full after payroll, KPI before retention; unfunded retention grants no protection.
+  const bonusVnd = costs.bonusVnd <= available - paidPayrollVnd ? costs.bonusVnd : 0
+  const retentionVnd = costs.retentionVnd <= available - paidPayrollVnd - bonusVnd ? costs.retentionVnd : 0
+  const chargedVnd = checked(BigInt(paidPayrollVnd) + BigInt(bonusVnd) + BigInt(retentionVnd))
+  const wagesVnd = checked(BigInt(payrollVnd) + BigInt(bonusVnd) + BigInt(retentionVnd))
   const observationKeys = input.observations.map(row => `${row.regionId}:${row.role}`)
   if (new Set(observationKeys).size !== observationKeys.length) throw new Error('Duplicate KPI observation')
   if (input.observations.some(row => !input.operatingRegionIds.includes(row.regionId))) throw new Error('Observation region is not operated by the company')
@@ -763,7 +800,8 @@ export function settleHrmsWeek(raw: HrmsWeekInput): {
         advanced.churnRemainders.push(carry)
       }
       const planId = policyAt(state, 'RETENTION', regionId, role, day)
-      const reduction = content.retentionPlans.find(row => row.id === planId)?.churnReductionBps ?? 0
+      const reduction = retentionVnd === costs.retentionVnd
+        ? content.retentionPlans.find(row => row.id === planId)?.churnReductionBps ?? 0 : 0
       const rate = BigInt(content.churnBpsByRole[role]) * BigInt(10_000 - reduction) / 10_000n
       const accrued = count * rate + BigInt(carry.remainder)
       let remaining = Number(accrued / 10_000n)
@@ -779,8 +817,13 @@ export function settleHrmsWeek(raw: HrmsWeekInput): {
   state.groups = state.groups.filter(row => row.headcount > 0)
   advanced.lastSettledWeek = week
   return {
-    state: HrmsStateSchema.parse(state), cashVnd: input.company.cash - chargedVnd, chargedVnd, payrollVnd, ...costs, departures,
-    entries: hrmsPosting(state.companyId, week, 'weekly', { wages: chargedVnd }),
+    state: HrmsStateSchema.parse(state), cashVnd: input.company.cash - chargedVnd, chargedVnd, payrollVnd, unpaidPayrollVnd, bonusVnd, retentionVnd, departures,
+    entries: hrmsPosting(state.companyId, week, 'weekly', { wages: wagesVnd }, unpaidPayrollVnd),
+    payables: unpaidPayrollVnd ? [PayableSchema.parse({
+      id: `hrms_payroll_${state.companyId}_w${week}`, companyId: state.companyId, supplierId: 'wages',
+      purchaseOrderId: `hrms_weekly_${state.companyId}_w${week}`,
+      amountVnd: unpaidPayrollVnd, outstandingVnd: unpaidPayrollVnd, dueDay: day + 7,
+    })] : [],
   }
 }
 
