@@ -96,6 +96,6 @@ it('validates room request, response and acknowledgement boundaries', () => {
     [CreateRoomRequestSchema, { contentVersion: state.contentVersion, displayName: 'Player', extra: true }],
     [JoinRoomRequestSchema, { inviteCode: room.inviteCode, displayName: 'Player', extra: true }],
     [RoomResponseSchema, { room, extra: true }], [ReportAckRequestSchema, { round: 1, extra: true }],
-    [ReportAckRequestSchema, { round: 0 }], [ReportAckRequestSchema, { round: 13 }],
+    [ReportAckRequestSchema, { round: 0 }], [ReportAckRequestSchema, { round: 53 }],
   ] as const) expect(schema.safeParse(input).success).toBe(false)
 })

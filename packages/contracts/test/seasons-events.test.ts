@@ -104,7 +104,7 @@ describe('0.7.0 seasons and events', () => {
   it('keeps phase and rule objects strict', () => {
     expect(EventPhaseSchema.safeParse({ ...event.phases[0], extra: true }).success).toBe(false)
     for (const patch of [
-      { firstWeek: 0 }, { firstWeek: 1.5 }, { firstWeek: 13 }, { gapWeeks: { min: 5, max: 3 } },
+      { firstWeek: 0 }, { firstWeek: 1.5 }, { firstWeek: 53 }, { gapWeeks: { min: 5, max: 3 } },
       { gapWeeks: { min: 0, max: 3 } }, { gapWeeks: { min: 3, max: 3.5 } },
       { gapWeeks: { min: 1, max: 4_294_967_297 } },
       { warningAccuracyBps: -1 }, { warningAccuracyBps: 10_001 }, { warningAccuracyBps: 0.5 }, { extra: true },

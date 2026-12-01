@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { CategoryIdSchema, ClusterIdSchema, CompanyIdSchema, IdSchema, MatchIdSchema, RegionIdSchema, SkuIdSchema } from './ids.ts'
 import { BpsSchema, MoneyVndSchema, QtySchema, SignedMoneyVndSchema } from './money.ts'
 import { RoundSchema } from './commands.ts'
-import { PublicCompanySignalSchema } from './state.ts'
+import { CompanyScoringMetricsSchema, PublicCompanySignalSchema } from './state.ts'
 
 export const MarketNewsSchema = z.strictObject({
   kind: z.enum(['SEASON', 'EVENT', 'WARNING']), id: IdSchema,
@@ -23,6 +23,35 @@ export const ClusterSkuReportSchema = z.strictObject({
   /** Share of this cluster × SKU's consumer demand that any seller (incl. local supply) served; null = no demand. */
   demandServedBps: BpsSchema.nullable().optional(),
 })
+const ScoreBpsSchema = z.number().int().min(0).max(20_000)
+export const ScorePartsSchema = z.strictObject({
+  equity: ScoreBpsSchema, profit: ScoreBpsSchema, marketShare: ScoreBpsSchema, resilience: ScoreBpsSchema,
+})
+export const TieBreakReasonSchema = z.enum(['INSOLVENCY', 'EQUITY', 'CASH_COVERAGE', 'COMPANY_ID'])
+export const RankedCompanySchema = z.strictObject({
+  rank: z.number().int().min(1).max(8), companyId: CompanyIdSchema, insolvent: z.boolean(),
+  equityVnd: SignedMoneyVndSchema, technologyLiquidationVnd: MoneyVndSchema, cumulativeProfitVnd: SignedMoneyVndSchema,
+  lastFourWeekShareBps: BpsSchema, mandatoryOpex4WeeksVnd: MoneyVndSchema,
+  operatingCashFlow4WeeksVnd: SignedMoneyVndSchema, debtServiceDue4WeeksVnd: MoneyVndSchema,
+  cashCoverageBps: ScoreBpsSchema, debtServiceBps: ScoreBpsSchema,
+  componentsBps: ScorePartsSchema, weightedPartsBps: ScorePartsSchema, scoreBps: ScoreBpsSchema,
+  /** Why this row outranks the next when score alone does not decide; last row = null. */
+  tieBreakReason: TieBreakReasonSchema.nullable(),
+}).refine(row => row.scoreBps === Object.values(row.weightedPartsBps).reduce((sum, value) => sum + value, 0),
+  { message: 'Score must equal weighted parts' })
+export const FinalRankedResultSchema = z.strictObject({
+  round: RoundSchema, rankings: z.array(RankedCompanySchema).min(1).max(8),
+}).superRefine((result, ctx) => {
+  if (new Set(result.rankings.map(row => row.companyId)).size !== result.rankings.length
+    || result.rankings.some((row, i) => row.rank !== i + 1)
+    || result.rankings[result.rankings.length - 1]?.tieBreakReason !== null) {
+    ctx.addIssue({ code: 'custom', message: 'Rankings must have unique companies, consecutive ranks and no final tie-break' })
+  }
+})
+export type ScoreParts = z.infer<typeof ScorePartsSchema>
+export type TieBreakReason = z.infer<typeof TieBreakReasonSchema>
+export type RankedCompany = z.infer<typeof RankedCompanySchema>
+export type FinalRankedResult = z.infer<typeof FinalRankedResultSchema>
 export const WeeklyReportSchema = z.strictObject({
   matchId: MatchIdSchema, companyId: CompanyIdSchema, round: RoundSchema,
   kpi: z.strictObject({ cash: MoneyVndSchema, profitLastWeek: SignedMoneyVndSchema, marketShareBps: BpsSchema.nullable(), stockDays: z.number().int().min(0).max(999).nullable().optional() }),
@@ -33,6 +62,16 @@ export const WeeklyReportSchema = z.strictObject({
   /** True when the week could not resolve with the player's commands and was re-run without them (server fallback E12). */
   commandsDropped: z.boolean().optional(),
   marketNews: z.array(MarketNewsSchema).default([]).optional(),
+  /** Own financial metrics only; denominator includes every channel and local supply once. */
+  scoring: CompanyScoringMetricsSchema.extend({ totalMarketSellOutVnd: MoneyVndSchema }).optional(),
+  finalResult: FinalRankedResultSchema.optional(),
+}).superRefine((report, ctx) => {
+  if (report.scoring && (report.scoring.netProfitVnd !== report.kpi.profitLastWeek || report.shelfValueSold > report.scoring.totalMarketSellOutVnd)) {
+    ctx.addIssue({ code: 'custom', message: 'Scoring metrics must agree with report profit and sell-out' })
+  }
+  if (report.finalResult && (report.finalResult.round !== report.round || !report.finalResult.rankings.some(row => row.companyId === report.companyId))) {
+    ctx.addIssue({ code: 'custom', message: 'Final result must match report round and include its owner' })
+  }
 })
 export type WeeklyReport = z.infer<typeof WeeklyReportSchema>
 export type Alert = z.infer<typeof AlertSchema>

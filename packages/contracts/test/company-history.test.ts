@@ -23,7 +23,7 @@ it('ERROR history rows bound rounds, prices, safe packs/VND and unique-day count
   expect(CompanyHistoryRowSchema.parse({ round: 12, priceIndexBps: 11000, packsSold: Number.MAX_SAFE_INTEGER, revenueVnd: Number.MAX_SAFE_INTEGER, stockoutDays: 7 }).stockoutDays).toBe(7)
   expect(CompanyHistoryRowSchema.parse({ ...row, priceIndexBps: 9500, packsSold: 0, revenueVnd: 0 })).toMatchObject({ packsSold: 0, revenueVnd: 0 })
   for (const patch of [
-    { round: 0 }, { round: 13 }, { round: 1.5 }, { priceIndexBps: 9499 }, { priceIndexBps: 11001 }, { priceIndexBps: 10000.5 },
+    { round: 0 }, { round: 53 }, { round: 1.5 }, { priceIndexBps: 9499 }, { priceIndexBps: 11001 }, { priceIndexBps: 10000.5 },
     { packsSold: -1 }, { packsSold: 0.5 }, { packsSold: Number.MAX_SAFE_INTEGER + 1 },
     { revenueVnd: -1 }, { revenueVnd: 0.5 }, { revenueVnd: Number.MAX_SAFE_INTEGER + 1 },
     { stockoutDays: -1 }, { stockoutDays: 8 }, { stockoutDays: 0.5 }, { stockoutDays: null },
@@ -33,11 +33,11 @@ it('ERROR history rows bound rounds, prices, safe packs/VND and unique-day count
   expect(CompanyHistoryRowSchema.safeParse(incomplete).success).toBe(false)
 })
 
-it('ERROR history is at most 12 ordered, nonfuture rows for match companies seed=1 week=12', () => {
-  const rows = Array.from({ length: 12 }, (_, i) => ({ ...row, round: i + 1 }))
-  expect(MatchStateSchema.parse(withHistory(rows, 12)).companyHistory?.[companyId]).toHaveLength(12)
+it('ERROR history is at most 52 ordered, nonfuture rows for match companies seed=1 week=52', () => {
+  const rows = Array.from({ length: 52 }, (_, i) => ({ ...row, round: i + 1 }))
+  expect(MatchStateSchema.parse(withHistory(rows, 52)).companyHistory?.[companyId]).toHaveLength(52)
   for (const state of [
-    withHistory([...rows, row], 12), withHistory([{ ...row, round: 2 }]), withHistory([row, row], 2),
+    withHistory([...rows, row], 52), withHistory([{ ...row, round: 2 }]), withHistory([row, row], 2),
     withHistory([{ ...row, round: 2 }, row], 2),
     { ...initial, companyHistory: { missing_company: [row] } },
     { ...initial, companyHistory: { '../bad': [] } }, { ...initial, companyHistory: null },

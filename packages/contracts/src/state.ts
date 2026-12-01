@@ -4,15 +4,24 @@ import { BpsSchema, MoneyVndSchema, QtySchema, SignedMoneyVndSchema } from './mo
 import { CommandSchema, MAX_COMMAND_MONEY_VND, MAX_COMMAND_QTY, PriceIndexBpsSchema, RoundSchema, VersionSchema } from './commands.ts'
 import { ContentVersionSchema, WeekOfYearSchema } from './content.ts'
 import { AccountSchema } from './ledger.ts'
+import { TechMatchStateSchema } from './tech.ts'
+import { MatchChannelStateSchema } from './channels.ts'
+import { RiskMatchStateSchema } from './risk.ts'
+import { ResearchMatchStateSchema, SectorMatchStateSchema } from './sector.ts'
+import { MatchFinanceStateSchema } from './finance.ts'
 
 export const SeedSchema = z.number().int().min(0).max(0xffff_ffff)
 export const EventsModeSchema = z.enum(['off', 'on'])
 export const CapacityRuleSchema = z.enum(['company-order', 'neutral'])
 export const PriceMathSchema = z.enum(['float', 'integer'])
 export const StateRulesSchema = z.enum(['v2'])
+export const MatchWeeksSchema = z.union([z.literal(12), z.literal(26), z.literal(52)])
+export type MatchWeeks = z.infer<typeof MatchWeeksSchema>
+export const CompanyProfileSchema = z.enum(['PLAYER', 'COST_LEADER', 'COVERAGE_BUILDER', 'DIGITAL_OPTIMIZER', 'SERVICE_CHAMPION', 'BRAND_BUILDER', 'LEAN_OPERATOR', 'BALANCED'])
+export type CompanyProfile = z.infer<typeof CompanyProfileSchema>
 export const MatchConfigSchema = z.strictObject({
   matchId: MatchIdSchema, seed: SeedSchema, contentVersion: ContentVersionSchema,
-  weeks: z.literal(12).default(12), prepareSeconds: z.literal(30).default(30), mode: z.enum(['STANDARD_PVE', 'PVP']),
+  weeks: MatchWeeksSchema.default(12), prepareSeconds: z.literal(30).default(30), mode: z.enum(['STANDARD_PVE', 'PVP']),
   // Missing = 'logit-v1' forever (old saves); new matches write the id explicitly when the default model changes.
   marketModel: IdSchema.optional(),
   // Missing = company-order forever; only new matches opt into neutral shared capacity.
@@ -45,7 +54,7 @@ export const WorkforceGroupSchema = z.strictObject({
 })
 export const CompanySchema = z.strictObject({
   id: CompanyIdSchema, name: z.string().min(1).max(120),
-  profile: z.enum(['PLAYER', 'COST_LEADER', 'COVERAGE_BUILDER', 'DIGITAL_OPTIMIZER']),
+  profile: CompanyProfileSchema,
   cash: MoneyVndSchema, regionId: RegionIdSchema.nullable(), categoryId: CategoryIdSchema.nullable(),
   partnerOutletIds: z.array(OutletIdSchema), warehouseCapacityUnits: QtySchema,
   policies: z.strictObject({
@@ -108,9 +117,14 @@ export const PayableSchema = z.strictObject({
   id: IdSchema, companyId: CompanyIdSchema, supplierId: SupplierIdSchema, purchaseOrderId: IdSchema,
   amountVnd: MoneyVndSchema, outstandingVnd: MoneyVndSchema, dueDay: SimulationDaySchema,
 }).refine(value => value.outstandingVnd <= value.amountVnd, { message: 'Outstanding exceeds invoice' })
+const legacyAccounts = AccountSchema.exclude(['interest']).options
+type LegacyAccount = (typeof legacyAccounts)[number]
+const LegacyBalancesSchema = z.strictObject(Object.fromEntries(legacyAccounts.map(account => [account, SignedMoneyVndSchema])) as Record<LegacyAccount, typeof SignedMoneyVndSchema>)
 export const LedgerBalancesSchema = z.strictObject({
   companyId: CompanyIdSchema,
-  balances: z.record(AccountSchema, SignedMoneyVndSchema),
+  // Missing interest = 0; a zero balance is dropped so legacy states and replay hashes stay byte-identical.
+  balances: LegacyBalancesSchema.extend({ interest: SignedMoneyVndSchema.optional() })
+    .transform(({ interest, ...legacy }): Record<LegacyAccount, number> & { interest?: number } => interest ? { ...legacy, interest } : legacy),
 })
 export const PublicCompanySignalSchema = z.strictObject({
   companyId: CompanyIdSchema, name: z.string().min(1).max(120),
@@ -124,9 +138,62 @@ export const CompanyHistoryRowSchema = z.strictObject({
   stockoutDays: z.number().int().min(0).max(7),
 })
 export type CompanyHistoryRow = z.infer<typeof CompanyHistoryRowSchema>
+export const MarketMemorySchema = z.strictObject({
+  pantry: z.array(z.strictObject({
+    id: IdSchema, cohortId: IdSchema, skuId: SkuIdSchema, qty: QtySchema.positive(),
+    receivedDay: SimulationDaySchema, expiryDay: SimulationDaySchema,
+  }).refine(lot => lot.expiryDay >= lot.receivedDay, { message: 'Pantry expires before receipt' })),
+  futureDemandDebits: z.array(z.strictObject({
+    cohortId: IdSchema, categoryId: CategoryIdSchema, day: SimulationDaySchema, units: QtySchema.positive(),
+  })),
+  deferredNeeds: z.array(z.strictObject({
+    id: IdSchema, cohortId: IdSchema, categoryId: CategoryIdSchema, comparisonGroupId: IdSchema,
+    units: QtySchema.positive(), budgetVnd: MoneyVndSchema, createdDay: SimulationDaySchema, expiryDay: SimulationDaySchema,
+  }).refine(need => need.expiryDay >= need.createdDay, { message: 'Deferred need expires before creation' })),
+  loyalty: z.array(z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('OUTLET'), cohortId: IdSchema, outletId: OutletIdSchema, affinityBps: BpsSchema }),
+    z.strictObject({ kind: z.literal('BRAND'), cohortId: IdSchema, brandId: IdSchema, affinityBps: BpsSchema }),
+  ])),
+}).superRefine((memory, ctx) => {
+  const keys = {
+    pantry: memory.pantry.map(row => row.id), deferredNeeds: memory.deferredNeeds.map(row => row.id),
+    futureDemandDebits: memory.futureDemandDebits.map(row => `${row.cohortId}|${row.categoryId}|${row.day}`),
+    loyalty: memory.loyalty.map(row => `${row.cohortId}|${row.kind}|${row.kind === 'OUTLET' ? row.outletId : row.brandId}`),
+  }
+  for (const [field, values] of Object.entries(keys)) {
+    if (new Set(values).size !== values.length) ctx.addIssue({ code: 'custom', message: 'Duplicate market memory row', path: [field] })
+  }
+})
+export type MarketMemory = z.infer<typeof MarketMemorySchema>
+export const CompanyScoringMetricsSchema = z.strictObject({
+  netProfitVnd: SignedMoneyVndSchema, mandatoryOpexVnd: MoneyVndSchema,
+  operatingCashFlowVnd: SignedMoneyVndSchema, debtServiceDueVnd: MoneyVndSchema,
+})
+export const ScoringCompanySchema = z.strictObject({
+  companyId: CompanyIdSchema, technologyInvestmentVnd: MoneyVndSchema,
+  otherAssetsVnd: MoneyVndSchema, otherLiabilitiesVnd: MoneyVndSchema, insolvent: z.boolean(),
+})
+export const ScoringWeekSchema = z.strictObject({
+  round: RoundSchema, totalMarketSellOutVnd: MoneyVndSchema,
+  companies: z.array(CompanyScoringMetricsSchema.extend({ companyId: CompanyIdSchema, shelfValueSold: MoneyVndSchema })).min(1).max(8),
+}).superRefine((week, ctx) => {
+  if (new Set(week.companies.map(row => row.companyId)).size !== week.companies.length) {
+    ctx.addIssue({ code: 'custom', message: 'Duplicate scoring company' })
+  }
+  if (week.companies.reduce((sum, row) => sum + BigInt(row.shelfValueSold), 0n) > BigInt(week.totalMarketSellOutVnd)) {
+    ctx.addIssue({ code: 'custom', message: 'Company sell-out exceeds whole-map sell-out' })
+  }
+})
+export const MatchScoringSchema = z.strictObject({
+  companies: z.array(ScoringCompanySchema).min(1).max(8), weeks: z.array(ScoringWeekSchema).max(52),
+})
+export type CompanyScoringMetrics = z.infer<typeof CompanyScoringMetricsSchema>
+export type ScoringCompany = z.infer<typeof ScoringCompanySchema>
+export type ScoringWeek = z.infer<typeof ScoringWeekSchema>
+export type MatchScoring = z.infer<typeof MatchScoringSchema>
 export const MatchStateSchema = z.strictObject({
   matchId: MatchIdSchema, contentVersion: ContentVersionSchema,
-  round: z.number().int().min(0).max(12), phase: PhaseSchema,
+  round: z.number().int().min(0).max(52), phase: PhaseSchema,
   phaseDeadline: EpochMsSchema.nullable(), version: VersionSchema,
   companies: z.array(CompanySchema).min(1).max(8), inventoryLots: z.array(InventoryLotSchema),
   purchaseOrders: z.array(PurchaseOrderSchema), gtOrders: z.array(GtOrderSchema),
@@ -135,9 +202,24 @@ export const MatchStateSchema = z.strictObject({
   recentSales: z.array(RecentSaleSchema).default([]),
   /** Market model memory across weeks (string key → safe integer). Engine-only, never in an owner projection. */
   marketCarry: z.record(z.string().min(1).max(160), SignedMoneyVndSchema).optional(),
+  /** Beta pantry packs, future consumption in standard units, one-return deferrals and loyalty; engine-only. */
+  marketMemory: MarketMemorySchema.optional(),
+  /** Complete scoring inputs, including whole-map local supply. Never project rivals' private financials. */
+  scoring: MatchScoringSchema.optional(),
   /** Own sell-out, wholesale revenue and distinct shelf-exhaustion days. Engine-only. */
-  companyHistory: z.record(CompanyIdSchema, z.array(CompanyHistoryRowSchema).max(12)).optional(),
+  companyHistory: z.record(CompanyIdSchema, z.array(CompanyHistoryRowSchema).max(52)).optional(),
+  /** Beta slices (T202–T205, T228): absent = the system is off; engine-only, owners get only their DTOs. *State names never collide with owner DTO fields. */
+  techState: TechMatchStateSchema.optional(), channelsState: MatchChannelStateSchema.optional(), riskState: RiskMatchStateSchema.optional(),
+  sectorState: SectorMatchStateSchema.optional(), researchState: ResearchMatchStateSchema.optional(), financeState: MatchFinanceStateSchema.optional(),
 }).superRefine((state, ctx) => {
+  const matchCompanies = new Set(state.companies.map(company => company.id))
+  for (const key of ['techState', 'channelsState', 'riskState', 'sectorState', 'researchState', 'financeState'] as const) {
+    if (state[key]?.companies.some(row => !matchCompanies.has(row.companyId))) ctx.addIssue({ code: 'custom', message: 'Beta slice company must be a match company', path: [key] })
+  }
+  for (const key of ['sectorState', 'researchState'] as const) {
+    if (state[key] && state[key].matchId !== state.matchId) ctx.addIssue({ code: 'custom', message: 'Beta slice belongs to another match', path: [key] })
+  }
+  if (state.researchState && state.researchState.throughRound > state.round) ctx.addIssue({ code: 'custom', message: 'Research history cannot be ahead of the match', path: ['researchState'] })
   for (const [companyId, rows] of Object.entries(state.companyHistory ?? {})) {
     if (!state.companies.some(company => company.id === companyId)) {
       ctx.addIssue({ code: 'custom', message: 'History must belong to a match company', path: ['companyHistory', companyId] })
@@ -146,6 +228,17 @@ export const MatchStateSchema = z.strictObject({
       if (rows[i].round > state.round || (i > 0 && rows[i].round <= rows[i - 1].round)) {
         ctx.addIssue({ code: 'custom', message: 'History rounds must increase and not exceed the state round', path: ['companyHistory', companyId, i, 'round'] })
       }
+    }
+  }
+  if (state.scoring) {
+    const companyIds = new Set(state.companies.map(company => company.id))
+    const complete = (rows: { companyId: string }[]) => rows.length === companyIds.size
+      && new Set(rows.map(row => row.companyId)).size === rows.length && rows.every(row => companyIds.has(row.companyId))
+    if (companyIds.size !== state.companies.length || !complete(state.scoring.companies) || state.scoring.weeks.some(week => !complete(week.companies))) {
+      ctx.addIssue({ code: 'custom', message: 'Scoring requires exactly one row per match company', path: ['scoring'] })
+    }
+    if (state.scoring.weeks.length !== state.round || state.scoring.weeks.some((week, i) => week.round !== i + 1)) {
+      ctx.addIssue({ code: 'custom', message: 'Scoring requires every completed week in order', path: ['scoring', 'weeks'] })
     }
   }
   if ((state.phase === 'SETUP') !== (state.round === 0)) ctx.addIssue({ code: 'custom', message: 'Only SETUP uses round zero' })

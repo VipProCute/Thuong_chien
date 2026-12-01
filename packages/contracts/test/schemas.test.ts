@@ -118,12 +118,12 @@ it('bounds IDs and supports map/category/UUID identifiers', () => {
 it('defaults and bounds M1 match configuration', () => {
   const { weeks: _weeks, prepareSeconds: _seconds, ...minimal } = fixtureMatchConfig
   expect(MatchConfigSchema.parse(minimal)).toEqual(fixtureMatchConfig)
-  for (const patch of [{ weeks: 52 }, { prepareSeconds: 60 }, { seed: -1 }, { seed: 2 ** 32 }, { seed: 0.5 }, { mode: 'COOP' }]) {
+  for (const patch of [{ weeks: 53 }, { prepareSeconds: 60 }, { seed: -1 }, { seed: 2 ** 32 }, { seed: 0.5 }, { mode: 'COOP' }]) {
     expect(MatchConfigSchema.safeParse({ ...fixtureMatchConfig, ...patch }).success).toBe(false)
   }
 })
 it('bounds state rounds, versions and server deadlines', () => {
-  for (const patch of [{ round: 0 }, { round: 13 }, { round: 0.5 }, { version: -1 }, { phaseDeadline: -1 }, { phaseDeadline: 0.5 }, { phaseDeadline: null }]) {
+  for (const patch of [{ round: 0 }, { round: 53 }, { round: 0.5 }, { version: -1 }, { phaseDeadline: -1 }, { phaseDeadline: 0.5 }, { phaseDeadline: null }]) {
     expect(MatchStateSchema.safeParse({ ...initial, ...patch }).success).toBe(false)
   }
   expect(MatchStateSchema.safeParse({ ...initial, phase: 'SETUP', round: 0, phaseDeadline: null }).success).toBe(true)
@@ -182,7 +182,7 @@ it('parses requests and responses for all seven M1 endpoints', () => {
   expect(M1ApiSchemas.getReport.response.safeParse({ report }).success).toBe(true)
   expect(M1ApiSchemas.nextWeek.params.safeParse({ id: 'match_inventory' }).success).toBe(true)
   expect(M1ApiSchemas.nextWeek.query.parse({ round: '2' }).round).toBe(2)
-  expect(M1ApiSchemas.nextWeek.query.safeParse({ round: '13' }).success).toBe(false)
+  expect(M1ApiSchemas.nextWeek.query.safeParse({ round: '53' }).success).toBe(false)
   expect(M1ApiSchemas.nextWeek.response.safeParse({ state: { ...ownerState, round: 2, phase: 'PREPARE', phaseDeadline: 1_800_000_030_000 } }).success).toBe(true)
   expect(ApiErrorSchema.safeParse({ error: { code: 'VERSION_CONFLICT', message: 'Reload state' } }).success).toBe(true)
   expect(Object.values(M1ApiSchemas).every(endpoint => endpoint.path.startsWith('/api/matches'))).toBe(true)
@@ -192,7 +192,7 @@ it('rejects client economic spoofing and malformed route params', () => {
   expect(M1ApiSchemas.startMatch.request.safeParse({ regionId: 'industrial', categoryId: 'C07', phaseDeadline: 1 }).success).toBe(false)
   expect(M1ApiSchemas.ready.request.safeParse({ expectedVersion: 0, idempotencyKey: 'ready_01', commands: [] }).success).toBe(false)
   expect(RoundParamsSchema.parse({ id: 'match_inventory', n: '12' }).n).toBe(12)
-  for (const n of ['0', '13', '01', '1.5', '-1', '', '1junk']) expect(RoundParamsSchema.safeParse({ id: 'match_inventory', n }).success).toBe(false)
+  for (const n of ['0', '53', '01', '1.5', '-1', '', '1junk']) expect(RoundParamsSchema.safeParse({ id: 'match_inventory', n }).success).toBe(false)
 })
 it('rejects engine snapshots, seed leaks and foreign private records in owner responses', () => {
   expect(OwnerMatchStateSchema.safeParse(initial).success).toBe(false)

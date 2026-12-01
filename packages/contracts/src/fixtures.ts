@@ -1,7 +1,8 @@
 import type { Content } from './content.ts'
 import type { Command } from './commands.ts'
-import type { MatchConfig, MatchState } from './state.ts'
-import type { MarketNews } from './report.ts'
+import type { MarketMemory, MatchConfig, MatchScoring, MatchState } from './state.ts'
+import type { FinalRankedResult, MarketNews } from './report.ts'
+import type { TechContent, TechEffect } from './tech.ts'
 
 // Test-only economics; the content owner supplies the full, balanced two-region M1 scenario.
 export const fixtureContentMini: Content = {
@@ -100,6 +101,27 @@ const inventoryCaseState: MatchState = {
     } }],
 }
 
+// Beta shape examples only; values do not calibrate pantry rules, scoring targets or final economics.
+export const fixtureBetaMarketMemory: MarketMemory = {
+  pantry: [{ id: 'pantry_1', cohortId: 'factory_households', skuId: 'noodle_cup', qty: 2, receivedDay: 1, expiryDay: 14 }],
+  futureDemandDebits: [{ cohortId: 'factory_households', categoryId: 'C07', day: 8, units: 2 }],
+  deferredNeeds: [{ id: 'need_1', cohortId: 'factory_households', categoryId: 'C07', comparisonGroupId: 'meal', units: 1, budgetVnd: 12_000, createdDay: 7, expiryDay: 8 }],
+  loyalty: [{ kind: 'OUTLET', cohortId: 'factory_households', outletId: 'gt_factory_01', affinityBps: 1000 },
+    { kind: 'BRAND', cohortId: 'factory_households', brandId: 'brand_mini', affinityBps: 2000 }],
+}
+export const fixtureBetaScoring: MatchScoring = {
+  companies: [{ companyId: 'company_player', technologyInvestmentVnd: 0, otherAssetsVnd: 0, otherLiabilitiesVnd: 0, insolvent: false }],
+  weeks: [{ round: 1, totalMarketSellOutVnd: 600_000, companies: [{ companyId: 'company_player', shelfValueSold: 480_000,
+    netProfitVnd: -10_000, mandatoryOpexVnd: 20_000, operatingCashFlowVnd: -5000, debtServiceDueVnd: 1000 }] }],
+}
+export const fixtureFinalRankedResult: FinalRankedResult = {
+  round: 52, rankings: [{ rank: 1, companyId: 'company_player', insolvent: false,
+    equityVnd: 500_000_000, technologyLiquidationVnd: 0, cumulativeProfitVnd: 0, lastFourWeekShareBps: 8000,
+    mandatoryOpex4WeeksVnd: 80_000, operatingCashFlow4WeeksVnd: 0, debtServiceDue4WeeksVnd: 4000,
+    cashCoverageBps: 20_000, debtServiceBps: 0, componentsBps: { equity: 10_000, profit: 0, marketShare: 10_000, resilience: 10_000 },
+    weightedPartsBps: { equity: 4500, profit: 0, marketShare: 1500, resilience: 1000 }, scoreBps: 7000, tieBreakReason: null }],
+}
+
 export const fixtureInventoryCase = {
   config: fixtureMatchConfig,
   companyId: 'company_player', clusterId: 'factory_gate', skuId: 'noodle_cup',
@@ -111,4 +133,125 @@ export const fixtureInventoryCase = {
     revenue: 600_000, shelfValueSold: 480_000, cashCollected: 0, receivablesOpen: 600_000,
     cogs: 420_000, warehouseInventoryValueVnd: 280_000,
   },
+}
+
+// Beta consumer pack (T206): every optional section/slice filled once. Shapes only; amounts are not calibrated content.
+const techRequires = { equippedFamilyIds: [], minHistoryWeeks: 0, minPaidActiveApps: 0 }
+const techEffect: TechEffect = { metric: 'process_loss', scope: 'process_loss', operation: 'REDUCE_REMAINDER_BPS', value: 1500, cap: 7500, requires: techRequires, source: 'fixture' }
+const fixtureTechContent: TechContent = {
+  profile: 'S3',
+  rules: {
+    starRule: 'REPURCHASE_UPGRADES', purchaseMultipliers: [1, 2, 3], star3MinWeek: { weeks12: 6, weeks26And52: 10 },
+    benchSize: 8, sellRefundBps: 4000, oneEquippedPerFamily: true,
+    capacitySlots: [4, 6, 8, 10, 12, 15], capacityUpgradeCostsVnd: [50_000_000, 90_000_000, 150_000_000, 230_000_000, 350_000_000],
+    capacityUnlockWeeks: [5, 10, 17, 26, 36], sliceMaxSlots: 8, shopSlots: 5, activeSlot: 1, rerollCostVnd: 5_000_000,
+    maxRerollsPerWeek: 3, lockDurationWeeks: 1, focusSlot: 5, focusChanceBps: 2500, focusGuaranteeAfterMisses: 3, directFirstActivePriceBps: 12_500,
+    tierWeightsByWeek: [
+      { fromWeek: 1, weightsBps: [7500, 2500, 0, 0] }, { fromWeek: 5, weightsBps: [5500, 3500, 1000, 0] },
+      { fromWeek: 13, weightsBps: [3500, 4000, 2000, 500] }, { fromWeek: 26, weightsBps: [2000, 3500, 3000, 1500] },
+    ],
+    caps: { costReductionBps: 4500, processLossReductionBps: 7500, theftLossReductionBps: 8500, capacityBonusBps: 6000, retentionBps: 9500, cyberPreventionBps: 9500, cyberImpactReductionBps: 9700, recoveryTimeReductionBps: 8500, outletAcquisitionBps: 8500 },
+  },
+  families: [
+    { id: 'dms', name: 'DMS', kind: 'ACTIVE', tier: 1, enabled: true, basePriceVnd: 15_000_000, applicability: [], requires: techRequires, stars: [
+      { weeklyFeeVnd: 400_000, features: ['dms.sku_price', 'dms.region_expand', 'dms.sales_assignment', 'dms.discount'] },
+      { weeklyFeeVnd: 800_000, features: ['dms.region_price', 'dms.promotion', 'dms.segment', 'dms.marketing', 'dms.credit_policy'] },
+      { weeklyFeeVnd: 1_600_000, features: ['dms.segment_price', 'dms.competitor_rule', 'dms.exclusive', 'dms.auto_price', 'dms.auto_expand'] },
+    ] },
+    { id: 'wms', name: 'WMS', kind: 'PASSIVE', tier: 2, enabled: true, basePriceVnd: 20_000_000, applicability: [], requires: techRequires, stars: [
+      { weeklyFeeVnd: 500_000, effects: [techEffect] }, { weeklyFeeVnd: 1_000_000, effects: [{ ...techEffect, value: 3500 }] },
+      { weeklyFeeVnd: 2_000_000, effects: [{ ...techEffect, value: 6500 }] },
+    ] },
+  ],
+  vendors: [{ id: 'viettel', publicName: 'Nhà cung cấp A', enabled: true, thresholds: [{ count: 2, enabled: true, effects: [{ ...techEffect, metric: 'it_fee', scope: 'recurring_it', value: 500, cap: 4500 }] }] }],
+  products: [
+    { id: 'viettel_dms', familyId: 'dms', vendorId: 'viettel', publicName: 'Phần mềm bán hàng A', enabled: true },
+    { id: 'viettel_wms', familyId: 'wms', vendorId: 'viettel', publicName: 'Phần mềm kho A', enabled: true },
+  ],
+}
+const fulfilment = { packingPerOrderVnd: null, sellerShippingPerOrderVnd: null, returnHandlingPerOrderVnd: null, returnRateBps: null, returnDelayDays: null, newCustomerMarketingPerOrderVnd: null, deliveryDays: null }
+export const fixtureBetaContent: Content = {
+  ...fixtureContentMini,
+  contentVersion: 'contracts-0.10-beta-mini',
+  tech: fixtureTechContent,
+  channels: {
+    openingRules: { gt: { startAvailable: true, receivableDays: 14 }, ownedStore: { requiredActiveStars: { DMS: 2, ERP: 2, TMS: 2 }, existingCommitmentsSurviveDowngrade: true } },
+    retailSites: [{ id: 'site_factory', name: 'Cửa hàng cổng nhà máy', regionId: 'industrial', clusterId: 'factory_gate', position: { x: 120, y: 205 },
+      shelfCapacityPacks: 500, dailyServiceCapacityPacks: 100, permittedHandling: ['ambient'], openingCostVnd: 60_000_000,
+      weeklyRentVnd: 1_000_000, weeklyFixedCashCostVnd: 6_000_000, buildDays: 7 }],
+    onlineChannels: [
+      { kind: 'MARKETPLACE', requiredActiveStars: { ERP: 0 }, setupVnd: 0, buildDays: 0, weeklyFixedVnd: null, platformFeeBps: 1800, settlementDays: 7, createsWebExposure: false, fulfilment },
+      { kind: 'D2C', requiredActiveStars: { DMS: 1, CRM: 1 }, setupVnd: 20_000_000, buildDays: 7, weeklyFixedVnd: 2_000_000, paymentFeeBps: 200, prepaidSettlementDays: 2,
+        cod: { refusalBps: null, settlementDaysAfterDelivery: null }, createsWebExposure: true, fulfilment },
+    ],
+    onlineSkuEligibility: [{ skuId: 'noodle_cup', categoryId: 'C07', handling: 'ambient', packClass: 'LARGE', onlineAllowed: true }],
+  },
+  onlineReach: [{ cohortId: 'factory_households', categoryId: 'C07', occasion: 'PLANNED', reachBps: 600 }],
+  risk: {
+    cards: [
+      { id: 'channel_jam', name: 'Gây nghẽn kênh số', needs: 'digital_order_channel', costVnd: 6_000_000, recoveryFeeVnd: 4_000_000, days: 2, throughputCutBps: 6000, counters: [{ family: 'Anti-DDoS', stage: 'impact' }] },
+      { id: 'web_break', name: 'Phá cổng web', needs: 'd2c_web', costVnd: 6_000_000, recoveryFeeVnd: 4_000_000, days: 2, stopsNewOrders: true, counters: [{ family: 'WAF', stage: 'prevention' }] },
+      { id: 'malware', name: 'Sự cố máy trạm', needs: 'any', costVnd: 8_000_000, recoveryFeeVnd: 6_000_000, days: 3, capacityCutBps: 5000, counters: [{ family: 'EDR', stage: 'prevention' }] },
+      { id: 'data_lock', name: 'Khóa dữ liệu', needs: 'vendor_app', costVnd: 12_000_000, recoveryFeeVnd: 10_000_000, days: 3, manualMode: true, disablesAutomation: true, counters: [{ family: 'Backup/DR', stage: 'recovery' }] },
+    ],
+    disruption: {
+      enabledFromRound: 8, baseSuccessBps: 7000, attackerCooldownRounds: 3, attackerSpendCapBpsOfOpeningCash: 1000, targetShieldRounds: 2,
+      maxImpactIncidentsPerTargetPerRound: 1, impactCapBpsOfAffectedWeeklyVolume: 2500,
+      trace: { baseBps: 1000, socBpsByStar: [3000, 5000, 7000], fineMultiplier: 3, trustPenaltyRounds: 2 },
+    },
+    cyber: { totalWeeklyBaseHazardBps: 15, exposureMultiplierBps: [5000, 20000], earlyProtectionRounds: 3, majorIncidentCooldownRounds: 4, weeklyCapacityLossCapBps: 3000, directLossCapBpsOfPositiveEquity: 500, directLossCapBpsOfOpeningCash: 3000 },
+    hazards: {
+      events: [
+        { id: 'storm_flood', name: 'Bão ngập', scope: 'REGION', days: [2, 4], routeCapacityCutBps: 5000 },
+        { id: 'warehouse_flood', name: 'Ngập kho', scope: 'WAREHOUSE', inventoryLossCapBps: 1500 },
+        { id: 'power_outage', name: 'Mất điện', scope: 'REGION', days: [1, 2], affectsStorage: ['chilled', 'frozen'] },
+        { id: 'datacenter_outage', name: 'Sự cố hạ tầng dữ liệu', scope: 'COMPANY', days: [1, 3], needs: 'vendor_app', orderCapacityCutBps: 4000, manualMode: true, disablesAutomation: true, stopsNewD2cOrders: true },
+      ],
+      seasonWindowRounds: 6, seasonEveryRounds: 26, warningLeadRounds: 1, warningHitBps: 7000, earlyProtectionRounds: 3, majorEventCooldownRounds: 4, directLossCapBpsOfPositiveEquity: 1000,
+    },
+    insurance: { weeklyPremiumBpsOfAverageInventory: 30, payoutBpsOfLostCost: 8000, payoutDelayDays: 14 },
+  },
+  sector: {
+    profiles: [{ categoryId: 'C07', storageGroupId: 'ambient', outletNetworkId: 'gt', primaryBuyerGroupId: 'workers' }],
+    rules: [{ kind: 'NEAR', feeVnd: 12_000_000, preparationDays: 7, recognitionTransferCapBps: 5000 }, { kind: 'FAR', feeVnd: 24_000_000, preparationDays: 14, recognitionTransferCapBps: 1500 }],
+    cooldownDays: 14,
+  },
+  research: { historyWeeksByStar: [4, 12, 52], forecastMinHistoryWeeks: 4 },
+  finance: {
+    loanOffers: [{ id: 'bank_loan', lenderId: 'bank', rateBpsPerPeriod: 100, periodDays: 28, termDays: 84, maxPrincipalVnd: 100_000_000 }],
+    supplierCreditTerms: [{ supplierId: 'noodle_supplier', maxPaymentTermDays: 14 }],
+  },
+}
+export const fixtureBetaMatchState: MatchState = {
+  ...inventoryCaseState,
+  contentVersion: fixtureBetaContent.contentVersion,
+  marketMemory: fixtureBetaMarketMemory,
+  scoring: fixtureBetaScoring,
+  techState: { profile: 'S3', durationWeeks: 52, companies: [{
+    companyId: 'company_player', capacityLevel: 1, capacityUpgradeWeek: 0, everOwnedActiveFamilies: [], products: [],
+    shop: { week: 1, rerollsUsed: 0, lockedForWeek: null, focusProductId: null, focusMisses: 0, offers: [
+      { offerId: 'offer_1', slot: 1, generatedWeek: 1, refreshIndex: 0, status: 'AVAILABLE', productId: 'viettel_dms', targetStars: 1, priceVnd: 18_750_000 },
+      ...([2, 3, 4, 5] as const).map(slot => ({ offerId: `offer_${slot}`, slot, generatedWeek: 1, refreshIndex: 0, status: 'EMPTY' as const, reason: 'NO_ELIGIBLE_PRODUCT' as const })),
+    ] },
+  }] },
+  channelsState: { companies: [{
+    companyId: 'company_player', retailSites: [], ownedShelfLots: [], onlineOrders: [],
+    onlineChannels: [{ companyId: 'company_player', kind: 'MARKETPLACE', status: 'OPEN', openedWeek: 1, activationWeek: 1, closedWeek: null }],
+    channelMix: [{ skuId: 'noodle_cup', gtBps: 8000, ownedStoreBps: 0, marketplaceBps: 2000, d2cBps: 0 }],
+    onlinePrices: [{ skuId: 'noodle_cup', kind: 'MARKETPLACE', priceVnd: 13_000 }],
+  }] },
+  riskState: {
+    settings: { disruptionEnabled: false, cyberEnabled: true, hazardsEnabled: true, peace: false },
+    companies: [{ companyId: 'company_player', lastCardRound: null, shieldThroughRound: 0, lastMajorIncidentRound: null,
+      counterWindow: { resolveRound: 1, equipmentThroughRound: 0, counters: [] }, incidents: [],
+      insurance: { enabled: false, coveredRound: null, averageInventoryCostVnd: 0, premiumVnd: 0, claims: [] } }],
+    seasonWindows: [{ startRound: 5, endRound: 10 }], hazardSchedule: [], cardResolutions: [],
+  },
+  sectorState: { matchId: 'match_inventory', day: 0, companies: [{ companyId: 'company_player', currentCategoryId: 'C07', activeProject: null,
+    lastCompletedDay: null, recognition: [{ categoryId: 'C07', recognitionBps: 10_000, lastActiveDay: 0, evaluatedDay: 0 }] }] },
+  researchState: { matchId: 'match_inventory', throughRound: 0, companies: [{ companyId: 'company_player', throughRound: 0, history: [] }] },
+  financeState: { companies: [{ companyId: 'company_player', creditLimits: { receivableLimitVnd: 50_000_000, payableLimitVnd: 50_000_000 },
+    loans: [{ id: 'loan_1', companyId: 'company_player', lenderId: 'bank', principalVnd: 100_000_000, outstandingPrincipalVnd: 100_000_000,
+      outstandingInterestVnd: 0, rateBpsPerPeriod: 100, periodDays: 28, openedDay: 0, dueDay: 84, lastAccruedDay: 0, interestRemainder: 0 }],
+    supplierCredits: [] }] },
 }

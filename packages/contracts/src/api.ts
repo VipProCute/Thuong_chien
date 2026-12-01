@@ -2,8 +2,13 @@ import { z } from 'zod'
 import { CategoryIdSchema, IdSchema, MatchIdSchema, RegionIdSchema } from './ids.ts'
 import { CommandSchema, DraftSchema, RoundSchema, VersionSchema } from './commands.ts'
 import { ContentSchema, ContentVersionSchema, WeekOfYearSchema } from './content.ts'
-import { CompanySchema, EpochMsSchema, GtOrderSchema, InventoryLotSchema, LedgerBalancesSchema, MatchStateSchema, PayableSchema, PublicCompanySignalSchema, PurchaseOrderSchema, ReceivableSchema } from './state.ts'
-import { MarketNewsSchema, WeeklyReportSchema } from './report.ts'
+import { CompanySchema, EpochMsSchema, GtOrderSchema, InventoryLotSchema, LedgerBalancesSchema, MatchStateSchema, MatchWeeksSchema, PayableSchema, PublicCompanySignalSchema, PurchaseOrderSchema, ReceivableSchema } from './state.ts'
+import { FinalRankedResultSchema, MarketNewsSchema, WeeklyReportSchema } from './report.ts'
+import { TechOwnerProjectionSchema } from './tech.ts'
+import { OwnerChannelStateSchema } from './channels.ts'
+import { RiskOwnerProjectionSchema } from './risk.ts'
+import { ResearchOwnerViewSchema, SectorOwnerViewSchema } from './sector.ts'
+import { CompanyFinanceStateSchema } from './finance.ts'
 
 export const EmailSchema = z.string().trim().toLowerCase().max(254).email()
 export const AuthRequestSchema = z.strictObject({ email: EmailSchema })
@@ -31,11 +36,12 @@ export const RoomViewSchema = z.strictObject({
   matchId: MatchIdSchema, status: RoomStatusSchema, isHost: z.boolean(), seats: z.array(RoomSeatViewSchema).min(1).max(8),
   inviteCode: InviteCodeSchema.optional(), reportDeadline: EpochMsSchema.optional(),
   yourPick: z.strictObject({ regionId: RegionIdSchema, categoryId: CategoryIdSchema }).optional(),
+  weeks: MatchWeeksSchema.optional(),
 }).superRefine((room, ctx) => {
   if (room.seats.filter(seat => seat.you).length !== 1) ctx.addIssue({ code: 'custom', message: 'Exactly one seat must be yours', path: ['seats'] })
   if (room.inviteCode !== undefined && !room.isHost) ctx.addIssue({ code: 'custom', message: 'Only the host may see the invite code', path: ['inviteCode'] })
 })
-export const CreateRoomRequestSchema = z.strictObject({ contentVersion: ContentVersionSchema, displayName: DisplayNameSchema })
+export const CreateRoomRequestSchema = z.strictObject({ contentVersion: ContentVersionSchema, displayName: DisplayNameSchema, weeks: MatchWeeksSchema.optional() })
 export const JoinRoomRequestSchema = z.strictObject({ inviteCode: InviteCodeSchema, displayName: DisplayNameSchema })
 export const RoomResponseSchema = z.strictObject({ room: RoomViewSchema })
 export const ReportAckRequestSchema = z.strictObject({ round: RoundSchema })
@@ -62,6 +68,12 @@ export const OwnerMatchStateSchema = z.strictObject({
   marketNews: z.array(MarketNewsSchema).max(8).optional(),
   /** Week of the year of round 1 (public calendar; seasons are public content). */
   startWeekOfYear: WeekOfYearSchema.optional(),
+  /** Public duration; absent in legacy owner responses. */
+  weeks: MatchWeeksSchema.optional(),
+  finalResult: FinalRankedResultSchema.optional(),
+  /** Beta owner DTOs only (never the engine's match-wide slices); absent = system off or legacy response. */
+  tech: TechOwnerProjectionSchema.optional(), channels: OwnerChannelStateSchema.optional(), risk: RiskOwnerProjectionSchema.optional(),
+  sector: SectorOwnerViewSchema.optional(), research: ResearchOwnerViewSchema.optional(), finance: CompanyFinanceStateSchema.optional(),
 }).superRefine((state, ctx) => {
   const fail = (message: string) => ctx.addIssue({ code: 'custom', message })
   const companyId = state.company.id
@@ -69,20 +81,29 @@ export const OwnerMatchStateSchema = z.strictObject({
     if (state[key].some(row => row.companyId !== companyId)) fail('Foreign company private records')
   }
   if (state.ledgerBalances.companyId !== companyId) fail('Foreign company balances')
+  for (const owner of [state.tech?.company, state.channels, state.risk, state.sector, state.research, state.finance]) {
+    if (owner && owner.companyId !== companyId) fail('Foreign company Beta state')
+  }
+  if ((state.sector && state.sector.matchId !== state.matchId) || (state.research && state.research.matchId !== state.matchId)) fail('Beta view belongs to another match')
+  if (state.risk && state.weeks !== undefined && state.risk.matchWeeks !== state.weeks) fail('Risk view duration disagrees with the match')
   for (const lot of state.inventoryLots) {
     const own = lot.owner.kind === 'COMPANY' ? lot.owner.companyId === companyId : lot.supplierCompanyId === companyId
     if (!own) fail('Foreign company inventory')
   }
   if (state.competitors.some(signal => signal.companyId === companyId)) fail('Owner cannot be a competitor')
+  if (state.weeks !== undefined && state.round > state.weeks) fail('Round exceeds match duration')
+  if (state.finalResult && (state.phase !== 'FINISHED' || state.finalResult.round !== state.round
+    || (state.weeks !== undefined && state.round !== state.weeks)
+    || !state.finalResult.rankings.some(row => row.companyId === companyId))) fail('Final result requires the finished owner round')
   if ((state.phase === 'SETUP') !== (state.round === 0)) fail('Only SETUP uses round zero')
   if ((state.phase === 'PREPARE') !== (state.phaseDeadline !== null)) fail('Only PREPARE has a server deadline')
 })
 export type OwnerMatchState = z.infer<typeof OwnerMatchStateSchema>
 export const MatchParamsSchema = z.strictObject({ id: MatchIdSchema })
-export const RoundParamsSchema = z.strictObject({ id: MatchIdSchema, n: z.string().regex(/^(?:[1-9]|1[0-2])$/).transform(Number).pipe(RoundSchema) })
-export const CreateMatchRequestSchema = z.strictObject({ contentVersion: ContentVersionSchema, mode: z.literal('STANDARD_PVE').default('STANDARD_PVE') })
+export const RoundParamsSchema = z.strictObject({ id: MatchIdSchema, n: z.string().regex(/^(?:[1-9]|[1-4][0-9]|5[0-2])$/).transform(Number).pipe(RoundSchema) })
+export const CreateMatchRequestSchema = z.strictObject({ contentVersion: ContentVersionSchema, mode: z.literal('STANDARD_PVE').default('STANDARD_PVE'), weeks: MatchWeeksSchema.optional() })
 // Strict: a response that leaks hidden demand, market params or event definitions fails to parse (no oracle).
-const { cohorts: _hiddenDemand, market: _hiddenMarket, events: _hiddenEvents, eventRules: _hiddenEventRules, ...publicContentShape } = ContentSchema.shape
+const { cohorts: _hiddenDemand, market: _hiddenMarket, events: _hiddenEvents, eventRules: _hiddenEventRules, onlineReach: _hiddenReach, ...publicContentShape } = ContentSchema.shape
 export const PublicContentSchema = z.strictObject(publicContentShape)
 export const CreateMatchResponseSchema = z.strictObject({ state: OwnerMatchStateSchema, content: PublicContentSchema })
 // round = the report round the client is leaving; a retry after the match already moved on is a no-op.

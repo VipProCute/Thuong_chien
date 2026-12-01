@@ -11,7 +11,7 @@ import {
 } from '@tc/contracts'
 import { availableCash } from './../validate.ts'
 import { newsBelief } from './news.ts'
-import { NPC_PARAMS } from './utility-v1.ts'
+import { npcParams } from './utility-v1.ts'
 
 /**
  * Choose starting region and category for an NPC company during SETUP.
@@ -87,7 +87,7 @@ export function decideNpcCommands(
   const profile = profileOverride ?? company?.profile
   if (!company || !profile || profile === 'PLAYER' || !company.regionId || !company.categoryId) return []
 
-  const news = newsBelief(state, company, content, NPC_PARAMS[profile], config)
+  const news = newsBelief(state, company, content, npcParams(profile), config)
   const primarySku = content.skus.find(s => s.categoryId === company.categoryId)
   if (!primarySku) return []
 
