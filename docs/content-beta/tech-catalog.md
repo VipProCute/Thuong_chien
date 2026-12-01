@@ -1,0 +1,283 @@
+# Beta technology catalog — source draft
+
+## Scope, units, and identifiers
+
+| Item | Draft rule / count | Source |
+|---|---|---|
+| Coverage | 20 families × 3 paid stars = 60 family/star configurations; 8 vendors; 76 vendor × family products; 228 product/star configurations (derived arithmetic); 28 vendor synergy milestones | GDD §5.2 L444–469; §6.3–6.4 L536–606 |
+| Money | Integer VND. GDD table unit M means 1,000,000 VND; conversions below are arithmetic, not new balance values | §5.2 L444–467; §15 `families.*.base_price_vnd`, `weekly_fee_vnd`, L1632–1968 |
+| Star-vector notation | Every three-value cell is explicitly ordered 1★ / 2★ / 3★. Thus each family row specifies all three stars, not a range | §5.2 L446–467; §15 `families`, L1632–1968 |
+| Percentages | Relative reductions unless marked percentage points (pp). 100 bps = 1%; +100 bps to a probability = +1 pp | §5.2 L451–467; §6.3 L540–578; §15 effect keys |
+| Family identifiers | Preserve the source YAML keys, including spaces, slashes, and capitalization. Machine-safe family IDs: `to measure` (contract-owner decision); no invented IDs in this draft | §15 `families`, L1632–1968 |
+| Vendor identifiers | Source YAML keys: `viettel`, `vnpt`, `fpt`, `cmc`, `misa`, `vin`, `bkav`, `vng`; these are source identifiers, not proposed new IDs | §15 `vendors`, L1331–1524 |
+| Product identifiers | Source defines a product as vendor × family, but does not enumerate `product_id` strings. Product IDs/display names beyond the family and vendor: `to measure`; any future concatenated IDs are provisional until contracts approve them | §5.5 L484–500; §6.4 L580–606 |
+| Contract boundary | Current `ContentSchema` has no technology, vendor, or shop fields. GDD YAML paths below are source references, not claims that these fields already exist in the runtime contract | `packages/contracts/src/content.ts` L110–130 |
+| Scope exclusions | Tier 5 has no Beta offers. EAM/CMMS, IoT, MES, POS, OMS, CDP, and standalone AI Agent are LATER | §5.2 L469 |
+
+## Purchase prices and recurring fees — all 20 families × 3 stars
+
+`P` is the original 1★ base price. Buying the same product again upgrades it directly: target-star purchase prices are P / 2P / 3P; cumulative purchase spend is P / 3P / 6P. Upgrade and cumulative columns are **derived arithmetic**, excluding rerolls and recurring fees. Base prices and fees are direct source values. All enabled vendors use the same family base price, fee, and effects.
+
+Sources: §5.2 L444–467; §5.5 L484–496; §6.4 L582; §15 `technology.upgrade_price_multiplier_by_target_star`, L1563–1568; `families.<family>.base_price_vnd` and `weekly_fee_vnd` at the row-specific lines below.
+
+| Family | Type | Tier | Base P (VND) | Purchase to reach 1★ / 2★ / 3★ (VND; derived) | Cumulative purchases to 1★ / 2★ / 3★ (VND; derived) | Weekly fee at 1★ / 2★ / 3★ (VND) | GDD §5.2 / §15 lines |
+|---|---|---:|---:|---|---|---|---|
+| DMS | Active | 1 | 15,000,000 | 15,000,000 / 30,000,000 / 45,000,000 | 15,000,000 / 45,000,000 / 90,000,000 | 400,000 / 800,000 / 1,600,000 | L448 / L1633–1661 |
+| ERP | Active | 2 | 25,000,000 | 25,000,000 / 50,000,000 / 75,000,000 | 25,000,000 / 75,000,000 / 150,000,000 | 600,000 / 1,200,000 / 2,400,000 | L449 / L1662–1690 |
+| HRMS | Active | 1 | 15,000,000 | 15,000,000 / 30,000,000 / 45,000,000 | 15,000,000 / 45,000,000 / 90,000,000 | 400,000 / 800,000 / 1,600,000 | L450 / L1691–1719 |
+| WMS | Passive | 2 | 20,000,000 | 20,000,000 / 40,000,000 / 60,000,000 | 20,000,000 / 60,000,000 / 120,000,000 | 500,000 / 1,000,000 / 2,000,000 | L451 / L1720–1737 |
+| TMS | Passive | 2 | 20,000,000 | 20,000,000 / 40,000,000 / 60,000,000 | 20,000,000 / 60,000,000 / 120,000,000 | 500,000 / 1,000,000 / 2,000,000 | L452 / L1738–1751 |
+| CRM | Passive | 1 | 15,000,000 | 15,000,000 / 30,000,000 / 45,000,000 | 15,000,000 / 45,000,000 / 90,000,000 | 300,000 / 600,000 / 1,200,000 | L453 / L1752–1765 |
+| Camera AI | Passive | 2 | 20,000,000 | 20,000,000 / 40,000,000 / 60,000,000 | 20,000,000 / 60,000,000 / 120,000,000 | 300,000 / 600,000 / 1,200,000 | L454 / L1766–1779 |
+| SCM | Passive | 3 | 35,000,000 | 35,000,000 / 70,000,000 / 105,000,000 | 35,000,000 / 105,000,000 / 210,000,000 | 700,000 / 1,400,000 / 2,800,000 | L455 / L1780–1793 |
+| DWH | Passive | 3 | 40,000,000 | 40,000,000 / 80,000,000 / 120,000,000 | 40,000,000 / 120,000,000 / 240,000,000 | 700,000 / 1,400,000 / 2,800,000 | L456 / L1794–1807 |
+| BI | Passive | 2 | 25,000,000 | 25,000,000 / 50,000,000 / 75,000,000 | 25,000,000 / 75,000,000 / 150,000,000 | 500,000 / 1,000,000 / 2,000,000 | L457 / L1808–1822 |
+| AI Forecast | Passive | 4 | 60,000,000 | 60,000,000 / 120,000,000 / 180,000,000 | 60,000,000 / 180,000,000 / 360,000,000 | 1,000,000 / 2,000,000 / 4,000,000 | L458 / L1823–1840 |
+| RPA | Passive | 3 | 35,000,000 | 35,000,000 / 70,000,000 / 105,000,000 | 35,000,000 / 105,000,000 / 210,000,000 | 600,000 / 1,200,000 / 2,400,000 | L459 / L1841–1854 |
+| Cloud | Passive | 2 | 25,000,000 | 25,000,000 / 50,000,000 / 75,000,000 | 25,000,000 / 75,000,000 / 150,000,000 | 500,000 / 1,000,000 / 2,000,000 | L460 / L1855–1868 |
+| iPaaS | Passive | 3 | 35,000,000 | 35,000,000 / 70,000,000 / 105,000,000 | 35,000,000 / 105,000,000 / 210,000,000 | 600,000 / 1,200,000 / 2,400,000 | L461 / L1869–1884 |
+| Anti-DDoS | Passive | 1 | 10,000,000 | 10,000,000 / 20,000,000 / 30,000,000 | 10,000,000 / 30,000,000 / 60,000,000 | 150,000 / 300,000 / 600,000 | L462 / L1885–1898 |
+| WAF | Passive | 1 | 10,000,000 | 10,000,000 / 20,000,000 / 30,000,000 | 10,000,000 / 30,000,000 / 60,000,000 | 150,000 / 300,000 / 600,000 | L463 / L1899–1912 |
+| EDR | Passive | 2 | 20,000,000 | 20,000,000 / 40,000,000 / 60,000,000 | 20,000,000 / 60,000,000 / 120,000,000 | 200,000 / 400,000 / 800,000 | L464 / L1913–1926 |
+| Backup/DR | Passive | 2 | 20,000,000 | 20,000,000 / 40,000,000 / 60,000,000 | 20,000,000 / 60,000,000 / 120,000,000 | 200,000 / 400,000 / 800,000 | L465 / L1927–1940 |
+| NGFW | Passive | 2 | 20,000,000 | 20,000,000 / 40,000,000 / 60,000,000 | 20,000,000 / 60,000,000 / 120,000,000 | 200,000 / 400,000 / 800,000 | L466 / L1941–1954 |
+| SOC/SIEM | Passive | 3 | 35,000,000 | 35,000,000 / 70,000,000 / 105,000,000 | 35,000,000 / 105,000,000 / 210,000,000 | 400,000 / 800,000 / 1,600,000 | L467 / L1955–1968 |
+
+## Effect parameters — all stars
+
+Active-feature cells list **new permissions at that star**; higher stars retain lower-star permissions. Active entries are feature unlocks, not invented efficiency multipliers. Source feature tokens are in §15 `families.<family>.features_by_star`; numerical business-policy limits behind those permissions are `to measure` in this catalog, not inferred from their names.
+
+| Family | 1★ effect / added permissions | 2★ effect / added permissions | 3★ effect / added permissions | Scope / conditions / source YAML key | Source |
+|---|---|---|---|---|---|
+| DMS | SKU pricing; region expansion; sales assignment; discount | Regional pricing; promotion; segmentation; marketing; credit policy | Segment pricing; competitor rule; exclusivity; auto-pricing; auto-expansion | `features_by_star`; free 0★ token `dms.basic` remains distinct from vendor technology | §5.2 L448; §15 L1633–1661 |
+| ERP | Multiple suppliers; credit; loan; cost view | Long contracts; budget; asset buying; source mix; margin view | Auto purchase orders; investment plan; refinance; cash floor; auto-budget | `features_by_star`; free 0★ token `erp.manual` | §5.2 L449; §15 L1662–1690 |
+| HRMS | Role hiring; wage; transfer; productivity view | Expert; KPI; training; manager; retention | Executive; auto-hiring; budget; auto-allocation; delegation | `features_by_star`; free 0★ token `hrms.manual` | §5.2 L450; §15 L1691–1719 |
+| WMS | Process loss −15%; pick capacity +5% | Process loss −35%; pick capacity +12% | Process loss −65%; pick capacity +25% | `effects_by_star.process_loss_reduction_bps`, `pick_capacity_bonus_bps` | §5.2 L451; §15 L1720–1737 |
+| TMS | Variable freight cost −8% | Variable freight cost −20% | Variable freight cost −35% | `transport_cost_reduction_bps`; not a blanket reduction of all logistics costs | §5.2 L452; §15 L1738–1751 |
+| CRM | Retention +2 pp | Retention +5 pp | Retention +10 pp | `retention_bonus_bps`; retention cap below | §5.2 L453; §15 L1752–1765 |
+| Camera AI | Theft loss −20% | Theft loss −45% | Theft loss −80% | `theft_loss_reduction_bps` | §5.2 L454; §15 L1766–1779 |
+| SCM | Supplier lateness risk −10% | Supplier lateness risk −25% | Supplier lateness risk −50% | `supplier_delay_risk_reduction_bps`; relative reduction; earliest ETA cannot precede lead time; does not create goods or ERP permissions | §5.2 L455, L469; §15 L1780–1793 |
+| DWH | 4 weeks of cross-app history | 12 weeks of cross-app history | 52 weeks of cross-app history | `cross_app_history_weeks`; feeds analysis; unequipping narrows advanced queries, never deletes the ledger | §5.2 L456, L469; §15 L1794–1807 |
+| BI | Consolidated dashboard; diagnosis level 1 | Automatic bottleneck warnings; diagnosis level 2 | Deeper automatic cause analysis; diagnosis level 3 | `diagnosis_level`; only currently available data; higher stars add information in existing apps, not new app screens | §5.2 L457, L469; §15 L1808–1822 |
+| AI Forecast | Forecast error −10% | Forecast error −30% | Forecast error −60% | `forecast_error_reduction_bps`; `requires.equipped_families: [DWH]`, `requires.min_history_weeks: 4`; observed information and simulated error only, never future RNG | §5.2 L458, L469; §15 L1823–1840 |
+| RPA | Admin workload −10% | Admin workload −25% | Admin workload −50% | `admin_workload_reduction_bps`; no direct reduction to wages already owed | §5.2 L459; §15 L1841–1854 |
+| Cloud | Eligible infrastructure cost −5% | Eligible infrastructure cost −12% | Eligible infrastructure cost −25% | `infra_cost_reduction_bps`; equipping does not directly grant an IT slot | §5.2 L460; §15 L1855–1868 |
+| iPaaS | Data-sync latency −10% | Data-sync latency −30% | Data-sync latency −60% | `sync_latency_reduction_bps`; latency floor 0; `requires.min_active_apps: 2`; prose says at least 2 active vendor apps | §5.2 L461; §15 L1869–1884 |
+| Anti-DDoS | DDoS impact −40% | DDoS impact −70% | DDoS impact −95% | `ddos_impact_reduction_bps`; impact, not prevention probability | §5.2 L462; §15 L1885–1898 |
+| WAF | Web-incident risk −35% | Web-incident risk −60% | Web-incident risk −90% | `web_incident_risk_reduction_bps` | §5.2 L463; §15 L1899–1912 |
+| EDR | Malware risk −30% | Malware risk −55% | Malware risk −85% | `malware_risk_reduction_bps` | §5.2 L464; §15 L1913–1926 |
+| Backup/DR | Data loss −30% | Data loss −60% | Data loss −90% | `data_loss_reduction_bps`; includes ordinary non-cyber data incidents | §5.2 L465; §15 L1927–1940 |
+| NGFW | Network-incident risk −20% | Network-incident risk −45% | Network-incident risk −75% | `network_risk_reduction_bps` | §5.2 L466; §15 L1941–1954 |
+| SOC/SIEM | Detection/handling time −20% | Detection/handling time −40% | Detection/handling time −70% | YAML key is `cyber_recovery_time_reduction_bps`; detection/handling versus recovery wording needs reconciliation, not a second invented modifier | §5.2 L467; §15 L1955–1968 |
+
+### Shared source caps
+
+These are GDD seed values, not current `ContentSchema` fields. Probability ceilings are distinct from relative reduction caps. The supplied catalog excerpts do not define a complete global composition/rounding algorithm; do not infer one from this table.
+
+| Source key under §15 `effects` | Value (bps) | Plain English | Source |
+|---|---:|---|---|
+| `reduction_cost_cap_bps` | 4,500 | Cost-reduction cap 45% | L1322–1323 |
+| `process_loss_cap_bps` | 7,500 | Process-loss reduction cap 75% | L1324 |
+| `theft_loss_cap_bps` | 8,500 | Theft-loss reduction cap 85% | L1325 |
+| `capacity_bonus_cap_bps` | 6,000 | Capacity-bonus cap 60% | L1326 |
+| `retention_max_bps` | 9,500 | Retention probability ceiling 95% | L1327; §6.3 L578 |
+| `cyber_prevention_cap_bps` | 9,500 | Cyber-prevention reduction cap 95% | L1328 |
+| `cyber_impact_cap_bps` | 9,700 | Total cyber-impact reduction cap 97% versus no defense | L1329; §6.3 L577 |
+| `recovery_time_cap_bps` | 8,500 | Recovery-time reduction cap 85% | L1330 |
+| No corresponding key in this YAML block | 8,500 | Outlet-acquisition probability ceiling 85%, specified in prose | §6.3 L572 |
+
+## All 8 vendors and 28 synergy milestones
+
+Each milestone is the **total effect at that count**, not added to earlier milestones. Counts refer to equipped, applicable vendor family products, not star levels; one family can equip only one product. A non-applicable passive still uses an IT slot if equipped but supplies no stack. Base family effects and prices do not vary by vendor.
+
+Sources: §5.5 L498; §5.6 L505; §6.3 L538–578; §6.4 L582. YAML paths: `vendors.<vendor>.tiers[]` and each named effect key, §15 L1331–1524.
+
+| Vendor key / display name | Equipped family count | Total synergy effect | Source §6.3 / §15 |
+|---|---:|---|---|
+| `viettel` / Viettel | 3 | IT fees −5% (`it_fee_reduction_bps: 500`) | L540 / L1352–1354 |
+| `viettel` / Viettel | 5 | IT fees −10%; variable admin cost −3% | L541 / L1355–1357 |
+| `viettel` / Viettel | 7 | IT fees −15%; variable admin cost −5% | L542 / L1358–1360 |
+| `viettel` / Viettel | 9 | IT fees −20%; variable admin cost −8% | L543 / L1361–1363 |
+| `vnpt` / VNPT | 2 | Outlet-acquisition probability +3 pp | L544 / L1381–1383 |
+| `vnpt` / VNPT | 4 | Outlet-acquisition probability +6 pp | L545 / L1384–1385 |
+| `vnpt` / VNPT | 6 | Outlet-acquisition probability +9 pp; sales capacity +5% | L546 / L1386–1388 |
+| `vnpt` / VNPT | 8 | Outlet-acquisition probability +12 pp; sales capacity +10% | L547 / L1389–1391 |
+| `fpt` / FPT | 2 | Forecast residual error −5% | L548 / L1409–1411 |
+| `fpt` / FPT | 4 | Forecast residual error −10%; admin workload −5% | L549 / L1412–1414 |
+| `fpt` / FPT | 6 | Forecast residual error −20%; admin workload −10% | L550 / L1415–1417 |
+| `fpt` / FPT | 8 | Forecast residual error −30%; admin workload −15% | L551 / L1418–1420 |
+| `cmc` / CMC | 2 | Digital infrastructure cost −10% | L552 / L1434–1436 |
+| `cmc` / CMC | 3 | Digital infrastructure cost −15%; infrastructure recovery time −15% | L553 / L1437–1439 |
+| `cmc` / CMC | 5 | Digital infrastructure cost −20%; infrastructure recovery time −30% | L554 / L1440–1442 |
+| `misa` / MISA | 2 | Variable admin cost −5% | L555 / L1453–1455 |
+| `misa` / MISA | 3 | Variable admin cost −10%; controllable receivable-collection delay −5% | L556 / L1456–1458 |
+| `misa` / MISA | 4 | Variable admin cost −15%; controllable receivable-collection delay −10% | L557 / L1459–1461 |
+| `vin` / Vin (Vingroup) | 2 | Facility-expansion cost −5% | L558 / L1474–1476 |
+| `vin` / Vin (Vingroup) | 4 | Facility-expansion cost −10%; warehouse pick capacity +5% | L559 / L1477–1479 |
+| `vin` / Vin (Vingroup) | 6 | Facility-expansion cost −15%; warehouse pick capacity +10% | L560 / L1480–1482 |
+| `bkav` / Bkav | 2 | Eligible residual cyber loss −10% | L561 / L1493–1495 |
+| `bkav` / Bkav | 3 | Eligible residual cyber loss −20% | L562 / L1496–1497 |
+| `bkav` / Bkav | 4 | Eligible residual cyber loss −30%; cyber recovery time −15% | L563 / L1498–1500 |
+| `bkav` / Bkav | 5 | Eligible residual cyber loss −40%; cyber recovery time −25% | L564 / L1501–1503 |
+| `vng` / VNG | 2 | Retention +2 pp | L565 / L1515–1517 |
+| `vng` / VNG | 3 | Retention +4 pp; marketing efficiency +5% | L566 / L1518–1520 |
+| `vng` / VNG | 5 | Retention +7 pp; marketing efficiency +10% | L567 / L1521–1523 |
+
+### Vendor applicability and exclusions
+
+| Vendor | Eligible effect / restrictions | YAML effect keys | Source |
+|---|---|---|---|
+| Viettel | Recurring eligible licenses/IT services only; not acquisition prices, wages, taxes, or interest. Admin-variable bucket excludes fixed wages and fees already in another bucket | `it_fee_reduction_bps`, `admin_cost_reduction_bps` | §6.3 L571; §15 L1352–1363 |
+| VNPT | Applies to conversion of prospective outlets; ceiling 85%. Still requires capital, sales capacity, and demand; existing capacity caps apply | `outlet_acquisition_bonus_bps`, `sales_capacity_bonus_bps` | §6.3 L572; §15 L1381–1391 |
+| FPT | Forecast reduction applies to residual error of an active Forecast module, with DWH and 4 weeks of data; stack alone does not make forecasting useful. Admin workload, not wages, falls | `forecast_error_reduction_bps`, `admin_workload_reduction_bps` | §6.3 L573; §15 L1409–1420 |
+| CMC | Operating digital-infrastructure bucket excludes recurring software already discounted as IT fees. Cost effect stays disabled until buckets are separated. Recovery concerns ordinary service/sync/data incidents; conditional and disclosed if that model is absent, never increases cyber hazard | `infra_cost_reduction_bps`, `infra_recovery_time_reduction_bps` | §6.3 L574; §15 L1434–1442 |
+| MISA | Same eligible admin-variable bucket as Viettel; multiplicative combination and cap. Collection reduces controllable administrative delay only, not contractual minimum terms or customer debt. Daily substep or fractional carry avoids rounding 5% into a fixed day; cash sales get no collection effect | `admin_cost_reduction_bps`, `receivable_collection_time_reduction_bps` | §6.3 L575; §15 L1453–1461 |
+| Vin | Company-paid warehouse/outlet expansion investment only; not inventory purchase, outside-game property, resale, or refunds. Pick bonus requires a warehouse. Expansion pricing uses final valid equipment at lock; no liquidation discount or buy/refund exploit | `facility_expansion_cost_reduction_bps`, `pick_capacity_bonus_bps` | §6.3 L576; §15 L1474–1482 |
+| Bkav | Residual-loss reduction requires an active, correctly scoped counter; does not change prevention probability. Recovery reduces actual duration where supported; recompute damage once without double-counting downtime. Multiplicative reductions; total impact reduction capped at 97% versus no defense | `residual_cyber_loss_reduction_bps`, `cyber_recovery_time_reduction_bps` | §6.3 L577; §15 L1493–1503 |
+| VNG | Retention applies to eligible repeat customers, capped at 95%. Marketing effect means prospects per budget unit, bounded by market demand; not a revenue multiplier. No repeat customers/spend means the corresponding bonus has no effect | `retention_bonus_bps`, `marketing_efficiency_bonus_bps` | §6.3 L578; §15 L1515–1523 |
+
+### Complete Beta product matrix
+
+`Yes` = one fictional vendor × family product. `—` = no product, not a missing measurement. All enabled cells inherit the family economics and all three star effects above. Products are gameplay fiction, not claims about real vendor portfolios.
+
+| Family | Viettel | VNPT | FPT | CMC | MISA | Vin (Vingroup) | Bkav | VNG | Products (derived) | Source §6.4 |
+|---|---|---|---|---|---|---|---|---|---:|---|
+| DMS | Yes | Yes | Yes | — | Yes | Yes | — | Yes | 6 | L586 |
+| ERP | Yes | — | Yes | — | Yes | Yes | — | — | 4 | L587 |
+| HRMS | Yes | Yes | Yes | — | Yes | — | — | — | 4 | L588 |
+| WMS | Yes | Yes | Yes | — | — | Yes | — | — | 4 | L589 |
+| TMS | Yes | Yes | — | — | — | Yes | — | — | 3 | L590 |
+| CRM | — | Yes | Yes | — | Yes | — | — | Yes | 4 | L591 |
+| Camera AI | Yes | Yes | — | — | — | Yes | — | — | 3 | L592 |
+| SCM | Yes | Yes | Yes | — | — | Yes | — | — | 4 | L593 |
+| DWH | Yes | Yes | Yes | Yes | — | — | — | Yes | 5 | L594 |
+| BI | — | Yes | Yes | Yes | Yes | — | — | Yes | 5 | L595 |
+| AI Forecast | — | Yes | Yes | — | — | — | — | Yes | 3 | L596 |
+| RPA | Yes | — | Yes | — | Yes | — | — | — | 3 | L597 |
+| Cloud | Yes | Yes | Yes | Yes | — | Yes | — | Yes | 6 | L598 |
+| iPaaS | Yes | Yes | Yes | Yes | — | — | — | Yes | 5 | L599 |
+| Anti-DDoS | Yes | — | — | Yes | — | — | Yes | — | 3 | L600 |
+| WAF | Yes | — | — | Yes | — | — | Yes | — | 3 | L601 |
+| EDR | Yes | — | — | — | — | — | Yes | — | 2 | L602 |
+| Backup/DR | Yes | — | — | Yes | — | — | Yes | — | 3 | L603 |
+| NGFW | Yes | — | — | Yes | — | — | Yes | — | 3 | L604 |
+| SOC/SIEM | Yes | — | — | Yes | — | — | Yes | — | 3 | L605 |
+| Family count / total products | 17 | 12 | 12 | 9 | 6 | 7 | 6 | 7 | 76 | L606; total derived |
+
+YAML mirror: §15 `vendors.<vendor>.families`, L1334–1351, L1368–1380, L1396–1408, L1424–1433, L1446–1452, L1466–1473, L1486–1492, L1507–1514. Full Beta requires NGFW and SOC/SIEM if Bkav 5 is enabled (§6.4 L582).
+
+## Ownership, upgrades, equipment, fees, and capacity
+
+| Rule | Source value / behavior | Source |
+|---|---|---|
+| Paid-star progression | Purchases 1 / 2 / 3 of exactly the same product yield 1★ / 2★ / 3★. No combining families or vendors; maximum 3 purchases per product | §5.5 L484–492; §15 `technology.star_rule`, `purchases_to_stars`, `max_purchases_per_sku`, L1563–1568 |
+| Upgrade offer | Owned product, whether equipped or benched, appears as the next-star upgrade. A 3★ product is excluded. If the shop contains duplicates, buying one reprices and updates the other to the next target star | §5.5 L490 |
+| 3★ gate | Before the configured minimum round, already-2★ products are excluded from new draws; redraw from the valid set. A 1★→2★ upgrade is not this gate | §5.5 L494 |
+| Effect timing | Preview updates in preparation; equipment and upgrades take effect at the start of the resolved week after lock | §5.5 L496, L501 |
+| Equipped family limit | At most 1 product per family; swapping vendor keeps the old product's stars on the bench, transfers no stars, and changes vendor stacks/effect to the new product | §5.5 L498; §15 `technology.one_equipped_per_family`, L1571 |
+| Bench | 8 unequipped products (proposed in prose; YAML `bench_piles: 8`). Upgrading a benched product uses no extra position. Swap/unequip is atomic; needs bench space or confirmed sale; refusal loses no money. Immediate buy-and-equip allowed if a slot exists | §5.5 L499; §15 L1569 |
+| Sale | Refund floor(40% × that product's actual purchase payments); no fee/reroll refund; sell whole product only during preparation. Product returns to draw pool as unowned. Undo restores draft without extra offers or RNG changes | §5.5 L500; §15 `technology.sell_refund_bps: 4000`, L1570 |
+| Fee basis | Only the equipped product's current star, using the final locked equipment set. Temporary unequip/re-equip does not evade fees; unequipped products have no ongoing fee/effect | §5.5 L496, L500–501 |
+| Unpaid fee | Record payable for the correct period, suspend from the following week, never charge the same recorded amount again; free survival tools remain. Reactivation requires arrears resolution; extra penalty/interest: `to measure`, not assumed | §5.5 L501 |
+| IT slot use | Every equipped paid product uses 1 slot regardless of star; free apps use none. Non-applicable passives still consume a slot and warn, but give no vendor stack | §5.6 L505 |
+| Capacity purchase | Separate ERP infrastructure purchase; no vendor stack, no ERP-star requirement; at most 1 level per round; no resale. Cloud never directly adds slots | §5.6 L505 |
+
+| Capacity level | Equipped slots | Cost to enter level (VND) | Earliest round | Reachable by duration, from stated round gates (derived; not an affordability claim) | Source |
+|---:|---:|---:|---:|---|---|
+| 1 | 4 | Starting level; purchase price not specified | Starting level | 12 / 26 / 52 weeks | §5.6 L505; §15 `technology.it_capacity`, L1572–1592 |
+| 2 | 6 | 50,000,000 | 5 | 12 / 26 / 52 weeks | Same |
+| 3 | 8 | 90,000,000 | 10 | 12 / 26 / 52 weeks | Same |
+| 4 | 10 | 150,000,000 | 17 | 26 / 52 weeks | Same |
+| 5 | 12 | 230,000,000 | 26 | 26 / 52 weeks | Same |
+| 6 | 15 | 350,000,000 | 36 | 52 weeks | Same |
+
+`slice_max_slots: 8` is a slice restriction, not a separate Beta duration rule (§5.6 L505; §15 L1592). Source does not explicitly equate every 12-week match with the slice; resolve that distinction before applying a slice cap to the 12-week profile.
+
+## Shop rules — 12 / 26 / 52 weeks
+
+### Duration profiles and tier odds
+
+Weights are percentages for tiers 1 / 2 / 3 / 4 before valid-set renormalization; all rows sum to 100% (derived). Source supplies a single round schedule, not a duration-scaled schedule. Rows below only truncate that schedule at match end. Slot 1 is always active-family; slots 2–5 use the tier schedule, except an eligible focus override in slot 5.
+
+| Match length | Rounds | Tier 1 | Tier 2 | Tier 3 | Tier 4 | `star3_min_round` | Source |
+|---|---|---:|---:|---:|---:|---:|---|
+| 12 weeks | 1–4 | 75% | 25% | 0% | 0% | 6 | §5.5 L494; §5.7 L511; §15 L1567, L1607–1613 |
+| 12 weeks | 5–12 | 55% | 35% | 10% | 0% | 6 | §5.7 L511; §15 L1614–1619 |
+| 26 weeks | 1–4 | 75% | 25% | 0% | 0% | 10 | §5.5 L494; §5.7 L511; §15 L1567, L1607–1613 |
+| 26 weeks | 5–12 | 55% | 35% | 10% | 0% | 10 | §5.7 L511; §15 L1614–1619 |
+| 26 weeks | 13–25 | 35% | 40% | 20% | 5% | 10 | §5.7 L511; §15 L1620–1625 |
+| 26 weeks | 26 | 20% | 35% | 30% | 15% | 10 | §5.7 L511; §15 L1626–1631 |
+| 52 weeks | 1–4 | 75% | 25% | 0% | 0% | 10 | §5.5 L494; §5.7 L511; §15 L1567, L1607–1613 |
+| 52 weeks | 5–12 | 55% | 35% | 10% | 0% | 10 | §5.7 L511; §15 L1614–1619 |
+| 52 weeks | 13–25 | 35% | 40% | 20% | 5% | 10 | §5.7 L511; §15 L1620–1625 |
+| 52 weeks | 26–52 | 20% | 35% | 30% | 15% | 10 | §5.7 L511; §15 L1626–1631 |
+
+AI Forecast is the only tier-4 family. Consequently the ordinary tier-weighted slots cannot draw it in a 12-week profile (derived from §5.2 L458 and §5.7 L511); this is a reachability issue, not permission to invent earlier tier-4 odds.
+
+### Shared shop, focus, reroll, and direct-purchase rules
+
+| Item | Rule for all three durations | Source / YAML path |
+|---|---|---|
+| Offers | 5 per preparation round; each is a single purchase. New product starts at 1★, owned eligible product is next-star upgrade. Purchase marks SOLD; no immediate refill | §5.7 L509; §15 `shop.slots: 5`, L1597–1598 |
+| Active guarantee | Slot 1 always an active family (DMS, ERP, HRMS). Exact conditional distribution among these families/tiers/vendors: `to measure`; do not silently assume uniform or ordinary tier weights | §5.7 L511; §15 `shop.active_slot: 1`, L1605; `technology.active_families`, L1593–1596 |
+| Normal draw | Tier → family → vendor within enabled/applicable choices, not uniform across 76 products. Empty tiers renormalize; absent eligible family causes deterministic redraw. Exact within-family/vendor weighting: `to measure` | §5.7 L511; §15 `shop.tier_weights_by_round`, L1607–1631 |
+| Pools | Per-company independent pool; duplicates within a shop allowed. No finite shared pool in either PvE or Beta PvP | §5.7 L511, L514 |
+| RNG and persistence | Separate seed by match/company/round/refresh_index/slot. Reload/save/undo/navigation do not generate new lists. Offer ID immutable; BUY_OFFER validates stock, price, and funds; duplicate command is idempotent | §5.7 L510 |
+| Reroll | Whole shop; 5,000,000 VND each; maximum 3 per round (tuning). Thus up to 15,000,000 VND/round in reroll fees (derived). Reroll discards lock and is not undoable to fish RNG | §5.7 L509–510; §15 `shop.reroll_cost_vnd`, `max_rerolls_per_round`, L1599–1600 |
+| Lock | Keeps unsold offers to next round; sold slots refill. Lasts 1 round and must be renewed; reroll discards it | §5.7 L509; §15 `shop.lock_duration_rounds: 1`, L1601 |
+| Focus selection | Choose one owned product in ERP. From the next refresh, eligible not-yet-3★ target has a 25% chance in slot 5; the 3★ minimum-round gate still applies | §5.5 L494; §5.7 L512; §15 `shop.focus_chance_bps: 2500`, `focus_slot: 5`, L1602–1604 |
+| Focus guarantee | After 3 consecutive newly generated slot-5 misses, guarantee target on the 4th eligible new slot-5 generation. Count actual generation only, not reload or preserved locked offer; never overwrite locked slot 5. Changing focus resets counter | §5.7 L512; §15 `shop.focus_guarantee_after_misses: 3`, L1603 |
+| Focus unresolved cases | Handling an ineligible target's miss counter, and whether a target appearing in slots 1–4 counts as a focus hit: `to measure`; source does not settle these cases | §5.5 L494; §5.7 L512 |
+| Fallback, not default | If B-3 rejects the 3★ gate as frustrating: remove gate and lower slot-5 focus to 15%. Do not apply fallback alongside the default gate | §5.5 L494 |
+| Direct active purchase | DMS/ERP/HRMS only; choose any vendor enabled in matrix; price is 125% of base, not a +125% surcharge. Once per family per match, only if company has never owned that family's paid version; first purchase only. Further upgrades use shop | §5.7 L513; §15 `shop.direct_first_active_markup_bps: 12500`, L1606 |
+| Direct active prices | DMS 18,750,000 VND; ERP 31,250,000 VND; HRMS 18,750,000 VND (derived: 1.25 × base). No direct passive purchase in v1 | §5.2 L448–450; §5.7 L513 |
+| NPC parity and funding | Same shop, prices, slots, focus, funds, and permissions as players; different heuristics only; no scripted 3★. No weekly free currency: operating business, valid loans, or asset sales fund purchases | §5.7 L509, L514 |
+
+## Source tensions and unresolved catalog inputs
+
+The source supplies every family base price, weekly fee, star effect coefficient, vendor threshold, and ordinary tier-weight row. There are no missing cells in those source tables. The following are missing operational inputs, conditional effects, or ambiguities, not fabricated replacement values. Baselines may belong to economy/risk tasks or other GDD sections; “not supplied here” does not claim that the entire GDD lacks them. Gap IDs below are local tracking labels, not content IDs; all are mapped into the owner-grouped register in [gaps.md](gaps.md#consolidation-and-counts).
+
+### Data research — 10 gap groups
+
+| Gap | Missing input / number | Required value | Source boundary / consolidation target |
+|---|---|---|---|
+| DR-T01 | WMS process-loss baseline; Camera AI theft-loss baseline; warehouse pick baseline and applicable units | `to measure` | §5.2 L451, L454; §6.3 L576; cross-reference economy/map work, do not invent baseline loss or capacity here |
+| DR-T02 | TMS eligible variable freight baseline/bucket; SCM supplier lateness probability, delay distribution, and supplier-specific lead-time reference | `to measure` | §5.2 L452, L455; §15 L1738–1751, L1780–1793; coordinate logistics/supplier content |
+| DR-T03 | Forecast residual-error baseline/distribution, metric, horizon, and observed-data granularity; DWH history availability at match start and treatment of historical gaps | `to measure` | §5.2 L456, L458–469; §6.3 L573; §15 L1794–1840; 4-week requirement and 4/12/52 history windows are already specified |
+| DR-T04 | Retention baseline, repeat-customer eligibility, marketing prospects per VND, and saturation/demand reference | `to measure` | §5.2 L453; §6.3 L578; coordinate market model; source retention ceiling remains 95% |
+| DR-T05 | Admin workload units and baseline, eligible variable admin-cost amounts, exclusions distinguishing fixed wages and recurring IT fees | `to measure` | §5.2 L459; §6.3 L571, L573, L575; coordinate HR/finance data |
+| DR-T06 | Eligible recurring IT-service and digital-infrastructure ledger buckets/amounts; baseline sync latency and ordinary infrastructure recovery duration/distribution | `to measure` | §5.2 L460–461; §6.3 L571, L574; CMC cost effect conditional until buckets separate |
+| DR-T07 | Receivable delay's controllable administrative component, contractual minimum reference, and fractional timing/carry units | `to measure` | §6.3 L575; coordinate finance data; source already forbids reducing contractual minimum |
+| DR-T08 | Eligible warehouse/outlet expansion investment amounts and which investments affect pick capacity | `to measure` | §6.3 L576; coordinate map/facility data; does not imply an IT-capacity discount |
+| DR-T09 | Cyber risk/impact/recovery baselines, correctly scoped counter mapping, downtime-to-loss conversion, ordinary data-incident references | `to measure` | §5.2 L462–467; §6.3 L574, L577; request references from risk owner rather than duplicate risk catalog |
+| DR-T10 | Numerical business-policy inputs behind active features; BI bottleneck alert thresholds and level-1/2/3 diagnostic criteria | `to measure` | §5.2 L448–450, L457; §15 `features_by_star`, L1642–1719, `diagnosis_level`, L1818–1822; feature names/levels alone do not define these numbers |
+
+### Balance experiments — 6 gap groups
+
+| Gap | Decision / measurement | Source default to preserve | Source |
+|---|---|---|---|
+| BAL-T01 | Validate focused-upgrade pacing and whether to replace minimum-round gating with the documented fallback; duration-specific outcomes `to measure` | 3★ at round 6 for 12 weeks, round 10 for 26/52; focus 25%; fallback no gate +15% focus is alternative only | §5.5 L494 |
+| BAL-T02 | Validate focus probability and miss-counter cadence; final tuned values `to measure` | 25% in slot 5; guaranteed after 3 misses | §5.7 L512; §15 L1602–1604 |
+| BAL-T03 | Reroll advantage, affordability, and tuned cap/cost `to measure` | 5,000,000 VND; at most 3 rerolls/round | §5.7 L509; §15 L1599–1600 |
+| BAL-T04 | Capacity affordability and reachability of highest vendor milestones by duration; tuned costs/gates `to measure` | 4/6/8/10/12/15 slots, 50/90/150/230/350M upgrades, gates 5/10/17/26/36 | §5.6 L505; §15 L1572–1592 |
+| BAL-T05 | Bench pressure and vendor-switch friction; final bench size `to measure` | 8 unequipped products; prose explicitly labels this proposed | §5.5 L499; §15 L1569 |
+| BAL-T06 | Duration-specific tech usefulness/ROI, especially no tier-4 ordinary draw in 12 weeks, 4-week Forecast prerequisite, and 52-week DWH window in shorter matches; any revised odds/pricing `to measure` | Preserve all catalog prices/fees/effects and single round-based odds schedule until approved changes | §5.2 L456–458; §5.7 L511; §15 L1607–1631 |
+
+### User / coordinator / contract decisions — 12 gap groups
+
+| Gap | Ambiguity / decision | Current treatment; unresolved value | Source |
+|---|---|---|---|
+| U-T01 | Canonical product/family IDs, human-readable product names, enabled/applicable catalog flags, and future schema fields | Source vendor keys and family names preserved; machine-safe IDs/names/contract mapping `to measure`; no provisional ID silently canonized | §6.4 L580–606; §15 `vendors`, `families`; current `content.ts` L110–130 |
+| U-T02 | Exact normal family/vendor weights and guaranteed-active slot distribution | Tier→family→vendor hierarchy and active slot fixed; within-stage weights and active-slot tier treatment `to measure` | §5.7 L511; §15 L1605–1631 |
+| U-T03 | All candidates exhausted/inapplicable, all active products maxed, or owned focus not eligible | Empty-set fallback/offer count and focus counter behavior `to measure`; deterministic redraw alone does not specify an empty-set result | §5.5 L490, L494; §5.7 L511–512 |
+| U-T04 | Focus hit counting outside slot 5; ineligible-target miss handling; focus changes/undo within a draft | Exact reset/increment behavior for these edge cases `to measure`; do not overwrite locked slot 5 or count reloads | §5.7 L510–512 |
+| U-T05 | Locked offers or duplicates becoming 3★/otherwise invalid after another purchase; 2★→3★ offer carried across rounds | Source says reprice duplicates and exclude 3★ from draw; stale-slot invalidation, replacement, and validation policy `to measure` | §5.5 L490, L494; §5.7 L509–510 |
+| U-T06 | iPaaS applicability versus prerequisite wording | Prose requires at least 2 active vendor apps; YAML says `min_active_apps: 2` without a vendor condition. Free/suspended apps and unmet-prerequisite draw eligibility `to measure` | §5.2 L461; §15 L1877–1884 |
+| U-T07 | SOC/SIEM parameter meaning | Prose detection/handling time versus YAML recovery-time reduction; whether one duration encompasses both stages `to measure`; never apply twice | §5.2 L467; §15 L1963–1968 |
+| U-T08 | Slice versus Beta enablement profiles | `slice_max_slots: 8` and `slice_enabled_tiers` coexist with full Beta. Whether a 12-week Beta match is slice-restricted, and explicit Beta enable flags `to measure`; do not disable full Beta vendor milestones from slice flags | §5.6 L505; §15 L1364–1365, L1392–1393, L1421, L1443, L1462–1463, L1483, L1504, L1524, L1592 |
+| U-T09 | Cross-effect composition/cap ordering and integer rounding outside MISA's explicit fractional-delay rule | Complete per-target algorithm `to measure` in this draft; source gives caps, multiplicative MISA/Bkav conditions, and pp ceilings, not a complete implementation in these excerpts. Coordinator should reconcile with the broader effect contract rather than invent a rule here | §6.3 L575, L577–578; §15 `effects`, L1322–1330 |
+| U-T10 | Ownership/applicability versus conditional effect availability | Source permits non-applicable passives to equip and consume a slot without a stack, while shop draws use enabled/applicable choices. Per-family eligibility, DWH/Forecast warm-up, and CMC no-model stack/effect treatment `to measure` | §5.6 L505; §5.7 L511; §6.3 L573–574 |
+| U-T11 | Fee suspension, arrears recovery, and optional penalties | Payable now/suspend next week and arrears prerequisite are specified; reactivation timing, partial-payment behavior, and any extra penalty/interest `to measure`; no extra charge presumed | §5.5 L501 |
+| U-T12 | Refund basis for direct-purchase markup/discounted purchases and discount eligibility for IT capacity | Source says 40% of actual product purchase payments and Vin applies only to eligible facility expansion; confirm actual cash-paid basis includes direct markup, history survives sale for the direct-purchase ban, and IT capacity is not silently treated as facility expansion. Explicit edge-case policy `to measure` | §5.5 L500; §5.7 L513; §5.6 L505; §6.3 L576 |
+
+**Gap count:** 28 grouped entries = 10 data research + 6 balance experiments + 12 user/coordinator decisions. Some contain multiple linked fields; these are grouped issues, not 28 scalar missing coefficients. Base catalog tables and vendor matrix agree with their §15 mirrors; wording mismatches and slice/profile ambiguity are retained above rather than silently resolved.
