@@ -32,3 +32,10 @@ Source of truth for choices the GDD leaves open. Gap ids refer to `gaps.md`.
 - Final score shows on the GDD's 0–200 scale (each part clamped 0–200, weights 45/30/15/10).
 - The 12-week format stays out of player setup; it lives only in the tester panel (`?tester=1`).
 - Season/event names and new-region numbers in mockups are illustrative until the content tasks land.
+
+## Coordinator decisions on the S4 mockups (2026-12-01)
+- Disruption-card spend cap = **10 % of start-of-round cash** (GDD §7.5 wording wins over the earlier brief's "opening cash").
+- Shields and ineligible targets are never shown individually: the target picker shows only legal targets plus a count of the rest.
+- Forecast horizon 3 weeks; DWH 1/2/3★ = 4/12/52-week windows, with the free "previous week" view without DWH.
+- Insurance enrolment starts the week after purchase; deductible and ceiling stay "đang đo" until risk content lands.
+- Visible vendor and marketplace names are fictional everywhere (Vạn Tín, Lục Hà, Mộc Lam, Bắc Đẩu, Chợ Mạng Sen…); the UI port of screens 11–13 (T222/T223) must replace the real names those mockups still show.
