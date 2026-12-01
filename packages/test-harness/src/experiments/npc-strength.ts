@@ -22,7 +22,7 @@ const policy = (price: number, cover: number): NonNullable<NonNullable<Experimen
     ...playerCommands(state, content, previous, cover),
   ]
 
-export function outcome(match: MatchResult): Outcome {
+export function outcome(match: MatchResult, diagnostics = true): Outcome {
   const accounts = ['revenue', 'cogs', 'wages', 'logistics', 'rent', 'spoilage', 'hiring', 'severance']
   const totals = match.states[0].companies.map(company => {
     const entries = match.ledger.filter(entry => entry.companyId === company.id).flatMap(entry => entry.lines)
@@ -34,7 +34,7 @@ export function outcome(match: MatchResult): Outcome {
   const player = totals.find(row => row.company.profile === 'PLAYER')!
   return { profit: player.profit, margin: player.revenue > 0 ? player.profit / player.revenue : Infinity,
     win: player.profit === best ? 1 / winners : 0,
-    npcs: totals.filter(row => row.company.profile !== 'PLAYER').map(({ company, profit }) => {
+    npcs: (diagnostics ? totals.filter(row => row.company.profile !== 'PLAYER') : []).map(({ company, profit }) => {
       const states = match.states.slice(1)
       return { profile: company.profile as Profile, seat: `${company.regionId}-${company.categoryId}`,
         win: profit === best ? 1 / winners : 0,
@@ -90,6 +90,25 @@ export function measureSeat(content: Content, seat: Seat, seeds: number[], rows?
     bestWinRate: bestOutcomes.reduce((sum, row) => sum + row.win, 0) / seeds.length,
     profit: median(defaults.map(row => row.profit)), bestPlan: `${best.price}/${best.cover}`,
     bestMargin: Math.max(...plans.map(plan => plan.margin)), npcs: defaults.flatMap(row => row.npcs) }
+}
+
+export type PlanMeasurement = { price: number; cover: number; profit: number; margin: number; winRate: number; npcs: NpcObservation[] }
+
+// Content is already events-off in each worker; only the sensible plan contributes NPC diagnostics.
+export function measurePlan(content: Content, seat: Seat, seeds: number[], price: number, cover: number): PlanMeasurement {
+  if (!prices.includes(price) || !covers.includes(cover) || !seeds.length) throw new Error('ERROR npc-strength: invalid plan or empty seeds')
+  const outcomes = seeds.map(seed => outcome(runMatch({ seed, weeks: 12, content,
+    model: 'logit-v2', npc: 'utility-v1', player: { ...seat, policy: policy(price, cover) } }), price === 100 && cover === 14))
+  return { price, cover, profit: median(outcomes.map(row => row.profit)), margin: median(outcomes.map(row => row.margin)),
+    winRate: outcomes.reduce((sum, row) => sum + row.win, 0) / seeds.length, npcs: outcomes.flatMap(row => row.npcs) }
+}
+
+export function combinePlans(seat: string, plans: PlanMeasurement[]): SeatMeasurement {
+  const sensible = plans.find(plan => plan.price === 100 && plan.cover === 14)
+  if (!sensible || plans.length !== prices.length * covers.length) throw new Error('ERROR npc-strength: incomplete plan grid')
+  const best = plans.reduce((best, plan) => plan.profit > best.profit ? plan : best)
+  return { seat, sensibleWinRate: sensible.winRate, bestWinRate: best.winRate, profit: sensible.profit,
+    bestPlan: `${best.price}/${best.cover}`, bestMargin: Math.max(...plans.map(plan => plan.margin)), npcs: sensible.npcs }
 }
 
 export function aggregate(measurements: SeatMeasurement[]): Strength {

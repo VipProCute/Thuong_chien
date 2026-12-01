@@ -1,0 +1,85 @@
+"""Run `npm run tune-npc` on Modal CPUs with a hard dollar cap.
+
+    python -m modal run --detach scripts/modal/tune_npc.py --iterations 300 --seeds 25 --cores 32 --budget-usd 5 [--resume]
+
+The code shipped is `git archive $TC_REF` (default HEAD), never the working tree, so a worker's
+half-edited files cannot leak into a run. Checkpoints and logs live on the Modal Volume `tc-tune-npc`:
+    python -m modal volume ls tc-tune-npc
+    python -m modal volume get tc-tune-npc run-<sha>.log .
+    python -m modal app stop -y <app-id>   # stop early; the checkpoint stays on the volume
+The cap: Modal bills requested cores and memory per second, so timeout = budget / hourly rate.
+"""
+import io
+import os
+import subprocess
+import tarfile
+import tempfile
+import threading
+import time
+
+import modal
+
+CPU_USD_PER_CORE_HOUR = 0.0473  # `modal billing rates`, Function CPU, 2026-12-01
+MEM_USD_PER_GIB_HOUR = 0.008
+GIB_PER_CORE = 1  # node workers stay well under 1 GiB each
+
+SRC = "/repo"
+REF = os.environ.get("TC_REF", "HEAD")
+if modal.is_local():
+    SHA = subprocess.run(["git", "rev-parse", "--short", REF], capture_output=True, text=True, check=True).stdout.strip()
+    TREE = tempfile.mkdtemp(prefix=f"tc-modal-{SHA}-")
+    archive = subprocess.run(["git", "archive", "--format=tar", REF], capture_output=True, check=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        tar.extractall(TREE, filter="data")
+else:
+    SHA, TREE = "remote", "/nonexistent"
+
+image = (
+    modal.Image.from_registry("node:25.0.0-bookworm-slim", add_python="3.12")
+    .add_local_dir(TREE, SRC, copy=True)
+    .run_commands(f"cd {SRC} && npm ci --ignore-scripts --no-audit --no-fund")
+)
+volume = modal.Volume.from_name("tc-tune-npc", create_if_missing=True)
+app = modal.App("tc-tune-npc", image=image)
+
+
+@app.function(volumes={"/ckpt": volume}, timeout=60)
+def tune(sha: str, iterations: int, seeds: int, threads: int, resume: bool) -> int:
+    harness = f"{SRC}/packages/test-harness"
+    os.makedirs(f"{harness}/results", exist_ok=True)
+    os.symlink("/ckpt", f"{harness}/results/tune-npc")  # the tuner's checkpoint lands on the volume
+    args = ["node", "src/tune-npc.ts", "--iterations", str(iterations), "--seeds", str(seeds)] + (["--resume"] if resume else [])
+    env = {**os.environ, "TC_THREADS": str(threads)}
+    stop = threading.Event()
+
+    def commit_loop():  # persist checkpoint + log every minute; the timeout kill loses at most that
+        while not stop.wait(60):
+            volume.commit()
+
+    threading.Thread(target=commit_loop, daemon=True).start()
+    with open(f"/ckpt/run-{sha}.log", "a", encoding="utf-8") as log:
+        log.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} sha={sha} {' '.join(args[2:])} threads={threads}\n")
+        proc = subprocess.Popen(args, cwd=harness, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        for line in proc.stdout:
+            print(line, end="", flush=True)
+            log.write(f"{time.strftime('%H:%M:%S')} {line}")
+            log.flush()
+        code = proc.wait()
+        log.write(f"=== exit {code}\n")
+    stop.set()
+    volume.commit()
+    return code
+
+
+@app.local_entrypoint()
+def main(iterations: int = 300, seeds: int = 25, cores: int = 32, budget_usd: float = 5.0,
+         threads: int = 0, resume: bool = False):
+    if budget_usd <= 0 or budget_usd > 25:
+        raise SystemExit("budget-usd must be in (0, 25]: the user's cap for one run")
+    hourly = cores * CPU_USD_PER_CORE_HOUR + cores * GIB_PER_CORE * MEM_USD_PER_GIB_HOUR
+    timeout = min(24 * 3600, int(budget_usd / hourly * 3600))
+    threads = threads or cores * 2  # a Modal core is 2 vCPU
+    print(f"sha={SHA} cores={cores} threads={threads} ${hourly:.3f}/h timeout={timeout}s (max ${budget_usd:.2f})")
+    call = tune.with_options(cpu=cores, memory=cores * GIB_PER_CORE * 1024, timeout=timeout).spawn(
+        SHA, iterations, seeds, threads, resume)
+    print(f"spawned {call.object_id}; logs: python -m modal app logs tc-tune-npc")
