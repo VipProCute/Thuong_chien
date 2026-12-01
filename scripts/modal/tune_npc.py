@@ -48,6 +48,11 @@ app = modal.App("tc-tune-npc", image=image)
 def tune(sha: str, args: list, threads: int, label: str = "tune") -> int:
     os.makedirs("/ckpt/results", exist_ok=True)
     os.symlink("/ckpt/results", f"{SRC}/packages/test-harness/results")  # checkpoints and experiment results land on the volume
+    # Modal restarts a preempted container with the same input: a retry must resume, not retrain from zero.
+    marker, checkpoint = f"/ckpt/run-{sha}-{label}.started", "/ckpt/results/tune-npc/checkpoint.json"
+    if "tune-npc" in args and "--resume" not in args and os.path.exists(marker) and os.path.exists(checkpoint):
+        args = args + ["--resume"]
+    open(marker, "w").close()
     env = {**os.environ, "TC_THREADS": str(threads)}
     stop = threading.Event()
 
