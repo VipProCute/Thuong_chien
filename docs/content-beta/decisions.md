@@ -16,3 +16,12 @@ Source of truth for choices the GDD leaves open. Gap ids refer to `gaps.md`.
 - U04: extend storage to ambient / chilled / frozen / fresh with explicit outlet capability flags; region-specific rents and wages are content fields.
 - U05: C04 tea is not online-eligible in Beta; "large pack" = the industry's largest pack in the catalogue.
 - U08–U20 (shop, risk and effect edge cases): the B0 contracts task picks the simplest deterministic rule consistent with the cited GDD sections and lists each choice here, one line each, for coordinator review.
+
+## Coordinator decisions on the S3 shop mockups (2026-12-01)
+- Tech effects start the week **after** the purchase is locked (PLAN-BETA §1 rule; "hiệu lực từ tuần sau khi chốt").
+- A new SKU goes to the bench automatically when equipped slots are full; with a full bench, new 1★ offers are disabled, upgrades of owned SKUs stay allowed.
+- `rolling_positive_net_saving` window = **4 weeks** (matches the DWH 4-week window); balance may change it later.
+- Slot 1 draws an ACTIVE family (DMS/ERP/HRMS) from the tiers open in that week band; slots 2–5 may also show ACTIVE families.
+- The HUD shows the draft cash after planned purchases (e.g. "38,0 → 13,0 tr", marked as draft), because the HUD is always visible.
+- A shop quick-access button sits in the HUD on every tab (GDD §5.7: shop lives in ERP).
+- First-ever shop and "all 5 sold" states are drawn by the UI task (T222), not the mockup.

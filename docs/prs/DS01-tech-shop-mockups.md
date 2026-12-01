@@ -1,0 +1,4 @@
+DS01 S3 tech shop, bench and effect-detail mockups + coordinator UX decisions
+Scope: docs/design/screens/11-tech-shop.html, 12-tech-bench.html, 13-tech-effect-detail.html, docs/design/components-tech.css, docs/design/README.md (S3 section), docs/content-beta/decisions.md (shop UX decisions)
+What: Claude-designed HTML mockups on the existing tokens/components: 5-offer shop with tier odds by round, focus pity counter, reroll 5 tr x3, lock, sold slots, direct buy 125 %, inline purchase confirmation, cash/bench/reroll disabled chips, stale-version error; bench with equipped vs bench, fees, 40 % sell value, atomic vendor swap preview, synergy ladder, IT capacity; WMS 2★ detail with star ladder, per-app impact and GDD payback marked "ước tính". Desktop and 390 px phone frames, empty and error states; overflow and wrapping fixed after screenshots.
+Tests: visual check in the design preview at 1440 and 390 px (designer agent).

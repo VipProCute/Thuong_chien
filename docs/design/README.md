@@ -105,3 +105,6 @@ Pins in Khu Công Nghiệp (keep these spots visually calm in the render): Kho K
 ## Open points
 - NPC names (Minh Phát, Tân Hòa, Số Việt), extra map regions (Đô Thị Mới, Ven Đô), suppliers, cluster names and all numbers are mock data.
 - The Blender render is not in `assets/` yet; screen 01 shows the flat fallback until it is dropped in.
+
+## S3 tech screens (11-13)
+`components-tech.css` (load after `components.css`) adds: `tc-offer*` shop card, `tc-shopbar`, `tc-confirm`, `tc-stars`, `tc-pips`, `tc-tile`, `tc-notice`, `tc-owned*`, `tc-swap*`, `tc-techrow`, `tc-slots`, `tc-synergy`/`tc-step` ladder, `tc-detail*` (drawer that docks into the right rail on desktop, bottom sheet on phone), `tc-impact`, `tc-payback`, `tc-badge--est` ("ước tính"). Extra sprite icons: star refresh target swap tag chip. Screens 11-13 end with a gallery (phone, empty, error) that is mockup scaffolding only (`tc-gallery`, `tc-frame`).
