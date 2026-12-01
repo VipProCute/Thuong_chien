@@ -1,7 +1,8 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-12-01 07:05, session 5 paused by the user (machine off for the day). Everything accepted is on `main`. **T82 is merged** (week-1 orders). One WIP branch: `task/T112-neutral-outlet-capacity`.
+Last update: 2026-12-01 ~10:10, session 6. Everything accepted is on `main` (T127, T128, T129 merged today). T112 is WIP in the session worktree `claude/continue-project-4ee1a0` (snapshot ref `tmp/t112-snap`), not yet a commit on main.
+**Heavy runs go to Modal, not the user's machine** (user, 2026-12-01): `python -m modal run --detach scripts/modal/tune_npc.py --label <name> [--cmd "<npm command>"] --cores N --budget-usd X` ships `git archive $TC_REF` and caps cost by timeout. Modal Starter gives 30 USD credit per month (reset on the 1st); the user's cap is the 30 USD credit, max 25 USD per run. Logs and results: volume `tc-tune-npc` (`python -m modal volume get tc-tune-npc run-<sha>-<label>.log .`). Spend today ~0.1 USD before the big runs.
 Also read before any market, content-balance or engine work: `docs/PLAN-MARKET.md` (status table, gates G1–G4) and `docs/ENGINE-INTEGRATION.md` (how market models plug in). For NPCs: `docs/model/npc-utility-v1.md`.
 
 ## Where we are
@@ -67,7 +68,11 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
 
 **Suites on the clean branch at the pause (2026-11-30 ~17:10):** contracts 246, content 11, web 153, server 193 (+4 Postgres skipped, run with `--no-file-parallelism`), sim-core 637 (+1 skipped, serial). Harness: see the merge commit message. Two sim-core cases and one stock-days case are skipped until T82 brings week-1 orders back (`shortcut:` comments).
 
-## In flight (paused; nothing running)
+## In flight (session 6, 2026-12-01 ~10:10)
+- **T112** (gpt-6.1-sol, `logs/T112-resume2.log`): sim-core 701, contracts 249 (0.9.8), conformance 175 pass; G1 PASS; **G2 6/6 with G2.4 24.96 %**; G3 5/6, G3.c fails for `heat_wave/C01` 10/15 and `factory_overtime/C01` 6/9 UP. Sol is diagnosing (bug vs. capacity-binds trade-off).
+- **On Modal from `tmp/t112-snap` (b0f07aa)**: tune-npc 300 × 25 seeds on 48 cores (cap 10 USD, ~3 h; checkpoint resumable with `--resume`), sweep 1,000 seeds, g3-events 50, g4-information 50, harness slow suite, sim-core and server suites. If Sol changes the engine, re-run what the change touches (the tune trains events-off).
+
+## Older notes (session 5 pause)
 - **`task/T112-neutral-outlet-capacity`** (WIP, gpt-6.1-sol): neutral shared outlet capacity behind an optional `capacityRule` config field (legacy saves keep company order). G3 was 5/6 (G3.c failing) and the sweep was unfinished when paused. Resume: `git checkout task/T112-neutral-outlet-capacity -- $(git diff --name-only $(git merge-base HEAD task/T112-neutral-outlet-capacity) task/T112-neutral-outlet-capacity)`, append a resume note, relaunch `docs/tasks/T112-neutral-outlet-capacity.md` with gpt-6.1-sol. Contracts are at 0.9.7, so T112 bumps to 0.9.8.
 - **Open gates:** G2.4 max margin 25.21 % vs ~25 % cap (since T82); G4.1 78 % vs 55–70 % (measured on a tree with T112 in progress; re-measure after T112). Both may move with NPC round 2.
 - **NPC tuning** was stopped at iteration 0/300 (it takes hours): run `npm run tune-npc -w packages/test-harness -- --iterations 300 --seeds 25` when the machine can stay on, then freeze θ and run the 50-seed strength experiment.
