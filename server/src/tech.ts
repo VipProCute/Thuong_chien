@@ -1,6 +1,20 @@
 import { TechCommandSchema, TechFeatureSchema, TechOwnerProjectionSchema } from '@tc/contracts'
 import type { Content, MatchConfig, MatchState, TechOwnerProjection, ValidatedCommand } from '@tc/contracts'
-import { applyTechCommand, techEffects } from '@tc/sim-core'
+import { applyTechCommand, techEffects, type TechContext } from '@tc/sim-core'
+
+function techContext(state: MatchState, config: MatchConfig, content: Content, companyId: string): TechContext {
+  const channels = state.channelsState?.companies.find(row => row.companyId === companyId)
+  return { seed: config.seed, content: content.tech!, durationWeeks: state.techState!.durationWeeks,
+    research: state.researchState && content.research ? { state: state.researchState, content: content.research } : undefined,
+    business: { company: state.companies.find(row => row.id === companyId)!, content,
+      channels: channels && { companyId,
+        // The validator activates signed commitments before checking this week's exposure.
+        retailSites: channels.retailSites.map(row => row.status === 'BUILDING' && row.activationWeek <= state.round ? { ...row, status: 'OPEN' as const } : row),
+        onlineChannels: channels.onlineChannels.map(row => row.status === 'BUILDING' && row.activationWeek <= state.round ? { ...row, status: 'OPEN' as const } : row),
+      },
+    },
+  }
+}
 
 /** Explicit allowlist: no match-wide slices or future engine-only fields cross the owner boundary. */
 export function techOwnerProjection(state: MatchState, config: MatchConfig, content: Content, companyId: string): TechOwnerProjection | undefined {
@@ -25,7 +39,19 @@ export function techOwnerProjection(state: MatchState, config: MatchConfig, cont
       }),
     },
   }
-  const resolved = techEffects({ seed: config.seed, content: content.tech, durationWeeks: state.techState.durationWeeks }, company)
+  const ctx = techContext(state, config, content, companyId)
+  const resolved = techEffects(ctx, company)
+  company.shop.offers = company.shop.offers.map(offer => {
+    if (offer.status !== 'AVAILABLE') return offer
+    try {
+      // Keep unaffordable prices visible; replay only checks eligibility, never spends real cash.
+      applyTechCommand(ctx, company, { type: 'BUY_OFFER', offerId: offer.offerId, equip: false }, Number.MAX_SAFE_INTEGER)
+      return offer
+    } catch {
+      return { offerId: offer.offerId, slot: offer.slot, generatedWeek: offer.generatedWeek,
+        refreshIndex: offer.refreshIndex, status: 'EMPTY', reason: 'INVALIDATED' }
+    }
+  })
   return TechOwnerProjectionSchema.parse({ company,
     features: TechFeatureSchema.options.map(feature => ({ feature, enabled:
       ['dms.basic', 'erp.manual', 'hrms.manual'].includes(feature) || resolved.activeProducts.some(product => {
@@ -50,7 +76,7 @@ export function previewTechDraft(state: MatchState, config: MatchConfig, content
   let tech = state.techState?.companies.find(company => company.companyId === companyId)
   if (!tech || !state.techState || !content.tech) return state
   let cash = own.cash
-  const ctx = { seed: config.seed, content: content.tech, durationWeeks: state.techState.durationWeeks }
+  const ctx = techContext(state, config, content, companyId)
   for (const { command } of commands) {
     const parsed = TechCommandSchema.safeParse(command)
     if (!parsed.success) continue

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as engine from '@tc/sim-core'
 import { loadContent } from '@tc/content'
-import { GetStateResponseSchema, TechCommandSchema } from '@tc/contracts'
+import { GetStateResponseSchema, TechCommandSchema, TechOwnedProductSchema } from '@tc/contracts'
 import type { Command, MatchConfig, MatchState, OwnerMatchState, TechOwnerProjection } from '@tc/contracts'
 import { buildServer } from '../src/app.ts'
 import { sqliteDb } from '../src/db.ts'
@@ -21,12 +21,12 @@ const fixedEngine = { ...engine, createInitialState: (...args: Parameters<typeof
   return engine.createInitialState(...args)
 } }
 
-function harness() {
+function harness(week = 1) {
   const dir = mkdtempSync(join(tmpdir(), 'tc-tech-')); dirs.push(dir)
   const dbPath = join(dir, 'game.sqlite')
   const db = sqliteDb(dbPath)
   const app = buildServer({ engine: fixedEngine, loadContent, db, dbPath, now: () => now })
-  onTestFailed(({ task }) => { console.error(`ERROR ${task.name} seed=${seed} week=1`) })
+  onTestFailed(({ task }) => { console.error(`ERROR ${task.name} seed=${seed} week=${week}`) })
   return { app, db, dbPath }
 }
 
@@ -90,7 +90,10 @@ it('explicitly projects only the owner board, strips unknown private fields and 
     expect(checked.rejected).toEqual([])
     const draft = previewTechDraft(state, config, content, 'player', checked.accepted)
     const owner = draft.techState!.companies[0]!
-    const expectedVendors = engine.techEffects({ seed, content: content.tech!, durationWeeks: 52 }, owner).vendors
+    const expectedVendors = engine.techEffects({ seed, content: content.tech!, durationWeeks: 52,
+      business: { company: state.companies[0]!, content },
+      research: { state: state.researchState!, content: content.research! },
+    }, owner).vendors
     Object.assign(owner, { seed: 'secret-seed', pool: ['future-offer'], npcDraft: ['secret-command'] })
     Object.assign(owner.shop, { hiddenPool: ['future-offer'] })
     Object.assign(owner.products[0]!, { hidden: 'private-product-field' })
@@ -144,7 +147,11 @@ it('buys, rerolls and sells in a preview without mutating cash/board; saves and 
     let expectedCash = state.company.cash
     let expectedTech = state.tech!.company
     for (const command of commands) {
-      const step = engine.applyTechCommand({ seed, content: loadContent('an-phu-beta').tech!, durationWeeks: 52 }, expectedTech, TechCommandSchema.parse(command), expectedCash)
+      const content = loadContent('an-phu-beta')
+      const step = engine.applyTechCommand({ seed, content: content.tech!, durationWeeks: 52,
+        business: { company: before.state.companies[0]!, content },
+        research: { state: before.state.researchState!, content: content.research! },
+      }, expectedTech, TechCommandSchema.parse(command), expectedCash)
       expectedCash = step.cashVnd; expectedTech = step.company
     }
     const preview = await h.app.inject({ method: 'GET', url: `${url}/preview`, headers: { cookie } })
@@ -246,6 +253,90 @@ it('round-trips tech and a pending draft through SQLite restart with identical s
     try { expect(stateDigest(JSON.parse((await db2.get<any>('SELECT state_json FROM matches WHERE id=?', id))!.state_json))).toBe(stateDigest(persisted!)) }
     finally { await db2.close() }
   } finally { await app.close() }
+})
+
+it('uses completed research for owner offer eligibility and accepted draft previews', async () => {
+  const h = harness(17)
+  try {
+    const { id, cookie } = await createStart(h)
+    const { state, config } = await saved(h, id)
+    const content = loadContent('an-phu-beta')
+    const tech = state.techState!.companies[0]!
+    const product = content.tech!.products.find(row => row.id === 'fpt_dwh')!
+    const price = content.tech!.families.find(row => row.id === 'dwh')!.basePriceVnd
+    state.round = 17
+    tech.shop.week = 17
+    tech.capacityLevel = 3
+    tech.capacityUpgradeWeek = 10
+    tech.products = [TechOwnedProductSchema.parse({ productId: product.id, familyId: product.familyId, vendorId: product.vendorId,
+      stars: 1, purchasePaymentsVnd: [price], equipped: true, lastUpkeepWeek: 16, suspendedFromWeek: null, arrears: [] })]
+    tech.shop.offers = tech.shop.offers.map(offer => ({ offerId: offer.offerId, slot: offer.slot, generatedWeek: 17, refreshIndex: 0,
+      status: 'EMPTY', reason: 'NO_ELIGIBLE_PRODUCT' }))
+    tech.shop.offers[1] = { offerId: 'forecast', slot: 2, generatedWeek: 17, refreshIndex: 0, status: 'AVAILABLE',
+      productId: 'fpt_ai_forecast', targetStars: 1, priceVnd: content.tech!.families.find(row => row.id === 'ai_forecast')!.basePriceVnd }
+    const buy: Command = { type: 'BUY_OFFER', offerId: 'forecast', equip: true }
+    for (const rounds of [[14, 15, 16], [13, 14, 15, 16]]) {
+      state.researchState = { matchId: id, throughRound: 16, companies: [{ companyId: 'player', throughRound: 16,
+        history: rounds.map(round => ({ companyId: 'player', round, sectors: [], cashVnd: 0, inventoryCostVnd: 0,
+          receivablesVnd: 0, payablesVnd: 0, wagesVnd: 0, profitVnd: 0 })) }] }
+      const checked = engine.validateCommands(state, 'player', [buy], content, config)
+      expect(checked.accepted).toHaveLength(rounds.length === 4 ? 1 : 0)
+      await h.db.run('UPDATE matches SET state_json=?,round=17 WHERE id=?', JSON.stringify(state), id)
+      const response = await h.app.inject({ method: 'GET', url: `/api/matches/${id}/state`, headers: { cookie } })
+      expect(response.statusCode).toBe(200)
+      expect(response.json().state.tech.company.shop.offers[1].status).toBe(rounds.length === 4 ? 'AVAILABLE' : 'EMPTY')
+      const draft = await h.app.inject({ method: 'PUT', url: `/api/matches/${id}/rounds/17/draft`, headers: { cookie }, payload: {
+        round: 17, expectedVersion: state.version, idempotencyKey: `history-${rounds.length}`, commands: [buy],
+      } })
+      expect(draft.statusCode).toBe(200)
+      expect(draft.json().accepted).toEqual(checked.accepted.map(row => row.command))
+      const preview = await h.app.inject({ method: 'GET', url: `/api/matches/${id}/rounds/17/draft/preview`, headers: { cookie } })
+      expect(preview.statusCode).toBe(200)
+      expect(preview.json().state.tech.company.products.map((row: { productId: string }) => row.productId))
+        .toEqual(rounds.length === 4 ? ['fpt_dwh', 'fpt_ai_forecast'] : ['fpt_dwh'])
+      expect(preview.json().state.company.cash).toBe(state.companies[0]!.cash - (rounds.length === 4 ? tech.shop.offers[1].priceVnd : 0))
+    }
+  } finally { await h.app.close() }
+})
+
+it('uses activated owner channel exposure in offer projection and draft replay', async () => {
+  const h = harness(17)
+  try {
+    const { id, cookie } = await createStart(h)
+    const { state, config } = await saved(h, id)
+    const content = loadContent('an-phu-beta')
+    state.round = 17
+    const tech = state.techState!.companies[0]!
+    tech.shop.week = 17
+    tech.shop.offers = tech.shop.offers.map(offer => ({ offerId: offer.offerId, slot: offer.slot, generatedWeek: 17, refreshIndex: 0,
+      status: 'EMPTY', reason: 'NO_ELIGIBLE_PRODUCT' }))
+    tech.shop.offers[1] = { offerId: 'waf', slot: 2, generatedWeek: 17, refreshIndex: 0, status: 'AVAILABLE',
+      productId: 'viettel_waf', targetStars: 1, priceVnd: content.tech!.families.find(row => row.id === 'waf')!.basePriceVnd }
+    const buy: Command = { type: 'BUY_OFFER', offerId: 'waf', equip: true }
+    expect(engine.validateCommands(state, 'player', [buy], content, config).accepted).toEqual([])
+    expect(techOwnerProjection(state, config, content, 'player')!.company.shop.offers[1]!.status).toBe('EMPTY')
+    state.channelsState = { companies: [{ companyId: 'player', retailSites: [], ownedShelfLots: [], channelMix: [], onlinePrices: [], onlineOrders: [],
+      onlineChannels: [{ companyId: 'player', kind: 'D2C', status: 'BUILDING', openedWeek: 16, activationWeek: 17, closedWeek: null }] }] }
+    const checked = engine.validateCommands(state, 'player', [buy], content, config)
+    expect(checked.rejected).toEqual([])
+    expect(techOwnerProjection(state, config, content, 'player')!.company.shop.offers[1]!.status).toBe('AVAILABLE')
+    await h.db.run('UPDATE matches SET state_json=?,round=17 WHERE id=?', JSON.stringify(state), id)
+    const draft = await h.app.inject({ method: 'PUT', url: `/api/matches/${id}/rounds/17/draft`, headers: { cookie }, payload: {
+      round: 17, expectedVersion: state.version, idempotencyKey: 'channel-context', commands: [buy],
+    } })
+    expect(draft.statusCode).toBe(200)
+    expect(draft.json().accepted).toEqual([buy])
+    const preview = await h.app.inject({ method: 'GET', url: `/api/matches/${id}/rounds/17/draft/preview`, headers: { cookie } })
+    expect(preview.statusCode).toBe(200)
+    const projected = GetStateResponseSchema.parse(preview.json()).state
+    expect(projected.tech!.company.products).toMatchObject([{ productId: 'viettel_waf', equipped: true }])
+    const expected = engine.techEffects({ seed, content: content.tech!, durationWeeks: 52,
+      business: { company: state.companies[0]!, content, channels: { ...state.channelsState.companies[0]!,
+        onlineChannels: state.channelsState.companies[0]!.onlineChannels.map(row => ({ ...row, status: 'OPEN' as const })) } },
+    }, projected.tech!.company)
+    expect(projected.tech!.vendors).toEqual(expected.vendors)
+    expect((await saved(h, id)).state.channelsState).toEqual(state.channelsState)
+  } finally { await h.app.close() }
 })
 
 it('keeps PvP projections, drafts and previews isolated per human company', async () => {

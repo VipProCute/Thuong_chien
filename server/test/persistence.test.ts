@@ -9,6 +9,8 @@ import type { MatchConfig, MatchState, ValidatedCommand } from '@tc/contracts'
 import { isBalanced } from '@tc/contracts'
 import { buildServer } from '../src/app.ts'
 import { verifyRoundIntegrity } from '../src/state-digest.ts'
+import { sqliteDb } from '../src/db.ts'
+import { expectBetaStateSaveReload } from './beta-persistence.ts'
 
 const dirs: string[] = []
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
@@ -55,6 +57,20 @@ function hasNpcCommand(value: unknown): boolean {
 }
 
 describe('round persistence', () => {
+  it('ERROR preserves nonempty Beta slices byte-identically across a mid-season SQLite restart', async () => {
+    const dbPath = newDbPath('tc-beta-persistence-')
+    let db = sqliteDb(dbPath)
+    let api = buildServer({ engine, loadContent, db, dbPath, now: () => 1_800_000_000_000 })
+    try {
+      await expectBetaStateSaveReload(api, db, async () => {
+        await api.close()
+        db = sqliteDb(dbPath)
+        api = buildServer({ engine, loadContent, db, dbPath, now: () => 1_800_000_000_000 })
+        return { api, db }
+      })
+    } finally { await api.close() }
+  })
+
   it('persists balanced ledger deltas and replay inputs for two weeks without exposing them', async () => {
     const dbPath = newDbPath('tc-persistence-')
     const h = await startMatch(dbPath)

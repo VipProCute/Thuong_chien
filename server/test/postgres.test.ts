@@ -9,6 +9,7 @@ import type { MatchConfig, MatchState, ValidatedCommand } from '@tc/contracts'
 import { buildServer } from '../src/app.ts'
 import { postgresDb, postgresSql, sqliteDb, type Db } from '../src/db.ts'
 import { stateDigest, verifyRoundIntegrity } from '../src/state-digest.ts'
+import { expectBetaStateSaveReload } from './beta-persistence.ts'
 
 it('ERROR PostgreSQL placeholders are numbered per statement, including multiline SQL', () => {
   expect(postgresSql('SELECT 1')).toBe('SELECT 1')
@@ -92,6 +93,14 @@ describe.skipIf(!process.env.TC_TEST_PG_URL)('PostgreSQL Db and API', () => {
     expect(new Map(rows.map(row => [row.tx_id, row.entry_json]))).toEqual(new Map(replay.ledger.map(entry => [entry.txId, JSON.stringify(entry)])))
     expect(rows).toHaveLength(replay.ledger.length)
   }
+
+  it('ERROR preserves nonempty Beta slices byte-identically across a mid-season PostgreSQL restart', async () => {
+    await expectBetaStateSaveReload(server(), db, async () => {
+      await app!.close()
+      db = postgresDb(connectionString)
+      return { api: server(), db }
+    })
+  })
 
   it('ERROR creates owner-leading indexes used by PostgreSQL owner lookups', async () => {
     const api = server()
