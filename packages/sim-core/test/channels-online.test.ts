@@ -1,4 +1,4 @@
-import { OnlineChannelContentSchema, isBalanced } from '@tc/contracts'
+import { CompanyChannelStateSchema, OnlineChannelContentSchema, OnlineOrderSchema, isBalanced } from '@tc/contracts'
 import type { CompanyChannelState, InventoryLot, LedgerEntry, OnlineChannelContent } from '@tc/contracts'
 import { describe, expect, it } from 'vitest'
 import {
@@ -59,7 +59,7 @@ describe('online dispatch', () => {
     expect(r.pickingRemainingPacks).toBe(30)
     expect(r.order).toMatchObject({ status: 'IN_TRANSIT', grossVnd: 20_000, recognizedRevenueVnd: 0 })
     expect(r.entries.every(isBalanced)).toBe(true)
-    expect(net(r.entries, 'logistics')).toBe(12_000)
+    expect(net(r.entries, 'channel_fees')).toBe(12_000)
     expect(r.channels.onlineOrders.length).toBe(1)
   })
 
@@ -89,6 +89,99 @@ describe('online dispatch', () => {
     expect(() => send({ channelContent: content({ deliveryDays: null }) })).toThrow('Unresolved online content')
   })
 
+  it('ERROR R10-1 fully dispatched lot survives save/resume for COGS and returns seed=1 week=2', () => {
+    const original = lot({ qty: 20, costRemainderVnd: 7 })
+    const r = send({ inventoryLots: [original] })
+    if (!r.ok) throw new Error(r.reason)
+    const saved = CompanyChannelStateSchema.parse(JSON.parse(JSON.stringify(r.channels)))
+    const warehouse: InventoryLot[] = JSON.parse(JSON.stringify(r.inventoryLots))
+    expect(warehouse).toEqual([])
+    expect(saved.onlineOrders[0].transitLots).toEqual([original])
+    const d = deliverOnlineOrder({ order: saved.onlineOrders[0], channelContent: content(), day: 12, seed: 1 })
+    expect(net(d.entries, 'cogs')).toBe(12_007)
+    const tamperedCache = deliverOnlineOrder({ order: saved.onlineOrders[0], channelContent: content(), transitLots: [{ ...original, unitCostVnd: 1 }], day: 12, seed: 1 })
+    expect(net(tamperedCache.entries, 'cogs')).toBe(12_007)
+    const resumed = OnlineOrderSchema.parse(JSON.parse(JSON.stringify(d.order)))
+    const back = returnOnlineOrder({ order: resumed, channelContent: content(), inventoryLots: warehouse, day: 15, seed: 1 })
+    expect(back.inventoryLots).toEqual([original])
+    expect(net([...d.entries, ...back.entries], 'cogs')).toBe(0)
+    expect(back.entries.every(isBalanced)).toBe(true)
+    expect(() => returnOnlineOrder({ order: back.order, channelContent: content(), inventoryLots: back.inventoryLots, day: 16, seed: 1 })).toThrow('no return due')
+    expect(OnlineOrderSchema.safeParse({ ...r.order, transitLots: [{ ...original, qty: 19 }] }).success).toBe(false)
+    expect(OnlineOrderSchema.safeParse({ ...r.order, transitLots: [original, original] }).success).toBe(false)
+    expect(OnlineOrderSchema.safeParse({ ...r.order, transitLots: [{ ...original, owner: { kind: 'COMPANY', companyId: 'other' }, location: { ...original.location, companyId: 'other' } }] }).success).toBe(false)
+    const { transitLots: omitted, fulfilmentEndDay: omittedEnd, ...legacy } = r.order
+    expect(Object.hasOwn(OnlineOrderSchema.parse(legacy), 'transitLots')).toBe(false)
+    expect(() => deliverOnlineOrder({ order: legacy, channelContent: content(), day: 12, seed: 1 })).toThrow('legacy order')
+    expect(net(deliverOnlineOrder({ order: legacy, transitLots: r.transitLots, channelContent: content(), day: 12, seed: 1 }).entries, 'cogs')).toBe(12_007)
+  })
+
+  it('ERROR R10-1 refusal returns from persisted snapshots without an external lot cache seed=1 week=3', () => {
+    const cod = content({}, { refusalBps: 10_000 })
+    const original = lot({ qty: 20, costRemainderVnd: 3 })
+    const r = send({ inventoryLots: [original], channelContent: cod, order: order({ kind: 'D2C', payment: 'COD' }), day: 20 })
+    if (!r.ok) throw new Error(r.reason)
+    const d = deliverOnlineOrder({ order: JSON.parse(JSON.stringify(r.order)), channelContent: cod, day: 22, seed: 1 })
+    const back = returnOnlineOrder({ order: JSON.parse(JSON.stringify(d.order)), channelContent: cod, inventoryLots: [], day: 25, seed: 1 })
+    expect(back.inventoryLots).toEqual([original])
+    expect(back.order.recognizedRevenueVnd).toBe(0)
+    expect(net(back.entries, 'cogs')).toBe(0)
+  })
+
+  it('ERROR R10-2 rejects day-364 dispatch before consuming stock or fees seed=1 week=52', () => {
+    const input = { matchWeeks: 52, day: 364, inventoryLots: [lot({ expiryDay: 500 })], channelContent: content({ deliveryDays: 1 }) }
+    const before = JSON.stringify(input)
+    expect(send(input)).toEqual({ ok: false, reason: 'MATCH_BOUNDARY' })
+    expect(JSON.stringify(input)).toBe(before)
+    expect(send({ ...input, day: 361 })).toEqual({ ok: false, reason: 'MATCH_BOUNDARY' })
+    const returnOnly = [{ ...mk({ deliveryDays: 1 }), settlementDays: 0 }, d2c()]
+    expect(send({ ...input, channelContent: returnOnly, day: 362 })).toEqual({ ok: false, reason: 'MATCH_BOUNDARY' })
+    const legacy = send({ ...input, matchWeeks: undefined })
+    if (!legacy.ok) throw new Error(legacy.reason)
+    expect(Object.hasOwn(legacy.order, 'fulfilmentEndDay')).toBe(false)
+  })
+
+  it('ERROR R10-2 last admitted settlement books in week 52, not week 53 seed=1 week=52', () => {
+    const channels = content({ returnRateBps: 0 })
+    const r = send({ matchWeeks: 52, day: 355, inventoryLots: [lot({ expiryDay: 500 })], channelContent: channels })
+    if (!r.ok) throw new Error(r.reason)
+    expect(send({ matchWeeks: 52, day: 356, inventoryLots: [lot({ expiryDay: 500 })], channelContent: channels })).toEqual({ ok: false, reason: 'MATCH_BOUNDARY' })
+    const d = deliverOnlineOrder({ order: r.order, channelContent: channels, day: 357, seed: 1 })
+    const c = collectOnlineSettlement(d.order, 364)
+    expect(c.order.settlement).toMatchObject({ dueDay: 364, outstandingVnd: 0 })
+    expect(c.entries[0]).toMatchObject({ week: 52, day: 7 })
+    expect(c.entries.every(isBalanced)).toBe(true)
+  })
+
+  it.each([12, 26, 52] as const)('ERROR R10-2 last admitted delivery, settlement and return complete within %i weeks seed=1', matchWeeks => {
+    const end = matchWeeks * 7
+    const channels = [{ ...mk({ deliveryDays: 1 }), settlementDays: 0 }, d2c()]
+    const input = { matchWeeks, channelContent: channels, inventoryLots: [lot({ expiryDay: 500 })] }
+    expect(send({ ...input, day: end - 3 })).toEqual({ ok: false, reason: 'MATCH_BOUNDARY' })
+    const r = send({ ...input, day: end - 4 })
+    if (!r.ok) throw new Error(r.reason)
+    expect(r.order.fulfilmentEndDay).toBe(end)
+    const d = deliverOnlineOrder({ order: r.order, channelContent: channels, day: end - 3, seed: 1 })
+    const settled = collectOnlineSettlement(d.order, end - 3)
+    const back = returnOnlineOrder({ order: settled.order, channelContent: channels, inventoryLots: r.inventoryLots, day: end, seed: 1 })
+    expect(back.order.status).toBe('RETURNED')
+    expect(back.entries[0]).toMatchObject({ week: matchWeeks, day: 7 })
+    expect([...r.entries, ...d.entries, ...settled.entries, ...back.entries].every(isBalanced)).toBe(true)
+    expect(() => collectOnlineSettlement(d.order, end + 1)).toThrow()
+    expect(() => deliverOnlineOrder({ order: r.order, channelContent: channels, day: end - 2, seed: 1 })).toThrow('match boundary')
+    expect(() => returnOnlineOrder({ order: d.order, channelContent: channels, inventoryLots: r.inventoryLots, day: end + 1, seed: 1 })).toThrow()
+  })
+
+  it('ERROR R10-5 expiry must cover promised delivery and actual late arrival seed=1 week=2', () => {
+    expect(send({ inventoryLots: [lot({ expiryDay: 10 })] })).toEqual({ ok: false, reason: 'STOCK' })
+    const r = send({ inventoryLots: [lot({ expiryDay: 12 })] })
+    if (!r.ok) throw new Error(r.reason)
+    expect(deliverOnlineOrder({ order: r.order, channelContent: content(), day: 12, seed: 1 }).order.status).toBe('DELIVERED')
+    expect(() => deliverOnlineOrder({ order: r.order, channelContent: content(), day: 13, seed: 1 })).toThrow('expired')
+    expect(r.order.recognizedRevenueVnd).toBe(0)
+    expect(r.order.settlement).toBeNull()
+  })
+
   it('ERROR inputs are not mutated', () => {
     const input = { channels: chan(), inventoryLots: [lot()] }
     const copy = JSON.stringify(input)
@@ -108,6 +201,7 @@ describe('online delivery, settlement and returns', () => {
     expect(net(d.entries, 'cogs')).toBe(12_000)
     expect(net(d.entries, 'inventory')).toBe(-12_000)
     expect(net(d.entries, 'receivable')).toBe(16_400)
+    expect(net(d.entries, 'channel_fees')).toBe(3600)
     expect(collectOnlineSettlement(d.order, 18).entries).toEqual([])
     const c = collectOnlineSettlement(d.order, 19)
     expect(c.order.settlement!.outstandingVnd).toBe(0)
@@ -131,6 +225,8 @@ describe('online delivery, settlement and returns', () => {
     expect(net(all, 'inventory')).toBe(0)
     expect(net(all, 'receivable')).toBe(0)
     expect(net(all, 'cash')).toBe(-(12_000 + 4000)) // only shipping/packing and return handling are lost
+    expect(back.entries.flatMap(e => e.lines)).toContainEqual({ account: 'channel_fees', debit: 0, credit: 3600 })
+    expect(net(all, 'channel_fees')).toBe(16_000)
     expect(plannedReturnDay(back.order, content(), 1)).toBeNull()
   })
 
@@ -155,7 +251,8 @@ describe('online delivery, settlement and returns', () => {
     expect(back.order).toMatchObject({ status: 'REFUSED', returnedDay: 25 })
     expect(back.inventoryLots[0].qty).toBe(100)
     expect(net(back.entries, 'revenue')).toBe(0)
-    expect(net(back.entries, 'logistics')).toBe(4000)
+    expect(net(back.entries, 'channel_fees')).toBe(4000)
+    expect(back.entries.every(isBalanced)).toBe(true)
   })
 
   it('ERROR D2C prepaid uses 2-day payment settlement; marketing only for new customers', () => {
@@ -164,6 +261,9 @@ describe('online delivery, settlement and returns', () => {
     expect(r.order.fees.marketingVnd).toBe(12_000)
     const d = deliverOnlineOrder({ order: r.order, channelContent: content(), transitLots: r.transitLots, day: 22, seed: 1 })
     expect(d.order).toMatchObject({ fees: { paymentVnd: 400, platformVnd: 0 }, settlement: { dueDay: 24, amountVnd: 19_600 } })
+    expect(net(r.entries, 'channel_fees')).toBe(24_000)
+    expect(net(d.entries, 'channel_fees')).toBe(400)
+    expect([...r.entries, ...d.entries].every(isBalanced)).toBe(true)
   })
 })
 
@@ -177,9 +277,12 @@ describe('online channel opening and fixed fees', () => {
     expect(d.channels.onlineChannels[0]).toMatchObject({ status: 'BUILDING', activationWeek: 4 })
     expect(d.entries.every(isBalanced)).toBe(true)
     expect(net(d.entries, 'cash')).toBe(-20_000_000)
+    expect(net(d.entries, 'channel_fees')).toBe(20_000_000)
     expect(weeklyOnlineFixed(d.channels, content(), 3)).toEqual([])
     const open = activateOnlineChannels(d.channels, 4)
-    expect(net(weeklyOnlineFixed(open, content(), 4), 'logistics')).toBe(2_000_000)
+    const fixed = weeklyOnlineFixed(open, content(), 4)
+    expect(net(fixed, 'channel_fees')).toBe(2_000_000)
+    expect(fixed.every(isBalanced)).toBe(true)
   })
 
   it('ERROR D2C gates: DMS1+CRM1, funds, not already open; closing keeps orders and stops fees', () => {

@@ -23,11 +23,11 @@ export function defenseBand(window: Window, ruleInput: DefenseBandRule): Band {
   return score >= rule.thickMinScore ? 'thick' : score >= rule.mediumMinScore ? 'medium' : 'thin'
 }
 
-/** Only equipment effective through round - 1 counters an attack in `round`; one counter per family, best star wins. */
+/** Previous-lock snapshot, effective at the start of `round`; one counter per family, best star wins. */
 export function counterWindowFor(round: number, equipment: { family: Window['counters'][number]['family']; star: number; activeFromRound: number }[]): Window {
   const best = new Map<string, Window['counters'][number]>()
   for (const item of equipment) {
-    if (item.activeFromRound > round - 1) continue
+    if (item.activeFromRound > round) continue
     const kept = best.get(item.family)
     if (!kept || item.star > kept.star) best.set(item.family, { family: item.family, star: item.star })
   }

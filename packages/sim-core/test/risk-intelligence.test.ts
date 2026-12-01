@@ -29,12 +29,17 @@ function context(round = 8): DisruptionCardContext {
 }
 
 describe('risk intelligence', () => {
-  it('ERROR counter window ignores equipment bought in the attacked week and keeps the best star per family seed=1 week=8', () => {
-    const window = counterWindowFor(8, [
-      { family: 'EDR', star: 1, activeFromRound: 3 }, { family: 'EDR', star: 3, activeFromRound: 7 },
-      { family: 'WAF', star: 2, activeFromRound: 8 },
-    ])
+  it('ERROR R10 #9 week-7 lock activates in week 8, while week-8 purchases wait until week 9 seed=1 week=8', () => {
+    const equipment = [
+      { family: 'EDR' as const, star: 1, activeFromRound: 3 }, { family: 'EDR' as const, star: 3, activeFromRound: 8 },
+      { family: 'WAF' as const, star: 2, activeFromRound: 9 },
+    ]
+    const before = structuredClone(equipment)
+    const window = counterWindowFor(8, equipment)
+    expect(equipment).toEqual(before)
     expect(window).toEqual({ resolveRound: 8, equipmentThroughRound: 7, counters: [{ family: 'EDR', star: 3 }] })
+    expect(counterWindowFor(7, equipment).counters).toEqual([{ family: 'EDR', star: 1 }])
+    expect(counterWindowFor(9, equipment)).toEqual({ resolveRound: 9, equipmentThroughRound: 8, counters: [{ family: 'EDR', star: 3 }, { family: 'WAF', star: 2 }] })
     expect(defenseBand(window, rule)).toBe('medium')
     expect(defenseBand(counterWindowFor(8, []), rule)).toBe('thin')
     expect(() => defenseBand(window, { mediumMinScore: 5, thickMinScore: 2 })).toThrow()

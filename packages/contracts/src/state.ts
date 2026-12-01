@@ -117,7 +117,7 @@ export const PayableSchema = z.strictObject({
   id: IdSchema, companyId: CompanyIdSchema, supplierId: SupplierIdSchema, purchaseOrderId: IdSchema,
   amountVnd: MoneyVndSchema, outstandingVnd: MoneyVndSchema, dueDay: SimulationDaySchema,
 }).refine(value => value.outstandingVnd <= value.amountVnd, { message: 'Outstanding exceeds invoice' })
-const optionalAccounts = ['interest', 'loan', 'fixed_asset', 'channel_fees', 'tech_asset', 'tech_fees'] as const
+const optionalAccounts = ['interest', 'loan', 'fixed_asset', 'channel_fees', 'tech_asset', 'tech_fees', 'insurance'] as const
 const legacyAccounts = AccountSchema.exclude(optionalAccounts).options
 type LegacyAccount = (typeof legacyAccounts)[number]
 type OptionalAccount = (typeof optionalAccounts)[number]

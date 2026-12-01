@@ -34,7 +34,9 @@ describe('retail site openings', () => {
     expect(r.state.companies[0].retailSites[0]).toMatchObject({ status: 'BUILDING', signedWeek: 3, activationWeek: 4, weeklyFixedCashCostVnd: 6_000_000 })
     expect(r.entries.length).toBe(1)
     expect(r.entries.every(isBalanced)).toBe(true)
-    expect(r.entries[0].lines).toContainEqual({ account: 'cash', debit: 0, credit: 60_000_000 })
+    expect(r.entries[0].lines).toEqual([
+      { account: 'fixed_asset', debit: 60_000_000, credit: 0 }, { account: 'cash', debit: 0, credit: 60_000_000 },
+    ])
   })
 
   it('ERROR gates reject: tech, funds, staff, storage, region, ceiling, unknown', () => {
@@ -55,6 +57,27 @@ describe('retail site openings', () => {
     const r = resolveSiteOpenings(base({ companies: [gate('a', { cashVnd: 100_000_000 })], bids: [bid('a', 's1'), bid('a', 's2')] }))
     expect(r.signed.map(x => x.siteId)).toEqual(['s1'])
     expect(r.rejected).toEqual([{ companyId: 'a', siteId: 's2', reason: 'FUNDS' }])
+  })
+
+  it('ERROR R10-6 winning openings consume staff cumulatively seed=7 week=3', () => {
+    const r = resolveSiteOpenings(base({ bids: [bid('a', 's2'), bid('a', 's1')] }))
+    expect(r.signed.map(row => row.siteId)).toEqual(['s1'])
+    expect(r.rejected).toEqual([{ companyId: 'a', siteId: 's2', reason: 'STAFF' }])
+    expect(r.released).toEqual([{ companyId: 'a', siteId: 's2', amountVnd: 60_000_000 }])
+    const lostFirst = resolveSiteOpenings(base({ bids: [bid('a', 's1'), bid('b', 's1', 2_000_000), bid('a', 's2')] }))
+    expect(lostFirst.signed.map(row => [row.companyId, row.siteId])).toEqual([['b', 's1'], ['a', 's2']])
+    const enough = resolveSiteOpenings(base({ companies: [gate('a', { staffAvailable: 6 })], bids: [bid('a', 's1'), bid('a', 's2')] }))
+    expect(enough.signed).toHaveLength(2)
+  })
+
+  it('ERROR R10-7 former owner can reopen a closed site without duplicate rows seed=7 week=7', () => {
+    const first = resolveSiteOpenings(base({ bids: [bid('a', 's1')] }))
+    const closed = closeSite(activateSites(first.state, 4), 'a', 's1', 6)
+    const reopened = resolveSiteOpenings(base({ state: closed.state, week: 7, bids: [bid('a', 's1')] }))
+    expect(reopened.state.companies[0].retailSites).toHaveLength(1)
+    expect(reopened.state.companies[0].retailSites[0]).toMatchObject({ siteId: 's1', status: 'BUILDING', signedWeek: 7, activationWeek: 8, closedWeek: null })
+    expect(reopened.entries.every(isBalanced)).toBe(true)
+    expect(weeklySiteCosts(activateSites(reopened.state, 8), 8)).toHaveLength(1)
   })
 
   it('ERROR contested site: highest committed rent wins, loser reservation released, fixed cost follows rent', () => {
@@ -100,7 +123,7 @@ describe('retail site openings', () => {
     const costs = weeklySiteCosts(opened, 4)
     expect(costs.length).toBe(1)
     expect(costs[0].lines).toEqual([
-      { account: 'rent', debit: 1_000_000, credit: 0 }, { account: 'wages', debit: 5_000_000, credit: 0 },
+      { account: 'rent', debit: 1_000_000, credit: 0 }, { account: 'channel_fees', debit: 5_000_000, credit: 0 },
       { account: 'cash', debit: 0, credit: 6_000_000 },
     ])
     expect(isBalanced(costs[0])).toBe(true)
@@ -111,11 +134,23 @@ describe('retail site openings', () => {
     expect(downgraded.state.companies[0].retailSites[0].status).toBe('OPEN')
   })
 
-  it('ERROR closing is refused while stock sits on the shelf, otherwise records the closed week', () => {
-    const open = activateSites(resolveSiteOpenings(base({ bids: [bid('a', 's1')] })).state, 4)
+  it('ERROR closing refuses shelf stock, writes off capex once and stops weekly costs seed=7 week=6', () => {
+    const opening = resolveSiteOpenings(base({ bids: [bid('a', 's1')] }))
+    const open = activateSites(opening.state, 4)
+    const before = JSON.stringify(open)
     const closed = closeSite(open, 'a', 's1', 6)
-    expect(closed.companies[0].retailSites[0]).toMatchObject({ status: 'CLOSED', closedWeek: 6 })
-    expect(weeklySiteCosts(closed, 7)).toEqual([])
+    expect(closed.state.companies[0].retailSites[0]).toMatchObject({ status: 'CLOSED', closedWeek: 6 })
+    expect(closed.entries).toHaveLength(1)
+    expect(closed.entries.every(isBalanced)).toBe(true)
+    expect(closed.entries[0].lines).toEqual([
+      { account: 'channel_fees', debit: 60_000_000, credit: 0 }, { account: 'fixed_asset', debit: 0, credit: 60_000_000 },
+    ])
+    const assetBalance = [...opening.entries, ...closed.entries].flatMap(e => e.lines)
+      .filter(l => l.account === 'fixed_asset').reduce((sum, l) => sum + l.debit - l.credit, 0)
+    expect(assetBalance).toBe(0)
+    expect(weeklySiteCosts(closed.state, 7)).toEqual([])
+    expect(() => closeSite(closed.state, 'a', 's1', 7)).toThrow('already closed')
+    expect(JSON.stringify(open)).toBe(before)
     const lot = {
       id: 'l1', skuId: 'k', owner: { kind: 'COMPANY' as const, companyId: 'a' },
       location: { kind: 'OWNED_SHELF' as const, companyId: 'a', siteId: 's1' }, supplierCompanyId: null,
@@ -123,6 +158,16 @@ describe('retail site openings', () => {
     }
     const stocked = { companies: [{ ...open.companies[0], ownedShelfLots: [lot] }, open.companies[1]] }
     expect(() => closeSite(stocked, 'a', 's1', 6)).toThrow('still holds stock')
+  })
+
+  it.each([0, 60_000_000])('ERROR closing a building site writes off only nonzero capex=%i seed=7 week=3', openingCostVnd => {
+    const opening = resolveSiteOpenings(base({ sites: [{ ...site('s1'), openingCostVnd }], bids: [bid('a', 's1')] }))
+    const closed = closeSite(opening.state, 'a', 's1', 3)
+    expect(closed.state.companies[0].retailSites[0]).toMatchObject({ status: 'CLOSED', closedWeek: 3 })
+    expect(opening.entries).toHaveLength(openingCostVnd > 0 ? 1 : 0)
+    expect(closed.entries).toHaveLength(openingCostVnd > 0 ? 1 : 0)
+    expect([...opening.entries, ...closed.entries].every(isBalanced)).toBe(true)
+    expect(weeklySiteCosts(activateSites(closed.state, 4), 4)).toEqual([])
   })
 
   it('ERROR rent overflow is rejected', () => {

@@ -143,8 +143,19 @@ function durationDays(event: Event, company: Company): number {
 }
 function stockLosses(inventory: Company['inventory'], severityBps: number, budgetVnd: number): HazardStockLoss[] {
   const losses: HazardStockLoss[] = []
-  for (const lot of [...inventory].sort((a, b) => compareIds(a.lotId, b.lotId))) {
-    let lostPacks = mulDivFloor(lot.qty, severityBps, 10000)
+  const allocations = inventory.map(lot => ({
+    lot, lostPacks: mulDivFloor(lot.qty, severityBps, 10000),
+    remainder: BigInt(lot.qty) * BigInt(severityBps) % 10000n,
+  }))
+  const remainder = mulDivFloor(sum(inventory.map(lot => lot.qty)), severityBps, 10000)
+    - sum(allocations.map(row => row.lostPacks))
+  // Conserve aggregate severity before financial caps; lot fragmentation must not discard fractions.
+  allocations.sort((a, b) => a.remainder === b.remainder ? compareIds(a.lot.lotId, b.lot.lotId)
+    : a.remainder > b.remainder ? -1 : 1)
+  for (let i = 0; i < remainder; i++) allocations[i].lostPacks++
+  for (const allocation of allocations.sort((a, b) => compareIds(a.lot.lotId, b.lot.lotId))) {
+    const { lot } = allocation
+    let { lostPacks } = allocation
     if (lot.costVnd > 0) {
       // Largest whole-pack write-off whose floor-allocated lot cost fits the remaining budget.
       const affordable = ((BigInt(budgetVnd) + 1n) * BigInt(lot.qty) - 1n) / BigInt(lot.costVnd)
@@ -261,12 +272,13 @@ export function resolveHazards(input: HazardContext): HazardResult {
       const inventory = exposedInventory(event, company)
       const exposedStockCostVnd = sum(inventory.map(lot => lot.costVnd))
       const directLossCapVnd = mulDivFloor(Math.max(0, company.equityVnd), content.directLossCapBpsOfPositiveEquity, 10000)
-      const budgetVnd = Math.min(directLossCapVnd, Math.max(0, company.cashVnd - company.mandatoryObligationsVnd))
       const definition = content.events.find(row => row.id === event.hazardId)!
       const severity = definition.id === 'warehouse_flood' ? Math.min(impact.inventoryLossBps, definition.inventoryLossCapBps) : impact.inventoryLossBps
-      const losses = stockLosses(inventory, severity, budgetVnd)
+      const stockBudgetVnd = Math.min(directLossCapVnd, mulDivFloor(exposedStockCostVnd, severity, 10000))
+      const losses = stockLosses(inventory, severity, stockBudgetVnd)
       const lostStockCostVnd = sum(losses.map(row => row.lostCostVnd))
-      const recoveryFeeVnd = Math.min(impact.recoveryFeeVnd, budgetVnd - lostStockCostVnd)
+      const recoveryFeeVnd = Math.min(impact.recoveryFeeVnd, directLossCapVnd - lostStockCostVnd,
+        Math.max(0, company.cashVnd - company.mandatoryObligationsVnd))
       const routeCapacityCutBps = definition.id === 'storm_flood' ? definition.routeCapacityCutBps : 0
       const orderCapacityCutBps = definition.id === 'datacenter_outage' ? definition.orderCapacityCutBps : 0
       const major = lostStockCostVnd > 0 || recoveryFeeVnd > 0 || (impact.affectedWeeklyVolumePacks > 0

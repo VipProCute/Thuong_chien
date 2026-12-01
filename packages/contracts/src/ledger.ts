@@ -7,7 +7,7 @@ export const AccountSchema = z.enum([
   'cash', 'inventory', 'receivable', 'payable', 'equity', 'revenue', 'cogs',
   'wages', 'logistics', 'rent', 'spoilage', 'hiring', 'severance',
   // Beta accounts are optional in balances; missing or zero leaves legacy replay bytes unchanged.
-  'interest', 'loan', 'fixed_asset', 'channel_fees', 'tech_asset', 'tech_fees',
+  'interest', 'loan', 'fixed_asset', 'channel_fees', 'tech_asset', 'tech_fees', 'insurance',
 ])
 export type Account = z.infer<typeof AccountSchema>
 export const LedgerLineSchema = z.strictObject({

@@ -10,8 +10,7 @@ type Line = z.infer<typeof LedgerLineSchema>
 const COVERED = ['warehouse_flood', 'power_outage'] as const
 /** Deductible and payout ceiling are unmeasured; the frozen claim schema (covered = lost cost, payout = 80 %) cannot hold them yet. */
 export const INSURANCE_TERMS_TO_MEASURE = { deductibleVnd: 'to measure', ceilingVnd: 'to measure' } as const
-// shortcut: premiums and payouts net in the hazard-loss account; split to a dedicated account when the ledger gets one.
-export const INSURANCE_ACCOUNT = 'spoilage'
+export const INSURANCE_ACCOUNT = 'insurance'
 
 const Round = z.number().int().min(1).max(52)
 const parse = <T>(schema: z.ZodType<T>, value: unknown): T => schema.parse(value)

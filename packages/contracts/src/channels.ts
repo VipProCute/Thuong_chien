@@ -132,11 +132,23 @@ export const OnlineOrderFeesSchema = z.strictObject({
 export const OnlineSettlementSchema = z.strictObject({
   dueDay: DaySchema, amountVnd: MoneyVndSchema, outstandingVnd: MoneyVndSchema,
 }).refine(settlement => settlement.outstandingVnd <= settlement.amountVnd, 'Outstanding exceeds settlement')
+// Order-owned snapshots are not warehouse stock; retain original lot identity for COGS and returns.
+const OnlineTransitLotSchema = z.strictObject({
+  id: LotIdSchema, skuId: SkuIdSchema,
+  owner: z.strictObject({ kind: z.literal('COMPANY'), companyId: CompanyIdSchema }),
+  location: z.strictObject({ kind: z.literal('WAREHOUSE'), companyId: CompanyIdSchema, regionId: RegionIdSchema }),
+  supplierCompanyId: CompanyIdSchema.nullable(), qty: QtySchema.positive(),
+  unitCostVnd: MoneyVndSchema, costRemainderVnd: MoneyVndSchema, receivedDay: DaySchema, expiryDay: DaySchema,
+}).refine(lot => lot.owner.companyId === lot.location.companyId && lot.expiryDay >= lot.receivedDay
+  && BigInt(lot.qty) * BigInt(lot.unitCostVnd) + BigInt(lot.costRemainderVnd) <= BigInt(Number.MAX_SAFE_INTEGER),
+'Invalid transit ownership, expiry or value')
 export const OwnerOnlineOrderSchema = z.strictObject({
   id: IdSchema, companyId: CompanyIdSchema, kind: OnlineChannelKindSchema,
   payment: z.enum(['PLATFORM', 'PREPAID', 'COD']),
   status: z.enum(['PLACED', 'IN_TRANSIT', 'DELIVERED', 'REFUSED', 'RETURNED', 'CANCELLED']),
   lines: z.array(OnlineOrderLineSchema).min(1).max(100), allocations: z.array(OnlineLotAllocationSchema).max(1000),
+  transitLots: z.array(OnlineTransitLotSchema).max(1000).optional(),
+  fulfilmentEndDay: DaySchema.min(1).max(364).optional(),
   placedDay: DaySchema, dispatchedDay: DaySchema.nullable(), deliveredDay: DaySchema.nullable(),
   refusedDay: DaySchema.nullable(), returnedDay: DaySchema.nullable(),
   grossVnd: MoneyVndSchema, recognizedRevenueVnd: MoneyVndSchema, fees: OnlineOrderFeesSchema,
@@ -166,6 +178,14 @@ export const OwnerOnlineOrderSchema = z.strictObject({
     || order.settlement.amountVnd > order.grossVnd
     || (order.status === 'RETURNED' && order.settlement.outstandingVnd !== 0))) fail('Invalid settlement timing or amount')
   if (!dispatched && order.allocations.length !== 0) fail('Unshipped order cannot consume lots')
+  if (order.fulfilmentEndDay !== undefined && [order.placedDay, order.dispatchedDay, order.deliveredDay, order.refusedDay, order.returnedDay, order.settlement?.dueDay]
+    .some(day => day !== null && day !== undefined && day > order.fulfilmentEndDay!)) fail('Order lifecycle exceeds match boundary')
+  if (order.transitLots !== undefined) {
+    if (order.transitLots.length !== order.allocations.length || new Set(order.transitLots.map(lot => lot.id)).size !== order.transitLots.length
+      || order.transitLots.some(lot => lot.owner.companyId !== order.companyId
+        || (order.dispatchedDay !== null && lot.receivedDay > order.dispatchedDay)
+        || !order.allocations.some(a => a.lotId === lot.id && a.skuId === lot.skuId && a.qty === lot.qty))) fail('Transit snapshots must match company and allocations')
+  }
   if (dispatched) {
     for (const line of order.lines) {
       const allocated = order.allocations.filter(lot => lot.skuId === line.skuId).reduce((sum, lot) => sum + BigInt(lot.qty), 0n)

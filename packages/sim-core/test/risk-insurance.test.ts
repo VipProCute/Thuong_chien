@@ -26,6 +26,9 @@ describe('inventory insurance', () => {
     const week = charge(enrolled, 10)
     expect(week).toMatchObject({ status: 'COVERED', premiumVnd: 300_000 })
     expect(week.lines.reduce((sum, line) => sum + line.debit - line.credit, 0)).toBe(0)
+    expect(week.lines).toEqual([
+      { account: 'cash', debit: 0, credit: 300_000 }, { account: 'insurance', debit: 300_000, credit: 0 },
+    ])
     expect(isInsured(week.insurance, 10)).toBe(true)
     expect(isInsured(week.insurance, 11)).toBe(false)
     expect(setInventoryInsurance(week.insurance, true, 10)).toEqual(week.insurance)
@@ -49,6 +52,9 @@ describe('inventory insurance', () => {
     const settled = settleDueClaims({ risk: claimed, day: 80 })
     expect(settled.paid).toHaveLength(1)
     expect(settled.paid[0].lines.reduce((sum, line) => sum + line.debit - line.credit, 0)).toBe(0)
+    expect(settled.paid[0].lines).toEqual([
+      { account: 'cash', debit: 9_876_543, credit: 0 }, { account: 'insurance', debit: 0, credit: 9_876_543 },
+    ])
     expect(settled.risk.insurance.claims[0].paidDay).toBe(80)
     expect(settleDueClaims({ risk: settled.risk, day: 90 }).paid).toEqual([])
     expect(claimed.insurance.claims[0].paidDay).toBeNull()

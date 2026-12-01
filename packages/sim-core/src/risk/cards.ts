@@ -6,6 +6,7 @@ import {
   type RiskCompanyState, type RiskContent, type RiskMatchState,
 } from '@tc/contracts'
 import { createRng, seedFor } from '../rng/index.ts'
+import { capCyberMitigatedLoss } from './defenses.ts'
 
 const RoundSchema = z.number().int().min(1).max(52)
 const PlaySchema = z.strictObject({
@@ -218,17 +219,30 @@ export function resolveDisruptionCards(input: DisruptionCardContext & { seed: nu
     state.cardResolutions.push(resolution)
   }
   // Debit every outgoing card first, so a victim's fee cannot spend cash reserved for their own card.
-  for (const { play, card, impactBps, durationDays } of successful) {
+  for (const { play, card, impactBps, durationDays: defendedDays } of successful) {
+    let durationDays = defendedDays
     const company = context.companies.find(row => row.companyId === play.command.targetCompanyId)!
     const cash = result.cash.find(row => row.companyId === company.companyId)!
     // Catalogue fees are fixed; recovery duration changes operational loss, not this separate fee bucket.
     const recoveryFeeVnd = Math.min(card.recoveryFeeVnd, Math.max(0, cash.cashVnd - company.mandatoryObligationsVnd))
     cash.cashVnd -= recoveryFeeVnd
+    const affected = company.affectedWeeklyVolumePacks[card.id]
+    const baseCutBps = 'throughputCutBps' in card ? card.throughputCutBps : 'capacityCutBps' in card ? card.capacityCutBps : 0
+    let cutBps = mulDivFloor(baseCutBps, impactBps, 10000)
+    const noDefenseLoss = capDisruptionCardVolumeLoss(affected, mulDivFloor(affected, baseCutBps * card.days, 70_000))
+    const actualLoss = mulDivFloor(affected, cutBps * durationDays, 70_000)
+    const guardedLoss = capCyberMitigatedLoss(noDefenseLoss, actualLoss, 9700)
+    if (guardedLoss > actualLoss) {
+      // Raise the directive, not just its ceiling; restore days if whole packs would require a cut above the base.
+      while (durationDays < card.days && mulDivFloor(affected, baseCutBps * durationDays, 70_000) < guardedLoss) durationDays++
+      const denominator = BigInt(affected) * BigInt(durationDays)
+      cutBps = Number((BigInt(guardedLoss) * 70_000n + denominator - 1n) / denominator)
+    }
     result.effects.push({
       playId: play.id, targetCompanyId: company.companyId, cardId: card.id,
       startedDay: (round - 1) * 7, endsDayExclusive: (round - 1) * 7 + durationDays,
-      throughputCutBps: 'throughputCutBps' in card ? mulDivFloor(card.throughputCutBps, impactBps, 10000) : 0,
-      capacityCutBps: 'capacityCutBps' in card ? mulDivFloor(card.capacityCutBps, impactBps, 10000) : 0,
+      throughputCutBps: 'throughputCutBps' in card ? cutBps : 0,
+      capacityCutBps: 'capacityCutBps' in card ? cutBps : 0,
       stopsNewOrders: 'stopsNewOrders' in card && card.stopsNewOrders,
       manualMode: 'manualMode' in card && card.manualMode,
       disablesAutomation: 'disablesAutomation' in card && card.disablesAutomation,
