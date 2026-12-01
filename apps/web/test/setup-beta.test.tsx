@@ -74,11 +74,13 @@ function props(): SetupBetaProps {
 afterEach(({ task }) => { if (task.result?.state === 'fail') console.error(`ERROR ${task.name}`); resetHooks(); vi.unstubAllGlobals() })
 
 describe('Beta setup mockup sections', () => {
-  it('renders the complete HUD, selection summary, map, three fact panels and picker footer', () => {
+  it('renders the selection summary, map, three fact panels and picker footer without duplicating the shell', () => {
     const p = props()
     const tree = draw(p)
     const markup = html(tree)
-    for (const text of ['52 tuần · 4 quý', '500 tr', 'Lợi nhuận', 'Thị phần', 'Tồn kho', '0 cảnh báo ưu tiên', 'Chưa tính giờ', '18.400 hộ', '1,8 tỷ/tuần', '4,2 tr/tuần', 'Kho KCN-1', '12.000 đơn vị', 'bạn bắt đầu với 12', 'Nhóm khách', 'Hạ tầng bảo quản tại tạp hóa', 'Quyết định ngành lạnh', 'Đặc điểm thị trường', 'Thẻ khu', 'Khách mua theo ca', 'Số liệu minh họa', '20/20 ngành', 'Ngành bị khóa luôn ghi lý do', 'Rủi ro: hết kệ giờ ca']) expect(markup).toContain(text)
+    for (const text of ['52 tuần · 4 quý', '18.400 hộ', '1,8 tỷ/tuần', '4,2 tr/tuần', 'Kho KCN-1', '12.000 đơn vị', 'bạn bắt đầu với 12', 'Nhóm khách', 'Hạ tầng bảo quản tại tạp hóa', 'Quyết định ngành lạnh', 'Đặc điểm thị trường', 'Thẻ khu', 'Khách mua theo ca', 'Số liệu minh họa', '20/20 ngành', 'Ngành bị khóa luôn ghi lý do', 'Rủi ro: hết kệ giờ ca']) expect(markup).toContain(text)
+    expect(elements(tree, n => n.type === 'header' && n.props.className === 'tc-hud')).toHaveLength(0)
+    expect(elements(tree, n => n.type === 'main')).toHaveLength(0)
     expect(mapRegions(tree)).toHaveLength(5)
     expect(radios(tree)).toHaveLength(20)
     expect(radio(tree, 'C07').props.checked).toBe(true)
@@ -161,6 +163,24 @@ describe('Beta setup states and locks', () => {
     expect(button(tree, 'Thử lại').props.disabled).toBe(true)
     expect(button(tree, 'Thử lại').props['aria-describedby']).toBe('setup-test-retry')
     expect(html(tree)).toContain('Chưa thể thử lại')
+  })
+
+  it('disables confirmation and selection while submitting, then shows the submitted/waiting state', () => {
+    const p = { ...props(), pending: true }
+    let tree = draw(p)
+    expect(button(tree, 'Đang gửi…').props.disabled).toBe(true)
+    expect(button(tree, 'Đang gửi…').props['aria-busy']).toBe(true)
+    expect(radios(tree).every(node => node.props.disabled)).toBe(true)
+    expect(button(tree, 'Đô Thị Mới').props.disabled).toBe(true)
+    mapRegions(tree)[0]!.props.onClick()
+    radio(tree, 'C01').props.onChange()
+    button(tree, 'Đang gửi…').props.onClick()
+    expect(p.onSelectRegion).not.toHaveBeenCalled()
+    expect(p.onSelectIndustry).not.toHaveBeenCalled()
+    expect(p.onConfirm).not.toHaveBeenCalled()
+    tree = draw({ ...p, pending: false, submitted: true })
+    expect(button(tree, 'Đổi lựa chọn').props['aria-pressed']).toBe(true)
+    expect(html(tree)).toContain('chờ người chơi khác')
   })
 
   it('renders empty content and no-selection states with visible confirmation reasons', () => {

@@ -1,10 +1,12 @@
 import { Fragment, useEffect, useId, useRef } from 'react'
-import type { FinalRankedResult, MarketNews, RankedCompany, ResearchHistoryRow, Season, SectorOwnerView, SectorSwitchQuote, SwitchSectorCommand } from '@tc/contracts'
+import type { FinalRankedResult, RankedCompany, ResearchHistoryRow, Season, SectorOwnerView, SectorSwitchQuote, SwitchSectorCommand } from '@tc/contracts'
 import { formatVnd } from '@tc/ui'
+import SeasonCalendarView, { quarterRanges, type SeasonEvent } from './calendar.tsx'
+import FinalStandings from './standings.tsx'
 import './styles.css'
 
+export type { SeasonEvent } from './calendar.tsx'
 type LoadState = 'ready' | 'loading' | 'error'
-export type SeasonEvent = { news: MarketNews; fromWeek: number; toWeek: number }
 export type QuarterlyProfit = { quarter: string; profitVnd: ResearchHistoryRow['profitVnd']; medianVnd?: ResearchHistoryRow['profitVnd']; note?: string }
 export type KeyMoment = { week: number; title: string; text: string; tone: 'good' | 'bad' | 'info' }
 export type SectorImpact = { label: string; text: string; icon?: 'box' | 'truck' | 'cash' | 'store' | 'users' | 'chart' | 'trend'; status?: string; tone?: 'ok' | 'warn' | 'info' }
@@ -27,12 +29,6 @@ export type Season52Props = {
   onRetrySwitch: () => void; onConfirmSwitch: (command: SwitchSectorCommand) => void; onUndoSwitch: () => void; onViewSwitchDetails: () => void
   onStaySector: () => void; onOpenDms: () => void; onOpenErp: () => void
 }
-const parts = [
-  { key: 'equity', label: 'Vốn chủ', weight: 45, style: 'eq' },
-  { key: 'profit', label: 'Lãi lũy kế', weight: 30, style: 'profit' },
-  { key: 'marketShare', label: 'Thị phần', weight: 15, style: 'share' },
-  { key: 'resilience', label: 'Chống chịu', weight: 10, style: 'res' },
-] as const
 const blockers: Record<SectorSwitchQuote['blockers'][number], string> = {
   PROJECT_IN_PROGRESS: 'Đang có dự án chuyển ngành.', COOLDOWN: 'Chưa hết thời gian chờ 14 ngày giữa hai lần chuyển ngành.', INSUFFICIENT_CASH: 'Không đủ tiền mặt cho hai tuần.',
 }
@@ -112,27 +108,9 @@ export default function Season52(props: Season52Props) {
   const downtime = quote && sector.view ? Math.ceil((quote.readyDay - sector.view.day) / 7) : 0
   const weeksLeft = Math.max(0, weeksTotal - week), sellingWeeks = Math.max(0, weeksLeft - downtime)
   const late = sector.paybackWeeks !== undefined && weeksLeft <= downtime + sector.paybackWeeks
-  const quarters = Array.from({ length: 4 }, (_, i) => ({ start: Math.floor(i * weeksTotal / 4) + 1, end: Math.floor((i + 1) * weeksTotal / 4) }))
+  const quarters = quarterRanges(weeksTotal)
   const currentQuarter = quarters.findIndex(q => week >= q.start && week <= q.end)
-  const seasonAt = (season: Season, matchWeek: number) => {
-    const calendarWeek = (props.startWeekOfYear + matchWeek - 2) % 52 + 1
-    return season.fromWeek <= season.toWeek ? calendarWeek >= season.fromWeek && calendarWeek <= season.toWeek : calendarWeek >= season.fromWeek || calendarWeek <= season.toWeek
-  }
-  const calendarItems = [
-    ...seasons.flatMap(season => {
-      const spans: SeasonEvent[] = []
-      for (let w = 1; w <= weeksTotal; w++) {
-        if (!seasonAt(season, w)) continue
-        const previous = spans.at(-1)
-        if (previous?.toWeek === w - 1) previous.toWeek = w
-        else spans.push({ fromWeek: w, toWeek: w, news: { kind: 'SEASON', id: season.id, name: season.name, text: 'Mùa vụ theo kịch bản.', regionIds: season.scope.regionIds ?? [], categoryIds: season.scope.categoryIds ?? [], weeksLeft: 0 } })
-      }
-      return spans
-    }), ...events,
-  ].sort((a, b) => a.fromWeek - b.fromWeek || a.toWeek - b.toWeek)
-  const upcoming = calendarItems.filter(item => item.toWeek >= week && item.fromWeek <= weeksTotal).slice(0, 3)
-  const ranking = [...(summary.result?.rankings ?? [])].sort((a, b) => Number(a.insolvent) - Number(b.insolvent) || a.rank - b.rank)
-  const playerIndex = ranking.findIndex(row => row.companyId === summary.playerCompanyId), player = ranking[playerIndex]
+  const ranking = summary.result?.rankings ?? []
   const project = sector.view?.sector.activeProject
   const cash = sector.cashVnd, cashAfter = cash !== undefined && quote ? cash - quote.twoWeekCashRequiredVnd : undefined
   const confirmHint = sector.state === 'loading' ? 'Đang tính ước tính; chưa thể xác nhận.' : sector.state === 'error' ? 'Dự toán lỗi; thử lại trước khi xác nhận.' : !quote ? 'Chọn một ngành để xem ước tính.' : 'Chỉ là bản nháp: hủy được đến khi bấm Sẵn sàng. Sau khi chốt, phí tính một lần.'
@@ -148,42 +126,11 @@ export default function Season52(props: Season52Props) {
     <header className="tc-hud s52-hud" aria-label="Tiến độ mùa giải"><strong>Thương Chiến Online</strong><span className="tc-hud__week-label">Tuần {week}/{weeksTotal}</span><span className="tc-badge tc-badge--phase">{summary.state === 'ready' && summary.result ? 'Kết thúc' : 'Mùa giải'}</span><span className="s52-hud-q">Quý {currentQuarter + 1} · tuần {currentQuarter < 0 ? '—' : week - quarters[currentQuarter]!.start + 1}/{currentQuarter < 0 ? '—' : quarters[currentQuarter]!.end - quarters[currentQuarter]!.start + 1}</span></header>
     <div className="tc-subbar"><h1 className="tc-subbar__title">Lịch mùa vụ {weeksTotal} tuần</h1><span className="tc-subbar__hint">Mùa vụ và sự kiện là dữ liệu của kịch bản.</span></div>
     <main className="tc-main"><div className="tc-page season52">
-      <section className="s52-weekbar" aria-label="Tiến độ trận"><h2 className="tc-sr-only">Lộ trình mùa giải</h2>
-        <ol className="s52-qline" aria-label={`Tiến độ 4 quý, hiện ở tuần ${week} trên ${weeksTotal}`}>{quarters.map((q, i) => {
-          const length = q.end - q.start + 1, elapsed = Math.max(0, Math.min(length, week - q.start + 1))
-          return <li className="s52-qline__seg" key={q.start} aria-current={i === currentQuarter ? 'step' : undefined}><span><span>Q{i + 1}</span><span className="s52-qline__wk">{elapsed}/{length}</span></span><span className="s52-qline__track"><span className="s52-qline__fill" style={{ width: `${elapsed / length * 100}%` }} /></span></li>
-        })}</ol>
-        {weeksTotal === 52 && <ol className="s52-phases" aria-label="Giai đoạn của trận">{[['Khởi đầu', 1, 10], ['Mở rộng', 11, 25], ['Tối ưu', 26, 45], ['Về đích', 46, 52]].map(([label, start, end]) => <li key={label} className="tc-chip" aria-current={week >= Number(start) && week <= Number(end) ? 'step' : undefined}>{label} · T{start}–{end}</li>)}</ol>}
-      </section>
-      <div className="s52-quarters">{quarters.map((q, i) => <article className={`s52-q ${i === currentQuarter ? 's52-q--now' : ''}`} key={q.start} aria-label={`Quý ${i + 1}`}>
-        <header className="s52-q__head"><h3 className="s52-q__title">Quý {i + 1} {i === currentQuarter && <span className="tc-badge tc-badge--primary">Hiện tại</span>}</h3><span className="s52-q__range">Tuần {q.start}–{q.end}</span></header>
-        <ol className="s52-weeks" aria-label={`Quý ${i + 1}, tuần ${q.start} đến ${q.end}`}>{Array.from({ length: q.end - q.start + 1 }, (_, n) => {
-          const w = q.start + n, active = calendarItems.filter(event => w >= event.fromWeek && w <= event.toWeek)
-          return <li key={w} aria-current={w === week ? 'step' : undefined} aria-label={`Tuần ${w}, ${w === week ? 'hiện tại' : w < week ? 'đã qua' : 'sắp tới'}${active.length ? `, ${active.map(e => e.news.name).join(', ')}` : ''}`} className={`s52-wk ${w < week ? 's52-wk--done' : ''} ${w === week ? 's52-wk--now' : ''} ${active.length ? 's52-wk--ev' : ''} ${w === weeksTotal ? 's52-wk--end' : ''}`}><span aria-hidden="true">{w}</span></li>
-        })}</ol>
-        <ul className="s52-events">{calendarItems.filter(e => e.fromWeek <= q.end && e.toWeek >= q.start).map(e => <li key={`${e.news.kind}-${e.news.id}-${e.fromWeek}`}><span className="tc-badge tc-badge--warn">T{e.fromWeek}{e.toWeek !== e.fromWeek ? `–${e.toWeek}` : ''}</span><span><b>{e.news.name}</b> · {e.news.text}</span></li>)}{!calendarItems.some(e => e.fromWeek <= q.end && e.toWeek >= q.start) && <li className="s52-events__empty">Chưa có mùa hoặc sự kiện</li>}</ul>
-      </article>)}</div>
-      <ul className="s52-wk-legend" aria-label="Chú giải">{[['done', 'Đã qua'], ['now', 'Tuần này'], ['', 'Sắp tới'], ['ev', 'Có sự kiện (thanh vàng)'], ['end', 'Tuần cuối']].map(([state, label]) => <li key={label}><span className={`s52-wk ${state ? `s52-wk--${state}` : ''}`} aria-hidden="true">{state === 'end' ? weeksTotal : state === 'now' ? week : '1'}</span>{label}</li>)}</ul>
-      <section className="tc-card"><header className="tc-card__head"><h2 className="tc-card__title">Sắp tới</h2><span className="tc-card__sub">Tối đa 3 mục</span></header><div className="tc-card__body">{upcoming.length ? <ul className="s52-next">{upcoming.map(e => <li key={`${e.news.kind}-${e.news.id}-${e.fromWeek}`}><span className={`tc-badge tc-badge--${e.fromWeek <= week ? 'warn' : 'info'}`}><Icon name={e.fromWeek <= week ? 'alert' : 'clock'} />{e.fromWeek <= week ? 'Đang diễn ra' : 'Báo trước'}</span><span><b>{e.news.name}</b><br /><span className="tc-muted">Tuần {e.fromWeek}–{e.toWeek} · {e.news.text}</span></span><span className="tc-badge">{e.fromWeek <= week ? `Còn ${e.toWeek - week + 1} tuần` : `Sau ${e.fromWeek - week} tuần`}</span></li>)}</ul> : <p className="tc-muted">Chưa có sự kiện được công bố.</p>}</div></section>
+      <SeasonCalendarView week={week} weeksTotal={weeksTotal} startWeekOfYear={props.startWeekOfYear} seasons={seasons} events={events} />
 
       <section className="s52-summary" aria-label="Tổng kết trận đấu"><div className="tc-page__head"><div><h2 className="tc-page__title">Tổng kết {weeksTotal} tuần</h2><p className="tc-page__sub">Kết quả đã chốt không đổi khi tải lại.</p></div>{summary.state === 'ready' && ranking.length > 0 && <span className="tc-badge tc-badge--ok"><Icon name="lock" />Đã chốt</span>}</div>
         {summary.state === 'loading' ? <div className="tc-card tc-card__body"><Loading text="Đang tính kết quả…" /></div> : summary.state === 'error' ? <div className="tc-card tc-state tc-state--error" role="alert"><span className="tc-state__icon"><Icon name="alert" /></span><h3 className="tc-state__title">Không tải được bảng tổng kết</h3><p className="tc-state__text">{summary.error ?? 'Kết quả trận vẫn được lưu trên máy chủ. Thử tải lại.'}</p><button className="tc-btn tc-btn--primary" onClick={props.onRetrySummary}>Thử lại tổng kết</button></div> : summary.state === 'unfinished' ? <div className="tc-card tc-state"><span className="tc-state__icon"><Icon name="clock" /></span><h3 className="tc-state__title">Trận đấu chưa kết thúc.</h3><p className="tc-state__text">Trận đang ở tuần {week}/{weeksTotal}. Tổng kết hiện sau khi tuần {weeksTotal} kết thúc.</p><button className="tc-btn" onClick={props.onViewCalendar}>Xem lịch mùa giải</button></div> : !ranking.length ? <div className="tc-card tc-state tc-state--empty"><h3 className="tc-state__title">Chưa có bảng xếp hạng.</h3><p className="tc-state__text">Chưa có kết quả đã chốt để hiển thị.</p></div> : <>
-          <section className="s52-win" aria-label="Kết quả của bạn"><div><div className="s52-win__rank"><strong className="s52-win__num">Hạng {player ? playerIndex + 1 : '—'}</strong><span className="tc-muted">/ {ranking.length} công ty</span></div><p>Điểm cuối: {player ? number(player.scoreBps / 100) : '—'} / 200{player && playerIndex > 0 ? ` · Chênh ${number((ranking[0]!.scoreBps - player.scoreBps) / 100)} điểm so với hạng 1.` : ''}</p>{player?.insolvent && <span className="tc-badge tc-badge--danger"><Icon name="alert" />Mất khả năng thanh toán</span>}</div><button className="tc-btn" onClick={() => props.onViewReport(summary.result!.round)}>Xem báo cáo tuần {summary.result!.round}</button></section>
-          {player && <div className="s52-kpis">
-            <div className="tc-kpi"><span className="tc-kpi__label">Vốn chủ cuối trận</span><span className="tc-kpi__value">{formatVnd(player.equityVnd)}</span><span className="tc-kpi__hint">{summary.initialEquityVnd === undefined ? 'Theo báo cáo cuối trận' : `Vốn đầu ${formatVnd(summary.initialEquityVnd)}`}</span></div>
-            <div className="tc-kpi tc-kpi--profit"><span className="tc-kpi__label">Lợi nhuận lũy kế</span><span className="tc-kpi__value">{signedVnd(player.cumulativeProfitVnd)}</span><span className="tc-kpi__hint">Cộng các quý</span></div>
-            <div className="tc-kpi"><span className="tc-kpi__label">Thị phần giá trị</span><span className="tc-kpi__value">{number(player.lastFourWeekShareBps / 100)}%</span><span className="tc-kpi__hint">Trung bình 4 tuần cuối</span></div>
-            <div className="tc-kpi"><span className="tc-kpi__label">Chống chịu tài chính</span><span className="tc-kpi__value">{number(player.componentsBps.resilience / 100)}</span><span className="tc-kpi__hint">Quỹ tiền mặt, trả nợ (thang 200)</span></div>
-          </div>}
-          <section className="tc-card"><header className="tc-card__head"><div><h3 className="tc-card__title">Bảng xếp hạng cuối trận</h3><p className="tc-card__sub">Điểm = 45% vốn chủ + 30% lãi lũy kế + 15% thị phần + 10% chống chịu. Mỗi phần tính theo mục tiêu của kịch bản (0–200).</p></div></header>
-            <div className="s52-rank__head" aria-hidden="true"><span>Hạng</span><span>Công ty</span>{parts.map(p => <span key={p.key}>{p.label}<br />{p.weight}%</span>)}<span>Tổng điểm</span></div>
-            <ol className="s52-rank" aria-label={`Xếp hạng ${ranking.length} công ty`}>{ranking.map((row, i) => <li key={row.companyId} className={`s52-rank__row ${row.companyId === summary.playerCompanyId ? 's52-rank__row--me' : ''} ${row.insolvent ? 's52-rank__row--out' : ''}`} aria-current={row.companyId === summary.playerCompanyId ? 'true' : undefined}>
-              <span className="s52-rank__pos"><span className="tc-sr-only">Hạng </span>{i + 1}</span><span className="s52-rank__name">{summary.names[row.companyId] ?? 'Công ty chưa có tên'} {row.companyId === summary.playerCompanyId && <span className="tc-badge tc-badge--me">Bạn</span>}{row.insolvent && <span className="tc-badge tc-badge--danger"><Icon name="alert" />Mất khả năng thanh toán</span>}</span>
-              <span className="s52-rank__parts">{parts.map(p => <span className="s52-rank__part" key={p.key}><span className="s52-rank__lab" aria-hidden="true">{p.label} {p.weight}%</span><span className="tc-sr-only">{p.label}: </span>{number(row.weightedPartsBps[p.key] / 100)}</span>)}</span><span className="s52-rank__total"><span className="tc-sr-only">Tổng </span>{number(row.scoreBps / 100)}</span>
-              <span className="s52-rank__bar" tabIndex={0} role="img" aria-label={`Cấu thành điểm: ${parts.map(p => `${p.label} ${number(row.weightedPartsBps[p.key] / 100)}`).join(', ')}; tổng ${number(row.scoreBps / 100)} trên 200`}>{parts.map(p => <span key={p.key} className={`s52-seg s52-seg--${p.style}`} style={{ width: `${clampPct(row.weightedPartsBps[p.key] / 200)}%` }}><span className="s52-seg__tooltip">{p.label}: {number(row.weightedPartsBps[p.key] / 100)}</span></span>)}</span>
-            </li>)}</ol>
-            <footer className="tc-card__foot"><ul className="s52-formula" aria-label="Chú giải thanh cấu thành">{parts.map(p => <li key={p.key}><span className={`s52-key s52-seg--${p.style}`} />{p.label}{p.style === 'res' ? ' (sọc)' : ''}</li>)}</ul><span className="tc-card__sub">Công ty mất khả năng thanh toán luôn xếp cuối. Các số trong hàng là phần điểm đã nhân trọng số.</span></footer>
-          </section>
+          <FinalStandings result={summary.result!} playerCompanyId={summary.playerCompanyId} names={summary.names} initialEquityVnd={summary.initialEquityVnd} onViewReport={props.onViewReport} />
           <section className="tc-card"><header className="tc-card__head"><h3 className="tc-card__title">Lợi nhuận theo quý</h3><span className="tc-card__sub">Cột = bạn · ◆ = trung vị đối thủ</span></header>{summary.quarterlyProfit.length ? <div className="tc-card__body s52-chartwrap"><ProfitChart rows={summary.quarterlyProfit} ranges={quarters} id={`${id}-profit`} /><div className="tc-table-wrap"><table className="tc-table"><caption className="tc-sr-only">Lợi nhuận theo quý, bạn và trung vị đối thủ</caption><thead><tr><th scope="col">Quý</th><th scope="col" className="tc-num">Bạn</th><th scope="col" className="tc-num">Đối thủ (trung vị)</th><th scope="col" className="tc-hide-phone">Ghi chú</th></tr></thead><tbody>{summary.quarterlyProfit.map((q, i) => <tr key={q.quarter}><th scope="row">{q.quarter} <span className="tc-table__meta">{quarters[i] ? `T${quarters[i]!.start}–${quarters[i]!.end}` : ''}</span></th><td className="tc-num tc-nowrap">{signedVnd(q.profitVnd)}</td><td className="tc-num tc-nowrap">{q.medianVnd === undefined ? '—' : signedVnd(q.medianVnd)}</td><td className="tc-hide-phone">{q.note ?? '—'}</td></tr>)}</tbody></table></div></div> : <p className="tc-card__body tc-muted">Chưa có dữ liệu lợi nhuận.</p>}</section>
           <section className="tc-card"><header className="tc-card__head"><h3 className="tc-card__title">Khoảnh khắc then chốt</h3><span className="tc-card__sub">Tối đa 6 sự kiện ảnh hưởng nhiều nhất đến điểm</span></header><div className="tc-card__body">{summary.moments.length ? <ol className="s52-moments">{summary.moments.slice(0, 6).map((moment, i) => <li className="s52-moment" key={`${moment.week}-${i}`}><span className="s52-moment__wk">Tuần {moment.week}</span><span className={`s52-moment__dot s52-moment__dot--${moment.tone}`}><Icon name={moment.tone === 'good' ? 'check' : moment.tone === 'bad' ? 'alert' : 'swap'} /><span className="tc-sr-only">{moment.tone === 'good' ? 'Thuận lợi' : moment.tone === 'bad' ? 'Rủi ro' : 'Thay đổi'}</span></span><div className="s52-moment__body"><h4 className="s52-moment__title">{moment.title}</h4><p className="s52-moment__text">{moment.text}</p></div></li>)}</ol> : <p className="tc-muted">Chưa có khoảnh khắc được ghi nhận.</p>}</div></section>
           <button className="tc-btn tc-btn--primary" onClick={props.onNewMatch}>Trận đấu mới</button>

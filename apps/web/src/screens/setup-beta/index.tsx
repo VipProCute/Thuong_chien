@@ -1,6 +1,6 @@
 import { useId, useState, type KeyboardEvent } from 'react'
 import type { CreateMatchResponse, StartMatchRequest } from '@tc/contracts'
-import { Icon, IconSprite, formatVnd, type IconName } from '@tc/ui'
+import { ErrorState, Icon, formatVnd, type IconName } from '@tc/ui'
 import { getRegionPoints, isReadyShortcut } from '../setup/selectors.ts'
 import './styles.css'
 
@@ -27,6 +27,10 @@ export type SetupBetaProps = {
   status?: 'ready' | 'loading' | 'error'
   error?: string
   confirmLockReason?: string
+  pending?: boolean
+  submitted?: boolean
+  submitError?: string
+  onRetrySubmit?: () => void
   onSelectRegion: (id: string) => void
   onSelectIndustry: (id: string | null) => void
   onConfirm: (selection: StartMatchRequest) => void
@@ -59,7 +63,7 @@ function Meter({ label, value, percent, tone }: FactMeter) {
   </div>
 }
 
-export default function SetupBeta({ content, industryDetails, regionDetails = {}, dataNote = 'Hộ, sức mua, thuê kho của 3 khu mới là giả định thiết kế, chưa hiệu chỉnh.', regionLocks = {}, industryLocks = {}, selectedRegionId, selectedIndustryId, status = 'ready', error, confirmLockReason, onSelectRegion, onSelectIndustry, onConfirm, onRetry }: SetupBetaProps) {
+export default function SetupBeta({ content, industryDetails, regionDetails = {}, dataNote = 'Hộ, sức mua, thuê kho của 3 khu mới là giả định thiết kế, chưa hiệu chỉnh.', regionLocks = {}, industryLocks = {}, selectedRegionId, selectedIndustryId, status = 'ready', error, confirmLockReason, pending = false, submitted = false, submitError, onRetrySubmit, onSelectRegion, onSelectIndustry, onConfirm, onRetry }: SetupBetaProps) {
   const id = useId()
   const [query, setQuery] = useState('')
   const [group, setGroup] = useState<Group | 'all'>('all')
@@ -69,10 +73,10 @@ export default function SetupBeta({ content, industryDetails, regionDetails = {}
   const selectedIndustry = !industryLock ? content.categories.find(c => c.id === selectedIndustryId) : undefined
   const details = selectedRegion ? regionDetails[selectedRegion.id] : undefined
   const lockForRegion = (region: PublicContent['regions'][number]) => regionLocks[region.id] || (!region.open ? 'Khu chưa mở' : undefined)
-  const reason = status === 'loading' ? 'Đang tải dữ liệu' : status === 'error' ? 'Chưa tải được dữ liệu' : confirmLockReason || (!selectedRegion ? 'Hãy chọn khu' : lockForRegion(selectedRegion)) || industryLock || (!selectedIndustry ? 'Hãy chọn ngành' : undefined)
+  const reason = pending ? 'Đang gửi lựa chọn…' : status === 'loading' ? 'Đang tải dữ liệu' : status === 'error' ? 'Chưa tải được dữ liệu' : confirmLockReason || (!selectedRegion ? 'Hãy chọn khu' : lockForRegion(selectedRegion)) || industryLock || (!selectedIndustry ? 'Hãy chọn ngành' : undefined)
   const confirm = () => { if (!reason && selectedRegion && selectedIndustry) onConfirm({ regionId: selectedRegion.id, categoryId: selectedIndustry.id }) }
   const chooseRegion = (region: PublicContent['regions'][number]) => {
-    if (lockForRegion(region) || status !== 'ready') return
+    if (lockForRegion(region) || status !== 'ready' || pending) return
     onSelectRegion(region.id)
     if (selectedIndustryId && industryLocks[region.id]?.[selectedIndustryId]) onSelectIndustry(null)
   }
@@ -87,27 +91,19 @@ export default function SetupBeta({ content, industryDetails, regionDetails = {}
     return position && outlets.length ? [{ ...cluster, x: position.x / content.map.width * 1000, y: position.y / content.map.height * 700, count: outlets.length }] : []
   })
 
-  return <div className="tc-viewport tcb-setup-viewport" onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
+  return <div className="tcb-setup-viewport" onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
     if (!event.nativeEvent.isComposing && isReadyShortcut(event)) { event.preventDefault(); confirm() }
-  }}><div className="tc-app">
-    <IconSprite />
-    <header className="tc-hud" aria-label="Thanh chỉ số">
-      <div className="tc-hud__row">
-        <span className="tc-hud__brand" aria-label="Thương Chiến Online"><span className="tc-hud__logo" aria-hidden="true">TC</span><span className="tc-hud__brand-name">Thương Chiến<br />Online</span></span>
-        <div className="tc-hud__week"><span className="tc-hud__week-label" aria-label="Tuần 1 trên 52">Tuần 1<span className="tc-hud__week-total">/52</span></span><span className="tc-badge tc-badge--phase">Chọn khu</span><span className="tcb-hud-q tc-hide-phone">Trận 52 tuần</span></div>
-        <div className="tc-timer tc-timer--idle" role="timer" aria-label="Chưa tính giờ"><svg className="tc-timer__ring" viewBox="0 0 44 44" aria-hidden="true"><circle className="tc-timer__track" cx="22" cy="22" r="18" /><circle className="tc-timer__arc" cx="22" cy="22" r="18" strokeDasharray="113.1" strokeDashoffset="113.1" /></svg><span className="tc-timer__text"><span className="tc-timer__value">—</span><span className="tc-timer__label">chưa tính giờ</span></span></div>
-        <dl className="tc-hud__kpis"><div className="tc-hud-kpi"><dt className="tc-hud-kpi__label">Tiền mặt</dt><dd className="tc-hud-kpi__value">{formatVnd(content.startingCashVnd)}</dd></div>{[<>Lợi nhuận<span className="tc-hide-phone"> tuần trước</span></>, 'Thị phần', 'Tồn kho'].map((label, i) => <div className="tc-hud-kpi" key={i}><dt className="tc-hud-kpi__label">{label}</dt><dd className="tc-hud-kpi__value">—</dd></div>)}</dl>
-        <div className="tc-hud__alerts" aria-label="0 cảnh báo ưu tiên"><Icon name="bell" /><span className="tc-hud__alerts-label">Cảnh báo</span><span className="tc-hud__alerts-count tc-hud__alerts-count--zero">0</span></div>
-      </div><div className="tc-hud__bar" aria-hidden="true"><span className="tc-hud__bar-fill" style={{ width: 0 }} /></div>
-    </header>
+  }}>
     <div className="tc-subbar tc-subbar--keep">
       <h1 className="tc-subbar__title">Chọn khu và ngành</h1>
       <div className="tc-subbar__end"><span className="tc-subbar__hint">Các bên chốt kín, công bố đồng thời. Bạn được đổi cả hai lựa chọn trước khi bấm Sẵn sàng.</span><div className="tcb-confirm">
-        <button type="button" className="tc-ready tc-ready--idle" disabled={!!reason} aria-pressed={false} aria-describedby={reason ? `${id}-confirm` : undefined} onClick={confirm}><Icon name="check" /><span className="tc-ready__label">Sẵn sàng</span><kbd className="tc-kbd tc-ready__hint">Enter</kbd></button>
+        <button type="button" className={`tc-ready tc-ready--${submitted ? 'confirmed' : 'idle'}`} disabled={!!reason} aria-busy={pending} aria-pressed={submitted} aria-describedby={reason ? `${id}-confirm` : undefined} onClick={confirm}><Icon name="check" /><span className="tc-ready__label">{pending ? 'Đang gửi…' : submitted ? 'Đổi lựa chọn' : 'Sẵn sàng'}</span><kbd className="tc-kbd tc-ready__hint">Enter</kbd></button>
         {reason && <span id={`${id}-confirm`} className="tcb-confirm-reason">{reason}</span>}
       </div></div>
     </div>
-    <main className="tc-main"><div className="tcb-setup">
+    <div className="tcb-setup">
+      {submitError && onRetrySubmit && <fieldset disabled={pending} className="tcb-submit-error"><ErrorState title="Không thể cập nhật lựa chọn" text={submitError} onRetry={onRetrySubmit} /></fieldset>}
+      {submitted && <p className="tcb-note" role="status">Đã chốt khu và ngành — chờ người chơi khác. Bạn vẫn có thể đổi lựa chọn trước khi mọi bên chốt.</p>}
       <div className="tcb-choice" role="status" aria-live="polite" aria-label="Lựa chọn của bạn">
         <span className="tcb-choice__item"><span className="tc-muted">Khu</span><b>{selectedRegion?.name ?? 'Chưa chọn'}</b></span>
         <span className="tcb-choice__item"><span className="tc-muted">Ngành</span><b>{selectedIndustry ? `${selectedIndustry.id} · ${selectedIndustry.name}` : 'Chưa chọn ngành'}</b></span>
@@ -135,7 +131,7 @@ export default function SetupBeta({ content, industryDetails, regionDetails = {}
               </svg>
             </div></div>}
             {content.regions.filter(region => lockForRegion(region)).map(region => <p className="tcb-region-reason" id={`${id}-${region.id}-lock`} key={region.id}><Icon name="lock" size="sm" />{region.name}: {lockForRegion(region)}</p>)}
-            <div className="tcb-region-tabs" role="group" aria-label="Chọn khu">{content.regions.map(region => { const lock = lockForRegion(region); return <button key={region.id} type="button" className="tc-chip" disabled={!!lock} aria-describedby={lock ? `${id}-${region.id}-lock` : undefined} aria-pressed={region.id === selectedRegionId} onClick={() => chooseRegion(region)}>{region.name}</button> })}</div>
+            <div className="tcb-region-tabs" role="group" aria-label="Chọn khu">{content.regions.map(region => { const lock = lockForRegion(region); return <button key={region.id} type="button" className="tc-chip" disabled={!!lock || pending} aria-describedby={lock ? `${id}-${region.id}-lock` : undefined} aria-pressed={region.id === selectedRegionId} onClick={() => chooseRegion(region)}>{region.name}</button> })}</div>
             <div className="tc-map-card__legend"><ul className="tc-legend" aria-label="Chú giải"><li className="tc-legend__item"><span className="tc-legend__swatch tc-legend__swatch--selected" />Khu đang chọn</li><li className="tc-legend__item"><span className="tc-legend__swatch" />Cụm tạp hóa (số tạp hóa)</li><li className="tc-legend__item"><span className="tc-legend__swatch tc-legend__swatch--kho" />Kho xuất phát</li><li className="tc-legend__item"><span className="tc-badge tc-badge--info">Vị trí đối thủ chỉ hiện sau khi mọi bên chốt</span></li></ul></div>
           </section>
           <aside className="tcb-facts" aria-label="Chi tiết khu đã chọn">
@@ -160,11 +156,11 @@ export default function SetupBeta({ content, industryDetails, regionDetails = {}
             const lock = selectedRegionId ? industryLocks[selectedRegionId]?.[category.id] : undefined
             const fit = selectedRegionId ? category.publicProfile?.regionFit[selectedRegionId] : undefined
             const store = detail?.storage ?? category.storage
-            return <label className="tc-category tcb-ind" key={category.id}><input className="tc-category__input" type="radio" name={`${id}-industry`} value={category.id} checked={selectedIndustry?.id === category.id} disabled={!!lock} aria-disabled={lock ? true : undefined} aria-labelledby={`${id}-${category.id}-name`} aria-describedby={`${id}-${category.id}-meta${lock ? ` ${id}-${category.id}-reason` : ''}`} onChange={() => { if (!lock) onSelectIndustry(category.id) }} /><span className="tc-category__body"><span className="tcb-ind__top"><span className="tcb-code">{category.id}</span><span className="tc-category__name" id={`${id}-${category.id}-name`}>{category.name}</span></span><span className="tc-category__meta" id={`${id}-${category.id}-meta`}>{detail?.description ?? category.publicProfile?.buyingPattern ?? 'Chưa có dữ liệu'}</span><span className="tc-category__tags"><span className={`tc-badge tcb-store tcb-store--${store}`}><SetupIcon name={storageIcons[store]} />{storageLabels[store]}</span>{lock ? <span className="tc-badge tcb-fit tcb-fit--no"><Icon name="lock" />Chưa hỗ trợ</span> : fit && <span className={`tc-badge tcb-fit tcb-fit--${fit === 'HIGH' ? 'good' : fit === 'MID' ? 'ok' : 'poor'}`}><Icon name={fit === 'HIGH' ? 'check' : fit === 'MID' ? 'minus' : 'alert'} />{fit === 'HIGH' ? 'Hợp khu này' : fit === 'MID' ? 'Vừa' : 'Ít hợp'}</span>}{detail?.risk && <span className="tc-badge tc-badge--warn">Rủi ro: {detail.risk}</span>}</span>{lock && <span className="tcb-ind__reason" id={`${id}-${category.id}-reason`}><Icon name="lock" />{lock}</span>}</span></label>
+            return <label className="tc-category tcb-ind" key={category.id}><input className="tc-category__input" type="radio" name={`${id}-industry`} value={category.id} checked={selectedIndustry?.id === category.id} disabled={!!lock || pending} aria-disabled={lock || pending ? true : undefined} aria-labelledby={`${id}-${category.id}-name`} aria-describedby={`${id}-${category.id}-meta${lock ? ` ${id}-${category.id}-reason` : ''}`} onChange={() => { if (!lock && !pending) onSelectIndustry(category.id) }} /><span className="tc-category__body"><span className="tcb-ind__top"><span className="tcb-code">{category.id}</span><span className="tc-category__name" id={`${id}-${category.id}-name`}>{category.name}</span></span><span className="tc-category__meta" id={`${id}-${category.id}-meta`}>{detail?.description ?? category.publicProfile?.buyingPattern ?? 'Chưa có dữ liệu'}</span><span className="tc-category__tags"><span className={`tc-badge tcb-store tcb-store--${store}`}><SetupIcon name={storageIcons[store]} />{storageLabels[store]}</span>{lock ? <span className="tc-badge tcb-fit tcb-fit--no"><Icon name="lock" />Chưa hỗ trợ</span> : fit && <span className={`tc-badge tcb-fit tcb-fit--${fit === 'HIGH' ? 'good' : fit === 'MID' ? 'ok' : 'poor'}`}><Icon name={fit === 'HIGH' ? 'check' : fit === 'MID' ? 'minus' : 'alert'} />{fit === 'HIGH' ? 'Hợp khu này' : fit === 'MID' ? 'Vừa' : 'Ít hợp'}</span>}{detail?.risk && <span className="tc-badge tc-badge--warn">Rủi ro: {detail.risk}</span>}</span>{lock && <span className="tcb-ind__reason" id={`${id}-${category.id}-reason`}><Icon name="lock" />{lock}</span>}</span></label>
           })}</div>}</div>
           <footer className="tc-card__foot"><span className="tc-card__sub"><Icon name="lock" size="sm" /> Ngành bị khóa luôn ghi lý do; chuyển ngành sau đó vẫn được.</span></footer>
         </section>
       </>}
-    </div></main>
-  </div></div>
+    </div>
+  </div>
 }

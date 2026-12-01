@@ -1,0 +1,11 @@
+.tc-app--tech { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.tc-match-hud { grid-row: 1; min-width: 0; }
+.tc-tech-hud { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--tc-space-2); padding: var(--tc-space-2) var(--tc-gutter); background: var(--tc-ink-900); color: var(--tc-on-ink); }
+.tc-tech-hud small { color: var(--tc-on-ink-muted); }
+.tc-tech-hud .tc-tech-shortcut { min-height: var(--tc-touch); color: var(--tc-on-ink); border-color: var(--tc-ink-700); }
+.tc-tech-hud .tc-tech-shortcut:hover { background: var(--tc-ink-700); }
+.tc-tech-hud .tc-tech-shortcut:focus-visible { outline-color: var(--tc-focus-on-ink); }
+@container tc (max-width: 767px) {
+  .tc-tech-hud { font-size: var(--tc-text-sm); }
+  .tc-tech-hud .tc-tech-shortcut { white-space: normal; }
+}

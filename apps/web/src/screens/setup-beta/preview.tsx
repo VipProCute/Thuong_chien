@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { fixtureContentMini } from '@tc/contracts'
+import { Hud, IconSprite } from '@tc/ui'
 import '@tc/ui/styles.css'
 import SetupBeta, { type SetupBetaProps } from './index.tsx'
 
@@ -33,4 +34,4 @@ function Preview() {
   const content = state === 'empty' ? { ...base.content, regions: [], categories: [] } : base.content
   return <SetupBeta {...base} content={content} status={state === 'loading' ? 'loading' : state === 'error' ? 'error' : 'ready'} regionLocks={state === 'locked' ? { new_urban: 'Khu tạm đóng trong bản thử' } : {}} selectedRegionId={region} selectedIndustryId={industry} onSelectRegion={setRegion} onSelectIndustry={setIndustry} onConfirm={s => alert(JSON.stringify(s))} onRetry={() => alert('retry')} />
 }
-createRoot(document.getElementById('root')!).render(<Preview />)
+createRoot(document.getElementById('root')!).render(<div className="tc-viewport"><div className="tc-app"><IconSprite /><Hud week={1} totalWeeks={52} phase="Chọn khu" secondsLeft={null} cash={base.content.startingCashVnd} profit={0} marketShare={0} stockDays={0} alertCount={0} /><main className="tc-main"><Preview /></main></div></div>)
