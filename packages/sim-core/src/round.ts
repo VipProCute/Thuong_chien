@@ -1,6 +1,7 @@
 import { mulDivFloor } from '@tc/contracts'
 import type { Company, Content, InventoryLot, LedgerEntry, MatchState, ResolveWeek, WeeklyReport } from '@tc/contracts'
 import { marketModels } from './market/index.ts'
+import { allocateSharedCapacity } from './market/allocation.ts'
 import type { MarketCarry, MarketModel, ShelfSale, ShelfStock } from './market/types.ts'
 import { createRng, seedFor } from './rng/index.ts'
 import { applyEntries, collect, costOfSale, entry, payLogistics, payRent, paySupplier, payWages, receiveGoods, saleOnCredit } from './ledger/index.ts'
@@ -184,7 +185,68 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
         modifiers.supply.get(`${company.regionId}:${company.categoryId}`)?.deliveryCapacityBps ?? 10000, 10000),
     ]))]))
     const usedLimits = new Map<string, number>(), warehouseUsed = new Map<string, number>(), salesUsed = new Map<string, Set<string>>()
-    for (const order of state.gtOrders.filter(o => o.deliveryDay <= day && o.remainingQty > 0)) {
+    function* deliveries() {
+      const due = state.gtOrders.filter(o => o.deliveryDay <= day && o.remainingQty > 0)
+      if (config.capacityRule !== 'neutral') {
+        for (const order of due) yield { order, sharedQty: Number.MAX_SAFE_INTEGER }
+        return
+      }
+      const orders = [...due].sort((a, b) => a.deliveryDay - b.deliveryDay || compare(a.outletId, b.outletId)
+        || compare(a.skuId, b.skuId) || compare(a.companyId, b.companyId) || compare(a.id, b.id))
+      const groups = new Map<string, { indices: number[]; room: number; credit: number; rng: ReturnType<typeof createRng> }>()
+      const plannedLimits = new Map(usedLimits), plannedStaff = new Map(warehouseUsed), plannedStock = new Map<string, number>()
+      const plannedSales = new Map<string, Set<string>>()
+      orders.forEach((order, index) => {
+        const outlet = outletsById.get(order.outletId)!
+        const group = groups.get(outlet.id) ?? { indices: [],
+          room: Math.max(0, outlet.shelfCapacityPacks - (shelfUsed.get(outlet.id) ?? 0)),
+          credit: Math.max(0, outlet.creditLimitVnd - (creditUsed.get(outlet.id) ?? 0)),
+          rng: createRng(seedFor(config.seed, `capacity:${outlet.id}`, day)) }
+        group.indices.push(index); groups.set(outlet.id, group)
+        const key = `${order.companyId}|${order.skuId}`
+        if (!plannedStock.has(key)) plannedStock.set(key, state.inventoryLots.filter(l => l.owner.kind === 'COMPANY' && l.owner.companyId === order.companyId
+          && l.location.kind === 'WAREHOUSE' && l.location.companyId === order.companyId && l.skuId === order.skuId && l.receivedDay <= day && l.expiryDay >= day)
+          .reduce((total, lot) => checked(total + lot.qty), 0))
+      })
+      const quantities = orders.map(() => 0)
+      while (true) {
+        const limits = new Map(plannedLimits), staff = new Map(plannedStaff), stock = new Map(plannedStock)
+        const visits = new Map([...plannedSales].map(([companyId, visited]) => [companyId, new Set(visited)]))
+        // Private capacity keeps oldest-order priority across outlets; only shared capacity is apportioned.
+        const requests = orders.map((order, index) => {
+          const company = companies.get(order.companyId)!, capacity = staffCapacity.get(company.id)!, group = groups.get(order.outletId)!
+          const visited = visits.get(company.id) ?? new Set<string>()
+          const limitKey = `${company.id}|${order.clusterId}|${order.skuId}`, stockKey = `${company.id}|${order.skuId}`
+          const limit = company.policies.deliveryLimits.find(p => p.clusterId === order.clusterId && p.skuId === order.skuId)?.maxPacksPerDay ?? Number.MAX_SAFE_INTEGER
+          const qty = !group.room || order.wholesalePriceVnd > group.credit || (!visited.has(order.outletId) && visited.size >= capacity.sales) ? 0
+            : Math.max(0, Math.min(order.remainingQty - quantities[index], stock.get(stockKey)!,
+              limit - (limits.get(limitKey) ?? 0), capacity.warehouse - (staff.get(company.id) ?? 0)))
+          stock.set(stockKey, stock.get(stockKey)! - qty)
+          limits.set(limitKey, checked((limits.get(limitKey) ?? 0) + qty)); staff.set(company.id, checked((staff.get(company.id) ?? 0) + qty))
+          if (qty) { visited.add(order.outletId); visits.set(company.id, visited) }
+          return { qty, price: order.wholesalePriceVnd }
+        })
+        let shipped = false
+        for (const group of groups.values()) {
+          const batch = allocateSharedCapacity(group.indices.map(index => requests[index]), group.room, group.credit, group.rng)
+          // Commit only shipped packs; rejected requests release private reservations on the next pass.
+          group.indices.forEach((index, i) => {
+            const qty = batch[i], order = orders[index]
+            if (!qty) return
+            shipped = true
+            const limitKey = `${order.companyId}|${order.clusterId}|${order.skuId}`, stockKey = `${order.companyId}|${order.skuId}`
+            quantities[index] += qty; group.room -= qty; group.credit -= product(qty, order.wholesalePriceVnd)
+            plannedStock.set(stockKey, plannedStock.get(stockKey)! - qty)
+            plannedLimits.set(limitKey, checked((plannedLimits.get(limitKey) ?? 0) + qty)); plannedStaff.set(order.companyId, checked((plannedStaff.get(order.companyId) ?? 0) + qty))
+            const visited = plannedSales.get(order.companyId) ?? new Set<string>()
+            visited.add(order.outletId); plannedSales.set(order.companyId, visited)
+          })
+        }
+        if (!shipped) break
+      }
+      for (const [index, order] of orders.entries()) yield { order, sharedQty: quantities[index] }
+    }
+    for (const { order, sharedQty } of deliveries()) {
       const company = companies.get(order.companyId)!, outlet = outletsById.get(order.outletId)!
       const limitKey = `${company.id}|${order.clusterId}|${order.skuId}`
       const limit = company.policies.deliveryLimits.find(p => p.clusterId === order.clusterId && p.skuId === order.skuId)?.maxPacksPerDay ?? Number.MAX_SAFE_INTEGER
@@ -196,7 +258,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
       const creditQty = order.wholesalePriceVnd ? Math.floor(Math.max(0, outlet.creditLimitVnd - (creditUsed.get(outlet.id) ?? 0)) / order.wholesalePriceVnd) : Number.MAX_SAFE_INTEGER
       const limitLeft = Math.max(0, limit - (usedLimits.get(limitKey) ?? 0)), staffLeft = Math.max(0, capacity.warehouse - (warehouseUsed.get(company.id) ?? 0))
       const roomy = Math.max(0, Math.min(order.remainingQty, outlet.shelfCapacityPacks - (shelfUsed.get(outlet.id) ?? 0), creditQty))
-      const allowed = Math.min(roomy, limitLeft, staffLeft)
+      const allowed = Math.min(roomy, limitLeft, staffLeft, sharedQty)
       if (seen) { seen.deliveryLimitedPacks = checked(seen.deliveryLimitedPacks + Math.max(0, Math.min(roomy, staffLeft) - limitLeft)); seen.capacityLimitedPacks = checked(seen.capacityLimitedPacks + Math.max(0, Math.min(roomy, limitLeft) - staffLeft)) }
       const { picks } = pickFefo(state.inventoryLots, l => l.owner.kind === 'COMPANY' && l.owner.companyId === company.id && l.location.kind === 'WAREHOUSE' && l.location.companyId === company.id && l.skuId === order.skuId && l.receivedDay <= day && l.expiryDay >= day, allowed)
       const qty = picks.reduce((s, p) => checked(s + p.qty), 0), cost = picks.reduce((s, p) => checked(s + p.costVnd), 0)
