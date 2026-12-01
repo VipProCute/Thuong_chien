@@ -105,6 +105,8 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
 - Seen in the browser at 1280 px: setup facts and fit labels, season strip (3 rows), DMS news panel, report news section.
 
 ## Decisions (keep unless the user changes them)
+- **Go-live scope (user, 2026-12-01): the full GDD Beta S5** — 52-week matches for both PvE and PvP, 1+7 companies, 20 industries, 3–5 regions, tech shop (S3), S4 channels/risks, sector switching. The 12-week match was only a fast test format. Coordinator estimate 35–50 working days, go-live about **March 2027** (the 2026-11-27 timeline below is superseded). Plan: `docs/PLAN-BETA.md` (D05, being drafted by gpt-6.1-sol).
+- **Heavy runs on Modal** (user, 2026-12-01); keep NPC tuning running to completion (user objected when it was stopped).
 - Stack: npm workspaces, TypeScript run natively by Node 25 (relative imports must name `.ts`/`.tsx`; a test guards it), zod, vitest, Vite + React, Fastify, `node:sqlite` (PostgreSQL before go-live).
 - Design in HTML/CSS mockups, not Figma (Figma seat is view-only); Blender for map art.
 - M1 follows GDD §3 free features: generic price index only; per-SKU price, wage change, auto-replenishment shown locked.
