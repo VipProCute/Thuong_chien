@@ -18,7 +18,7 @@ export function applyEntries(balances: LedgerBalances[], entries: LedgerEntry[],
     if (!balance) throw new Error('Missing ledger balances')
     for (const line of item.lines) {
       // Balances are debit-positive, so credits decrease them.
-      const next = BigInt(balance.balances[line.account]) + BigInt(line.debit) - BigInt(line.credit)
+      const next = BigInt(balance.balances[line.account] ?? 0) + BigInt(line.debit) - BigInt(line.credit)
       if (next < BigInt(Number.MIN_SAFE_INTEGER) || next > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError('Ledger overflow')
       balance.balances[line.account] = Number(next)
     }
