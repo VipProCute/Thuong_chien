@@ -1,15 +1,14 @@
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { Worker } from 'node:worker_threads'
 import { fixtureContentMini } from '@tc/contracts'
 import { expect, it } from 'vitest'
 import { loadContent } from '@tc/content'
-import { createRng, NPC_PARAMS, pickNpcSetup } from '@tc/sim-core'
+import { createRng, seedFor, NPC_PARAMS, pickNpcSetup } from '@tc/sim-core'
 import { runExperiment } from '../src/experiment.ts'
 import { runMatch } from '../src/match.ts'
-import experiment, { aggregate, energy, evaluateStrength, eventsOff, measureSeat, outcome, profiles, type SeatMeasurement, type Strength } from '../src/experiments/npc-strength.ts'
+import experiment, { aggregate, energy, evaluateStrength, eventsOff, measureSeat, outcome, profiles, type Strength } from '../src/experiments/npc-strength.ts'
 import { seats } from '../src/experiments/g2-balance.ts'
-import { anneal, bounds, neighbour, type Theta } from '../src/tune-npc.ts'
+import { anneal, bounds, createEvaluator, neighbour, type Theta } from '../src/tune-npc.ts'
 
 function onTarget(): Strength {
   return { sensibleWinRate: 0.3, bestWinRate: 0.5, maxMedianNetMargin: 0.2,
@@ -48,14 +47,14 @@ it('annealing changes one bounded coordinate and replays a fixed evaluation budg
   }
   const run = async () => {
     let calls = 0
-    const best = await anneal(structuredClone(NPC_PARAMS), 20, createRng(80), async value => {
+    const best = await anneal(structuredClone(NPC_PARAMS), 20, iteration => createRng(seedFor(80, 'npc-annealing', iteration)), async value => {
       calls++; return (value.COST_LEADER.setupCreditWeight - 0.05) ** 2
     })
     return { best, calls }
   }
   expect(await run(), 'ERROR npc-anneal-replay seed=80 week=0').toEqual(await run())
   expect((await run()).calls).toBe(21)
-  await expect(anneal(structuredClone(NPC_PARAMS), 0, rng, async () => 0)).rejects.toThrow()
+  await expect(anneal(structuredClone(NPC_PARAMS), 0, () => rng, async () => 0)).rejects.toThrow()
 })
 
 it('strength arms cover the G2 grid, forward utility-v1 and preserve legacy manifests', () => {
@@ -123,23 +122,21 @@ it('setup credit and rent weights change the selected public seat', () => {
   } finally { Object.assign(NPC_PARAMS.COST_LEADER, saved) }
 })
 
-it('native tuning worker agrees with serial paired-seed measurement', async () => {
-  const content = eventsOff(fixtureContentMini), seat = seats(content)[0]
-  const worker = new Worker(new URL('../src/tune-npc.ts', import.meta.url), { workerData: { tuneNpc: true }, execArgv: [] })
+it('split native jobs deep-equal the reference measurements, aggregate and energy on two seeds', async () => {
+  const content = eventsOff(fixtureContentMini), allSeats = seats(content), evaluator = createEvaluator(2)
   try {
-    const actual = await new Promise<SeatMeasurement>((resolve, reject) => {
-      worker.once('error', reject)
-      worker.once('exit', code => reject(new Error(`ERROR npc-worker seed=1 week=1..12 exit=${code}`)))
-      worker.once('message', reply => reply.error ? reject(new Error(reply.error)) : resolve(reply.measurement))
-      worker.postMessage({ theta: structuredClone(NPC_PARAMS), content, seedCount: 1, seat })
-    })
-    expect(actual, 'ERROR npc-worker seed=1 week=1..12').toEqual(measureSeat(content, seat, [1]))
-    const arms = experiment.arms.filter(arm => arm.id.startsWith(`${seat.id}-p`))
-    const { rows } = runExperiment({ ...experiment, arms, seeds: [1] }, content)
-    expect(measureSeat(content, seat, [1], rows), 'ERROR npc-row-summary seed=1 week=1..12').toEqual(actual)
+    const actual = await evaluator.evaluate(structuredClone(NPC_PARAMS), content, 2)
+    const expected = allSeats.map(seat => measureSeat(content, seat, [1, 2]))
+    expect(actual, 'ERROR npc-worker seed=1,2 week=1..12').toEqual(expected)
+    expect(aggregate(actual), 'ERROR npc-worker-aggregate seed=1,2 week=1..12').toEqual(aggregate(expected))
+    expect(energy(aggregate(actual)), 'ERROR npc-worker-energy seed=1,2 week=1..12').toBe(energy(aggregate(expected)))
+    expect(await evaluator.evaluate(structuredClone(NPC_PARAMS), content, 2), 'ERROR npc-worker-reuse seed=1,2 week=1..12').toEqual(expected)
+    const seat = allSeats[0], arms = experiment.arms.filter(arm => arm.id.startsWith(`${seat.id}-p`))
+    const { rows } = runExperiment({ ...experiment, arms, seeds: [1, 2] }, content)
+    expect(measureSeat(content, seat, [1, 2], rows), 'ERROR npc-row-summary seed=1,2 week=1..12').toEqual(actual[0])
     expect(() => evaluateStrength(content, [1], []), 'ERROR npc-missing-row seed=1 week=1').toThrow(/ERROR npc-strength-missing/)
-  } finally { await worker.terminate() }
-}, 30_000)
+  } finally { await evaluator.close() }
+}, 180_000)
 
 it.each(['0', '-1', '1.5', '9007199254740992'])('tuning CLI rejects invalid iteration budget %s', value => {
   const result = spawnSync(process.execPath, [fileURLToPath(new URL('../src/tune-npc.ts', import.meta.url)), '--iterations', value],

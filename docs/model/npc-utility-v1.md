@@ -107,7 +107,7 @@ The earlier one-seed smoke check also completed: sensible 87.50%, best 100%, ene
 
 ### Annealing and after
 
-The offline CLI changes one bounded profile coordinate per neighbour, using `createRng(seedFor(80, 'npc-annealing', 0))`, and geometric temperature 0.1 → 0.001 over the requested fixed budget (default 200). Every energy evaluation measures seeds 1–10 and all twelve plans in every seat. The objective sums squared distances outside target bands (including the ≤25% margin guard), plus 0.01 for each pair of profiles whose median price and realised cover are both within one point/day. Workers evaluate independent seats with private parameter tables; result ordering and RNG do not depend on worker scheduling. Exact repeated θ vectors reuse their measured energy.
+The offline CLI changes one bounded profile coordinate per neighbour and uses geometric temperature 0.1 → 0.001 over the requested fixed budget (default 200). Every energy evaluation measures seeds 1–N (default 10) and all twelve plans in every seat. The objective sums squared distances outside target bands (including the ≤25% margin guard), plus 0.01 for each pair of profiles whose median price and realised cover are both within one point/day. Since T127, iteration i draws from `createRng(seedFor(80, 'npc-annealing', i))`: **this intentionally changes the proposal/acceptance sequence from the old single RNG stream**, but makes interruption/resumption deterministic without serialising RNG internals. Workers evaluate independent seat × plan jobs with private parameter tables; fixed seat/grid/seed ordering makes results independent of scheduling. Exact repeated θ vectors reuse their measured energy.
 
 | Coordinate | Bounds | Neighbour step |
 |---|---:|---:|
@@ -229,3 +229,25 @@ After this tuner's workers stopped, required verification was rerun sequentially
 - `npm test -w packages/test-harness`: exit 0; `Test Files  15 passed (15)`; `Tests  304 passed | 20 skipped (324)`; `Duration  456.38s`. This used the concurrently updated T117 default suite, which excludes `*.slow.test.ts`; the separate slow suite was not run by T111.
 
 These passing reruns supersede the failed acceptance attempts above, but do not substitute for completed annealing or 50-seed strength verification.
+
+### T127 — parallel evaluations and durable resume (2026-12-01)
+
+Start a new fixed-budget run from the repository/worktree root:
+
+```sh
+npm run tune-npc -w packages/test-harness -- --iterations 300 --seeds 25
+```
+
+The evaluator queues all 96 seat × plan jobs over `max(1, availableParallelism() - 1)` workers (15 on the 16-thread machine). `TC_THREADS` overrides that count with a positive safe integer, just as for experiments. Each job measures all seeds in their original order; reduction restores the original seat and grid order, including tie-breaking. Content is sent/validated once per worker/content snapshot, θ and the seed range once per evaluation, and jobs carry only seat/price/cover. `eventsOff` is applied once per snapshot in each worker. `runMatch` retains its own boundary validation. NPC state/cover diagnostics are collected only for 100/14: other plans' diagnostics never contributed to the objective. No seed, plan, week, model, or measurement is dropped. `measureSeat` remains the serial reference.
+
+After the initial evaluation and **every completed iteration**, `packages/test-harness/results/tune-npc/checkpoint.json` stores the iteration, current θ/energy, best θ/energy, full energy cache, total iteration budget, seed count, and SHA-256 of the parsed events-off training content. Writes use a sibling temporary file followed by rename; an interrupted proposal is recomputed from the last completed checkpoint. Infinite energy from a zero-revenue plan is stored as the explicit JSON string `"Infinity"` and restored as a number, never silently converted to `null`. Stop with Ctrl+C or shut down between sittings, then run:
+
+```sh
+npm run tune-npc -w packages/test-harness -- --iterations 300 --seeds 25 --resume
+```
+
+Use the **same total budget**, not the number of remaining iterations. A four-iteration run interrupted after iteration two resumes with `--iterations 4`, not `--iterations 2`. Different iterations, seeds, or training-content hash, and malformed/inconsistent checkpoint data, fail with `ERROR tune-npc:` before evaluations begin. Starting without `--resume` starts fresh and replaces the checkpoint after its initial evaluation; preserve a wanted checkpoint before starting another run. Resumption does not depend on the current `NPC_PARAMS` defaults: saved current/best θ and cached energies are restored. Iteration-local RNG and the original total-budget temperature schedule make a split run identical to an uninterrupted run. Keep engine code unchanged between sittings: the checkpoint fingerprints training content, not sim-core source. The final source reload and 50-seed strength report still run after training (and when resuming an already completed training budget); they are separate from training checkpoints.
+
+Initial loaded timing (25 seeds, original eight-seat workers): **1,610.279 seconds/evaluation**, with **95.27% whole-machine CPU busy**, during confirmed concurrent T112 gate experiments and harness validation. Training events-off content SHA256: `a74845115547498c0515a237f44554b6f5040c2920d1e2b3f04c0539b984b5b6`; energy **0.0194**. Linear projection for 300 proposals plus the initial evaluation is **134.64 hours under that load**, excluding final verification and cache savings. This is not a clean performance baseline or a speedup claim; a quiet old/new timing pair is still pending coordination with T112. The ≤8-hour target is a measured throughput goal, not permission to reduce the seed/plan budget or skip engine validation. No new θ is frozen by this tooling task; the strength gate remains skipped.
+
+**On Modal (coordinator, 2026-12-01).** `scripts/modal/tune_npc.py` ships `git archive` of a ref (never the working tree) to Modal CPUs and keeps the checkpoint and log on the volume `tc-tune-npc`; the timeout is derived from a dollar cap (Function CPU 0.0473 USD/core/h, memory 0.008 USD/GiB/h). Quiet measurements: old 8-seat evaluator on 8 cores, 2 seeds: 27 s/evaluation; T127 evaluator on 32 cores / 64 threads, 25 seeds: 95 s (first, with worker start), then 75 s and 68 s. With 96 jobs, 64 threads run two waves; 48 cores / 96 threads should run one wave (~35 s/evaluation), i.e. ~3 hours and ~8 USD for 300 iterations × 25 seeds.
