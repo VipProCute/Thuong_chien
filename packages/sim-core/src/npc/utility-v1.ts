@@ -11,12 +11,19 @@ export const NPC_PARAMS = {
   DIGITAL_OPTIMIZER: { priorElasticity: -1.5, shareWeight: 300, marginWeight: 100, lowPriceWeight: 0, cashPenaltyWeight: 3, carryingWeight: 0.1, tau: 250_000, safetyWeeks: 4, paybackWeeks: 3,
     setupOutletWeight: 100, setupMarginWeight: 900, setupCreditWeight: 0, setupRentWeight: 0.7, setupNoise: 1_000_000, newsTrust: 0.15, warningCoverDays: 1 },
 } as const
-// shortcut: the four Beta profiles reuse the closest tuned profile's parameters, until T272 gives them their own.
-const PARAMS_PROFILE = {
-  COST_LEADER: 'COST_LEADER', COVERAGE_BUILDER: 'COVERAGE_BUILDER', DIGITAL_OPTIMIZER: 'DIGITAL_OPTIMIZER',
-  LEAN_OPERATOR: 'COST_LEADER', SERVICE_CHAMPION: 'COVERAGE_BUILDER', BALANCED: 'COVERAGE_BUILDER', BRAND_BUILDER: 'DIGITAL_OPTIMIZER',
-} as const
-export const npcParams = (profile: keyof typeof PARAMS_PROFILE) => NPC_PARAMS[PARAMS_PROFILE[profile]]
+export type NpcProfile = Exclude<Company['profile'], 'PLAYER'>
+export type NpcParameters = { [K in keyof typeof NPC_PARAMS.COST_LEADER]: number }
+export type UtilityPolicy = { prices: readonly number[]; covers: readonly number[] }
+
+// Frozen aliases for old rules-v1/utility-v1 saves, including saves made after T206.
+export function legacyNpcParams(profile: NpcProfile): NpcParameters {
+  switch (profile) {
+    case 'LEAN_OPERATOR': return NPC_PARAMS.COST_LEADER
+    case 'SERVICE_CHAMPION': case 'BALANCED': return NPC_PARAMS.COVERAGE_BUILDER
+    case 'BRAND_BUILDER': return NPC_PARAMS.DIGITAL_OPTIMIZER
+    default: return NPC_PARAMS[profile]
+  }
+}
 
 type History = { priceIndexBps: number; packsSold: number; stockoutDays: number }[]
 export function estimateDemand(history: History, priorElasticity: number, fallbackWeekly: number): { elasticity: number; q0: number } {
@@ -33,9 +40,10 @@ export function estimateDemand(history: History, priorElasticity: number, fallba
   return { elasticity, q0: Math.min(MAX_COMMAND_QTY, Math.exp(y - elasticity * x)) }
 }
 
-function pickSetup(state: MatchState, companyId: string, content: Content, rng: Rng, taken?: ReadonlyMap<string, number>) {
+export function pickUtilitySetup(state: MatchState, companyId: string, content: Content, rng: Rng, taken?: ReadonlyMap<string, number>,
+  paramsFor: (profile: NpcProfile) => NpcParameters = legacyNpcParams) {
   const profile = state.companies.find(company => company.id === companyId)?.profile ?? 'COST_LEADER'
-  const params = npcParams(profile === 'PLAYER' ? 'COST_LEADER' : profile)
+  const params = paramsFor(profile === 'PLAYER' ? 'COST_LEADER' : profile)
   const candidates = content.regions.filter(region => region.open).flatMap(region => content.categories.map(category => {
     const clusters = new Set(content.clusters.filter(cluster => cluster.regionId === region.id).map(cluster => cluster.id))
     const outlets = content.outlets.filter(outlet => clusters.has(outlet.clusterId) && outlet.storage === category.storage)
@@ -64,12 +72,14 @@ function pickSetup(state: MatchState, companyId: string, content: Content, rng: 
   return { regionId: chosen.regionId, categoryId: chosen.categoryId }
 }
 
-function decide(state: MatchState, companyId: string, content: Content, rng: Rng, config?: MatchConfig,
-  profileOverride?: Exclude<Company['profile'], 'PLAYER'>): Command[] {
+export function decideUtilityCommands(state: MatchState, companyId: string, content: Content, rng: Rng, config?: MatchConfig,
+  profileOverride?: NpcProfile, paramsFor: (profile: NpcProfile) => NpcParameters = legacyNpcParams,
+  policyFor?: (profile: NpcProfile) => UtilityPolicy): Command[] {
   const company = state.companies.find(company => company.id === companyId)
   const profile = profileOverride ?? company?.profile
   if (!company || !profile || profile === 'PLAYER' || !company.regionId || !company.categoryId) return []
-  const params = npcParams(profile)
+  const params = paramsFor(profile)
+  const policy = policyFor?.(profile) ?? { prices: [9500, 9750, 10000, 10250, 10500, 10750, 11000], covers: [7, 10, 14, 21] }
   const news = newsBelief(state, company, content, params, config)
   const skus = content.skus.filter(sku => sku.categoryId === company.categoryId)
   if (!skus.length) return []
@@ -102,8 +112,10 @@ function decide(state: MatchState, companyId: string, content: Content, rng: Rng
   })
   const totalBaseline = items.reduce((sum, item) => sum + item.baseline, 0)
   const history = state.companyHistory && Object.hasOwn(state.companyHistory, companyId) ? state.companyHistory[companyId]! : []
-  const belief = estimateDemand(history, params.priorElasticity, totalBaseline)
-  const candidates = [9500, 9750, 10000, 10250, 10500, 10750, 11000].flatMap(indexBps => [7, 10, 14, 21].map(baseCover => {
+  // The Beta policy uses the free previous-week view, not an unearned DWH history window.
+  const visibleHistory = policyFor ? history.filter(row => row.round === state.round - 1) : history
+  const belief = estimateDemand(visibleHistory, params.priorElasticity, totalBaseline)
+  const candidates = policy.prices.flatMap(indexBps => policy.covers.map(baseCover => {
     const cover = baseCover + news.extraCoverDays
     const weekly = Math.min(MAX_COMMAND_QTY, belief.q0 * (indexBps / 10000) ** belief.elasticity * news.demandMultiplier)
     let remaining = cash, room = space, utility = 0
@@ -172,4 +184,4 @@ function decide(state: MatchState, companyId: string, content: Content, rng: Rng
   return commands.map(command => CommandSchema.parse(command))
 }
 
-export const utilityV1 = { id: 'utility-v1', pickSetup, decide }
+export const utilityV1 = { id: 'utility-v1', pickSetup: pickUtilitySetup, decide: decideUtilityCommands }
