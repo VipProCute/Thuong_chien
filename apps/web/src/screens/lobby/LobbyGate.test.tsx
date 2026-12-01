@@ -68,7 +68,7 @@ describe('LobbyGate', () => {
     const props = render()
     props.onCreate('An')
     await vi.waitFor(() => expect(location.href).toBe('http://localhost/?room=match-123'))
-    expect(mocks.createRoom).toHaveBeenCalledWith({ contentVersion: 'an-phu-m1', displayName: 'An' })
+    expect(mocks.createRoom).toHaveBeenCalledWith({ contentVersion: 'an-phu-beta', weeks: 52, displayName: 'An' })
     mocks.room = room
     expect(render(location.href).room).toEqual(room)
   })

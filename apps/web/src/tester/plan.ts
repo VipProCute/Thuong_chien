@@ -11,6 +11,7 @@ export function planLabel(request: PlanRequest, names: { region?: string | undef
   const { hire } = request
   const hires = hire.sales + hire.warehouse + hire.admin
   return [
+    `${request.contentVersion} · ${request.weeks} tuần`,
     `${names.region ?? request.regionId} · ${names.category ?? request.categoryId}`,
     `giá ${bpsToPercent(request.priceIndexBps)}%`,
     `phủ ${request.coverDays} ngày`,

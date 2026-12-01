@@ -17,6 +17,8 @@ import { ConnectionAlert, ReadyWaitPanel, ReportAckBar, TakeoverNotice } from '.
 import type { PublicContent, Route, ScreenProps } from './screens/types.ts'
 import { hasOperationalChrome, routeFor, tabForKey, type Tab } from './shell/routing.ts'
 import { shortcutMap } from './shell/shortcuts.ts'
+import { matchWeeks } from './shell/duration.ts'
+import SeasonCalendar from './shell/SeasonCalendar.tsx'
 
 export const SCREENS: Record<Route, ComponentType<ScreenProps>> = { setup: SetupScreen, dms: DmsScreen, erp: ErpScreen, hrms: HrmsScreen, report: ReportScreen }
 export const mayShowDraftToast = (phase: Phase | undefined) => phase === 'PREPARE'
@@ -66,7 +68,7 @@ function GameEntry({ entry }: { entry: { matchId: string | null; lobby: boolean 
   useEffect(() => {
     if (matchId || entry.lobby) return
     let active = true
-    createMatch({ contentVersion: 'an-phu-m1', mode: 'STANDARD_PVE' }).then(({ state }) => {
+    createMatch({ contentVersion: 'an-phu-beta', weeks: 52, mode: 'STANDARD_PVE' }).then(({ state }) => {
       if (!active) return
       const url = new URL(location.href)
       url.searchParams.set('match', state.matchId)
@@ -220,10 +222,11 @@ function MatchShell({ matchId }: { matchId: string }) {
   return <div className="tc-viewport"><div className="tc-app">
     <style>{'@container tc (max-width: 767px) { :is(.tc-dms, .tc-hrms) .tc-stepper--sm .tc-stepper__btn { width: var(--tc-touch); min-width: var(--tc-touch); min-height: var(--tc-touch); } }'}</style>
     <div className="tc-sr-only" role="status" aria-live="polite" aria-atomic="true">Tuần {Math.max(1, state.round)} · {phaseLabel} · {screenLabel}</div>
-    <Hud week={Math.max(1, state.round)} phase={phaseLabel} secondsLeft={secondsLeft} cash={report?.kpi.cash ?? state.company.cash} profit={report?.kpi.profitLastWeek ?? 0} marketShare={(report?.kpi.marketShareBps ?? 0) / 100} stockDays={report?.kpi.stockDays ?? 0} alertCount={alertCount} onAlerts={() => navigate('dms')} />
+    <Hud week={Math.max(1, state.round)} totalWeeks={matchWeeks(state)} phase={phaseLabel} secondsLeft={secondsLeft} cash={report?.kpi.cash ?? state.company.cash} profit={report?.kpi.profitLastWeek ?? 0} marketShare={(report?.kpi.marketShareBps ?? 0) / 100} stockDays={report?.kpi.stockDays ?? 0} alertCount={alertCount} onAlerts={() => navigate('dms')} />
     {state.room && <div hidden={state.phase !== 'PREPARE' || seatReady} className="tc-page" style={{ paddingTop: 'var(--tc-space-2)', paddingBottom: 0 }}><TakeoverNotice seconds={10} /></div>}
     {operationalPhase && <div className="tc-subbar"><AppTabs active={tab} onChange={setTab} alerts={{ dms: alertCount > 0 }} /><div className="tc-subbar__end"><span className="tc-subbar__hint">Hết giờ: lệnh đã xác nhận tự chốt</span><ReadyButton state={readyState} onToggle={() => { void submit() }} /></div></div>}
     <main className={`tc-main${state.room ? ' tc-pvp-match' : ''}`} id="main">
+      {state.phase !== 'SETUP' && matchWeeks(state) > 12 && <details className="tc-page"><summary className="tc-btn">Lịch mùa vụ {matchWeeks(state)} tuần</summary><SeasonCalendar state={state} content={content} /></details>}
       {!state.room && Boolean(error) && <ErrorState title="Không thể cập nhật trận đấu" text={error instanceof Error ? error.message : 'Vui lòng thử lại.'} onRetry={() => { void refresh().catch(() => {}) }} />}
       {state.room && (errorCount >= 2 || waiting || (state.phase === 'SETUP' && ownSeat?.ready) || state.phase === 'REPORT') && <div className="tc-page" style={{ paddingBottom: 0 }}>
         {errorCount >= 2 && <ConnectionAlert retrying={retrying} onRetry={() => { void retryConnection() }} />}

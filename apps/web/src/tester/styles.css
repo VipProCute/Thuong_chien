@@ -4,7 +4,13 @@
 .tc-tester__run { display: flex; align-items: center; gap: var(--tc-space-3); flex-wrap: wrap; }
 .tc-tester__chart { width: 100%; height: auto; display: block; }
 .tc-tester__band { fill: var(--tc-primary-soft); stroke: var(--tc-primary-soft-border); stroke-width: 1; }
-.tc-tester__line { fill: none; stroke: var(--tc-primary); stroke-width: 2.5; stroke-linejoin: round; }
+.tc-tester__line { fill: none; stroke: var(--tc-primary); stroke-width: 2; stroke-linejoin: round; }
+.tc-tester__tooltip { display: none; }
+.tc-tester__tooltip rect { fill: var(--tc-surface); stroke: var(--tc-border-control); }
+.tc-tester__tooltip text { fill: var(--tc-text); font-size: 12px; }
+.tc-tester__point:is(:hover, :focus) .tc-tester__tooltip { display: block; }
+.tc-tester__point:focus-visible { outline: 2px solid var(--tc-focus); }
+.tc-tester__point:is(:hover, :focus) .tc-tester__dot { fill: var(--tc-primary-soft); }
 .tc-tester__dot { fill: var(--tc-surface); stroke: var(--tc-primary); stroke-width: 2; }
 .tc-tester__zero { stroke: var(--tc-border-control); stroke-dasharray: 4 4; }
 .tc-tester__axis { fill: var(--tc-text-muted); font-size: 11px; }

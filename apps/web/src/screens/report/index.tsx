@@ -1,7 +1,8 @@
-import { useState } from 'react'
-import type { ClusterSkuReport } from '@tc/contracts'
-import { Button, Card, DataTable, EmptyState, ErrorState, Money, type DataColumn } from '@tc/ui'
-import { nextWeek } from '../../api/client.ts'
+import { useEffect, useState } from 'react'
+import type { ClusterSkuReport, WeeklyReport } from '@tc/contracts'
+import { Button, Card, DataTable, EmptyState, ErrorState, LoadingState, Money, type DataColumn } from '@tc/ui'
+import { getReport, nextWeek } from '../../api/client.ts'
+import { matchWeeks } from '../../shell/duration.ts'
 import type { ScreenProps } from '../types.ts'
 import { deliveryExample, moneyTone, opportunities, reportTotals } from './selectors.ts'
 import MatchSummary from './summary.tsx'
@@ -13,7 +14,48 @@ const share = (value: number | null) => value === null ? '—' : `${(value / 100
 
 type TableRow = ClusterSkuReport & { rowId: string; total?: boolean }
 
-export default function ReportScreen({ view, content, report, refresh }: ScreenProps) {
+export default function ReportScreen(props: ScreenProps) {
+  const { state } = props.view
+  const weeks = matchWeeks(state)
+  const latestRound = Math.min(weeks, state.phase === 'REPORT' || state.phase === 'FINISHED' ? state.round : Math.max(0, state.round - 1))
+  return <ReportHistory key={`${state.matchId}-${latestRound}-${state.phase === 'FINISHED'}`} {...props} weeks={weeks} latestRound={latestRound} />
+}
+
+function ReportHistory(props: ScreenProps & { weeks: number; latestRound: number }) {
+  const { view, content, report, weeks, latestRound } = props
+  const finished = view.state.phase === 'FINISHED'
+  const [selectedRound, setSelectedRound] = useState<number | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [loaded, setLoaded] = useState<WeeklyReport | null>(null)
+  const [failure, setFailure] = useState<{ round: number; cause: unknown } | null>(null)
+  const historical = selectedRound !== null && (finished || selectedRound !== latestRound)
+  useEffect(() => {
+    if (!historical || selectedRound === null) return
+    let active = true
+    setLoaded(null)
+    setFailure(null)
+    getReport(view.state.matchId, selectedRound)
+      .then(value => { if (active) setLoaded(value.report) })
+      .catch(cause => { if (active) setFailure({ round: selectedRound, cause }) })
+    return () => { active = false }
+  }, [view.state.matchId, selectedRound, historical, attempt])
+  const selectedReport = historical ? loaded?.round === selectedRound ? loaded : null : report
+  const error = historical && failure?.round === selectedRound ? failure : null
+  return <>
+    {latestRound > 0 && <section className="tc-page tc-report-history" aria-label="Lịch sử báo cáo">
+      <label className="tc-field"><span className="tc-field__label">Xem báo cáo</span><select className="tc-select" value={selectedRound ?? ''} onChange={event => { setSelectedRound(event.target.value === '' ? null : Number(event.target.value)); setLoaded(null); setFailure(null) }}>
+        <option value="">{finished ? 'Tổng kết trận đấu' : `Tuần ${latestRound}/${weeks} (mới nhất)`}</option>
+        {Array.from({ length: finished ? latestRound : latestRound - 1 }, (_, index) => <option key={index + 1} value={index + 1}>Tuần {index + 1}/{weeks}</option>)}
+      </select></label>
+    </section>}
+    {finished && selectedRound === null ? <MatchSummary matchId={view.state.matchId} startingCash={content.startingCashVnd} weeks={weeks} />
+      : error ? <div className="tc-page"><ErrorState title={`Không thể tải báo cáo tuần ${selectedRound}`} text={error.cause instanceof Error ? error.cause.message : 'Vui lòng thử lại.'} onRetry={() => { setFailure(null); setAttempt(value => value + 1) }} /></div>
+      : historical && !selectedReport ? <div className="tc-page"><LoadingState title={`Đang tải báo cáo tuần ${selectedRound}…`} /></div>
+      : <WeeklyReportView key={selectedReport?.round ?? 'empty'} {...props} report={selectedReport} weeks={weeks} latest={!historical} />}
+  </>
+}
+
+function WeeklyReportView({ view, content, report, refresh, weeks, latest }: ScreenProps & { weeks: number; latest: boolean }) {
   const [pending, setPending] = useState(false)
   const [advanced, setAdvanced] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -32,7 +74,6 @@ export default function ReportScreen({ view, content, report, refresh }: ScreenP
     } catch (cause) { setError(cause) } finally { setPending(false) }
   }
 
-  if (view.state.phase === 'FINISHED') return <MatchSummary key={view.state.matchId} matchId={view.state.matchId} startingCash={content.startingCashVnd} />
   if (!report) return <div className="tc-page"><EmptyState title="Chưa có báo cáo tuần" text="Báo cáo sẽ xuất hiện sau khi tuần được chốt." /></div>
   const rows: TableRow[] = [...report.clusterSku.map((row, index) => ({ ...row, rowId: `row-${index}` })), { clusterId: '', skuId: '', ...reportTotals(report.clusterSku), stockoutDays: 0, total: true, rowId: 'total' }]
   const rowKey = (row: TableRow) => row.rowId
@@ -51,7 +92,7 @@ export default function ReportScreen({ view, content, report, refresh }: ScreenP
     && rival.regionId === view.state.company.regionId && rival.categoryId === view.state.company.categoryId
   const rivals = [...report.competitors].sort((a, b) => (sameSeat(b) ? b.marketShareBps ?? -1 : -1) - (sameSeat(a) ? a.marketShareBps ?? -1 : -1))
   return <div className="tc-page">
-    <div className="tc-page__head"><div><h1 className="tc-page__title">{`Báo cáo tuần ${report.round}`}</h1><p className="tc-page__sub">7 ngày đã chạy xong. Số liệu dưới đây là kết quả đã chốt, không thể sửa.</p></div><span className="tc-badge tc-badge--ok">Đã chốt · không đổi khi tải lại</span></div>
+    <div className="tc-page__head"><div><h1 className="tc-page__title">{`Báo cáo tuần ${report.round}/${weeks}`}</h1><p className="tc-page__sub">7 ngày đã chạy xong. Số liệu dưới đây là kết quả đã chốt, không thể sửa.</p></div><span className="tc-badge tc-badge--ok">Đã chốt · không đổi khi tải lại</span></div>
     {report.commandsDropped && <div className="tc-alert tc-alert--p2 tc-report-warning" role="alert"><span className="tc-alert__prio"><svg className="tc-icon tc-icon--sm" aria-hidden="true"><use href="#i-alert" /></svg>Cảnh báo</span><span className="tc-alert__title">Lệnh tuần này không được áp dụng</span><span className="tc-alert__text">Máy chủ không xử lý được các lệnh bạn gửi nên đã chạy tuần với lệnh trống. Kiểm tra lại đơn nhập, giá và giới hạn giao rồi đặt lại ở tuần sau.</span></div>}
     <div className="tc-grid tc-grid--3">
       <div className={`tc-kpi tc-kpi--lg tc-kpi--${moneyTone(report.kpi.cash)}`}><span className="tc-kpi__label">Tiền mặt cuối tuần</span><span className={`tc-kpi__value ${moneyTone(report.kpi.cash) === 'danger' ? 'tc-delta--bad' : ''}`}><Money value={report.kpi.cash} /></span></div>
@@ -73,7 +114,7 @@ export default function ReportScreen({ view, content, report, refresh }: ScreenP
       {example && <div className="tc-card__body tc-stack"><h3 className="tc-field__label">Số liệu tuần này · {clusterName(example.clusterId)} · {skuName(example.skuId)}</h3><div className="tc-flow" role="group" aria-label={`Số liệu tuần: giao ${number(example.delivered)} gói, quầy bán ${number(example.shelfSold)}, tồn kho doanh nghiệp ${number(example.warehouseStock)} và tồn quầy ${number(example.shelfStock)}`}><div className="tc-flow__node"><span className="tc-flow__label">Đã giao tuần này</span><span className="tc-flow__value">{number(example.delivered)}</span></div><div className="tc-flow__node"><span className="tc-flow__label">Bán tại quầy</span><span className="tc-flow__value">{number(example.shelfSold)}</span></div><div className="tc-flow__node tc-flow__node--result"><span className="tc-flow__label">Tồn cuối tuần · kho DN / quầy</span><span className="tc-flow__value">{number(example.warehouseStock)} · {number(example.shelfStock)}</span></div></div><p className="tc-card__sub">Doanh thu của bạn tính trên {number(example.delivered)} gói giao theo giá sỉ. Thị phần tính trên {number(example.shelfSold)} gói bán tại quầy theo giá kệ.</p></div>}
     </div></section></div><aside className="tc-layout__rail" aria-label="Doanh thu và thị phần"><Card title="Doanh thu và tiền đã thu"><div className="tc-stack tc-stack--sm"><div className="tc-row tc-row--between"><span>Doanh thu (giá sỉ)</span><strong><Money value={report.revenue} /></strong></div><div className="tc-row tc-row--between"><span>Giá trị bán tại kệ</span><strong><Money value={report.shelfValueSold} /></strong></div><div className="tc-row tc-row--between"><span>Tiền đã thu</span><strong><Money value={report.cashCollected} /></strong></div><div className="tc-row tc-row--between"><span>Phải thu còn mở</span><strong><Money value={report.receivablesOpen} /></strong></div><p className="tc-card__sub">Doanh thu tính theo hàng giao giá sỉ; thị phần tính theo hàng bán tại quầy giá kệ. Phải thu còn mở chưa phải tiền mặt.</p></div></Card>
       <Card title="Đối thủ · tín hiệu công khai"><ul className="tc-stack tc-report-rivals">{rivals.map((rival, index) => <li className="tc-report-rival" key={rival.companyId}><span className={`tc-badge${index < 3 ? ` tc-badge--${['a', 'b', 'c'][index]}` : ''}`}>{rival.name}</span><span className="tc-muted">{number(rival.activeOutletCount)} điểm bán</span><strong>{sameSeat(rival) ? share(rival.marketShareBps) : 'Khác khu/ngành'}</strong></li>)}</ul>{!rivals.length && <p className="tc-muted">Chưa có tín hiệu đối thủ.</p>}</Card></aside></div>
-    {view.state.phase === 'REPORT' && view.state.round < 12 && <div className="tc-report-next"><Button variant="primary" loading={pending} onClick={() => { void advance() }}>{pending ? 'Đang chuyển tuần…' : advanced ? 'Tải lại trạng thái' : 'Tuần tiếp'}</Button></div>}
+    {latest && report.round === view.state.round && view.state.phase === 'REPORT' && view.state.round < weeks && <div className="tc-report-next"><Button variant="primary" loading={pending} onClick={() => { void advance() }}>{pending ? 'Đang chuyển tuần…' : advanced ? 'Tải lại trạng thái' : 'Tuần tiếp'}</Button></div>}
     {Boolean(error) && <ErrorState title={advanced ? 'Không thể tải trạng thái mới' : 'Không thể chuyển tuần'} text={error instanceof Error ? error.message : 'Vui lòng thử lại.'} onRetry={() => { void advance() }} />}
   </div>
 }

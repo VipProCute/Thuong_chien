@@ -1,0 +1,6 @@
+/* shortcut: embed the calendar until season-52 exposes a calendar-only export. */
+.tc-duration-calendar :is(.s52-hud, .tc-subbar, .s52-summary, .s52-sector) { display: none; }
+.tc-duration-calendar > .tc-viewport { height: auto; overflow: visible; contain: none; }
+.tc-duration-calendar .tc-app { display: block; height: auto; min-height: 0; }
+.tc-duration-calendar .tc-main { overflow: visible; }
+.tc-duration-calendar .season52 { padding: 0; }

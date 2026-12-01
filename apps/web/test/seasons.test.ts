@@ -12,6 +12,13 @@ describe('season strip', () => {
     expect(seasonBands([season])).toEqual([])
     expect(seasonBands([{ ...season, fromWeek: 10, toWeek: 8 }], 5).map(({ start, end }) => [start, end])).toEqual([[1, 4], [6, 12]])
   })
+  it('ERROR full-year-season seed=1 week=52: follows the requested duration across year rollover', () => {
+    expect(seasonBands([season], 48, 52).map(({ start, end }) => [start, end])).toEqual([[3, 8]])
+    const late = { ...season, fromWeek: 40, toWeek: 42 }
+    expect(seasonBands([late], 1, 12)).toEqual([])
+    expect(seasonBands([late], 1, 52)).toEqual([{ season: late, start: 40, end: 42 }])
+    expect(seasonBands([season], 1, 52).map(({ start, end }) => [start, end])).toEqual([[1, 3], [50, 52]])
+  })
   it('describes each effect direction without numbers', () => {
     const targets: Effect['target'][] = ['demand', 'budget', 'sensitivity', 'supplierCost', 'leadTime', 'deliveryCapacity', 'logistics']
     for (const target of targets) {

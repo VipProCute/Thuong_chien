@@ -4,6 +4,8 @@ import { startMatch, ApiError } from '../../api/client.ts'
 import type { ScreenProps } from '../types.ts'
 import { canStartMatch, getClusterPins, getOpenRegions, getRegionPoints, getWarehouseMarker, isReadyShortcut, levelLabel, sharePercent, wholesaleMargin } from './selectors.ts'
 import { effectPhrase, seasonBands, seasonRows } from './seasons.ts'
+import { matchWeeks } from '../../shell/duration.ts'
+import SeasonCalendar from '../../shell/SeasonCalendar.tsx'
 import './styles.css'
 
 const lockedDescriptions: Record<string, string> = {
@@ -59,7 +61,8 @@ export default function SetupScreen(props: ScreenProps) {
   })
 
   const warehouse = selectedRegion && getWarehouseMarker(selectedRegion.id)
-  const bands = seasonBands(props.content.seasons ?? [], props.view.state.startWeekOfYear)
+  const totalWeeks = matchWeeks(props.view.state)
+  const bands = seasonBands(props.content.seasons ?? [], props.view.state.startWeekOfYear, totalWeeks)
   return <>
     <div className="tc-subbar tc-subbar--keep">
       <h1 className="tc-subbar__title">Chọn khu và ngành</h1>
@@ -116,10 +119,10 @@ export default function SetupScreen(props: ScreenProps) {
           </ul></div>
         </div>
       </section>
-      {bands.length > 0 && <section className="tc-card tc-season" aria-labelledby="season-title">
-        <header className="tc-card__head"><div><h2 className="tc-card__title" id="season-title">Mùa vụ trong trận</h2><p className="tc-card__sub">12 tuần kinh doanh</p></div></header>
+      {totalWeeks > 12 ? <SeasonCalendar state={props.view.state} content={props.content} /> : bands.length > 0 && <section className="tc-card tc-season" aria-labelledby="season-title">
+        <header className="tc-card__head"><div><h2 className="tc-card__title" id="season-title">Mùa vụ trong trận</h2><p className="tc-card__sub">{totalWeeks} tuần kinh doanh</p></div></header>
         <div className="tc-card__body tc-season__body">
-          <div className="tc-season__weeks" aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <span key={i}>T{i + 1}</span>)}</div>
+          <div className="tc-season__weeks" aria-hidden="true">{Array.from({ length: totalWeeks }, (_, i) => <span key={i}>T{i + 1}</span>)}</div>
           {seasonRows(bands).map(({ name, season, bands: group }) => {
             const categories = (season.scope.categoryIds ?? []).map(id => props.content.categories.find(category => category.id === id)?.name ?? id)
             const effects = season.effects.map(effect => effectPhrase(effect, categories)).join(' · ')
@@ -132,7 +135,7 @@ export default function SetupScreen(props: ScreenProps) {
         </div>
       </section>}
       <section aria-labelledby="cat-title">
-        <div className="tc-row tc-row--between"><h2 className="tc-card__title" id="cat-title">Chọn ngành</h2><span className="tc-card__sub">{props.content.categories.length} ngành của bản chơi thử 12 tuần</span></div>
+        <div className="tc-row tc-row--between"><h2 className="tc-card__title" id="cat-title">Chọn ngành</h2><span className="tc-card__sub">{props.content.categories.length} ngành của bản chơi thử {totalWeeks} tuần</span></div>
         <div className="tc-category-list" role="radiogroup" aria-labelledby="cat-title">
           {props.content.categories.map(category => {
             const fit = selectedRegionId ? category.publicProfile?.regionFit[selectedRegionId] : undefined
@@ -148,7 +151,7 @@ export default function SetupScreen(props: ScreenProps) {
     <aside className="tc-setup__side" aria-label="Chi tiết khu đã chọn">
       {selectedRegion ? <>
         <section className="tc-card tc-card--primary">
-          <header className="tc-card__head"><div><h2 className="tc-card__title">{selectedRegion.name}</h2><p className="tc-card__sub">Khu đang mở · bản chơi thử 12 tuần</p></div><Badge tone="primary">Đang chọn</Badge></header>
+          <header className="tc-card__head"><div><h2 className="tc-card__title">{selectedRegion.name}</h2><p className="tc-card__sub">Khu đang mở · bản chơi thử {totalWeeks} tuần</p></div><Badge tone="primary">Đang chọn</Badge></header>
           <div className="tc-card__body tc-stack"><dl className="tc-kv">
             <dt>Số khách (hộ)</dt><dd>≈ {selectedRegion.households.toLocaleString('vi-VN')} hộ</dd>
             <dt>Sức mua ước tính</dt><dd>{levelLabel(selectedRegion.publicProfile?.purchasingPower)}</dd>

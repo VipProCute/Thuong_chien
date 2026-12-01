@@ -7,14 +7,19 @@ import { bpsToPercent, chartGeometry, formatBps, percentToBps, planLabel } from 
 import './styles.css'
 
 type Run = { id: number; label: string; result: PlanResult }
-type Form = { regionId: string; categoryId: string; percent: number; coverDays: number; limited: boolean; limit: number; sales: number; warehouse: number; admin: number; seeds: string; weeks: number; events: boolean; startWeekOfYear: number; forceEventId: string }
-type Loaded = { content: PublicContent; npcNames: Record<string, string> }
+const TEST_MATCH_FORMATS = {
+  m1: { contentVersion: 'an-phu-m1', weeks: 12 },
+  beta: { contentVersion: 'an-phu-beta', weeks: 52 },
+} as const
+
+type Form = { contentVersion: string; regionId: string; categoryId: string; percent: number; coverDays: number; limited: boolean; limit: number; sales: number; warehouse: number; admin: number; seeds: string; weeks: number; events: boolean; startWeekOfYear: number; forceEventId: string }
+type Loaded = { matchId: string; content: PublicContent; npcNames: Record<string, string> }
 
 const number = (value: number) => value.toLocaleString('vi-VN')
 const range = (stat: { p10: number; p90: number }) => <><Money value={stat.p10} /> – <Money value={stat.p90} /></>
 
 export const toRequest = (form: Form): PlanRequest => ({
-  contentVersion: 'an-phu-m1', regionId: form.regionId, categoryId: form.categoryId,
+  contentVersion: form.contentVersion, regionId: form.regionId, categoryId: form.categoryId,
   priceIndexBps: percentToBps(form.percent), coverDays: form.coverDays, deliveryLimitPerDay: form.limited ? form.limit : null,
   hire: { sales: form.sales, warehouse: form.warehouse, admin: form.admin }, firstSeed: 1, seeds: Number(form.seeds), weeks: form.weeks,
   events: form.events ? 'on' : 'off', startWeekOfYear: form.startWeekOfYear,
@@ -30,13 +35,29 @@ function ProfitChart({ result }: { result: PlanResult }) {
       <text className="tc-tester__axis" x={4} y={zeroY + 4}>0</text>
       <path className="tc-tester__band" d={band} />
       <path className="tc-tester__line" d={line} />
-      {result.weeks.map((week, index) => <g key={week.week}><circle className="tc-tester__dot" cx={xs[index]} cy={ys[index]} r={3.5} /><text className="tc-tester__axis" x={xs[index]} y={height - 1} textAnchor="middle">T{week.week}</text></g>)}
+      {result.weeks.map((week, index) => {
+        const x = xs[index]!, y = ys[index]!, half = (xs[1] === undefined ? width - 72 : xs[1] - xs[0]!) / 2
+        const tooltipX = Math.min(width - 198, Math.max(0, x - 94))
+        return <g key={week.week} className="tc-tester__point" tabIndex={0} aria-label={`Tuần ${week.week}: trung vị ${formatVnd(week.profit.median)}, p10 ${formatVnd(week.profit.p10)}, p90 ${formatVnd(week.profit.p90)}`}>
+          <rect x={x - half} y={0} width={half * 2} height={height - 16} fill="transparent" />
+          <circle className="tc-tester__dot" cx={x} cy={y} r={4} />
+          {((index % Math.ceil(result.weeks.length / 12) === 0 && index < result.weeks.length - Math.ceil(result.weeks.length / 12)) || index === result.weeks.length - 1) && <text className="tc-tester__axis" x={x} y={height - 1} textAnchor="middle">T{week.week}</text>}
+          <g className="tc-tester__tooltip" aria-hidden="true" pointerEvents="none">
+            <line className="tc-tester__zero" x1={x} x2={x} y1={16} y2={height - 16} />
+            <rect x={tooltipX} y={0} width={188} height={66} rx={4} />
+            <text x={tooltipX + 8} y={18}>T{week.week} · Trung vị {formatVnd(week.profit.median)}</text>
+            <text x={tooltipX + 8} y={38}>p10: {formatVnd(week.profit.p10)}</text>
+            <text x={tooltipX + 8} y={56}>p90: {formatVnd(week.profit.p90)}</text>
+          </g>
+        </g>
+      })}
     </svg>
     <div className="tc-tester__legend"><span><i className="tc-tester__swatch-line" />Lợi nhuận trung vị</span><span><i />Dải p10–p90 giữa các seed</span></div>
   </div>
 }
 
 export default function TesterPanel() {
+  const [format, setFormat] = useState<keyof typeof TEST_MATCH_FORMATS>('m1')
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [loadError, setLoadError] = useState<unknown>(null)
   const [attempt, setAttempt] = useState(0)
@@ -50,18 +71,28 @@ export default function TesterPanel() {
 
   useEffect(() => {
     let active = true
-    createMatch({ contentVersion: 'an-phu-m1', mode: 'STANDARD_PVE' }).then(({ state, content }) => {
+    const config = TEST_MATCH_FORMATS[format]
+    createMatch({ ...config, mode: 'STANDARD_PVE' }).then(({ state, content }) => {
       if (!active) return
       const region = content.regions.find(item => item.open)
       const category = content.categories[0]
       if (!region || !category) throw new Error('Nội dung không có khu đang mở hoặc ngành nào.')
-      setLoaded({ content, npcNames: Object.fromEntries(state.competitors.map(rival => [rival.companyId, rival.name])) })
-      setForm({ regionId: region.id, categoryId: category.id, percent: 100, coverDays: 10, limited: false, limit: 100, sales: 0, warehouse: 0, admin: 0, seeds: '50', weeks: 12, events: false, startWeekOfYear: content.scenarioStarts?.[0] ?? 1, forceEventId: '' })
+      setLoaded({ matchId: state.matchId, content, npcNames: Object.fromEntries(state.competitors.map(rival => [rival.companyId, rival.name])) })
+      setForm({ contentVersion: content.contentVersion, regionId: region.id, categoryId: category.id, percent: 100, coverDays: 10, limited: false, limit: 100, sales: 0, warehouse: 0, admin: 0, seeds: '50', weeks: config.weeks, events: false, startWeekOfYear: content.scenarioStarts?.[0] ?? 1, forceEventId: '' })
     }).catch(cause => { if (active) setLoadError(cause) })
     return () => { active = false }
-  }, [attempt])
+  }, [attempt, format])
 
-  const shell = (children: ReactNode) => <div className="tc-viewport"><div className="tc-app"><main className="tc-main">{children}</main><ToastRegion toasts={toasts} dismiss={dismiss} /></div></div>
+  const shell = (children: ReactNode) => <div className="tc-viewport"><div className="tc-app"><main className="tc-main">
+    <div className="tc-page"><Card title="Định dạng trận thử" subtitle="M1 cho hồi quy nhanh; Beta cho trận đầy đủ 52 tuần.">
+      <div className="tc-row tc-row--wrap">
+        <Segmented label="Định dạng trận thử" disabled={running} value={format} options={[{ value: 'm1', label: 'M1 · 12 tuần' }, { value: 'beta', label: 'Beta · 52 tuần' }]} onChange={value => {
+          setFormat(value as keyof typeof TEST_MATCH_FORMATS); setLoaded(null); setForm(null); setLoadError(null); setRunError(null); setDevOff(false)
+        }} />
+        <Button disabled={!loaded || running} onClick={() => { if (loaded) location.assign(`?match=${encodeURIComponent(loaded.matchId)}`) }}>Chơi trận thử {TEST_MATCH_FORMATS[format].weeks} tuần</Button>
+      </div>
+    </Card></div>
+    {children}</main><ToastRegion toasts={toasts} dismiss={dismiss} /></div></div>
   if (loadError && !loaded) return shell(<ErrorState title="Không tải được nội dung" text={loadError instanceof Error ? loadError.message : 'Vui lòng thử lại.'} onRetry={() => { setLoadError(null); setAttempt(n => n + 1) }} />)
   if (!loaded || !form) return shell(<LoadingState title="Đang tải nội dung…" />)
 
@@ -130,7 +161,7 @@ export default function TesterPanel() {
         <div className="tc-field"><span className="tc-field__label">Số seed</span>
           <Segmented label="Số seed" disabled={running} value={form.seeds} options={['10', '50', '200'].map(value => ({ value, label: value }))} onChange={seeds => set({ seeds })} /></div>
         <div className="tc-field"><span className="tc-field__label">Số tuần</span>
-          <Stepper label="Số tuần" unit="tuần" min={1} max={12} value={form.weeks} disabled={running} onChange={weeks => set({ weeks })} /></div>
+          <Stepper label="Số tuần" unit="tuần" min={1} max={TEST_MATCH_FORMATS[format].weeks} value={form.weeks} disabled={running} onChange={weeks => set({ weeks })} /></div>
         <div className="tc-field"><span className="tc-field__label">Sự kiện</span>
           <Segmented label="Sự kiện" disabled={running} value={form.events ? 'on' : 'off'} options={[{ value: 'off', label: 'Tắt' }, { value: 'on', label: 'Bật' }]} onChange={value => set({ events: value === 'on' })} /></div>
         <label className="tc-field"><span className="tc-field__label">Tuần bắt đầu</span>

@@ -30,7 +30,7 @@ function MatchRow({ match }: { match: MyMatch }) {
   return <li className="tc-home__match">
     <div className="tc-home__match-info">
       <strong>{match.mode === 'STANDARD_PVE' ? 'Chơi với máy' : 'Chơi nhiều người'}</strong>
-      <span>Tuần {Math.max(1, match.round)}/12 · {phaseLabel[match.phase]}</span>
+      <span>Tuần {Math.max(1, match.round)} · {phaseLabel[match.phase]}</span>
       <time dateTime={new Date(match.updatedAt).toISOString()}>{relativeTime(match.updatedAt)}</time>
     </div>
     <a className="tc-btn tc-btn--primary tc-home__continue" href={`?match=${encodeURIComponent(match.matchId)}`}>Tiếp tục</a>
@@ -53,12 +53,12 @@ export default function HomeScreen({ onPve, onPvp, onSignIn, matches, matchesLoa
   return <main className="tc-home">
     <header className="tc-home__intro">
       <span className="tc-home__mark" aria-hidden="true">TC</span>
-      <div><h1 className="tc-home__title">Thương Chiến Online</h1><p className="tc-home__pitch">Điều hành nhà phân phối hàng tiêu dùng trong 12 tuần.</p></div>
+      <div><h1 className="tc-home__title">Thương Chiến Online</h1><p className="tc-home__pitch">Điều hành nhà phân phối hàng tiêu dùng trong 52 tuần.</p></div>
     </header>
     {matchesFailed && !matchesLoading ? <section className="tc-home__matches" aria-label="Các trận của bạn"><h2 className="tc-home__matches-title">Tiếp tục trận</h2><p role="alert">Không tải được danh sách trận. Vui lòng thử lại.</p><button type="button" className="tc-btn" style={controlStyle} onClick={onRetryMatches}>Thử lại</button></section> : <ContinueMatches matches={matches} loading={matchesLoading} />}
     <section className="tc-home__choices" aria-label="Chọn cách chơi">
       <article className="tc-card tc-card--primary tc-home__card">
-        <header className="tc-card__head"><div><h2 className="tc-card__title">Chơi với máy</h2><p className="tc-card__sub">1 người + 3 NPC</p></div><span className="tc-home__icon" aria-hidden="true">↗</span></header>
+        <header className="tc-card__head"><div><h2 className="tc-card__title">Chơi với máy</h2><p className="tc-card__sub">1 người + 7 NPC</p></div><span className="tc-home__icon" aria-hidden="true">↗</span></header>
         <div className="tc-card__body tc-stack"><p>Điều hành doanh nghiệp của bạn và cạnh tranh với các nhà phân phối do máy điều khiển.</p><button type="button" className="tc-btn tc-btn--primary tc-btn--block" style={controlStyle} onClick={onPve}>Bắt đầu chơi</button></div>
       </article>
       <article className="tc-card tc-home__card">
