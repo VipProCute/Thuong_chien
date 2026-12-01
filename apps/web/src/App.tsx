@@ -256,7 +256,7 @@ function MatchShell({ matchId }: { matchId: string }) {
     {state.room && <div hidden={state.phase !== 'PREPARE' || seatReady} className="tc-page" style={{ paddingTop: 'var(--tc-space-2)', paddingBottom: 0 }}><TakeoverNotice seconds={10} /></div>}
     {operationalPhase && <div className="tc-subbar"><AppTabs active={tab} onChange={changeTab} alerts={{ dms: alertCount > 0 }} /><div className="tc-subbar__end"><span className="tc-subbar__hint">Hết giờ: lệnh đã xác nhận tự chốt</span><ReadyButton state={readyState} onToggle={() => { void submit() }} /></div></div>}
     <main className={`tc-main${state.room ? ' tc-pvp-match' : ''}`} id="main">
-      {state.phase !== 'SETUP' && matchWeeks(state) > 12 && <details className="tc-page"><summary className="tc-btn">Lịch mùa vụ {matchWeeks(state)} tuần</summary><SeasonCalendar state={state} content={content} /></details>}
+      {(state.phase === 'PREPARE' || state.phase === 'LOCKED') && matchWeeks(state) > 12 && <details className="tc-page"><summary className="tc-btn">Lịch mùa vụ {matchWeeks(state)} tuần</summary><SeasonCalendar state={state} content={content} /></details>}
       {!state.room && Boolean(error) && <ErrorState title="Không thể cập nhật trận đấu" text={error instanceof Error ? error.message : 'Vui lòng thử lại.'} onRetry={() => { void refresh().catch(() => {}) }} />}
       {state.room && (errorCount >= 2 || waiting || (state.phase === 'SETUP' && ownSeat?.ready) || state.phase === 'REPORT') && <div className="tc-page" style={{ paddingBottom: 0 }}>
         {errorCount >= 2 && <ConnectionAlert retrying={retrying} onRetry={() => { void retryConnection() }} />}
