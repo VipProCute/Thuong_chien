@@ -33,7 +33,7 @@ const checkedMoney = (value: bigint): bigint => {
  */
 export function decideNpcTechCommands(context: TechContext, input: NpcTechPolicyInput): TechCommand[] {
   const ctx: TechContext = { seed: SeedSchema.parse(context.seed), content: TechContentSchema.parse(context.content),
-    durationWeeks: TechMatchStateSchema.shape.durationWeeks.parse(context.durationWeeks) }
+    durationWeeks: TechMatchStateSchema.shape.durationWeeks.parse(context.durationWeeks), business: context.business }
   const view = InputSchema.parse(input)
   let company = TechMatchStateSchema.parse({ profile: ctx.content.profile, durationWeeks: ctx.durationWeeks,
     companies: [view.company] }).companies[0]!

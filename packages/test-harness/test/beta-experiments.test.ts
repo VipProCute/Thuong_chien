@@ -171,7 +171,7 @@ describe('T260 Beta orchestration and measurements', () => {
       ], revenue: 1000, shelfValueSold: 100, cashCollected: 1000, receivablesOpen: 0, wages: 10 } }
     const measured = weeklyRows(price.arms[0], seat, 1, before, resolved)
     expect(measured[0]).toMatchObject({ revenueVnd: 1000, profitVnd: 890, techInvestmentVnd: 50, techFeesVnd: 10,
-      gtPacksSold: 10, fillBps: 8750, fillWeightPacks: 40, bankrupt: 1, unpaidWages: 1, marketplaceRevenueVnd: '', ownedStoreRevenueVnd: '' })
+      gtPacksSold: 10, fillBps: 8750, fillWeightPacks: 40, bankrupt: 1, unpaidWages: 1, marketplaceRevenueVnd: 0, ownedStoreRevenueVnd: '' })
     expect(measured[1].fillBps).toBe('')
     expect(measured[1].bankrupt).toBe(0)
     expect(measured.every(row => row.profitVnd <= 1000)).toBe(true)

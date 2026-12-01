@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  CommandSchema, OwnerMatchStateSchema, PublicContentSchema, fixtureBetaContent, fixtureBetaMatchState,
+  ChannelCommandSchemas, RiskCommandSchemas, CommandSchema, CompanyChannelStateSchema, OwnerMatchStateSchema, PublicContentSchema, fixtureBetaContent, fixtureBetaMatchState,
   type Command, type CompanyChannelState, type CompanyProfile, type CommandValidationResult,
 } from '@tc/contracts'
 import { decideChannelRiskCommands, type NpcChannelRiskInput, type NpcChannelRiskAccess } from '../src/npc/channel-risk-policy.ts'
@@ -68,7 +68,8 @@ function cardContext(input: NpcChannelRiskInput): DisruptionCardContext {
   }
 }
 type Gate = { stars: number; staff: number; requiredHandling: ('ambient' | 'frozen')[] }
-// Until T235/round integration lands, bind the same subsystem checks humans must use, not NPC-only economics.
+const subsystemTypes = new Set<string>([...ChannelCommandSchemas, ...RiskCommandSchemas].map(schema => schema.shape.type.value))
+// These pure-policy cases bind subsystem validators; the separate round-gate case tests current host support.
 function accessFor(input: NpcChannelRiskInput, ctx = cardContext(input), gate: Gate = { stars: 2, staff: 5, requiredHandling: ['ambient'] }): NpcChannelRiskAccess {
   const companyId = input.state.company.id
   return {
@@ -81,7 +82,7 @@ function accessFor(input: NpcChannelRiskInput, ctx = cardContext(input), gate: G
       const engine = { ...structuredClone(fixtureBetaMatchState), round: input.state.round, phase: 'PREPARE' as const,
         companies: [input.state.company], purchaseOrders: [], payables: [] }
       const fullContent = { ...fixtureBetaContent, channels: input.content.channels, risk: input.content.risk }
-      const basic = validateCommands(engine, companyId, draft, fullContent)
+      const basic = validateCommands(engine, companyId, draft.filter(command => !subsystemTypes.has(command.type)), fullContent)
       if (basic.rejected.length) return basic
       for (const command of draft) {
         let reason = ''
@@ -123,6 +124,24 @@ function accessFor(input: NpcChannelRiskInput, ctx = cardContext(input), gate: G
 const decide = (input: NpcChannelRiskInput, seed = 1, access = accessFor(input)) => decideChannelRiskCommands(input, createRng(seed), access)
 
 describe('NPC public channel/risk policy', () => {
+  it('ERROR round-gate seed=1 week=8: unsupported host paths are rejected for NPCs exactly as for humans', () => {
+    const input = fixture()
+    const companyId = input.state.company.id
+    const engine = { ...structuredClone(fixtureBetaMatchState), round: input.state.round, phase: 'PREPARE' as const,
+      companies: [input.state.company], purchaseOrders: [], payables: [], channelsState: { companies: [CompanyChannelStateSchema.parse(input.state.channels)] } }
+    const content = { ...fixtureBetaContent, channels: input.content.channels, risk: input.content.risk }
+    const access: NpcChannelRiskAccess = { legalTargets: accessFor(input).legalTargets,
+      validate: draft => validateCommands(engine, companyId, draft, content) }
+    const commands = decide(input, 1, access)
+    expect(commands).toContainEqual({ type: 'OPEN_ONLINE_CHANNEL', kind: 'MARKETPLACE' })
+    expect(commands.some(row => row.type === 'OPEN_RETAIL_SITE' || row.type === 'PLAY_DISRUPTION_CARD'
+      || row.type === 'SET_INVENTORY_INSURANCE')).toBe(false)
+    expect(commands.some(row => row.type === 'SET_CHANNEL_MIX' && (row.marketplaceBps > 0 || row.d2cBps > 0))).toBe(false)
+    expect(access.validate(commands).rejected).toEqual([])
+    expect(access.validate([{ type: 'OPEN_RETAIL_SITE', siteId: input.content.channels!.retailSites[0].id, maxWeeklyRentVnd: 1_000_000 }]).rejected).toHaveLength(1)
+    expect(access.validate([{ type: 'SET_CHANNEL_MIX', skuId: 'noodle_cup', gtBps: 5000, ownedStoreBps: 0, marketplaceBps: 5000, d2cBps: 0 }]).rejected).toHaveLength(1)
+  })
+
   it('ERROR opens legal online/sites, prices and mixes only active channels, and enrols insurance seed=1 week=8', () => {
     const input = fixture()
     const commands = decide(input)

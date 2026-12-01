@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import {
-  CompanyProfileSchema, TechCompanyStateSchema, TechContentSchema, TechOwnedProductSchema,
+  CompanyProfileSchema, PublicContentSchema, TechCompanyStateSchema, TechContentSchema, TechOwnedProductSchema,
+  fixtureBetaContent, fixtureBetaMatchState,
   type TechCommand, type TechCompanyState, type TechOwnedProduct,
 } from '@tc/contracts'
 import { betaTech } from '../../content/src/beta-tech.ts'
 import { decideNpcTechCommands, type NpcTechPolicyInput } from '../src/npc/tech-policy.ts'
 import { applyTechCommand, type TechContext } from '../src/tech/lifecycle.ts'
 
-const ctx: TechContext = { seed: 11, content: betaTech, durationWeeks: 52 }
+const { cohorts: _cohorts, market: _market, events: _events, eventRules: _rules, onlineReach: _reach, ...publicData } = fixtureBetaContent
+const ctx: TechContext = { seed: 11, content: betaTech, durationWeeks: 52,
+  business: { company: { ...structuredClone(fixtureBetaMatchState.companies[0]!), id: 'npc', profile: 'BALANCED' },
+    content: PublicContentSchema.parse(publicData), channels: { companyId: 'npc', retailSites: [], onlineChannels: [] } } }
 const profiles = CompanyProfileSchema.options.filter(profile => profile !== 'PLAYER')
 const family = (productId: string) => betaTech.families.find(family => productId.endsWith(`_${family.id}`))!
 function owned(productId: string, equipped = true, stars: 1 | 2 | 3 = 1): TechOwnedProduct {
@@ -57,6 +61,26 @@ function freeze<T>(value: T): T {
 
 // Synthetic owner estimates test the policy, not calibrated savings or future random outcomes.
 describe('NPC public tech policy', () => {
+  it('ERROR tech-public-exposure seed=11 week=10: public business facts gate benefits and purchases without private content', () => {
+    const view = input(company([], ['', 'viettel_wms']), [estimate('viettel_wms', 6_000_000, 6_000_000, 6_000_000)])
+    expect(ctx.business!.content).not.toHaveProperty('cohorts')
+    expect(decideNpcTechCommands(ctx, view)).toEqual([{ type: 'BUY_OFFER', offerId: 'offer-2', equip: true }])
+    expect(decideNpcTechCommands({ ...ctx, business: undefined }, view)).toEqual([])
+    const noWarehouse = structuredClone(ctx)
+    noWarehouse.business!.company.warehouseCapacityUnits = 0
+    expect(decideNpcTechCommands(noWarehouse, view)).toEqual([])
+    const foreign = structuredClone(ctx)
+    foreign.business!.company.id = 'another-company'
+    expect(() => decideNpcTechCommands(foreign, view)).toThrow('another company')
+    const invalid = structuredClone(ctx)
+    invalid.business!.company.warehouseCapacityUnits = -1
+    expect(() => decideNpcTechCommands(invalid, view)).toThrow()
+    const foreignChannel = structuredClone(ctx)
+    foreignChannel.business!.channels!.onlineChannels = [{ companyId: 'another-company', kind: 'D2C', status: 'OPEN',
+      openedWeek: 1, activationWeek: 2, closedWeek: null }]
+    expect(() => decideNpcTechCommands(foreignChannel, view)).toThrow('another company')
+  })
+
   it.each(profiles)('ERROR tech-policy-buy %s seed=11 week=10: all seven profiles buy and equip through the player lifecycle', profile => {
     const view = input(company([], ['', 'viettel_wms']), [estimate('viettel_wms', 6_000_000, 6_000_000, 6_000_000)])
     view.profile = profile
