@@ -4,10 +4,11 @@ import type { MarketCarry, SellOutDay, ShelfSale, UnmetDemand } from './types.ts
 
 const DAYS_PER_WEEK = 7 // GDD §4.3
 const BPS = 10_000 // GDD §4.2: β is supplied in fixed-point basis points.
-const STOCKOUT_SPLITS: Record<string, number[]> = { // GDD §4.13: same outlet / other outlet / defer / lost.
-  C01: [55, 30, 5, 10], C07: [45, 31, 15, 9], C06: [40, 30, 10, 20], C16: [40, 35, 20, 5],
+// Legacy replay defaults only; new content supplies market.categories[].legacyStockoutSplitBps (GDD §4.13).
+const LEGACY_STOCKOUT_SPLITS: Record<string, number[]> = {
+  C01: [5500, 3000, 500, 1000], C07: [4500, 3100, 1500, 900], C06: [4000, 3000, 1000, 2000], C16: [4000, 3500, 2000, 500],
 }
-const DEFAULT_STOCKOUT_SPLIT = STOCKOUT_SPLITS.C07
+const DEFAULT_STOCKOUT_SPLIT = LEGACY_STOCKOUT_SPLITS.C07
 
 type Demand = {
   sku: Sku; qty: number; origin: number | undefined; retry: boolean
@@ -165,7 +166,9 @@ export const makeSellOutDay = (options: { anchored?: boolean; noBuy?: boolean })
   }
 
   for (const demand of shortages) {
-    const branches = allocate(demand.qty, STOCKOUT_SPLITS[demand.sku.categoryId] ?? DEFAULT_STOCKOUT_SPLIT, rng)
+    const split = marketCategories.get(demand.sku.categoryId)?.legacyStockoutSplitBps
+      ?? LEGACY_STOCKOUT_SPLITS[demand.sku.categoryId] ?? DEFAULT_STOCKOUT_SPLIT
+    const branches = allocate(demand.qty, split, rng)
     const origin = demand.origin === undefined ? undefined : stock[demand.origin]
     for (const branch of [0, 1]) {
       const candidates = shelfGroups.get(demand.clusterId)?.get(demand.sku.categoryId)?.indices ?? []

@@ -72,6 +72,29 @@ export const resolveWeek = makeResolveWeek(marketModels)
 6. Describe it in `docs/model/<id>.md`: purpose, state (carry keys), order of steps in a day, every parameter with its source or the word "assumption", known limits.
 7. One task, one PR (`docs/WORKFLOW.md`). Changing the **default** model is the lead's decision, recorded under Decisions in `docs/PROGRESS.md` with the gate results.
 
+### Legacy model stock-out content (T249)
+
+`logit-v1` and `logit-v2` read optional `market.categories[].legacyStockoutSplitBps`, a tuple in **same outlet / other outlet / defer / lost** order. `ContentSchema` validates exactly four integer values in [0, 10,000] whose sum is 10,000; no parse default is inserted. Example category row:
+
+```ts
+{ categoryId: 'C99', noBuyWeightBps: 0, supplierBetaBps: 10_000,
+  legacyStockoutSplitBps: [4500, 3100, 1500, 900] }
+```
+
+Absent market/category rows or absent fields keep the historical GDD §4.13 splits, exclusively for replay compatibility:
+
+| Category | Same outlet | Other outlet | Defer | Lost |
+|---|---:|---:|---:|---:|
+| C01 | 5500 | 3000 | 500 | 1000 |
+| C07 | 4500 | 3100 | 1500 | 900 |
+| C06 | 4000 | 3000 | 1000 | 2000 |
+| C16 | 4000 | 3500 | 2000 | 500 |
+| Unknown id (legacy default) | 4500 | 3100 | 1500 | 900 |
+
+These are preserved game assumptions, not calibrated measurements. Explicit values override even known-category defaults; new category ids require no engine change. The legacy table must not gain new category-specific behaviour: content owners supply the tuple for new versions instead. The existing `outletMarkupBps` and cohort/category sensitivity fields likewise override their legacy defaults. T249 does not rewrite content files or historical golden arrays.
+
+Allocation still uses the same exact-integer largest-remainder algorithm and RNG draws (scaling historical percentage weights by 100 does not change ratios or tie order). Deferral still returns on the next processed day once; failed retries are lost. The field does **not** enable v3's bounded deferral or cross-use substitution: v3 exclusively reads its existing `substitution` rules, whose absence means abandon. No new package-root exports are needed. Focused coverage: `test/market/content-params.test.ts` validates malformed content, explicit/default replay parity, known/new category overrides, zero branches, determinism and input immutability for both legacy models.
+
 ### `logit-v3` — opt-in choice model (T269)
 
 Select `config.marketModel = 'logit-v3'`; no default changes, new content versions, schema edits or historical golden updates are implicit. `logit-v1`/`logit-v2` keep their existing functions and carry formats. V3 reuses v2's outlet reorder hook; changing consumer choice does not change GT revenue recognition. Implementations: `market/models/choice.ts` and `market/models/logit-v3.ts`; focused evidence: `test/market/logit-v3.test.ts`.
