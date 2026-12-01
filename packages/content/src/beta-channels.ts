@@ -37,7 +37,7 @@ export function createBetaChannels(content: Content): Required<Pick<Content, 'ch
         id: `site_${seed.regionId}`, name: seed.name, regionId: seed.regionId, clusterId: cluster.id,
         position: { ...position }, shelfCapacityPacks: 1500, dailyServiceCapacityPacks: 300,
         permittedHandling: ['ambient', 'chilled', 'frozen', 'fresh'],
-        openingCostVnd: 60_000_000, weeklyRentVnd: seed.weeklyRentVnd, weeklyFixedCashCostVnd: 6_000_000, buildDays: 7,
+        openingCostVnd: 60_000_000, weeklyRentVnd: seed.weeklyRentVnd, weeklyFixedCashCostVnd: 6_000_000, buildDays: 7, staffRequired: 2,
       }
     }),
     onlineChannels: [

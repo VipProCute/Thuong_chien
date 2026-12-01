@@ -4,7 +4,8 @@ import { ContentSchema, MatchStateSchema, WeeklyReportSchema, fixtureContentMini
 import { createInitialState, startMatch } from '../src/setup.ts'
 import { makeResolveWeek, resolveWeek } from '../src/round.ts'
 import { marketModels } from '../src/market/index.ts'
-import { validateCommands } from '../src/validate.ts'
+import { availableCash, validateCommands } from '../src/validate.ts'
+import { betaTech } from '../../content/src/beta-tech.ts'
 import { dispatchOnlineOrder } from '../src/channels/online.ts'
 import { applyEntries } from '../src/ledger/index.ts'
 
@@ -134,6 +135,12 @@ describe('T240b persisted order match-end coverage', () => {
 })
 
 describe('T240 supported channel round paths', () => {
+  it('ERROR no-online-baseline seed=1 week=2: no open online channel preserves the pre-integration state hash', () => {
+    const content = catalogue()
+    const before = ready(signed(opening(content)))
+    expect(resolveWeek(before, [], config, content).stateHash).toBe('12c069ab')
+  })
+
   it('ERROR shared-wallet seed=1 week=2: GT and signed owned stores use one market pass and one household budget', () => {
     const content = catalogue()
     content.channels!.retailSites[0].permittedHandling = ['frozen', 'ambient']
@@ -181,7 +188,7 @@ describe('T240 supported channel round paths', () => {
     invariants(before, result)
   })
 
-  it('ERROR channel-validation seed=1 week=2: unsupported openings/mix fail closed, resolved marketplace opens and closes', () => {
+  it('ERROR channel-validation seed=1 week=2: missing staffing/tech fail closed, resolved online mix opens and closes', () => {
     const content = catalogue(), before = ready(opening(content))
     const draft: Command[] = [
       { type: 'OPEN_RETAIL_SITE', siteId: 'site', maxWeeklyRentVnd: 100 },
@@ -191,8 +198,8 @@ describe('T240 supported channel round paths', () => {
       { type: 'SET_ONLINE_PRICE', kind: 'MARKETPLACE', skuId: 'noodle_cup', priceVnd: 12_000 },
     ]
     const validated = validateCommands(before, 'player', draft, content, config)
-    expect(validated.rejected).toHaveLength(3)
-    expect(validated.accepted).toHaveLength(2)
+    expect(validated.rejected).toHaveLength(2)
+    expect(validated.accepted).toHaveLength(3)
     const result = resolveWeek(before, validated.accepted, config, content)
     expect(result.state.channelsState!.companies[0].onlineChannels[0].status).toBe('OPEN')
     expect(net(result, 'channel_fees')).toBe(200)
@@ -251,4 +258,206 @@ describe('T240 supported channel round paths', () => {
     expect(replay.stateHash).toBe(result.stateHash)
     expect(replay.ledger).toEqual(result.ledger)
   })
+})
+
+function siteReady(seats = ['player']) {
+  const content = catalogue()
+  content.tech = betaTech
+  content.startingWorkforce.sales = 4
+  content.channels!.retailSites = ['a', 'b', 'c'].map(id => ({ ...content.channels!.retailSites[0], id,
+    staffRequired: 2, openingCostVnd: 10_000_000 }))
+  const state = startMatch(createInitialState(config, content, seats.map(id => ({ id, name: id, profile: 'PLAYER' }))),
+    seats.map(companyId => ({ companyId, regionId: 'industrial', categoryId: 'C07' })), content, 30_000)
+  state.round = 2; state.gtOrders = []
+  for (const tech of state.techState!.companies) {
+    tech.everOwnedActiveFamilies = ['dms', 'erp']
+    tech.products = (['dms', 'erp', 'tms'] as const).map(familyId => {
+      const product = betaTech.products.find(row => row.id === `viettel_${familyId}`)!
+      const price = betaTech.families.find(row => row.id === familyId)!.basePriceVnd
+      return { productId: product.id, familyId, vendorId: product.vendorId, stars: 2, equipped: true,
+        purchasePaymentsVnd: [price, price * 2], lastUpkeepWeek: 1, suspendedFromWeek: null, arrears: [] }
+    })
+    tech.shop.week = 2
+    tech.shop.offers = tech.shop.offers.map(offer => ({ offerId: offer.offerId, slot: offer.slot, generatedWeek: 2,
+      refreshIndex: 0, status: 'EMPTY', reason: 'NO_ELIGIBLE_PRODUCT' }))
+  }
+  return { content, state }
+}
+const bid = (siteId: string, maxWeeklyRentVnd = 100): Command => ({ type: 'OPEN_RETAIL_SITE', siteId, maxWeeklyRentVnd })
+
+describe('T240b2 site contests and reservations', () => {
+  it('ERROR site-contest seed=1 week=2: reversing company/command order preserves winner, first-price rent and capex', () => {
+    const { content, state } = siteReady(['player', 'rival'])
+    const commands = [
+      ...validateCommands(state, 'player', [bid('a', 200)], content, config).accepted,
+      ...validateCommands(state, 'rival', [bid('a', 300)], content, config).accepted,
+    ]
+    expect(validateCommands(state, 'player', [bid('a', 200)], content, config).rejected).toEqual([])
+    expect(commands).toHaveLength(2)
+    const result = resolveWeek(state, commands, config, content)
+    const reversed = structuredClone(state)
+    reversed.companies.reverse(); reversed.channelsState!.companies.reverse(); reversed.techState!.companies.reverse()
+    const replay = resolveWeek(reversed, [...commands].reverse(), config, content)
+    for (const resolved of [result, replay]) {
+      expect(resolved.state.channelsState!.companies.find(row => row.companyId === 'player')!.retailSites).toEqual([])
+      expect(resolved.state.channelsState!.companies.find(row => row.companyId === 'rival')!.retailSites[0])
+        .toMatchObject({ siteId: 'a', status: 'BUILDING', weeklyRentVnd: 300, weeklyFixedCashCostVnd: 350, activationWeek: 3 })
+      expect(resolved.ledger.filter(row => row.cause === 'Retail site opening capex').map(row => row.companyId)).toEqual(['rival'])
+      expect(net(resolved, 'fixed_asset')).toBe(10_000_000)
+      expect(resolved.ledger.every(isBalanced)).toBe(true)
+    }
+    const persisted = resolveWeek(MatchStateSchema.parse(JSON.parse(JSON.stringify(state))), commands, config, content)
+    expect(persisted).toEqual(result)
+    const next = resolveWeek({ ...result.state, round: 3, phase: 'PREPARE' }, [], config, content)
+    expect(next.state.channelsState!.companies.find(row => row.companyId === 'rival')!.retailSites[0].status).toBe('OPEN')
+  })
+
+  it('ERROR site-tie seed=1 week=2: tied rents resolve by seeded identity, not company order', () => {
+    const { content, state } = siteReady(['player', 'rival'])
+    const commands = state.companies.flatMap(company => validateCommands(state, company.id, [bid('a', 200)], content, config).accepted)
+    expect(commands).toHaveLength(2)
+    const first = resolveWeek(state, commands, config, content)
+    const reversed = structuredClone(state)
+    reversed.companies.reverse(); reversed.channelsState!.companies.reverse(); reversed.techState!.companies.reverse()
+    const second = resolveWeek(reversed, [...commands].reverse(), config, content)
+    const sites = (result: ReturnType<typeof resolveWeek>) => result.state.channelsState!.companies.flatMap(company => company.retailSites)
+    expect(sites(first)).toEqual(sites(second))
+    expect(sites(first)).toHaveLength(1)
+    expect(sites(first)[0].weeklyRentVnd).toBe(200)
+    expect(net(first, 'fixed_asset')).toBe(net(second, 'fixed_asset'))
+  })
+
+  it('ERROR site-tech-reservation seed=1 week=2: capex and tech purchases share the same draft cash in either order', () => {
+    const { content, state } = siteReady()
+    const company = state.companies[0]
+    const reserved = BigInt(company.cash) - availableCash(state, company)
+    company.cash = Number(reserved) + 25_000_000
+    const buy: Command = { type: 'BUY_DIRECT_ACTIVE', productId: 'viettel_hrms', equip: true }
+    expect(validateCommands(state, 'player', [bid('a'), buy], content, config).accepted.map(row => row.command.type)).toEqual(['OPEN_RETAIL_SITE'])
+    expect(validateCommands(state, 'player', [buy, bid('a')], content, config).accepted.map(row => row.command.type)).toEqual(['BUY_DIRECT_ACTIVE'])
+    const accepted = validateCommands(state, 'player', [bid('a'), buy], content, config).accepted
+    const result = resolveWeek(state, accepted, config, content)
+    expect(net(result, 'fixed_asset')).toBe(10_000_000)
+    expect(result.state.companies[0].cash).toBeGreaterThanOrEqual(0)
+    expect(result.ledger.every(isBalanced)).toBe(true)
+  })
+
+  it('ERROR site-close-draft seed=1 week=2: a bid closed in the same draft releases staff even when its site sorts last', () => {
+    const { content, state } = siteReady()
+    const validation = validateCommands(state, 'player', [bid('c'), { type: 'CLOSE_RETAIL_SITE', siteId: 'c' }, bid('a'), bid('b')], content, config)
+    expect(validation.rejected).toEqual([])
+    const result = resolveWeek(state, validation.accepted, config, content)
+    expect(result.state.channelsState!.companies[0].retailSites.map(row => [row.siteId, row.status]))
+      .toEqual([['a', 'BUILDING'], ['b', 'BUILDING'], ['c', 'CLOSED']])
+    expect(result.ledger.filter(row => row.cause === 'Retail site opening capex')).toHaveLength(3)
+    expect(net(result, 'fixed_asset')).toBe(20_000_000)
+    invariants(state, result)
+  })
+
+  it('ERROR site-staff seed=1 week=2: pending/open sites commit staff, a third site waits until closure', () => {
+    const { content, state } = siteReady()
+    const validation = validateCommands(state, 'player', [bid('a'), bid('b'), bid('c')], content, config)
+    expect(validation.accepted).toHaveLength(2)
+    expect(validation.rejected[0].reason).toContain('STAFF')
+    const result = resolveWeek(state, validation.accepted, config, content)
+    invariants(state, result)
+    const next: MatchState = { ...result.state, round: 3, phase: 'PREPARE', phaseDeadline: 30_000 }
+    expect(validateCommands(next, 'player', [bid('c')], content, config).rejected[0].reason).toContain('STAFF')
+    expect(validateCommands(next, 'player', [{ type: 'LAYOFF', role: 'sales', count: 1 }], content, config).rejected).toHaveLength(1)
+    const release = validateCommands(next, 'player', [{ type: 'CLOSE_RETAIL_SITE', siteId: 'a' }, bid('c')], content, config)
+    expect(release.rejected).toEqual([])
+    const reopened = resolveWeek(next, release.accepted, config, content)
+    expect(reopened.state.channelsState!.companies[0].retailSites.map(row => [row.siteId, row.status]))
+      .toEqual([['a', 'CLOSED'], ['b', 'OPEN'], ['c', 'BUILDING']])
+    invariants(next, reopened)
+  })
+})
+
+function enableOnline(content: Content) {
+  content.onlineReach = [{ cohortId: 'factory_households', categoryId: 'C07', occasion: 'PLANNED', reachBps: 10_000 }]
+}
+
+describe('T240b2 demand-created online orders', () => {
+  it('ERROR shared-three-channels seed=1 week=2: GT, owned and online share one need and wallet per daily call', () => {
+    const content = catalogue(); enableOnline(content)
+    const before = ready(signed(opening(content)))
+    const channels = before.channelsState!.companies[0]
+    channels.channelMix[0] = { skuId: 'noodle_cup', gtBps: 0, ownedStoreBps: 5000, marketplaceBps: 5000, d2cBps: 0 }
+    channels.onlineChannels = [{ companyId: 'player', kind: 'MARKETPLACE', status: 'OPEN', openedWeek: 1, activationWeek: 1, closedWeek: null }]
+    channels.onlinePrices = [{ skuId: 'noodle_cup', kind: 'MARKETPLACE', priceVnd: 12_000 }]
+    let calls = 0, bought = 0, spent = 0
+    const base = marketModels['logit-v3']!
+    const resolve = makeResolveWeek({ test: { ...base, id: 'test', sellOutDay(input) {
+      calls++
+      const online = input.online
+      const result = base.sellOutDay({ ...input, ...(online ? { online: { ...online, admit(order) {
+        const ok = online.admit(order)
+        if (ok) { bought += order.qty; spent += order.qty * order.offer.priceVnd }
+        return ok
+      } } } : {}) })
+      bought += result.sales.reduce((sum, row) => sum + row.qty, 0)
+      spent += result.sales.reduce((sum, row) => sum + row.shelfValueVnd, 0)
+      return result
+    } } })
+    const result = resolve(before, [], { ...config, marketModel: 'test' }, content)
+    expect(calls).toBe(7)
+    expect(bought).toBeLessThanOrEqual(40); expect(spent).toBeLessThanOrEqual(480_000)
+    expect(result.state.channelsState!.companies[0].onlineOrders.length).toBeGreaterThan(0)
+    expect(result.report.channelRevenue!.find(row => row.channel === 'GT')!.packs).toBeGreaterThan(0)
+    expect(result.report.channelRevenue!.find(row => row.channel === 'OWNED_STORE')!.packs).toBeGreaterThan(0)
+    expect(result.report.channelRevenue!.find(row => row.channel === 'MARKETPLACE')!.packs).toBeGreaterThan(0)
+    expect(result.report.channelRevenue!.reduce((sum, row) => sum + row.revenueVnd, 0)).toBe(result.report.revenue)
+    invariants(before, result)
+    const replay = resolveWeek(MatchStateSchema.parse(JSON.parse(JSON.stringify(before))), [], config, content)
+    expect(replay).toEqual(result)
+  })
+
+  it.each(([12, 26, 52] as const).flatMap(weeks => (['MARKETPLACE', 'D2C'] as const).flatMap(kind => [false, true].map(returns => ({ weeks, kind, returns })))))
+    ('ERROR round-online-end seed=1 week=$weeks kind=$kind returns=$returns: demand dispatch crosses weeks and finishes by match end', ({ weeks, kind, returns }) => {
+      const content = catalogue(); enableOnline(content)
+      for (const terms of content.channels!.onlineChannels) {
+        terms.fulfilment = { ...fulfilment, packingPerOrderVnd: 100, sellerShippingPerOrderVnd: 200, returnRateBps: returns ? 10_000 : 0 }
+        if (terms.kind === 'MARKETPLACE') terms.settlementDays = 5
+        else terms.prepaidSettlementDays = 5
+      }
+      const durationConfig = { ...config, weeks }
+      const before = startMatch(createInitialState(durationConfig, content, [{ id: 'player', name: 'Player', profile: 'PLAYER' }]),
+        [{ companyId: 'player', regionId: 'industrial', categoryId: 'C07' }], content, 30_000)
+      before.round = weeks - 1; before.gtOrders = []; before.companies[0].partnerOutletIds = []
+      for (const lot of before.inventoryLots) lot.expiryDay = weeks * 7 + 30
+      if (kind === 'D2C') before.channelsState!.companies[0].onlineChannels = [{ companyId: 'player', kind, status: 'OPEN', openedWeek: 1, activationWeek: 2, closedWeek: null }]
+      const commands: Command[] = [
+        ...(kind === 'MARKETPLACE' ? [{ type: 'OPEN_ONLINE_CHANNEL' as const, kind }] : []),
+        { type: 'SET_CHANNEL_MIX', skuId: 'noodle_cup', gtBps: 0, ownedStoreBps: 0, marketplaceBps: kind === 'MARKETPLACE' ? 10_000 : 0, d2cBps: kind === 'D2C' ? 10_000 : 0 },
+        { type: 'SET_ONLINE_PRICE', kind, skuId: 'noodle_cup', priceVnd: 12_000 },
+      ]
+      const validated = validateCommands(before, 'player', commands, content, durationConfig)
+      expect(validated.rejected).toEqual([])
+      const first = resolveWeek(before, validated.accepted, durationConfig, content)
+      invariants(before, first)
+      const orders = first.state.channelsState!.companies[0].onlineOrders
+      expect(orders.length).toBeGreaterThan(0)
+      expect(orders.some(order => order.status === 'IN_TRANSIT')).toBe(true)
+      expect(orders.every(order => order.fulfilmentEndDay === weeks * 7)).toBe(true)
+      expect(orders.reduce((sum, order) => sum + order.lines[0].qty, 0)).toBeLessThanOrEqual(40)
+      const next: MatchState = { ...first.state, round: weeks, phase: 'PREPARE', phaseDeadline: 30_000 }
+      const stillOpen = resolveWeek(next, [], durationConfig, content)
+      expect(stillOpen.state.channelsState!.companies[0].onlineOrders).toHaveLength(orders.length)
+      invariants(next, stillOpen)
+      const closed = validateCommands(next, 'player', [{ type: 'CLOSE_ONLINE_CHANNEL', kind }], content, durationConfig)
+      const result = resolveWeek(next, closed.accepted, durationConfig, content)
+      invariants(next, result)
+      expect(result.state.phase).toBe('FINISHED')
+      expect(result.state.channelsState!.companies[0].onlineOrders).toHaveLength(orders.length)
+      for (const order of result.state.channelsState!.companies[0].onlineOrders) {
+        expect(order.status).toBe(returns ? 'RETURNED' : 'DELIVERED')
+        expect(order.settlement!.outstandingVnd).toBe(0)
+        expect(order.deliveredDay! + 5).toBeLessThanOrEqual(weeks * 7)
+      }
+      expect(result.state.receivables).toEqual([])
+      expect(net(first, 'channel_fees') + net(result, 'channel_fees')).toBeGreaterThan(0)
+      for (const [state, cmds, live] of [[before, validated.accepted, first], [next, closed.accepted, result]] as const) {
+        expect(resolveWeek(MatchStateSchema.parse(JSON.parse(JSON.stringify(state))), cmds, durationConfig, content)).toEqual(live)
+      }
+    })
 })

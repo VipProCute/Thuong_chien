@@ -117,6 +117,18 @@ describe('T203 channel contracts', () => {
     { name: 'x'.repeat(121) }, { id: '../bad' }, { ownerCompanyId: 'p2' },
   ])('rejects invalid site catalogue %j', patch => reject(RetailSiteContentSchema, { ...site, ...patch }, 'site catalogue'))
 
+  it('ERROR T240b2 keeps staffing optional and validates safe integer headcounts', () => {
+    expect(RetailSiteContentSchema.parse(site)).toEqual(site)
+    expect(RetailSiteContentSchema.parse(site)).not.toHaveProperty('staffRequired')
+    for (const staffRequired of [0, 2, Number.MAX_SAFE_INTEGER]) {
+      const staffed = { ...site, staffRequired }
+      expect(RetailSiteContentSchema.parse(JSON.parse(JSON.stringify(staffed)))).toEqual(staffed)
+    }
+    for (const staffRequired of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1, NaN, Infinity, null, '2']) {
+      reject(RetailSiteContentSchema, { ...site, staffRequired }, 'T240b2 staff headcount')
+    }
+  })
+
   it('supports all four explicit storage capabilities without changing legacy storage', () => {
     expect(RetailSiteContentSchema.parse({ ...site, permittedHandling: ['ambient', 'chilled', 'frozen', 'fresh'] }).permittedHandling).toHaveLength(4)
     expect(RetailSiteContentSchema.parse({ ...site, openingCostVnd: Number.MAX_SAFE_INTEGER }).openingCostVnd).toBe(Number.MAX_SAFE_INTEGER)

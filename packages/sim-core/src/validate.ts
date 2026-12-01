@@ -8,17 +8,34 @@ import { applyTechCommand, isTechCommand, techEffects } from './tech/lifecycle.t
 import { accrueErpLoanInterest, borrowErpLoan, planErpPurchases, repayErpLoan, setErpCreditLimits } from './tech/erp.ts'
 import { applyDmsCommands } from './tech/dms.ts'
 import { activateOnlineChannels, closeOnlineChannel, openOnlineChannel } from './channels/online.ts'
-import { activateSites, closeSite } from './channels/sites.ts'
+import { activateSites, closeSite, resolveSiteOpenings } from './channels/sites.ts'
+
+export function siteOpeningGate(content: Content, company: Company, channels: CompanyChannelState, siteId: string,
+  week: number, activeStars: { DMS: number | null; ERP: number | null; TMS: number | null }, cashVnd: bigint) {
+  const site = content.channels?.retailSites.find(row => row.id === siteId)
+  if (site?.staffRequired === undefined) throw new Error('Site staffing requirements are not defined in content')
+  const committed = channels.retailSites.filter(row => row.status !== 'CLOSED').reduce((sum, row) => {
+    const required = content.channels!.retailSites.find(site => site.id === row.siteId)?.staffRequired
+    if (required === undefined) throw new Error('Signed site staffing requirements are not defined in content')
+    return QtySchema.parse(sum + required)
+  }, 0)
+  const sales = company.workforce.filter(row => row.role === 'sales' && row.effectiveDay <= (week - 1) * 7 + 1)
+    .reduce((sum, row) => QtySchema.parse(sum + row.headcount), 0)
+  return { companyId: company.id, activeStars, cashVnd: MoneyVndSchema.parse(Number(cashVnd > 0n ? cashVnd : 0n)),
+    staffAvailable: Math.max(0, sales - committed), staffRequired: site.staffRequired,
+    requiredHandling: content.categories.filter(row => row.id === company.categoryId).map(row => row.storage) }
+}
 
 export const isFinanceCommand = (command: Command): command is FinanceCommand =>
   command.type === 'BORROW_LOAN' || command.type === 'REPAY_LOAN' || command.type === 'SET_CREDIT_LIMITS' || command.type === 'PLACE_CREDIT_PO'
 const channelTypes = new Set<string>(ChannelCommandSchemas.map(schema => schema.shape.type.value))
 export const isChannelCommand = (command: Command): command is ChannelCommand => channelTypes.has(command.type)
 
-/** Shared validation/lock transition; unresolved site staffing is not guessed by the host. */
+/** Shared draft transition; site bids project a win to reserve cash and staff until the lock's contest. */
 export function applyChannelCommand(input: {
   channels?: CompanyChannelState; company: Company; command: ChannelCommand; content: Content; week: number;
-  activeStars: { DMS: number | null; CRM: number | null }; cashVnd: bigint
+  activeStars: { DMS: number | null; CRM: number | null; ERP: number | null; TMS: number | null }; cashVnd: bigint
+  sitesState?: MatchState['channelsState']; seed?: number
 }): { channels: CompanyChannelState; entries: LedgerEntry[]; cashDeltaVnd: number } {
   const command = CommandSchema.parse(input.command)
   if (!isChannelCommand(command) || !input.content.channels || !input.channels) throw new Error('Channels are not enabled')
@@ -26,14 +43,24 @@ export function applyChannelCommand(input: {
   if (channels.companyId !== input.company.id) throw new Error('Channel state belongs to another company')
   let entries: LedgerEntry[] = []
   switch (command.type) {
-    case 'OPEN_RETAIL_SITE': throw new Error('Site staffing requirements are not defined in content')
+    case 'OPEN_RETAIL_SITE': {
+      const gate = siteOpeningGate(input.content, input.company, channels, command.siteId, input.week,
+        { DMS: input.activeStars.DMS, ERP: input.activeStars.ERP, TMS: input.activeStars.TMS }, input.cashVnd)
+      const opened = resolveSiteOpenings({ seed: input.seed ?? 0, week: input.week, rules: input.content.channels.openingRules,
+        sites: input.content.channels.retailSites, openRegionIds: input.content.regions.filter(row => row.open).map(row => row.id),
+        state: { companies: [...(input.sitesState?.companies ?? []).filter(row => row.companyId !== channels.companyId), channels] },
+        companies: [gate], bids: [{ companyId: channels.companyId, siteId: command.siteId, maxWeeklyRentVnd: command.maxWeeklyRentVnd }] })
+      if (!opened.signed.length) throw new Error(`Site opening rejected: ${opened.rejected[0]?.reason}`)
+      channels = opened.state.companies.find(row => row.companyId === channels.companyId)!
+      entries = opened.entries; break
+    }
     case 'CLOSE_RETAIL_SITE': {
       const closed = closeSite({ companies: [channels] }, input.company.id, command.siteId, input.week)
       channels = closed.state.companies[0]!; entries = closed.entries; break
     }
     case 'OPEN_ONLINE_CHANNEL': {
       const opened = openOnlineChannel({ channels, channelContent: input.content.channels.onlineChannels,
-        kind: command.kind, week: input.week, activeStars: input.activeStars,
+        kind: command.kind, week: input.week, activeStars: { DMS: input.activeStars.DMS, CRM: input.activeStars.CRM },
         cashVnd: Number(input.cashVnd > 0n ? input.cashVnd : 0n) })
       if (!opened.ok) throw new Error(`Online opening rejected: ${opened.reason}`)
       channels = opened.channels; entries = opened.entries; break
@@ -41,8 +68,13 @@ export function applyChannelCommand(input: {
     case 'CLOSE_ONLINE_CHANNEL': channels = closeOnlineChannel(channels, command.kind, input.week); break
     case 'SET_CHANNEL_MIX': {
       if (!input.content.skus.some(sku => sku.id === command.skuId && sku.categoryId === input.company.categoryId)) throw new Error('SKU does not belong to the company sector')
-      // shortcut: online demand dispatch awaits the market seam; do not reserve stock for a channel that cannot sell yet.
-      if (command.marketplaceBps || command.d2cBps) throw new Error('Online demand dispatch is not integrated')
+      for (const kind of ['MARKETPLACE', 'D2C'] as const) {
+        if (!(kind === 'MARKETPLACE' ? command.marketplaceBps : command.d2cBps)) continue
+        const terms = input.content.channels.onlineChannels.find(row => row.kind === kind)!
+        if (terms.weeklyFixedVnd === null || Object.values(terms.fulfilment).some(value => value === null)) {
+          throw new Error('Online fulfilment content is unresolved')
+        }
+      }
       const { type: _type, ...mix } = command
       channels = { ...channels, channelMix: [...channels.channelMix.filter(row => row.skuId !== mix.skuId), mix] }; break
     }
@@ -224,8 +256,13 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
       }
     } else if (isChannelCommand(command)) {
       try {
+        if (command.type === 'OPEN_RETAIL_SITE' && accepted.some(row => row.command.type === 'OPEN_RETAIL_SITE' && row.command.siteId === command.siteId)) {
+          throw new Error('Duplicate site bid at this lock')
+        }
         const step = applyChannelCommand({ channels, company: draftCompany!, command, content, week: state.round,
-          activeStars: { DMS: activeDmsStars, CRM: activeCrmStars }, cashVnd: cash })
+          activeStars: { DMS: activeDmsStars, CRM: activeCrmStars, ERP: activeErpStars,
+            TMS: effectiveProducts.find(row => row.familyId === 'tms')?.stars ?? null }, cashVnd: cash,
+          sitesState: state.channelsState, seed: config?.seed })
         const nextCompany = CompanySchema.parse({ ...draftCompany!, cash: draftCompany!.cash + step.cashDeltaVnd })
         channels = step.channels; cash += BigInt(step.cashDeltaVnd); draftCompany = nextCompany
       } catch (error) {
@@ -287,8 +324,24 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
         if (!content.roles.some(item => item.role === command.role)) reason = 'Vai trò không hợp lệ'
         else if (command.type !== 'SET_WAGE') {
           const count = (workforce.get(command.role) ?? 0) + (command.type === 'HIRE' ? command.count : -command.count)
+          const committed = command.role === 'sales' ? channels?.retailSites.filter(row => row.status !== 'CLOSED')
+            .reduce((sum, row) => sum + (content.channels?.retailSites.find(site => site.id === row.siteId)?.staffRequired ?? 0), 0) ?? 0 : 0
           if (count < 0 || count > 10_000) reason = 'Số nhân viên không hợp lệ'
-          else workforce.set(command.role, count)
+          else if (command.type === 'LAYOFF' && count < committed) reason = 'Nhân viên đang được giữ cho cửa hàng'
+          else {
+            let remaining = command.count
+            const nextWorkforce = command.type === 'HIRE' ? [...draftCompany!.workforce, { role: command.role, headcount: command.count,
+              weeklyWageVnd: content.roles.find(row => row.role === command.role)!.baseWeeklyWageVnd, effectiveDay: (state.round - 1) * 7 + 8 }]
+              : draftCompany!.workforce.map(row => {
+                if (row.role !== command.role) return row
+                const take = Math.min(remaining, row.headcount); remaining -= take
+                return { ...row, headcount: row.headcount - take }
+              })
+            const active = nextWorkforce.filter(row => row.role === 'sales' && row.effectiveDay <= (state.round - 1) * 7 + 1)
+              .reduce((sum, row) => sum + row.headcount, 0)
+            if (committed > active) reason = 'Nhân viên đang được giữ cho cửa hàng'
+            else { workforce.set(command.role, count); draftCompany = { ...draftCompany!, workforce: nextWorkforce } }
+          }
         }
       }
     }

@@ -1,6 +1,7 @@
-import { MarketMemorySchema, type MarketMemory, type Rng, type Sku } from '@tc/contracts'
+import { IdSchema, MarketMemorySchema, MoneyVndSchema, OnlineChannelKindSchema, type MarketMemory, type Rng, type Sku } from '@tc/contracts'
+import { onlineReachBps } from '../../channels/online.ts'
 import { allocate, compare, mulDivFloor, integerPriceWeights, integerUtilityWeight, priceWeights, safe, shelvesSnapshot, sum, valueVnd, WEIGHT_SCALE } from '../allocation.ts'
-import type { MarketCarry, SellOutInput, SellOutResult, ShelfSale, ShelfStock, UnmetDemand } from '../types.ts'
+import type { MarketCarry, OnlineOffer, SellOutInput, SellOutResult, ShelfSale, ShelfStock, UnmetDemand } from '../types.ts'
 
 const BPS = 10_000
 const DAYS = 7
@@ -8,7 +9,8 @@ export type ChoiceNeed = { cohortId: string; categoryId: string; day: number; un
 export type ChoiceInput = SellOutInput & { memory?: MarketMemory; needs?: ChoiceNeed[] }
 /** stock = shelves left after today's choices (aggregated snapshot), for extra pantry purchases. */
 export type ChoiceResult = SellOutResult & { memory: MarketMemory; stock: ShelfStock[] }
-type Offer = { key: string; place: string; sku: Sku; indices: number[]; price: number; mix: number; weight: number }
+type OnlineStock = { offer: OnlineOffer; remaining: number }
+type Offer = { key: string; place: string; sku: Sku; indices: number[]; price: number; mix: number; weight: number; online?: OnlineStock; reach?: number }
 type Need = { cohortId: string; categoryId: string; group: string; sku: Sku; units: number; retry: boolean; budget?: number }
 const groupId = (sku: Sku) => sku.choice?.comparisonGroupId ?? sku.categoryId
 const brandId = (sku: Sku) => sku.choice?.brandId ?? sku.id
@@ -61,6 +63,18 @@ export function chooseDay(input: ChoiceInput): ChoiceResult {
   const stock = shelvesSnapshot(content, input.shelves)
   const openingQty = stock.map(row => row.qty)
   const skus = new Map(content.skus.map(sku => [sku.id, sku]))
+  const onlineStock = new Map<string, OnlineStock>()
+  for (const offer of input.online?.offers ?? []) {
+    IdSchema.parse(offer.companyId)
+    OnlineChannelKindSchema.parse(offer.kind)
+    if (!skus.has(offer.skuId)) throw new RangeError('Unknown online market SKU')
+    safe(offer.qty)
+    MoneyVndSchema.parse(offer.priceVnd)
+    const id = JSON.stringify([offer.companyId, offer.kind, offer.skuId])
+    if (onlineStock.has(id)) throw new RangeError('Duplicate online market offer')
+    onlineStock.set(id, { offer: { ...offer }, remaining: offer.qty })
+  }
+  let onlineSerial = 0
   const outlets = new Map(content.outlets.map(outlet => [outlet.id, outlet]))
   const clusters = new Map(content.clusters.map(cluster => [cluster.id, cluster]))
   const params = new Map(content.market?.categories.map(row => [row.categoryId, row]))
@@ -165,6 +179,12 @@ export function chooseDay(input: ChoiceInput): ChoiceResult {
     }
     memory.deferredNeeds = memory.deferredNeeds.filter(row => row.cohortId !== cohort.id || row.createdDay >= day)
 
+    const cohortReach = onlineStock.size ? content.onlineReach?.filter(row => row.cohortId === cohort.id) ?? [] : []
+    const reachByCategory = new Map<string, number>()
+    const reachFor = (categoryId: string) => {
+      if (!reachByCategory.has(categoryId)) reachByCategory.set(categoryId, onlineReachBps(cohortReach, cohort.id, categoryId, 'PLANNED'))
+      return reachByCategory.get(categoryId)!
+    }
     const offersFor = (need: Need, predicate: (place: string) => boolean, substitute: boolean): Offer[] => {
       const grouped = new Map<string, Offer>()
       for (let i = 0; i < stock.length; i++) {
@@ -178,6 +198,19 @@ export function chooseDay(input: ChoiceInput): ChoiceResult {
         const previous = grouped.get(id)
         if (previous) previous.indices.push(i)
         else grouped.set(id, { key: id, place, sku, indices: [i], price: shelf.shelfPriceVnd, mix: sku.choice?.mixWeight ?? 1, weight: same ? BPS : edge!.weightBps })
+      }
+      for (const online of onlineStock.values()) {
+        const quote = online.offer, sku = skus.get(quote.skuId)!
+        const reach = reachFor(sku.categoryId)
+        const place = JSON.stringify(['online', quote.companyId, quote.kind])
+        if (!reach || !predicate(place)) continue
+        const same = groupId(sku) === need.group
+        const edge = content.market?.substitutions?.find(row => row.fromGroupId === need.group && row.toGroupId === groupId(sku))
+        if (!same && (!substitute || !edge)) continue
+        if (!substitute && sku.categoryId !== need.categoryId) continue
+        const id = JSON.stringify([place, variantKey(sku), quote.priceVnd, sku.id])
+        grouped.set(id, { key: id, place, sku, indices: [], price: quote.priceVnd, mix: sku.choice?.mixWeight ?? 1,
+          weight: same ? BPS : edge!.weightBps, online, reach })
       }
       const result = [...grouped.values()].sort((a, b) => compare(a.key, b.key))
       for (const offer of result) {
@@ -208,15 +241,22 @@ export function chooseDay(input: ChoiceInput): ChoiceResult {
       const funds = Math.min(wallet, envelopes.get(need.categoryId)!, need.budget ?? Number.MAX_SAFE_INTEGER)
       if (cohort.maxTransactionVnd !== undefined && offer.price > cohort.maxTransactionVnd) return 0
       const qty = Math.min(Math.floor(units / packUnits), offer.price ? Math.floor(funds / offer.price) : Number.MAX_SAFE_INTEGER,
-        sum(offer.indices.map(i => stock[i].qty)))
+        offer.online ? offer.online.remaining : sum(offer.indices.map(i => stock[i].qty)))
       if (!qty) return 0
-      // Attribute sellers after all choices, so seller clones never perturb upstream remainder ties.
-      const previous = purchases.get(offer.key)
-      purchases.set(offer.key, { offer, qty: safe((previous?.qty ?? 0) + qty) })
-      let remaining = qty
-      for (const i of offer.indices) { const taken = Math.min(remaining, stock[i].qty); stock[i].qty -= taken; remaining -= taken }
-
       const spent = valueVnd(qty, offer.price)
+      if (offer.online) {
+        const admitted = input.online!.admit({ offer: { ...offer.online.offer }, cohortId: cohort.id,
+          demandOriginId: `online_${day}_${onlineSerial++}`, qty })
+        if (!admitted) { offer.online.remaining = 0; return 0 }
+        offer.online.remaining -= qty
+      } else {
+        // Attribute shelf sellers after all choices, so seller clones never perturb upstream remainder ties.
+        const previous = purchases.get(offer.key)
+        purchases.set(offer.key, { offer, qty: safe((previous?.qty ?? 0) + qty) })
+        let remaining = qty
+        for (const i of offer.indices) { const taken = Math.min(remaining, stock[i].qty); stock[i].qty -= taken; remaining -= taken }
+      }
+
       wallet -= spent
       envelopes.set(need.categoryId, envelopes.get(need.categoryId)! - spent)
       if (need.budget !== undefined) need.budget -= spent
@@ -242,8 +282,10 @@ export function chooseDay(input: ChoiceInput): ChoiceResult {
       const branches = rule ? allocate(units, [rule.sameOutletBps, rule.otherOutletBps, rule.deferBps, rule.abandonBps], rng) : [0, 0, 0, units]
       for (const branch of [0, 1]) {
         const alternatives = offersFor(need, candidate => branch === 0 ? candidate === place : candidate !== place, true)
-          .filter(offer => offer.indices.some(i => stock[i].qty > 0) && offer.price <= (cohort.maxTransactionVnd ?? Number.MAX_SAFE_INTEGER))
-        const shares = alternatives.length ? allocate(branches[branch], alternatives.map(offer => offer.weight), rng) : []
+          .filter(offer => (offer.online ? offer.online.remaining > 0 : offer.indices.some(i => stock[i].qty > 0))
+            && offer.price <= (cohort.maxTransactionVnd ?? Number.MAX_SAFE_INTEGER))
+        const shares = alternatives.length ? allocate(branches[branch], alternatives.map(offer => offer.online
+          ? Math.max(1, mulDivFloor(offer.weight, offer.reach!, BPS)) : offer.weight), rng) : []
         let filled = 0
         alternatives.forEach((offer, i) => { filled = safe(filled + buy(offer, shares[i], need)) })
         note(need, branches[branch] - filled, 'LOST')
@@ -256,8 +298,9 @@ export function chooseDay(input: ChoiceInput): ChoiceResult {
       const places = [...new Set(offers.map(offer => offer.place))].sort(compare)
       const weights = places.map(place => {
         const rows = offers.filter(offer => offer.place === place)
-        const outlet = outlets.get(stock[rows[0].indices[0]].outletId)!
         const region = regions.get(cohort.regionId)
+        if (rows[0].online) return Math.max(1, mulDivFloor(power(sum(rows.map(row => row.weight)), region?.storeChoiceLambdaBps ?? BPS), rows[0].reach!, BPS))
+        const outlet = outlets.get(stock[rows[0].indices[0]].outletId)!
         const position = clusters.get(cohort.clusterId)!.position
         const distance = position ? Math.abs(position.x - outlet.position.x) + Math.abs(position.y - outlet.position.y) : 0
         const penalty = mulDivFloor(region?.distancePenaltyBps ?? 0, distance, safe(content.map.width + content.map.height))

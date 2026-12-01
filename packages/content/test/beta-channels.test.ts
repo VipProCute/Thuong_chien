@@ -95,6 +95,16 @@ describe('T238 Beta channel, site and online seeds', () => {
     })
   })
 
+  it('ERROR T240b2 assigns two sales staff to every generated and assembled Beta site', () => {
+    for (const catalogue of [channels, anPhuBeta.channels!]) {
+      expect(catalogue.retailSites).toHaveLength(5)
+      for (const site of catalogue.retailSites) {
+        expect(site.staffRequired, `ERROR T240b2 staffing ${site.id}`).toBe(2)
+      }
+    }
+    expect(anPhuM1.channels, 'ERROR T240b2 legacy channels stay absent').toBeUndefined()
+  })
+
   it('pins opening/activation weeks, including the end-of-match sentinel', () => {
     for (const signedWeek of [1, 52]) {
       const site = channels.retailSites[0]!

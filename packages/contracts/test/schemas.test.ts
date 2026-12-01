@@ -154,6 +154,35 @@ it('bounds weekly reports and permits N/A share with no consumer sales', () => {
     { shelfValueSold: Number.MAX_SAFE_INTEGER + 1 },
   ]) expect(WeeklyReportSchema.safeParse({ ...report, ...patch }).success).toBe(false)
 })
+it('ERROR T240b2 round-trips optional channel revenue without adding it to legacy reports', () => {
+  expect(WeeklyReportSchema.parse(report)).toEqual(report)
+  expect(WeeklyReportSchema.parse(report)).not.toHaveProperty('channelRevenue')
+  const channelRevenue: NonNullable<WeeklyReport['channelRevenue']> = [
+    { channel: 'GT', revenueVnd: expected.revenue, packs: 60 },
+    { channel: 'OWNED_STORE', revenueVnd: 0, packs: 0 },
+    { channel: 'MARKETPLACE', revenueVnd: 120_000, packs: 2 },
+    { channel: 'D2C', revenueVnd: 60_000, packs: 1 },
+  ]
+  const withChannels = { ...report, channelRevenue }
+  expect(WeeklyReportSchema.parse(JSON.parse(JSON.stringify(withChannels)))).toEqual(withChannels)
+  expect(WeeklyReportSchema.parse({ ...report, channelRevenue: [] }).channelRevenue).toEqual([])
+  expect(WeeklyReportSchema.parse({ ...report, channelRevenue: [{ channel: 'GT', revenueVnd: Number.MAX_SAFE_INTEGER, packs: Number.MAX_SAFE_INTEGER }] }).channelRevenue)
+    .toEqual([{ channel: 'GT', revenueVnd: Number.MAX_SAFE_INTEGER, packs: Number.MAX_SAFE_INTEGER }])
+})
+it('ERROR T240b2 rejects malformed channel revenue rows and unsafe or fractional amounts', () => {
+  const row = { channel: 'GT', revenueVnd: 100, packs: 1 }
+  for (const patch of [
+    { channel: 'ONLINE' }, { channel: null }, { channel: undefined },
+    { revenueVnd: undefined }, { packs: undefined }, { cohortId: 'private_cohort' }, { companyId: 'other_company' },
+    ...[-1, 1.5, Number.MAX_SAFE_INTEGER + 1, NaN, Infinity, null, '1'].flatMap(value => [{ revenueVnd: value }, { packs: value }]),
+  ]) {
+    expect(WeeklyReportSchema.safeParse({ ...report, channelRevenue: [{ ...row, ...patch }] }).success,
+      `ERROR T240b2 channel revenue ${JSON.stringify(patch)}`).toBe(false)
+  }
+  for (const channelRevenue of [null, {}, 'GT', [null]]) {
+    expect(WeeklyReportSchema.safeParse({ ...report, channelRevenue }).success, 'ERROR T240b2 channel revenue collection').toBe(false)
+  }
+})
 it('ERROR stock-days KPI stays optional and accepts only null or integers from 0 to 999', () => {
   expect(WeeklyReportSchema.parse(report).kpi).toEqual(report.kpi)
   for (const stockDays of [null, 0, 14, 999]) {

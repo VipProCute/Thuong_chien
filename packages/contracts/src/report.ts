@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { CategoryIdSchema, ClusterIdSchema, CompanyIdSchema, IdSchema, MatchIdSchema, RegionIdSchema, SkuIdSchema } from './ids.ts'
 import { BpsSchema, MoneyVndSchema, QtySchema, SignedMoneyVndSchema } from './money.ts'
 import { RoundSchema } from './commands.ts'
+import { ChannelKindSchema } from './channels.ts'
 import { CompanyScoringMetricsSchema, PublicCompanySignalSchema } from './state.ts'
 
 export const MarketNewsSchema = z.strictObject({
@@ -57,6 +58,7 @@ export const WeeklyReportSchema = z.strictObject({
   kpi: z.strictObject({ cash: MoneyVndSchema, profitLastWeek: SignedMoneyVndSchema, marketShareBps: BpsSchema.nullable(), stockDays: z.number().int().min(0).max(999).nullable().optional() }),
   alerts: z.array(AlertSchema).max(3), clusterSku: z.array(ClusterSkuReportSchema),
   revenue: MoneyVndSchema, shelfValueSold: MoneyVndSchema,
+  channelRevenue: z.array(z.strictObject({ channel: ChannelKindSchema, revenueVnd: MoneyVndSchema, packs: QtySchema })).optional(),
   cashCollected: MoneyVndSchema, receivablesOpen: MoneyVndSchema, wages: MoneyVndSchema,
   competitors: z.array(PublicCompanySignalSchema).max(7),
   /** True when the week could not resolve with the player's commands and was re-run without them (server fallback E12). */

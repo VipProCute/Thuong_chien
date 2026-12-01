@@ -2,7 +2,7 @@ import { LedgerBalancesSchema, mulDivFloor } from '@tc/contracts'
 import type { Company, Content, FinalRankedResult, InventoryLot, LedgerEntry, MatchState, ResolveWeek, ScoringWeek, WeeklyReport } from '@tc/contracts'
 import { marketModels } from './market/index.ts'
 import { allocateSharedCapacity } from './market/allocation.ts'
-import type { MarketCarry, MarketModel, ShelfSale, ShelfStock } from './market/types.ts'
+import type { MarketCarry, MarketModel, OnlineOffer, SellOutInput, ShelfSale, ShelfStock } from './market/types.ts'
 import { createRng, seedFor } from './rng/index.ts'
 import { applyEntries, collect, costOfSale, entry, payLogistics, payRent, paySupplier, payWages, receiveGoods, saleOnCredit } from './ledger/index.ts'
 import { buildAlerts, type AlertActivity } from './alerts.ts'
@@ -13,11 +13,11 @@ import { applyTechCommand, isTechCommand, lockTechCompany, techEffects, TECH_UPK
 import { settleTechArrear } from './tech/maintenance.ts'
 import { applySupplyPassiveEffects, type SupplyEffectBases } from './tech/supply.ts'
 import { collectOwnResearchReport, getResearchOwnerView } from './tech/data.ts'
-import { activateSites, weeklySiteCosts } from './channels/sites.ts'
-import { activateOnlineChannels, collectOnlineSettlement, deliverOnlineOrder, plannedReturnDay, returnOnlineOrder, weeklyOnlineFixed } from './channels/online.ts'
+import { activateSites, closeSite, resolveSiteOpenings, weeklySiteCosts } from './channels/sites.ts'
+import { activateOnlineChannels, collectOnlineSettlement, deliverOnlineOrder, dispatchOnlineOrder, plannedReturnDay, returnOnlineOrder, weeklyOnlineFixed } from './channels/online.ts'
 import { sellOwnedShelf, transferOwnedStock } from './channels/retail.ts'
 import { accrueErpLoanInterest, repayErpLoan } from './tech/erp.ts'
-import { applyChannelCommand, applyFinanceCommand, isChannelCommand, isFinanceCommand } from './validate.ts'
+import { applyChannelCommand, applyFinanceCommand, isChannelCommand, isFinanceCommand, siteOpeningGate } from './validate.ts'
 import { applyDmsCommands, resolveDmsPrice } from './tech/dms.ts'
 
 const checked = (n: number) => {
@@ -126,6 +126,12 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
   }
   const mandatoryTechUpkeep = new Map<string, number>()
   const fixedChannelOpex = new Map<string, number>()
+  const channelRevenue = new Map(state.companies.map(company => [company.id,
+    (['GT', 'OWNED_STORE', 'MARKETPLACE', 'D2C'] as const).map(channel => ({ channel, revenueVnd: 0, packs: 0 }))]))
+  const channelSale = (companyId: string, kind: 'GT' | 'OWNED_STORE' | 'MARKETPLACE' | 'D2C', revenue: number, packs: number) => {
+    const row = channelRevenue.get(companyId)!.find(row => row.channel === kind)!
+    row.revenueVnd = checked(row.revenueVnd + revenue); row.packs = checked(row.packs + packs)
+  }
   // Channel obligations cannot disappear on downgrade or consume negative cash; shortfalls become ordinary payables.
   const channelEntries = (entries: LedgerEntry[], fixed = false) => {
     for (const item of entries) {
@@ -150,6 +156,8 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
     }
   }
   if (techCtx) for (const row of tech.values()) if (row.shop.week !== state.round) throw new Error('Tech shop week differs from the round')
+  const siteBids: { companyId: string; siteId: string; maxWeeklyRentVnd: number }[] = []
+  const closeAfterContest = new Set<string>()
   const commandIndices = new Map<string, number>()
   for (const { companyId, command } of commands) {
     const commandIndex = commandIndices.get(companyId) ?? 0
@@ -179,8 +187,15 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
       continue
     }
     if (isChannelCommand(command)) {
+      if (command.type === 'OPEN_RETAIL_SITE') {
+        siteBids.push({ companyId, siteId: command.siteId, maxWeeklyRentVnd: command.maxWeeklyRentVnd }); continue
+      }
+      if (command.type === 'CLOSE_RETAIL_SITE' && siteBids.some(bid => bid.companyId === companyId && bid.siteId === command.siteId)) {
+        closeAfterContest.add(`${companyId}:${command.siteId}`); continue
+      }
       const step = applyChannelCommand({ company, channels: state.channelsState?.companies.find(row => row.companyId === companyId), command,
-        content, week: state.round, activeStars: { DMS: activeStars(companyId, 'dms'), CRM: activeStars(companyId, 'crm') }, cashVnd: BigInt(company.cash) })
+        content, week: state.round, activeStars: { DMS: activeStars(companyId, 'dms'), CRM: activeStars(companyId, 'crm'),
+          ERP: activeStars(companyId, 'erp'), TMS: activeStars(companyId, 'tms') }, cashVnd: BigInt(company.cash) })
       state.channelsState!.companies = state.channelsState!.companies.map(row => row.companyId === companyId ? step.channels : row)
       channelEntries(step.entries)
       continue
@@ -204,6 +219,26 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
       case 'LAYOFF': { let remaining = command.count; for (const group of company.workforce.filter(g => g.role === command.role)) { const n = Math.min(group.headcount, remaining); group.headcount -= n; remaining -= n } if (remaining) throw new Error('Insufficient workforce'); break }
       case 'SET_WAGE': for (const group of company.workforce.filter(g => g.role === command.role)) group.weeklyWageVnd = command.weeklyVnd; break
       case 'EXPAND_OUTLETS': throw new Error('Outlet expansion pricing is not defined in content')
+    }
+  }
+  // Resolve each site in stable order; per-site gates allow heterogeneous staffing requirements.
+  for (const siteId of [...new Set(siteBids.map(bid => bid.siteId))].sort(compare)) {
+    if (!content.channels || !state.channelsState) throw new Error('Channels are not enabled')
+    const bids = siteBids.filter(bid => bid.siteId === siteId)
+    const opened = resolveSiteOpenings({ seed: config.seed, week: state.round, rules: content.channels.openingRules,
+      sites: content.channels.retailSites, openRegionIds: content.regions.filter(row => row.open).map(row => row.id),
+      state: state.channelsState, bids, companies: bids.map(bid => {
+        const company = companies.get(bid.companyId)!
+        const gate = siteOpeningGate(content, company, state.channelsState!.companies.find(row => row.companyId === company.id)!,
+          siteId, state.round, { DMS: activeStars(company.id, 'dms'), ERP: activeStars(company.id, 'erp'), TMS: activeStars(company.id, 'tms') }, BigInt(company.cash))
+        // Draft validation already reserved then released this bid's staff; lexical contest order must not reserve them again.
+        if (closeAfterContest.has(`${company.id}:${siteId}`)) gate.staffAvailable = Math.max(gate.staffAvailable, gate.staffRequired)
+        return gate
+      }) })
+    state.channelsState = opened.state; channelEntries(opened.entries)
+    for (const signed of opened.signed) if (closeAfterContest.has(`${signed.companyId}:${siteId}`)) {
+      const closed = closeSite(state.channelsState, signed.companyId, siteId, state.round)
+      state.channelsState = closed.state; channelEntries(closed.entries)
     }
   }
   if (techCtx) for (const row of [...tech.values()]) {
@@ -339,6 +374,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
             const delivered = deliverOnlineOrder({ order, channelContent: content.channels!.onlineChannels, day, seed: config.seed })
             order = delivered.order; channelEntries(delivered.entries)
             if (order.status === 'DELIVERED') {
+              channelSale(channels.companyId, order.kind, order.grossVnd, order.lines.reduce((sum, line) => checked(sum + line.qty), 0))
               const clusterId = content.cohorts.find(row => row.id === order.cohortId)?.clusterId
               if (!clusterId) throw new Error('Online order has an unknown household cohort')
               for (const line of order.lines) {
@@ -413,6 +449,15 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
       mulDivFloor(product(company.workforce.filter(g => g.role === role && g.effectiveDay <= day).reduce((s, g) => checked(s + g.headcount), 0), content.roles.find(r => r.role === role)!.dailyCapacity),
         modifiers.supply.get(`${company.regionId}:${company.categoryId}`)?.deliveryCapacityBps ?? 10000, 10000),
     ]))]))
+    if (content.channels && state.channelsState) for (const company of state.companies) {
+      const committed = state.channelsState.companies.find(row => row.companyId === company.id)!.retailSites
+        .filter(row => row.status !== 'CLOSED').reduce((sum, row) => checked(sum + (content.channels!.retailSites.find(site => site.id === row.siteId)?.staffRequired ?? 0)), 0)
+      if (committed) {
+        const sales = company.workforce.filter(row => row.role === 'sales' && row.effectiveDay <= day).reduce((sum, row) => checked(sum + row.headcount), 0)
+        staffCapacity.get(company.id)!.sales = mulDivFloor(product(Math.max(0, sales - committed), content.roles.find(row => row.role === 'sales')!.dailyCapacity),
+          modifiers.supply.get(`${company.regionId}:${company.categoryId}`)?.deliveryCapacityBps ?? 10_000, 10_000)
+      }
+    }
     if (content.tech) for (const [companyId, capacity] of staffCapacity) {
       capacity.warehouse = supplyEffects(companyId, { warehousePickCapacityPacks: capacity.warehouse }).warehousePickCapacityPacks
     }
@@ -513,6 +558,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
       logisticsDue.set(company.id, checked((logisticsDue.get(company.id) ?? 0) + product(qty, logisticsRate)))
       const data = reportData.get(company.id)
       if (data) data.revenue = checked(data.revenue + amount)
+      channelSale(company.id, 'GT', amount, qty)
     }
     for (const [companyId, base] of logisticsDue) {
       const due = content.tech ? supplyEffects(companyId, { variableFreightVnd: base }).variableFreightVnd : base
@@ -573,7 +619,43 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
       if (group) group.push(shelf)
       else playerShelves.set(key, [shelf])
     }
-    const result = model.sellOutDay({ day, endDay: config.weeks * 7, content: marketContent, shelves: dayShelves, carry, memory, rng, priceMath: config.priceMath, modifiers: modifiers.cohort })
+    const onlineOffers: OnlineOffer[] = []
+    if (content.channels && state.channelsState) for (const channels of state.channelsState.companies) {
+      const company = companies.get(channels.companyId)!
+      for (const price of channels.onlinePrices) {
+        if (!channels.onlineChannels.some(row => row.kind === price.kind && row.status === 'OPEN' && row.activationWeek <= state.round)
+          || !content.channels.onlineSkuEligibility.some(row => row.skuId === price.skuId && row.onlineAllowed)
+          || skus.get(price.skuId)?.categoryId !== company.categoryId) continue
+        const mix = channels.channelMix.find(row => row.skuId === price.skuId)
+        const allocation = price.kind === 'MARKETPLACE' ? mix?.marketplaceBps : mix?.d2cBps
+        if (!allocation) continue
+        const stock = state.inventoryLots.filter(lot => lot.owner.kind === 'COMPANY' && lot.owner.companyId === company.id
+          && lot.location.kind === 'WAREHOUSE' && lot.skuId === price.skuId && lot.receivedDay <= day && lot.expiryDay >= day)
+          .reduce((sum, lot) => checked(sum + lot.qty), 0)
+        const qty = mulDivFloor(stock, allocation, 10_000)
+        if (qty) onlineOffers.push({ companyId: company.id, kind: price.kind, skuId: price.skuId, qty, priceVnd: price.priceVnd })
+      }
+    }
+    const online: SellOutInput['online'] = onlineOffers.length ? { offers: onlineOffers, admit: ({ offer, cohortId, demandOriginId, qty }) => {
+      const channels = state.channelsState!.companies.find(row => row.companyId === offer.companyId)!
+      const company = companies.get(offer.companyId)!
+      const left = Math.max(0, staffCapacity.get(company.id)!.warehouse - (warehouseUsed.get(company.id) ?? 0))
+      const dispatched = dispatchOnlineOrder({ channels, inventoryLots: state.inventoryLots, channelContent: content.channels!.onlineChannels,
+        eligibility: content.channels!.onlineSkuEligibility, day, matchWeeks: config.weeks, cashVnd: company.cash,
+        pickingRemainingPacks: left, rotation: 'FEFO', consumedDemandOriginIds: state.channelsState!.companies.flatMap(row => row.onlineOrders.map(order => order.demandOriginId)),
+        order: { id: demandOriginId, kind: offer.kind, payment: offer.kind === 'MARKETPLACE' ? 'PLATFORM' : 'PREPAID',
+          cohortId, demandOriginId, lines: [{ skuId: offer.skuId, qty }],
+          newCustomer: !channels.onlineOrders.some(order => order.kind === offer.kind && order.cohortId === cohortId) } })
+      if (!dispatched.ok) return false
+      channels.onlineOrders = dispatched.channels.onlineOrders; state.inventoryLots = dispatched.inventoryLots
+      warehouseUsed.set(company.id, checked((warehouseUsed.get(company.id) ?? 0) + qty))
+      channelEntries(dispatched.entries)
+      const clusterId = content.cohorts.find(row => row.id === cohortId)!.clusterId
+      const demand = demandRow(clusterId, offer.skuId); demand.sold = checked(demand.sold + qty)
+      return true
+    } } : undefined
+    const result = model.sellOutDay({ day, endDay: config.weeks * 7, content: marketContent, shelves: dayShelves, carry, memory, rng, priceMath: config.priceMath, modifiers: modifiers.cohort,
+      ...(online ? { online } : {}) })
     carry = result.carry; memory = result.memory ?? memory
     const missedToday = new Set<string>() // unmet is split by branch; count each cluster x SKU once per day
     for (const miss of result.unmet) {
@@ -601,6 +683,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
           cashVnd: company.cash, ledgerBalances: state.ledgerBalances, serviceUsedPacks: ownedService.get(site.id) ?? 0, rotation: 'FEFO', txId: id('owned_sale') })
         channels.ownedShelfLots = sold.channels.ownedShelfLots; ownedService.set(site.id, sold.serviceUsedPacks)
         channelEntries(sold.entries)
+        channelSale(company.id, 'OWNED_STORE', sold.revenueVnd, sold.qty)
         continue
       }
       const key = shelfKey(sale.outletId, sale.skuId, sale.supplierCompanyId)
@@ -786,7 +869,9 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
     const stockDays = sold ? Math.min(999, mulDivFloor(stock, 7, sold)) : null
     const profit = profitOf(companyId)
     const mine = week?.companies.find(row => row.companyId === companyId)
-    const alerts = buildAlerts({ state, content, companyId, day: firstDay + 6, clusterSku, activity: [...activity.values()], wageShortfall, marketEvents: activeNews })
+    // GT alerts require real outlet ids; online settlements have their own order schedule, not a GT outlet.
+    const alertState = state.channelsState ? { ...state, receivables: state.receivables.filter(row => outletsById.has(row.outletId)) } : state
+    const alerts = buildAlerts({ state: alertState, content, companyId, day: firstDay + 6, clusterSku, activity: [...activity.values()], wageShortfall, marketEvents: activeNews })
     const cancelled = cancelledPos.get(companyId)
     if (cancelled) alerts.unshift({ kind: 'CAPACITY', skuId: cancelled.skuId,
       clusterId: content.clusters.find(cluster => cluster.regionId === company.regionId)!.id,
@@ -794,6 +879,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
     return { matchId: state.matchId, companyId, round: state.round, kpi: { cash: company.cash, profitLastWeek: profit, marketShareBps: share(companyId), stockDays }, alerts: alerts.slice(0, 3), marketNews, clusterSku, revenue, shelfValueSold: soldValue(companyId), cashCollected, receivablesOpen: state.receivables.filter(r => r.companyId === companyId).reduce((s, r) => checked(s + r.outstandingVnd), 0), wages, competitors: state.publicSignals.filter(s => s.companyId !== companyId),
       ...(mine ? { scoring: { netProfitVnd: mine.netProfitVnd, mandatoryOpexVnd: mine.mandatoryOpexVnd, operatingCashFlowVnd: mine.operatingCashFlowVnd,
         debtServiceDueVnd: mine.debtServiceDueVnd, totalMarketSellOutVnd: week!.totalMarketSellOutVnd } } : {}),
+      ...(state.channelsState ? { channelRevenue: channelRevenue.get(companyId)! } : {}),
       ...(finalResult ? { finalResult } : {}) }
   }
   const reports = players.map(company => buildReport(company.id))

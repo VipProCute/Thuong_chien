@@ -17,7 +17,7 @@ export const RetailSiteContentSchema = z.strictObject({
   permittedHandling: z.array(HandlingSchema).min(1).max(4)
     .refine(rows => new Set(rows).size === rows.length, 'Duplicate handling capability'),
   openingCostVnd: MoneyVndSchema, weeklyRentVnd: MoneyVndSchema,
-  weeklyFixedCashCostVnd: MoneyVndSchema, buildDays: z.literal(7),
+  weeklyFixedCashCostVnd: MoneyVndSchema, buildDays: z.literal(7), staffRequired: QtySchema.optional(),
 }).refine(site => site.weeklyRentVnd <= site.weeklyFixedCashCostVnd, 'Rent is included in fixed cash cost')
 
 export const ChannelOpeningRulesSchema = z.strictObject({
