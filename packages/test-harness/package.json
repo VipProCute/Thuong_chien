@@ -8,7 +8,7 @@
   },
   "scripts": {
     "test": "vitest run",
-    "test:slow": "vitest run \"**/*.slow.test.ts\"",
+    "test:slow": "vitest run slow.test",
     "typecheck": "tsc -p . --noEmit",
     "sim": "node src/cli.ts",
     "sweep": "node src/cli.ts --seeds 1000 --weeks 12",

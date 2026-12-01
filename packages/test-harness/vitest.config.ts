@@ -1,6 +1,7 @@
 import { configDefaults, defineConfig } from 'vitest/config'
 
-const slow = process.argv.includes('**/*.slow.test.ts')
+// The filter is a plain substring so it matches on every OS (a quoted glob found no files on Linux).
+const slow = process.argv.includes('slow.test')
 
 export default defineConfig({ test: {
   testTimeout: 60_000,
