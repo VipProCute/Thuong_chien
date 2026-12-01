@@ -92,6 +92,9 @@ export const MarketParamsSchema = z.strictObject({
     noBuyWeightBps: z.number().int().min(0).max(1_000_000),
     /** Outlet supplier-split price sensitivity, fixed-point beta (10000 = 1). Missing = 10000. */
     supplierBetaBps: z.number().int().min(1).max(100_000),
+    /** logit-v1/v2 only: same outlet / other outlet / defer / lost; missing retains historical category defaults. */
+    legacyStockoutSplitBps: z.tuple([BpsSchema, BpsSchema, BpsSchema, BpsSchema])
+      .refine(split => split.reduce((sum, bps) => sum + bps, 0) === 10_000, { message: 'Legacy stockout branches must sum to 10000' }).optional(),
     substitution: StockoutSubstitutionSchema.optional(),
     pantry: PantryRulesSchema.optional(),
     brandWeightBps: QtySchema.optional(), serviceWeightBps: QtySchema.optional(),

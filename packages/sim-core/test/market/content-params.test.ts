@@ -6,11 +6,24 @@ import { marketModels } from '../../src/market/index.ts'
 import { lcg, reorderInput, scenario, shelf } from './fixtures.ts'
 
 const legacyMarkups: Record<string, number> = { C01: 1500, C07: 900, C06: 1500, C16: 1800 }
+const legacyStockoutSplits: Record<string, [number, number, number, number]> = {
+  C01: [5500, 3000, 500, 1000], C07: [4500, 3100, 1500, 900], C06: [4000, 3000, 1000, 2000], C16: [4000, 3500, 2000, 500],
+}
+
+it.each([
+  [], [4500, 3100, 1500], [4500, 3100, 1500, 900, 0], [4500, 3100, 1500, 901],
+  [-1, 0, 0, 10_001], [0.5, 0, 0, 9999.5], [NaN, 0, 0, 10_000], [Infinity, 0, 0, 0], ['10000', 0, 0, 0],
+].map(split => ({ split })))('ERROR stockout-validation-$split seed=1 week=1: rejects malformed splits', ({ split }) => {
+  const content = scenario()
+  expect(() => ContentSchema.parse({ ...content, market: {
+    categories: [{ categoryId: 'C07', noBuyWeightBps: 0, supplierBetaBps: 10_000, legacyStockoutSplitBps: split }], localSupply: [],
+  } })).toThrow()
+})
 
 for (const modelId of ['logit-v1', 'logit-v2']) describe(`${modelId} content market parameters`, () => {
   const model = marketModels[modelId]
 
-  it('ERROR content-default-hashes seed=1 week=12: explicit legacy markups and equal betas preserve every stateHash', () => {
+  it('ERROR content-default-hashes seed=1 week=12: explicit legacy markups, stockout splits and equal betas preserve every stateHash', () => {
     const content = loadContent('an-phu-m1')
     const baseline = runMatch({ seed: 1, weeks: 12, content, model: modelId })
     const markupContent = structuredClone(content)
@@ -20,7 +33,9 @@ for (const modelId of ['logit-v1', 'logit-v2']) describe(`${modelId} content mar
       cohort.priceSensitivityByCategoryBps = Object.fromEntries(content.categories.map(category =>
         [category.id, cohort.priceSensitivityByCategoryBps?.[category.id] ?? cohort.priceSensitivityBps]))
     }
-    for (const candidate of [markupContent, betaContent]) {
+    const stockoutContent = structuredClone(content)
+    for (const row of stockoutContent.market!.categories) row.legacyStockoutSplitBps = legacyStockoutSplits[row.categoryId]
+    for (const candidate of [markupContent, betaContent, ContentSchema.parse(stockoutContent)]) {
       const result = runMatch({ seed: 1, weeks: 12, content: candidate, model: modelId })
       expect(result.stateHashes).toEqual(baseline.stateHashes)
       expect(result.states).toEqual(baseline.states)
@@ -35,6 +50,37 @@ for (const modelId of ['logit-v1', 'logit-v2']) describe(`${modelId} content mar
     expect(run()).toEqual(baseline)
     content.market.categories[0].outletMarkupBps = legacyMarkups[categoryId] ?? 1500
     expect(run()).toEqual(baseline)
+  })
+
+  it.each(['C01', 'C07', 'C06', 'C16', 'C99'])('ERROR stockout-fallback-%s seed=1 week=1: missing fields and explicit defaults are identical', categoryId => {
+    const content = scenario(103, categoryId)
+    const run = () => model.sellOutDay({ day: 1, content: ContentSchema.parse(content), shelves: [], carry: {}, rng: lcg(1) })
+    const baseline = run()
+    content.market = { categories: [{ categoryId, noBuyWeightBps: 0, supplierBetaBps: 10_000 }], localSupply: [] }
+    expect(run()).toEqual(baseline)
+    content.market.categories[0].legacyStockoutSplitBps = legacyStockoutSplits[categoryId] ?? legacyStockoutSplits.C07
+    expect(run()).toEqual(baseline)
+  })
+
+  for (const categoryId of ['C01', 'C99']) it.each([
+    [10_000, 0, 0, 0], [0, 10_000, 0, 0], [0, 0, 10_000, 0], [0, 0, 0, 10_000], [1200, 2300, 3400, 3100],
+  ] as [number, number, number, number][])(`ERROR stockout-override-${categoryId}-%i-%i-%i-%i seed=1 week=1: content controls every branch`, (same, other, deferred, lost) => {
+    const content = scenario(100, categoryId)
+    content.skus.push({ ...content.skus[0], id: 'other_brand' })
+    content.market = { categories: [{ categoryId, noBuyWeightBps: 0, supplierBetaBps: 10_000,
+      legacyStockoutSplitBps: [same, other, deferred, lost] }], localSupply: [] }
+    const shelves = [shelf({ qty: 0, shelfPriceVnd: 0 }), shelf({ skuId: 'other_brand' }), shelf({ outletId: 'gt_factory_02' })]
+    const input = { day: 1, content: ContentSchema.parse(content), shelves, carry: {} }
+    const before = structuredClone(input)
+    const result = model.sellOutDay({ ...input, rng: lcg(1) })
+    expect(result.sales.find(row => row.skuId === 'other_brand')?.qty ?? 0).toBe(same / 100)
+    expect(result.sales.find(row => row.outletId === 'gt_factory_02')?.qty ?? 0).toBe(other / 100)
+    expect(result.unmet.find(row => row.branch === 'DEFERRED')?.qty ?? 0).toBe(deferred / 100)
+    expect(result.unmet.find(row => row.branch === 'LOST')?.qty ?? 0).toBe(lost / 100)
+    expect(result.carry['deferred:2:factory_households:noodle_cup'] ?? 0).toBe(deferred / 100)
+    expect(input).toEqual(before)
+    expect(model.sellOutDay({ ...input, rng: lcg(1) })).toEqual(result)
+    expect(model.sellOutDay({ ...input, shelves: [...shelves].reverse(), rng: lcg(1) })).toEqual(result)
   })
 
   it('ERROR yogurt-markup seed=1 week=1: a higher markup raises the rounded shelf price', () => {
