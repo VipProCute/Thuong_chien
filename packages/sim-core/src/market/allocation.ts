@@ -52,8 +52,15 @@ export function priceWeights(prices: number[], references: number[], beta: numbe
 const FIXED = 1_000_000_000_000_000_000_000_000n
 const LN2 = 693_147_180_559_945_309_417_232n
 const LN1000 = 6_907_755_278_982_137_052_053_974n
+// Bound retained memoised values in long-lived workers; clearing only costs recomputation.
+const MAX_CACHE_ENTRIES = 50_000
+const lnRatioCache = new Map<string, bigint>()
+const expWeightCache = new Map<string, number>()
 
 function lnRatio(price: bigint, reference: bigint): bigint {
+  const key = `${price}:${reference}`
+  const cached = lnRatioCache.get(key)
+  if (cached !== undefined) return cached
   // Reducing the ratio to [1, 2) makes ln = 2 atanh(z) converge with 0 <= z < 1/3.
   let shifts = 0n
   while (price < reference) { price *= 2n; shifts-- }
@@ -65,37 +72,45 @@ function lnRatio(price: bigint, reference: bigint): bigint {
     term = term * squared / FIXED
     series += term / divisor
   }
-  return 2n * series + shifts * LN2
+  const result = 2n * series + shifts * LN2
+  lnRatioCache.set(key, result)
+  if (lnRatioCache.size > MAX_CACHE_ENTRIES) lnRatioCache.clear()
+  return result
 }
 
 function expWeight(utility: bigint): number {
-  if (utility >= LN1000) return 1000 * WEIGHT_SCALE
-  if (utility <= -32n * FIXED) return 1
-  // Reduce by ln(2) so the exp Taylor series has |remainder| < ln(2).
-  const shifts = utility / LN2
-  const remainder = utility - shifts * LN2
-  let term = FIXED, series = FIXED
-  for (let divisor = 1n; term !== 0n; divisor++) {
-    term = term * remainder / (FIXED * divisor)
-    series += term
+  const key = utility.toString()
+  const cached = expWeightCache.get(key)
+  if (cached !== undefined) return cached
+  let result: number
+  if (utility >= LN1000) result = 1000 * WEIGHT_SCALE
+  else if (utility <= -32n * FIXED) result = 1
+  else {
+    // Reduce by ln(2) so the exp Taylor series has |remainder| < ln(2).
+    const shifts = utility / LN2
+    const remainder = utility - shifts * LN2
+    let term = FIXED, series = FIXED
+    for (let divisor = 1n; term !== 0n; divisor++) {
+      term = term * remainder / (FIXED * divisor)
+      series += term
+    }
+    const value = shifts < 0n ? series / (1n << -shifts) : series * (1n << shifts)
+    result = Math.max(1, Number((value * BigInt(WEIGHT_SCALE) + FIXED / 2n) / FIXED))
   }
-  const value = shifts < 0n ? series / (1n << -shifts) : series * (1n << shifts)
-  return Math.max(1, Number((value * BigInt(WEIGHT_SCALE) + FIXED / 2n) / FIXED))
+  expWeightCache.set(key, result)
+  if (expWeightCache.size > MAX_CACHE_ENTRIES) expWeightCache.clear()
+  return result
 }
 
 /** Beta is integer basis points, never a rounded decimal beta; rejects fractional/unsafe inputs. */
 export function integerPriceWeights(prices: number[], references: number[], betaBps: number, anchored = false): number[] {
   safe(betaBps)
   if (prices.length !== references.length) throw new RangeError('Price/reference length mismatch')
-  const logs = new Map<string, bigint>()
   const utilities = prices.map((price, i) => {
     const p = BigInt(Math.max(1, MoneyVndSchema.parse(price)))
     const r = BigInt(MoneyVndSchema.parse(references[i]))
     if (r === 0n) throw new RangeError('Price reference must be positive')
-    const key = `${p}:${r}`
-    let log = logs.get(key)
-    if (log === undefined) { log = lnRatio(p, r); logs.set(key, log) }
-    return -BigInt(betaBps) * log / 10_000n
+    return -BigInt(betaBps) * lnRatio(p, r) / 10_000n
   })
   const max = anchored ? 0n : utilities.reduce((a, b) => a > b ? a : b, utilities[0] ?? 0n)
   return utilities.map(utility => expWeight(utility - max))
