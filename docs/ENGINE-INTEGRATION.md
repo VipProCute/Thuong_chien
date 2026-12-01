@@ -156,6 +156,21 @@ At the beginning of operating week `w`, activate previously signed channels, the
 
 Focused integration evidence: `test/tech-lifecycle.test.ts`, `test/finance-round-command.test.ts`, `test/t240-round.test.ts`, `test/t240-channels-round.test.ts`. The focused tests cover frozen rights, exact supply/loan postings, signed downgrade survival, GT/owned shared wallets, online order runoff, AP/cash/inventory conservation, and JSON/schema replay parity. This is not a claim that all five T240 numbered items are complete.
 
+### T240b — research context fix and match-end evidence (partial)
+
+`decideNpcTechCommands` now preserves `TechContext.research` when rebuilding its validated context. The regression proves a Forecast offer can be bought with four completed owner-visible observations and an active DWH, while absent/insufficient history or inactive DWH still fails closed; policy inputs are unchanged.
+
+`test/t240-channels-round.test.ts` additionally exercises persisted order runoff through the final two weeks of **12-, 26- and 52-week** matches. Synthetic resolved channel costs/timings cover marketplace and prepaid settlement on the last day, a delivered marketplace return/refund after settlement on the last day, and refused D2C COD stock returning on the last day. Each case closes the channel, passes `matchWeeks = config.weeks` to the pure dispatcher, rejects a one-day-too-late dispatch without mutation, and checks balanced ledger, cash/AP/AR/inventory reconciliation plus JSON/schema replay hashes, ledger and reports each week. These are runoff tests, **not new round demand/dispatch** or full-duration channel-policy simulations.
+
+**Outstanding interface/ownership requests (unchanged fail-closed behavior):**
+- Site opening: `RetailSiteContentSchema` has no authoritative `staffRequired`, although `resolveSiteOpenings` requires it. Contracts/content must supply the requirement and its staffing-allocation semantics; do not substitute zero or available headcount. Round opening/contest and site-plus-tech reservation integration remain unimplemented.
+- Online demand: `SellOutInput`/`ShelfSale` have no online reach/occasion, cohort/demand-origin attribution or dispatch-admission feedback. Market owners must implement an optional seam inside the existing shared-wallet choice and sole retry pass (or the coordinator must extend this task's ownership to the model files). A types-only addition or synthetic outlet cannot enforce those economics. No unused seam fields or second market pass are added.
+- Reporting: strict `WeeklyReportSchema` has only combined revenue/sell-out metrics, not channel revenue rows. Contracts must approve an optional per-channel report shape before the runner can emit it; existing combined metrics remain available.
+
+T240b item **3 is complete**; items **4–5 have additional evidence only for supported persisted-order paths**. Items **1–2 and the channel-row part of 4 remain blocked**. No contracts, pure channel modules or package-root exports changed.
+
+Verification: focused channel/NPC run **2 files / 48 tests passed**; complete serial sim-core **68 files / 1,838 tests passed**; root workspace typecheck **exit 0**. Harness conformance **1 file / 272 tests passed / 40 skipped** (739.94 seconds); T240b item **6 is complete**. All existing legacy/an-phu-m1 and the three an-phu-beta `techGoldens` arrays pass as found in the working tree; this task did not need to re-pin them.
+
 ### What a model cannot do yet
 - Keep individual household agents: v3 still batches cohort demand.
 - Learn loyalty, model overlapping non-coincident catchments or channel habits/hours without content/contract inputs.

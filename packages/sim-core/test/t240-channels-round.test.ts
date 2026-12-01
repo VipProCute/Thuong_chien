@@ -56,6 +56,83 @@ function invariants(before: MatchState, result: ReturnType<typeof resolveWeek>) 
   expect(() => WeeklyReportSchema.parse(result.report)).not.toThrow()
 }
 
+describe('T240b persisted order match-end coverage', () => {
+  const outcomes = [
+    { kind: 'MARKETPLACE' as const, payment: 'PLATFORM' as const, returns: false, refused: false, settlementDays: 12 },
+    { kind: 'D2C' as const, payment: 'PREPAID' as const, returns: false, refused: false, settlementDays: 12 },
+    { kind: 'MARKETPLACE' as const, payment: 'PLATFORM' as const, returns: true, refused: false, settlementDays: 2 },
+    { kind: 'D2C' as const, payment: 'COD' as const, returns: false, refused: true, settlementDays: 2 },
+  ]
+  it.each(([12, 26, 52] as const).flatMap(weeks => outcomes.map(outcome => ({ weeks, ...outcome }))))(
+    'ERROR online-match-end seed=1 week=$weeks kind=$kind payment=$payment returns=$returns refused=$refused: closed channels finish persisted orders within the horizon',
+    ({ weeks, kind, payment, returns, refused, settlementDays }) => {
+      const content = catalogue(), durationConfig = { ...config, weeks }, endDay = weeks * 7
+      for (const terms of content.channels!.onlineChannels) {
+        terms.fulfilment = { ...fulfilment, packingPerOrderVnd: 100, sellerShippingPerOrderVnd: 200,
+          returnDelayDays: 12, returnRateBps: returns ? 10_000 : 0 }
+        if (terms.kind === 'MARKETPLACE') terms.settlementDays = settlementDays
+        else {
+          terms.prepaidSettlementDays = settlementDays
+          terms.cod = { refusalBps: refused ? 10_000 : 0, settlementDaysAfterDelivery: settlementDays }
+        }
+      }
+      const initial = createInitialState(durationConfig, content, [{ id: 'player', name: 'Player', profile: 'PLAYER' }])
+      const state = startMatch(initial, [{ companyId: 'player', regionId: 'industrial', categoryId: 'C07' }], content, 30_000)
+      state.round = weeks - 1
+      state.gtOrders = []; state.companies[0].partnerOutletIds = []
+      for (const lot of state.inventoryLots) lot.expiryDay = endDay + 30
+      const channels = state.channelsState!.companies[0]
+      channels.onlineChannels = [{ companyId: 'player', kind, status: 'OPEN', openedWeek: 1,
+        activationWeek: kind === 'D2C' ? 2 : 1, closedWeek: null }]
+      channels.onlinePrices = [{ skuId: 'noodle_cup', kind, priceVnd: 12_000 }]
+      const dispatch = {
+        channels, inventoryLots: state.inventoryLots, channelContent: content.channels!.onlineChannels,
+        eligibility: content.channels!.onlineSkuEligibility, order: { id: 'end-order', kind, payment,
+          cohortId: 'factory_households', demandOriginId: 'end-need', lines: [{ skuId: 'noodle_cup', qty: 5 }], newCustomer: false },
+        consumedDemandOriginIds: [], cashVnd: state.companies[0].cash, matchWeeks: weeks, pickingRemainingPacks: 5, rotation: 'FEFO' as const,
+      }
+      const beforeDispatch = structuredClone(dispatch)
+      expect(dispatchOnlineOrder({ ...dispatch, day: endDay - 13 })).toEqual({ ok: false, reason: 'MATCH_BOUNDARY' })
+      expect(dispatch).toEqual(beforeDispatch)
+      const sent = dispatchOnlineOrder({ ...dispatch, day: endDay - 14 })
+      if (!sent.ok) throw new Error(`ERROR online-match-end seed=1 week=${weeks}: ${sent.reason}`)
+      expect(sent.order.fulfilmentEndDay).toBe(endDay)
+      state.inventoryLots = sent.inventoryLots; state.channelsState!.companies[0] = sent.channels
+      state.companies[0].cash -= 300
+      state.ledgerBalances = applyEntries(state.ledgerBalances, sent.entries, row => row.companyId)
+      expect(sent.entries.flatMap(entry => entry.lines).find(line => line.account === 'channel_fees')?.debit).toBe(300)
+      let live = state, netRevenue = 0, netCogs = 0, fees = 300, collected = 0
+      for (const week of [weeks - 1, weeks]) {
+        const before = { ...live, round: week, phase: 'PREPARE' as const, phaseDeadline: 60_000 }
+        const commands: Command[] = week === weeks - 1 ? [{ type: 'CLOSE_ONLINE_CHANNEL', kind }] : []
+        const validated = validateCommands(before, 'player', commands, content, durationConfig)
+        expect(validated.rejected).toEqual([])
+        const result = resolveWeek(before, validated.accepted, durationConfig, content)
+        invariants(before, result)
+        const persisted = MatchStateSchema.parse(JSON.parse(JSON.stringify(before)))
+        const replay = resolveWeek(persisted, validated.accepted, durationConfig, content)
+        expect(replay.stateHash).toBe(result.stateHash)
+        expect(replay.ledger).toEqual(result.ledger)
+        expect(replay.reports).toEqual(result.reports)
+        netRevenue -= net(result, 'revenue'); netCogs += net(result, 'cogs')
+        fees += net(result, 'channel_fees'); collected += result.report.cashCollected
+        live = result.state
+      }
+      const order = live.channelsState!.companies[0].onlineOrders[0]
+      expect(live.phase).toBe('FINISHED')
+      expect(live.channelsState!.companies[0].onlineChannels[0].status).toBe('CLOSED')
+      expect(order.status).toBe(refused ? 'REFUSED' : returns ? 'RETURNED' : 'DELIVERED')
+      expect(order.returnedDay).toBe(returns || refused ? endDay : null)
+      expect(order.settlement?.outstandingVnd ?? 0).toBe(0)
+      expect(live.receivables.every(row => row.outstandingVnd === 0)).toBe(true)
+      expect(netRevenue).toBe(returns || refused ? 0 : 60_000)
+      expect(netCogs).toBe(returns || refused ? 0 : 35_000)
+      expect(fees).toBe(300 + (returns || refused ? 100 : kind === 'MARKETPLACE' ? 10_800 : 1200))
+      expect(collected).toBe(refused ? 0 : kind === 'MARKETPLACE' ? 49_200 : 58_800)
+    },
+  )
+})
+
 describe('T240 supported channel round paths', () => {
   it('ERROR shared-wallet seed=1 week=2: GT and signed owned stores use one market pass and one household budget', () => {
     const content = catalogue()
