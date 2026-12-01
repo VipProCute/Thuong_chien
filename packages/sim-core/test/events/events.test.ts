@@ -163,6 +163,23 @@ describe('seeded event schedule', () => {
     check(modifiersFor(config(), input, schedule, 12).cohort.get(`cohort_${event.regionId}:C01`)?.demandBps, 'clipped-last-phase', 7, 12).toBe(8000)
   })
 
+  it.each([26, 52] as const)('schedules events through week %i of a long match and clips the last phase there', weeks => {
+    for (let seed = 0; seed < 200; seed++) {
+      const schedule = eventSchedule({ ...config(seed), weeks }, content)
+      const events = realEvents(schedule)
+      check(events.at(-1)!.startRound, 'long-last-start', seed, weeks).toBeGreaterThan(weeks - 6)
+      check(events[0].startRound, 'long-first-week', seed, events[0].startRound).toBe(4)
+      for (const event of schedule) {
+        check(event.startRound, 'long-start-bound', seed, event.startRound).toBeLessThanOrEqual(weeks)
+        for (const phase of event.phases) check(phase.toRound, 'long-phase-end', seed, phase.toRound).toBeLessThanOrEqual(weeks)
+      }
+    }
+    const input = { ...fixture(), seasons: [] }
+    input.eventRules!.firstWeek = weeks - 1
+    check(realEvents(eventSchedule({ ...config(), weeks }, input))[0].phases.map(phase => [phase.fromRound, phase.toRound]), 'long-clip', 7, weeks)
+      .toEqual([[weeks - 1, weeks - 1], [weeks, weeks]])
+  })
+
   it('picks by weight and chooses uniformly among open regions for unscoped events', () => {
     const input = fixture()
     input.events = [{ ...input.events![0], id: 'heavy', weight: 4 }, { ...input.events![0], id: 'light', weight: 1 }]
@@ -214,6 +231,16 @@ describe('season calendar', () => {
     }
     check(seasonOf({ ...config(), startWeekOfYear: undefined }, content, 1), 'missing-calendar').toEqual([])
     check(seasonOf(config(), { ...content, seasons: undefined }, 1), 'missing-seasons').toEqual([])
+  })
+
+  it('wraps the calendar over a 52-week match: each year week appears once and the New Year season stays contiguous', () => {
+    const content = fixture(), match = { ...config(), weeks: 52 as const, startWeekOfYear: 44 }
+    const active = Array.from({ length: 52 }, (_, i) => seasonOf(match, content, i + 1).length ? i + 1 : 0).filter(Boolean)
+    // Start week 44: year weeks 50..52 are rounds 7..9, weeks 1..3 are rounds 10..12.
+    check(active, 'year-wrap-rounds', 7, 52).toEqual([7, 8, 9, 10, 11, 12])
+    check(newsFor(match, content, [], 9).find(item => item.kind === 'SEASON')?.weeksLeft, 'year-wrap-weeks-left', 7, 9).toBe(4)
+    check(newsFor(match, content, [], 10).find(item => item.kind === 'SEASON')?.weeksLeft, 'year-wrap-weeks-left', 7, 10).toBe(3)
+    check(seasonOf({ ...match, startWeekOfYear: 1 }, content, 52).length, 'round-52-week-52', 7, 52).toBe(1)
   })
 
   it('returns all active seasons, including ordinary inclusive windows', () => {

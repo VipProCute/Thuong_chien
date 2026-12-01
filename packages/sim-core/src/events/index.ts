@@ -30,10 +30,10 @@ export function eventSchedule(config: MatchConfig, content: Content): ScheduledE
   const rng = createRng(seedFor(config.seed, 'events', 0))
   const rules = content.eventRules
   const schedule: ScheduledEvent[] = []
-  for (let startRound = rules.firstWeek; startRound <= 12;) {
+  for (let startRound = rules.firstWeek; startRound <= config.weeks;) {
     const candidates = content.events.map(event => {
       const categoryIds = event.scope.categoryIds ?? content.categories.map(category => category.id)
-      const end = Math.min(12, startRound + event.phases.reduce((sum, phase) => sum + phase.weeks, 0) - 1)
+      const end = Math.min(config.weeks, startRound + event.phases.reduce((sum, phase) => sum + phase.weeks, 0) - 1)
       const regionIds = (event.scope.regionIds ?? content.regions.filter(region => region.open).map(region => region.id))
         .filter(regionId => !schedule.some(item => overlaps(item, regionId, categoryIds, startRound, end)))
       return { event, categoryIds, regionIds }
@@ -45,8 +45,8 @@ export function eventSchedule(config: MatchConfig, content: Content): ScheduledE
       let fromRound = startRound
       const phases: ScheduledEvent['phases'] = []
       for (const phase of event.phases) {
-        if (fromRound > 12) break
-        const toRound = Math.min(12, fromRound + phase.weeks - 1)
+        if (fromRound > config.weeks) break
+        const toRound = Math.min(config.weeks, fromRound + phase.weeks - 1)
         phases.push({ fromRound, toRound, effects: phase.effects.map(effect => ({ ...effect })) })
         fromRound = toRound + 1
       }
@@ -62,7 +62,7 @@ export function eventSchedule(config: MatchConfig, content: Content): ScheduledE
   for (const event of [...schedule]) {
     if (rng.nextInt(10_000) < rules.warningAccuracyBps) continue
     const rounds: number[] = []
-    for (let round = Math.max(2, rules.firstWeek); round <= 12; round++) {
+    for (let round = Math.max(2, rules.firstWeek); round <= config.weeks; round++) {
       if (!schedule.some(item => overlaps(item, event.regionId, event.categoryIds, round, round)
         || (item.falseWarning && item.regionId === event.regionId && item.startRound === round
           && item.categoryIds.some(id => event.categoryIds.includes(id))))) rounds.push(round)

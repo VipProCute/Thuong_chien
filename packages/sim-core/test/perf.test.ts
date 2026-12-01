@@ -1,13 +1,40 @@
 import { describe, expect, it } from 'vitest'
 import { loadContent } from '@tc/content'
-import { fixtureContentMini, fixtureInventoryCase, type InventoryLot } from '@tc/contracts'
-import { runMatch } from '../../test-harness/src/match.ts'
-import { createRng, makeResolveWeek, marketModels } from '../src/index.ts'
+import { fixtureContentMini, fixtureInventoryCase, type InventoryLot, type MatchConfig, type MatchState, type WeeklyReport } from '@tc/contracts'
+import { matchConfig, playerCommands, runMatch } from '../../test-harness/src/match.ts'
+import { createInitialState, createRng, makeResolveWeek, marketModels, resolveWeek, roundCommands, setupPicks, startMatch } from '../src/index.ts'
 import { shelvesSnapshot, valueVnd } from '../src/market/allocation.ts'
 
 const content = loadContent('an-phu-m1')
 const goldenV2 = ['a406d54e', '21559189', '20463404', '89dda0c5', 'd6bb34ed', 'a580df70', '8bed7ea3', 'e4def9f8', '485cd3e8', '2093ca9e', '7c1c40e3', '65461bff']
 const noTrade = { ...marketModels['logit-v1'], sellOutDay: () => ({ sales: [], unmet: [], carry: {} }), outletReorderDay: () => [] }
+// T207: seed 1, logit-v2, utility-v1, events on, start week 44, 52 weeks.
+const golden52 = [
+  '8869f497', 'b680efe1', '20088fed', 'aaed6465', '37d68940', 'de41e8b8', 'bec99e57', 'f3cbb781', '2b242c96', 'd418b126', '4b965f9d', '9db09488', '4ca1dd2b',
+  '3a472916', 'f410ca7b', '6476d6b1', '3445a217', 'c4ce2aef', 'b4d10eda', '533c6380', '3a164da1', '1c385ed0', 'cd11ccc5', 'cf1d3235', '24354d56', 'e49b0898',
+  '4eb1b666', '1f92fe89', '53bf970d', 'adbb0a69', '4a194f71', 'edb84340', '4061adf0', '10ab82b4', '8852d8e3', '7c8e6167', '59c2f00b', '55d6649b', '2877cbde',
+  'a417cab0', '75d0c6f5', 'ae337166', '8651fa60', 'cdd2373f', 'e0809385', '102d8d95', 'c3c0a148', 'e8e18214', '59655381', '45b31ade', '09cab518', '98dc5a6e',
+]
+
+// The harness pins config.weeks to 12, so long matches mirror its loop with the stored duration.
+function play(weeks: MatchConfig['weeks'], overrides: Partial<MatchConfig> = {}) {
+  const config: MatchConfig = { ...matchConfig(1, content, 'logit-v2', 'utility-v1', 'on'), startWeekOfYear: 44, weeks, ...overrides }
+  let state = createInitialState(config, content, [
+    { id: 'player', name: 'Player', profile: 'PLAYER' }, { id: 'cost_leader', name: 'Cost leader', profile: 'COST_LEADER' },
+    { id: 'coverage_builder', name: 'Coverage builder', profile: 'COVERAGE_BUILDER' }, { id: 'digital_optimizer', name: 'Digital optimizer', profile: 'DIGITAL_OPTIMIZER' },
+  ])
+  state = startMatch(state, setupPicks(state, config, content, { regionId: 'industrial', categoryId: 'C07' }), content, 30_000)
+  const states: MatchState[] = [], hashes: string[] = []
+  let report: WeeklyReport | undefined
+  const start = performance.now()
+  for (let week = 1; week <= weeks; week++) {
+    state = { ...state, round: week, phase: 'PREPARE', phaseDeadline: week * 30_000 }
+    const resolved = resolveWeek(state, roundCommands(state, config, content, playerCommands(state, content, report)), config, content)
+    state = resolved.state; report = resolved.report
+    states.push(state); hashes.push(resolved.stateHash)
+  }
+  return { config, states, hashes, elapsed: performance.now() - start }
+}
 
 describe('resolveWeek performance and indexed paths', () => {
   it('ERROR perf-logit-v2 seed=1 week=12: full match stays below 4 s with unchanged hashes', () => {
@@ -28,6 +55,39 @@ describe('resolveWeek performance and indexed paths', () => {
     expect(performance.now() - start, 'ERROR perf-neutral-logit-v2 seed=1 week=12').toBeLessThan(4000)
     golden.forEach((hash, i) => expect(match.stateHashes[i], `ERROR perf-neutral-hash seed=1 week=${i + 1}`).toBe(hash))
     expect(match.stateHashes).toHaveLength(12)
+  })
+
+  it('ERROR duration-12 seed=1 week=12: the long-match loop replays the harness 12-week match exactly', () => {
+    const harness = runMatch({ seed: 1, weeks: 12, content, model: 'logit-v2', npc: 'utility-v1', events: 'on' })
+    // matchConfig draws seed 1's start week; reuse it so both runs share one calendar.
+    const same = play(12, { startWeekOfYear: matchConfig(1, content, 'logit-v2', 'utility-v1', 'on').startWeekOfYear })
+    expect(same.hashes, 'ERROR duration-12 seed=1 week=1..12').toEqual(harness.stateHashes)
+    expect(same.states.map(state => state.phase).indexOf('FINISHED'), 'ERROR duration-12-finish seed=1 week=12').toBe(11)
+  })
+
+  it('ERROR duration-52 seed=1 week=52: terminates once, keeps state bounded, stays under 4x the 12-week budget', () => {
+    const { config, states, hashes, elapsed } = play(52)
+    const size = (week: number) => JSON.stringify(states[week - 1]).length
+    console.log(`52-week match: ${Math.round(elapsed)} ms; state bytes week 12=${size(12)} week 26=${size(26)} week 52=${size(52)}`)
+    expect(elapsed, 'ERROR perf-52 seed=1 week=52').toBeLessThan(4 * 4000)
+    for (const week of [1, 12, 13, 26, 51]) expect(states[week - 1].phase, `ERROR duration-phase seed=1 week=${week}`).toBe('REPORT')
+    expect(states[51].phase, 'ERROR duration-finish seed=1 week=52').toBe('FINISHED')
+    expect(() => resolveWeek({ ...states[51], round: 53, phase: 'PREPARE', phaseDeadline: 1 }, [], config, content), 'ERROR duration-53 seed=1 week=53').toThrow('Invalid round configuration')
+    for (const state of states) for (const rows of Object.values(state.companyHistory ?? {})) expect(rows.length, `ERROR history-bound seed=1 week=${state.round}`).toBeLessThanOrEqual(12)
+    expect(Object.values(states[51].companyHistory!).map(rows => rows[0].round), 'ERROR history-window seed=1 week=52').toEqual([41, 41, 41, 41])
+    expect(size(52), 'ERROR state-size seed=1 week=52').toBeLessThan(2 * size(12))
+    golden52.forEach((hash, i) => expect(hashes[i], `ERROR perf-52-hash seed=1 week=${i + 1}`).toBe(hash))
+    expect(hashes).toHaveLength(52)
+  })
+
+  it('ERROR duration-26 seed=1 week=26: a 26-week match finishes exactly at week 26', () => {
+    const { states } = play(26)
+    expect(states.map(state => state.phase).indexOf('FINISHED'), 'ERROR duration-26 seed=1 week=26').toBe(25)
+    expect(states[12].phase, 'ERROR duration-26 seed=1 week=13').toBe('REPORT')
+  })
+
+  it('ERROR duration-rules seed=1 week=1: long matches require pruning state rules', () => {
+    expect(() => play(52, { stateRules: undefined }), 'ERROR duration-rules seed=1 week=1').toThrow('require stateRules v2')
   })
 
   it('ERROR multiplication seed=1 week=1: validates operands, exact safe products and overflow', () => {

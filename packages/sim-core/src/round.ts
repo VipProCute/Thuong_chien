@@ -35,6 +35,8 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
   if (!Object.hasOwn(models, modelId) || !model) throw new Error(`Unknown market model ${modelId}`)
   const state: MatchState = structuredClone(input)
   if (state.round < 1 || state.round > config.weeks || state.matchId !== config.matchId || state.contentVersion !== config.contentVersion || content.contentVersion !== config.contentVersion) throw new Error('Invalid round configuration')
+  // Legacy rules never prune settled invoices or blocked POs, so state would grow for a whole year.
+  if (config.weeks > 12 && config.stateRules !== 'v2') throw new Error('Matches longer than 12 weeks require stateRules v2')
   if (state.companies.some(c => c.id === 'local')) throw new Error('Company id local is reserved for local supply')
   const players = state.companies.filter(c => c.profile === 'PLAYER')
   if (!players.length) throw new Error('Missing player company')
@@ -391,6 +393,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>): ResolveWee
       const packsSold = [...totals.entries()].filter(([key]) => key.startsWith(`${company.id}|`)).reduce((sum, [, value]) => checked(sum + value.sold), 0)
       const revenueVnd = ledger.filter(item => item.companyId === company.id).flatMap(item => item.lines)
         .filter(line => line.account === 'revenue').reduce((sum, line) => checked(sum + line.credit - line.debit), 0)
+      // NPC beliefs read at most 12 weeks; long DWH history belongs in researchState, not hot state.
       const previous = Object.hasOwn(state.companyHistory, company.id) ? state.companyHistory[company.id] : []
       state.companyHistory[company.id] = [...previous, {
         round: state.round, priceIndexBps: company.policies.priceIndexBps, packsSold, revenueVnd,
