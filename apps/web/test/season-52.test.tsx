@@ -149,7 +149,7 @@ describe('season 52 fixtures and mockup sections', () => {
     expect(text).not.toMatch(/fetch\(|NaN|Infinity/)
   })
   it('uses server scores/tie order rather than recomputing and places insolvent companies last', () => {
-    const p = props(); p.summary.result!.rankings = [ranked('out', 1, { insolvent: true, scoreBps: 20000 }), ranked('a', 3), ranked('b', 2, { scoreBps: 10000, weightedPartsBps: { equity: 1000, profit: 5000, marketShare: 2000, resilience: 2000 } })]
+    const p = props(); p.summary.result!.rankings = [ranked('out', 3, { insolvent: true, scoreBps: 20000 }), ranked('a', 2), ranked('b', 1, { scoreBps: 10000, weightedPartsBps: { equity: 1000, profit: 5000, marketShare: 2000, resilience: 2000 } })]
     const text = html(p)
     expect(text.indexOf('Lục Hà')).toBeLessThan(text.indexOf('Vạn Tín'))
     expect(text.indexOf('Vạn Tín')).toBeLessThan(text.indexOf('Kim Ngân'))

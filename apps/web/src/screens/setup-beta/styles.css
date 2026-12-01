@@ -1,4 +1,9 @@
 /* Screen 14 setup picker; shared tc-* primitives come from @tc/ui. */
+.tcb-submit-error { border: 0; padding: 0; margin: 0; min-width: 0; }
+.tc-main:has(> .tcb-setup-viewport) { display: flex; flex-direction: column; overflow: hidden; }
+.tcb-setup-viewport { display: grid; grid-template-rows: auto minmax(0, 1fr); flex: 1; min-height: 0; }
+.tcb-setup-viewport > .tc-subbar { grid-row: 1; }
+.tcb-setup-viewport > .tcb-setup { min-height: 0; overflow: auto; width: 100%; }
 .tcb-setup-viewport .tcb-confirm { display: flex; flex-direction: column; gap: var(--tc-space-1); }
 .tcb-setup-viewport .tcb-confirm-reason { max-width: 260px; color: var(--tc-text-muted); font-size: var(--tc-text-xs); }
 .tcb-setup-viewport .tcb-region-reason { display: flex; align-items: center; gap: var(--tc-space-2); padding: var(--tc-space-2) var(--tc-space-3); background: var(--tc-surface-2); color: var(--tc-text-muted); font-size: var(--tc-text-sm); }

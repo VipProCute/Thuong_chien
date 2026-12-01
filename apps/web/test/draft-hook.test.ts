@@ -74,6 +74,20 @@ describe('useDraft repeat saves', () => {
 })
 
 describe('useDraft persistence', () => {
+  it('ignores a completed save from the previous round when tracking the new draft version', async () => {
+    let finish!: (value: { version: number; rejected: [] }) => void
+    mocks.putDraft.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const oldSave = render().save()
+    round = 2
+    version = 3
+    render()
+    render()
+    finish({ version: 20, rejected: [] })
+    await oldSave
+    await render().save()
+    expect(mocks.putDraft.mock.calls[1][2].expectedVersion).toBe(3)
+  })
+
   it('retains a saved draft through refresh and removes it after the round changes', async () => {
     render().add(command)
     await render().save()

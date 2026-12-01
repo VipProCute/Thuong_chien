@@ -170,6 +170,10 @@ export async function putDraft(matchId: string, round: number, body: PutDraftReq
   const params = RoundParamsSchema.parse({ id: matchId, n: String(round) })
   return (await request(`/matches/${encodeURIComponent(params.id)}/rounds/${params.n}/draft`, 'PUT', PutDraftRequestSchema.parse(body), PutDraftResponseSchema)).data
 }
+export async function getDraftPreview(matchId: string, round: number): Promise<GetStateResponse> {
+  const params = RoundParamsSchema.parse({ id: matchId, n: String(round) })
+  return (await request(`/matches/${encodeURIComponent(params.id)}/rounds/${params.n}/draft/preview`, 'GET', undefined, GetStateResponseSchema)).data
+}
 export async function ready(matchId: string, round: number, body: ReadyRequest): Promise<ReadyResponse> {
   const params = RoundParamsSchema.parse({ id: matchId, n: String(round) })
   return (await request(`/matches/${encodeURIComponent(params.id)}/rounds/${params.n}/ready`, 'POST', ReadyRequestSchema.parse(body), ReadyResponseSchema)).data

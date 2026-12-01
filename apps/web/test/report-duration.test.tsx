@@ -1,7 +1,7 @@
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fixtureContentMini, fixtureInventoryCase, type MatchWeeks, type OwnerMatchState, type WeeklyReport } from '@tc/contracts'
+import { FinalRankedResultSchema, fixtureContentMini, fixtureInventoryCase, type MatchWeeks, type OwnerMatchState, type WeeklyReport } from '@tc/contracts'
 import type { ScreenProps } from '../src/screens/types.ts'
 import { renderHooks, resetHooks } from './hook-runtime.ts'
 
@@ -28,6 +28,28 @@ function props(round: number, weeks?: MatchWeeks, phase: OwnerMatchState['phase'
   return { view: { state }, content: fixtureContentMini, companyId: state.company.id, report: report(round), focusClusterId: null,
     draft: { commands: [], status: 'idle', add() {}, undo() {}, clear() {} }, navigate() {}, refresh: vi.fn().mockResolvedValue(undefined) }
 }
+const rankedIds = ['human-other', companies[0].id, ...Array.from({ length: 6 }, (_, i) => `beta-npc-${i}`)]
+function finalResult(weeks: MatchWeeks = 52) {
+  return FinalRankedResultSchema.parse({ round: weeks, rankings: rankedIds.map((companyId, i) => {
+    const component = i === 0 ? 20_000 : i === 1 ? 10_000 : 0
+    return { companyId, rank: i + 1, insolvent: i === 7, equityVnd: 1_000_000_000, technologyLiquidationVnd: 0, cumulativeProfitVnd: 500_000_000,
+      lastFourWeekShareBps: 1250, mandatoryOpex4WeeksVnd: 20_000_000, operatingCashFlow4WeeksVnd: 30_000_000, debtServiceDue4WeeksVnd: 0,
+      cashCoverageBps: component, debtServiceBps: component, componentsBps: { equity: component, profit: component, marketShare: component, resilience: component },
+      weightedPartsBps: { equity: component * .45, profit: component * .30, marketShare: component * .15, resilience: component * .10 }, scoreBps: component,
+      tieBreakReason: i === 7 ? null : 'COMPANY_ID' }
+  }) })
+}
+function finishedProps(weeks: MatchWeeks = 52) {
+  const p = props(weeks, weeks, 'FINISHED')
+  p.view.state.finalResult = finalResult(weeks)
+  p.view.state.company = { ...p.view.state.company, name: 'Người chơi Linh' }
+  p.view.state.competitors = rankedIds.filter(id => id !== p.companyId).map((companyId, i) => ({ companyId, name: i === 0 ? 'Người chơi An' : `Công ty ${i + 1}`, regionId: null, categoryId: null, observedPrices: [], marketShareBps: null, activeOutletCount: 0 }))
+  p.view.state.room = { matchId: snapshot.matchId, weeks, status: 'FINISHED', isHost: false, seats: [
+    { name: 'Người chơi An', you: false, connected: true, ready: false }, { name: 'Người chơi Linh', you: true, connected: true, ready: false },
+  ] }
+  return p
+}
+
 type ElementProps = { children?: ReactNode; onChange?: (event: { target: { value: string } }) => void }
 function elements(node: ReactNode, type: string): ReactElement<ElementProps>[] {
   if (!isValidElement<ElementProps>(node)) return []
@@ -84,6 +106,98 @@ describe('T210 duration-aware match summary', () => {
     expect(summary(52)).toContain('Đang tải báo cáo 52 tuần…')
     await vi.waitFor(() => expect(summary(52)).toContain('Tổng lợi nhuận 52 tuần'))
     expect(mocks.getReport).toHaveBeenCalledTimes(104)
+  })
+})
+
+describe('T257a live ranked summary', () => {
+  it.each([26, 52] as const)('renders all eight final ranks, human names, 0–200 parts and server-weighted contributions for %i weeks', weeks => {
+    const p = finishedProps(weeks), html = screen(p).html
+    expect(html).toContain(`Tổng kết ${weeks} tuần`)
+    expect(html).toContain('Xếp hạng 8 công ty')
+    expect(html.match(/class="s52-rank__row /g)).toHaveLength(8)
+    expect(html).toContain('Hạng 2')
+    expect(html).toContain('Người chơi An')
+    expect(html).toContain('Người chơi Linh')
+    expect(html).toContain('s52-rank__row--me')
+    expect(html).toContain('s52-rank__row--out')
+    expect(html).toContain('Mất khả năng thanh toán')
+    expect(html).toContain('Điểm cuối: 100 / 200')
+    expect(html).toContain('200 / 200')
+    expect(html).toContain('Cấu thành điểm: Vốn chủ 90, Lãi lũy kế 60, Thị phần 30, Chống chịu 20; tổng 200 trên 200')
+    expect(html).toContain('Cấu thành điểm: Vốn chủ 45, Lãi lũy kế 30, Thị phần 15, Chống chịu 10; tổng 100 trên 200')
+    expect(html).toContain('Vốn chủ, đã nhân trọng số 45%: ')
+    expect(html).toContain('Lãi lũy kế, đã nhân trọng số 30%: ')
+    expect(html).toContain('Thị phần, đã nhân trọng số 15%: ')
+    expect(html).toContain('Chống chịu, đã nhân trọng số 10%: ')
+    expect(html).not.toContain('Lợi nhuận theo quý')
+    expect(html).not.toContain('Khoảnh khắc then chốt')
+    expect(mocks.getReport).not.toHaveBeenCalled()
+  })
+
+  it('shows report seasons and only that report’s visible news, not the current owner news', () => {
+    const p = props(25, 52)
+    p.view.state.startWeekOfYear = 50
+    p.view.state.marketNews = [{ kind: 'EVENT', id: 'current', name: 'Tin hiện tại', text: 'Tin hiện tại.', regionIds: [], categoryIds: [], weeksLeft: 1 }]
+    p.content = { ...p.content, seasons: [{ id: 'wrap', name: 'Mùa qua năm thật', fromWeek: 51, toWeek: 2, scope: {}, effects: [] }] }
+    p.report!.marketNews = [{ kind: 'WARNING', id: 'report', name: 'Tin báo cáo thật', text: 'Tin báo cáo.', regionIds: [], categoryIds: [], weeksLeft: 2 }]
+    const html = screen(p).html
+    expect(html).toContain('Lịch mùa vụ · Tuần 25/52')
+    expect(html).toContain('Mùa qua năm thật')
+    expect(html).toContain('Tin báo cáo thật')
+    expect(html).not.toContain('Tin hiện tại')
+    expect(html).not.toContain('s52-summary')
+  })
+
+  it('uses an already loaded final report when the owner view has no result', () => {
+    const p = finishedProps()
+    p.report!.finalResult = p.view.state.finalResult
+    delete p.view.state.finalResult
+    expect(screen(p).html).toContain('Xếp hạng 8 công ty')
+    expect(mocks.getReport).not.toHaveBeenCalled()
+  })
+
+  it('never shows final standings during an unfinished match', () => {
+    const p = props(25, 52)
+    const html = screen(p).html
+    expect(html).toContain('Báo cáo tuần 25/52')
+    expect(html).not.toContain('Bảng xếp hạng cuối trận')
+    expect(html).not.toContain('s52-win')
+    expect(mocks.getReport).not.toHaveBeenCalled()
+  })
+
+  it('loads only the final report, shows errors, and retries without computing scores locally', async () => {
+    const p = finishedProps()
+    const result = p.view.state.finalResult
+    delete p.view.state.finalResult
+    mocks.getReport.mockRejectedValueOnce(new Error('offline final'))
+    expect(screen(p).html).toContain('Đang tải bảng xếp hạng cuối trận…')
+    await vi.waitFor(() => expect(screen(p).html).toContain('offline final'))
+    expect(screen(p).html).toContain('role="alert"')
+    expect(screen(p).html).not.toContain('s52-rank__row')
+    mocks.getReport.mockResolvedValue({ report: { ...report(52), finalResult: result } })
+    mocks.retry!()
+    expect(screen(p).html).toContain('Đang tải bảng xếp hạng cuối trận…')
+    await vi.waitFor(() => expect(screen(p).html).toContain('Xếp hạng 8 công ty'))
+    expect(mocks.getReport.mock.calls).toEqual([[snapshot.matchId, 52], [snapshot.matchId, 52]])
+  })
+
+  it('shows a retryable error rather than inventing standings if the final DTO is missing', async () => {
+    const p = finishedProps()
+    delete p.view.state.finalResult
+    screen(p)
+    await vi.waitFor(() => expect(screen(p).html).toContain('Máy chủ chưa trả bảng xếp hạng cuối trận'))
+    expect(screen(p).html).not.toContain('s52-rank__row')
+  })
+
+  it('keeps the 12-week M1 end state and full weekly totals even when a final result is present', async () => {
+    const p = finishedProps(12)
+    expect(screen(p).html).toContain('Đang tải báo cáo 12 tuần…')
+    await vi.waitFor(() => expect(screen(p).html).toContain('Tổng lợi nhuận 12 tuần'))
+    const html = screen(p).html
+    expect(html).toContain('Kết quả từng tuần')
+    expect(html).not.toContain('Bảng xếp hạng cuối trận')
+    expect(html).not.toContain('s52-quarters')
+    expect(mocks.getReport).toHaveBeenCalledTimes(12)
   })
 })
 

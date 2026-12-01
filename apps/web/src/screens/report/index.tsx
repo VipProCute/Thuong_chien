@@ -3,9 +3,10 @@ import type { ClusterSkuReport, WeeklyReport } from '@tc/contracts'
 import { Button, Card, DataTable, EmptyState, ErrorState, LoadingState, Money, type DataColumn } from '@tc/ui'
 import { getReport, nextWeek } from '../../api/client.ts'
 import { matchWeeks } from '../../shell/duration.ts'
+import SeasonCalendar from '../../shell/SeasonCalendar.tsx'
 import type { ScreenProps } from '../types.ts'
 import { deliveryExample, moneyTone, opportunities, reportTotals } from './selectors.ts'
-import MatchSummary from './summary.tsx'
+import MatchSummary, { RankedMatchSummary } from './summary.tsx'
 import { MarketEventAlert, NewsPanel } from '../dms/news.tsx'
 import './styles.css'
 
@@ -48,7 +49,10 @@ function ReportHistory(props: ScreenProps & { weeks: number; latestRound: number
         {Array.from({ length: finished ? latestRound : latestRound - 1 }, (_, index) => <option key={index + 1} value={index + 1}>Tuần {index + 1}/{weeks}</option>)}
       </select></label>
     </section>}
-    {finished && selectedRound === null ? <MatchSummary matchId={view.state.matchId} startingCash={content.startingCashVnd} weeks={weeks} />
+    {(weeks > 12 || !finished) && (!historical || selectedReport) && <details className="tc-page"><summary className="tc-btn">Lịch mùa vụ {weeks} tuần</summary><SeasonCalendar state={view.state} content={content} report={finished && selectedRound === null ? undefined : selectedReport} /></details>}
+    {finished && selectedRound === null ? weeks === 12
+      ? <MatchSummary matchId={view.state.matchId} startingCash={content.startingCashVnd} weeks={weeks} />
+      : <RankedMatchSummary state={view.state} report={report} onViewReport={setSelectedRound} />
       : error ? <div className="tc-page"><ErrorState title={`Không thể tải báo cáo tuần ${selectedRound}`} text={error.cause instanceof Error ? error.cause.message : 'Vui lòng thử lại.'} onRetry={() => { setFailure(null); setAttempt(value => value + 1) }} /></div>
       : historical && !selectedReport ? <div className="tc-page"><LoadingState title={`Đang tải báo cáo tuần ${selectedRound}…`} /></div>
       : <WeeklyReportView key={selectedReport?.round ?? 'empty'} {...props} report={selectedReport} weeks={weeks} latest={!historical} />}

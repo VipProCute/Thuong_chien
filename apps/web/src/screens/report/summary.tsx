@@ -1,8 +1,41 @@
 import { useEffect, useState } from 'react'
-import type { WeeklyReport } from '@tc/contracts'
-import { DataTable, ErrorState, LoadingState, Money, type DataColumn } from '@tc/ui'
+import type { OwnerMatchState, WeeklyReport } from '@tc/contracts'
+import { DataTable, EmptyState, ErrorState, LoadingState, Money, type DataColumn } from '@tc/ui'
 import { getReport } from '../../api/client.ts'
+import { matchWeeks } from '../../shell/duration.ts'
+import FinalStandings from '../season-52/standings.tsx'
 import { matchTotals, moneyTone } from './selectors.ts'
+
+export function RankedMatchSummary({ state, report, onViewReport }: { state: OwnerMatchState; report: WeeklyReport | null; onViewReport: (week: number) => void }) {
+  const weeks = matchWeeks(state)
+  const [attempt, setAttempt] = useState(0)
+  const [loaded, setLoaded] = useState<WeeklyReport | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  const finalReport = report?.matchId === state.matchId && report.companyId === state.company.id && report.round === weeks ? report : null
+  const finalResult = state.finalResult ?? finalReport?.finalResult
+  const finished = state.phase === 'FINISHED'
+  useEffect(() => {
+    if (!finished || finalResult) return
+    let active = true
+    setLoaded(null)
+    setError(null)
+    getReport(state.matchId, weeks).then(value => {
+      if (!value.report.finalResult) throw new Error('Máy chủ chưa trả bảng xếp hạng cuối trận. Vui lòng thử lại.')
+      if (active) setLoaded(value.report)
+    }).catch(cause => { if (active) setError(cause) })
+    return () => { active = false }
+  }, [state.matchId, weeks, finished, finalResult, attempt])
+  if (!finished) return <div className="tc-page"><EmptyState title="Trận đấu chưa kết thúc." text={`Tổng kết hiện sau khi tuần ${weeks} kết thúc.`} /></div>
+  const result = finalResult ?? loaded?.finalResult
+  const names = Object.fromEntries([...(loaded?.competitors ?? []), ...(finalReport?.competitors ?? []), ...state.competitors].map(row => [row.companyId, row.name]))
+  names[state.company.id] = state.company.name
+  return <div className="tc-page season52">
+    <div className="tc-page__head"><div><h1 className="tc-page__title">Tổng kết {weeks} tuần</h1><p className="tc-page__sub">{weeks} tuần đã kết thúc. Kết quả đã chốt không đổi khi tải lại.</p></div>{result && <span className="tc-badge tc-badge--ok">Đã chốt</span>}</div>
+    {result ? <FinalStandings result={result} playerCompanyId={state.company.id} names={names} onViewReport={onViewReport} />
+      : error ? <ErrorState title="Không thể tải tổng kết trận đấu" text={error instanceof Error ? error.message : 'Vui lòng thử lại.'} onRetry={() => { setError(null); setAttempt(value => value + 1) }} />
+      : <LoadingState title="Đang tải bảng xếp hạng cuối trận…" />}
+  </div>
+}
 
 const share = (value: number | null) => value === null ? '—' : `${(value / 100).toLocaleString('vi-VN', { maximumFractionDigits: 2 })}%`
 

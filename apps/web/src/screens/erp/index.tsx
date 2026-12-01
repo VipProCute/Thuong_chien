@@ -17,7 +17,7 @@ function Trait({ label, pct, tone, value, valueClass, strong }: { label: string;
 
 type PoRow = { key: string; id: string; sku: string; supplier: string; qty: string; unitCost: number | null; total: number | null; eta: string; status: 'edit' | 'draft' | 'transit' }
 
-export default function ErpScreen({ view, content, draft, report }: ScreenProps) {
+export default function ErpScreen({ view, content, draft, report, onOpenTech }: ScreenProps & { onOpenTech?: () => void }) {
   const { state } = view
   const skus = content.skus.filter(sku => sku.categoryId === state.company.categoryId)
   const [selectedSku, setSelectedSku] = useState(skus[0]?.id ?? '')
@@ -70,6 +70,7 @@ export default function ErpScreen({ view, content, draft, report }: ScreenProps)
 
   return <div className="tc-page tc-erp">
     <div className="tc-page__head"><div><h1 className="tc-page__title">ERP · Tài chính và nguồn lực</h1><p className="tc-page__sub">Tiền mặt, công nợ, đơn mua hàng và quy tắc bổ sung. Lãi không phải là tiền: hàng đã giao nhưng chưa thu chưa vào tiền mặt.</p></div>
+      {onOpenTech && <button type="button" className="tc-btn tc-btn--primary" onClick={onOpenTech}>Cửa hàng công nghệ</button>}
       <button type="button" className="tc-btn tc-btn--soon" disabled aria-disabled="true" aria-describedby="mkt-note"><svg className="tc-icon" aria-hidden="true"><use href="#i-shop" /></svg>Marketplace<span className="tc-badge tc-badge--soon">Sắp có</span><kbd className="tc-kbd">M</kbd></button><span className="tc-sr-only" id="mkt-note">Marketplace chưa có trong bản này</span>
     </div>
     <div className="tc-grid tc-grid--4">

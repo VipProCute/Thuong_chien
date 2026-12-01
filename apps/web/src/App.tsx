@@ -5,11 +5,16 @@ import { AppTabs, BottomTabBar, ErrorState, Hud, LoadingState, ReadyButton, Toas
 import { ackReport, ApiError, createMatch, getContent, getMyMatches, getReport, ready, type MyMatch } from './api/client.ts'
 import { useDraft } from './api/draft.ts'
 import { useMatch } from './api/useMatch.ts'
+import { useTechDraft } from './api/useTechDraft.ts'
+import { techShopProps } from './api/techShop.tsx'
+import TechShop, { TechDraftCash, TechShopShortcut } from './screens/tech-shop/index.tsx'
+import './shell/tech-hud.css'
 import DmsScreen from './screens/dms/index.tsx'
 import ErpScreen from './screens/erp/index.tsx'
 import HrmsScreen from './screens/hrms/index.tsx'
 import ReportScreen from './screens/report/index.tsx'
 import SetupScreen from './screens/setup/index.tsx'
+import SetupBetaScreen from './screens/setup-beta/SetupBetaScreen.tsx'
 import LobbyGate from './screens/lobby/LobbyGate.tsx'
 import LoginGate from './screens/login/LoginGate.tsx'
 import HomeScreen from './screens/home/HomeScreen.tsx'
@@ -99,6 +104,8 @@ function MatchShell({ matchId }: { matchId: string }) {
   const [tab, setTab] = useState<Tab>('dms')
   const [focusClusterId, setFocusClusterId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [shopOpen, setShopOpen] = useState(false)
+  const techDraft = useTechDraft(state, draft, seatReady || busy)
   const [acknowledgedRound, setAcknowledgedRound] = useState<number | null>(null)
   const ackPending = useRef(false)
   const [ackBusy, setAckBusy] = useState(false)
@@ -136,10 +143,13 @@ function MatchShell({ matchId }: { matchId: string }) {
   }, [draft.status, show])
   const navigate = useCallback((to: Route, options?: { clusterId?: string }) => {
     if (to === 'dms' || to === 'erp' || to === 'hrms') setTab(to)
+    setShopOpen(false)
     setFocusClusterId(options?.clusterId ?? null)
   }, [])
+  const openShop = () => { setTab('erp'); setShopOpen(true); setFocusClusterId(null) }
+  const changeTab = (next: Tab) => { setTab(next); setShopOpen(false) }
   const submit = async () => {
-    if (!state || state.phase !== 'PREPARE' || busy || (state.room ? seatReady : confirmed)) return
+    if (!state || state.phase !== 'PREPARE' || busy || techDraft.pending || techDraft.error || (state.room ? seatReady : confirmed)) return
     setBusy(true)
     try {
       const saved = await draft.save()
@@ -210,21 +220,32 @@ function MatchShell({ matchId }: { matchId: string }) {
   const operationalPhase = hasOperationalChrome(state.phase)
   const route = resolving ? (state.room && lastRoute.current === 'setup' ? 'dms' : lastRoute.current) : routeFor(state.phase, tab)
   if (!resolving) lastRoute.current = route
-  const Screen = SCREENS[route]
+  const Screen = route === 'setup' && state.contentVersion === 'an-phu-beta' ? SetupBetaScreen : SCREENS[route]
   const draftLocked = state.phase !== 'SETUP' && (state.phase !== 'PREPARE' || seatReady || busy)
-  const screenDraft = draftLocked ? { ...draft, add: () => {}, replace: () => {}, undo: () => {}, clear: () => {} } : draft
+  const screenDraft = draftLocked ? { ...draft, add: () => {}, replace: () => {}, remove: () => {}, undo: () => {}, clear: () => {} } : draft
   const props: ScreenProps = { view: { state }, content, companyId: state.company.id, draft: screenDraft, report, focusClusterId, navigate, refresh }
-  const readyState = state.phase !== 'PREPARE' || busy ? 'locked' : (state.room ? seatReady : confirmed) ? 'confirmed' : 'idle'
+  const readyState = state.phase !== 'PREPARE' || busy || techDraft.pending || techDraft.error ? 'locked' : (state.room ? seatReady : confirmed) ? 'confirmed' : 'idle'
+  const hasTech = Boolean(state.tech && content.tech && operationalPhase)
+  const showingShop = hasTech && route === 'erp' && shopOpen
+  const techProps = hasTech ? techShopProps({ state, preview: techDraft.state, content: content.tech!, draft: screenDraft,
+    rejected: techDraft.rejected, pending: techDraft.pending, error: techDraft.error,
+    lockedReason: draftLocked ? 'Đã chốt hoặc đã hết pha chuẩn bị; không thể sửa công nghệ.' : undefined,
+    onRetry: () => { void refresh().then(() => techDraft.retry()).catch(() => {}) }, onBack: () => setShopOpen(false),
+  }) : null
   const waiting = Boolean(state.room && ((state.phase === 'PREPARE' && seatReady) || resolving))
   const alertCount = report?.alerts.length ?? 0
   const phaseLabel = { SETUP: 'Chọn khu', PREPARE: 'Chuẩn bị', LOCKED: 'Đã chốt', RESOLVING: 'Đang chạy', REPORT: 'Báo cáo', FINISHED: 'Kết thúc' }[state.phase]
-  const screenLabel = { setup: 'Chọn khu và ngành', dms: 'DMS · Điều hành kinh doanh', erp: 'ERP · Kho và tài chính', hrms: 'HRMS · Nhân sự', report: 'Báo cáo tuần' }[route]
-  return <div className="tc-viewport"><div className="tc-app">
+  const screenLabel = showingShop ? 'ERP · Cửa hàng công nghệ' : { setup: 'Chọn khu và ngành', dms: 'DMS · Điều hành kinh doanh', erp: 'ERP · Kho và tài chính', hrms: 'HRMS · Nhân sự', report: 'Báo cáo tuần' }[route]
+  const screen = showingShop && techProps ? <div className="tc-page"><TechShop {...techProps} /></div>
+    : route === 'erp' ? <ErpScreen {...props} onOpenTech={hasTech ? openShop : undefined} /> : <Screen {...props} />
+  return <div className="tc-viewport"><div className={`tc-app${hasTech ? ' tc-app--tech' : ''}`}>
     <style>{'@container tc (max-width: 767px) { :is(.tc-dms, .tc-hrms) .tc-stepper--sm .tc-stepper__btn { width: var(--tc-touch); min-width: var(--tc-touch); min-height: var(--tc-touch); } }'}</style>
     <div className="tc-sr-only" role="status" aria-live="polite" aria-atomic="true">Tuần {Math.max(1, state.round)} · {phaseLabel} · {screenLabel}</div>
-    <Hud week={Math.max(1, state.round)} totalWeeks={matchWeeks(state)} phase={phaseLabel} secondsLeft={secondsLeft} cash={report?.kpi.cash ?? state.company.cash} profit={report?.kpi.profitLastWeek ?? 0} marketShare={(report?.kpi.marketShareBps ?? 0) / 100} stockDays={report?.kpi.stockDays ?? 0} alertCount={alertCount} onAlerts={() => navigate('dms')} />
+    <div className="tc-match-hud"><Hud week={Math.max(1, state.round)} totalWeeks={matchWeeks(state)} phase={phaseLabel} secondsLeft={secondsLeft} cash={hasTech ? state.company.cash : report?.kpi.cash ?? state.company.cash} profit={report?.kpi.profitLastWeek ?? 0} marketShare={(report?.kpi.marketShareBps ?? 0) / 100} stockDays={report?.kpi.stockDays ?? 0} alertCount={alertCount} onAlerts={() => navigate('dms')} />
+      {hasTech && <div className="tc-tech-hud" aria-label="Công nghệ và tiền mặt dự thảo"><div aria-live="polite" aria-busy={techDraft.pending}><TechDraftCash cash={state.company.cash} draftCash={techDraft.state?.company.cash} />{techDraft.pending && <small> · Đang kiểm tra…</small>}{techDraft.error && <small> · Chưa xác thực bản nháp</small>}</div><TechShopShortcut onOpen={openShop} /></div>}
+    </div>
     {state.room && <div hidden={state.phase !== 'PREPARE' || seatReady} className="tc-page" style={{ paddingTop: 'var(--tc-space-2)', paddingBottom: 0 }}><TakeoverNotice seconds={10} /></div>}
-    {operationalPhase && <div className="tc-subbar"><AppTabs active={tab} onChange={setTab} alerts={{ dms: alertCount > 0 }} /><div className="tc-subbar__end"><span className="tc-subbar__hint">Hết giờ: lệnh đã xác nhận tự chốt</span><ReadyButton state={readyState} onToggle={() => { void submit() }} /></div></div>}
+    {operationalPhase && <div className="tc-subbar"><AppTabs active={tab} onChange={changeTab} alerts={{ dms: alertCount > 0 }} /><div className="tc-subbar__end"><span className="tc-subbar__hint">Hết giờ: lệnh đã xác nhận tự chốt</span><ReadyButton state={readyState} onToggle={() => { void submit() }} /></div></div>}
     <main className={`tc-main${state.room ? ' tc-pvp-match' : ''}`} id="main">
       {state.phase !== 'SETUP' && matchWeeks(state) > 12 && <details className="tc-page"><summary className="tc-btn">Lịch mùa vụ {matchWeeks(state)} tuần</summary><SeasonCalendar state={state} content={content} /></details>}
       {!state.room && Boolean(error) && <ErrorState title="Không thể cập nhật trận đấu" text={error instanceof Error ? error.message : 'Vui lòng thử lại.'} onRetry={() => { void refresh().catch(() => {}) }} />}
@@ -238,10 +259,10 @@ function MatchShell({ matchId }: { matchId: string }) {
       {/* The report screen is separately owned; suppress its PvE-only action at the shell boundary. */}
       {state.room && <style>{'.tc-pvp-match .tc-report-next { display: none; }'}</style>}
       {route === 'report' && state.phase !== 'FINISHED' && (reportLoading || reportError) ? <div className="tc-page">{reportError ? <ErrorState title="Không tải được báo cáo" text={reportError instanceof Error ? reportError.message : 'Vui lòng thử lại.'} onRetry={() => { setReportError(null); setReportLoading(true); setReportAttempt(n => n + 1) }} /> : <LoadingState title="Đang tải báo cáo…" />}</div> : operationalPhase ? <fieldset disabled={draftLocked} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-        <ScreenErrorBoundary key={route}><Screen {...props} /></ScreenErrorBoundary>
-      </fieldset> : <ScreenErrorBoundary key={route}><Screen {...props} /></ScreenErrorBoundary>}
+        <ScreenErrorBoundary key={showingShop ? 'tech' : route}>{screen}</ScreenErrorBoundary>
+      </fieldset> : <ScreenErrorBoundary key={showingShop ? 'tech' : route}>{screen}</ScreenErrorBoundary>}
     </main>
-    {operationalPhase && <div className="tc-bottom"><div className="tc-dock"><ReadyButton state={readyState} onToggle={() => { void submit() }} /></div><BottomTabBar active={tab} onChange={setTab} alerts={{ dms: alertCount > 0 }} /></div>}
+    {operationalPhase && <div className="tc-bottom"><div className="tc-dock"><ReadyButton state={readyState} onToggle={() => { void submit() }} /></div><BottomTabBar active={tab} onChange={changeTab} alerts={{ dms: alertCount > 0 }} /></div>}
     <ToastRegion toasts={toasts.filter(toast => !isDraftToast(toast.title) || mayShowDraftToast(state.phase))} dismiss={dismiss} />
   </div></div>
 }

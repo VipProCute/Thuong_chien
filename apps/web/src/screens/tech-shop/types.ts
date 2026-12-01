@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { TechCommand, TechContent, TechOwnerProjection, TechOwnedProduct, TechShopState } from '@tc/contracts'
 
 export type Buy = Extract<TechCommand, { type: 'BUY_OFFER' }>
@@ -23,6 +24,9 @@ export interface TechShopProps {
   owner: TechOwnerProjection | null
   content: TechContent
   cash: number
+  /** Server-projected balance and ordered ledger replace the standalone purchase-only preview. */
+  draftCash?: number
+  draftLedger?: ReactNode
   week: number
   weeksTotal: number
   draftPurchases: Buy[]
