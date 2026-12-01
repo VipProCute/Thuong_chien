@@ -25,3 +25,10 @@ Source of truth for choices the GDD leaves open. Gap ids refer to `gaps.md`.
 - The HUD shows the draft cash after planned purchases (e.g. "38,0 → 13,0 tr", marked as draft), because the HUD is always visible.
 - A shop quick-access button sits in the HUD on every tab (GDD §5.7: shop lives in ERP).
 - First-ever shop and "all 5 sold" states are drawn by the UI task (T222), not the mockup.
+
+## Coordinator decisions on the setup / season / sector-switch mockups (2026-12-01)
+- An industry is **locked** in a region whose outlets lack the storage it needs (chilled/frozen/fresh); no "buy cabinets" option in Beta.
+- A late sector switch (weeks left ≤ downtime + payback) is **warned, not blocked**.
+- Final score shows on the GDD's 0–200 scale (each part clamped 0–200, weights 45/30/15/10).
+- The 12-week format stays out of player setup; it lives only in the tester panel (`?tester=1`).
+- Season/event names and new-region numbers in mockups are illustrative until the content tasks land.

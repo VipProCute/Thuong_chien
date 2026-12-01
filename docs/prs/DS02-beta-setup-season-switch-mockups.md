@@ -1,0 +1,4 @@
+DS02 Beta setup (5 regions, 20 industries), 52-week season/summary and sector-switch mockups
+Scope: docs/design/screens/14-setup-beta.html, 15-season-52.html, 16-sector-switch.html, docs/design/components-beta.css, docs/content-beta/decisions.md
+What: 5-region SVG map with facts panel and fit labels, 20-industry picker with search, group and storage chips (ambient/chilled/frozen/fresh) and locked reasons; "Tuần 23/52" HUD, quarter strip with 13-week cells (2 rows at 390 px), end-of-match ranking with 45/30/15/10 parts and insolvent-last, per-quarter profit bars, key moments; sector-switch comparison, dialog with costs, downtime timeline, impact table and gain estimate per GDD §4.7, blocked/cooldown/late-warning states. Desktop + 390 px, loading/error/empty states; layout bugs fixed after screenshots.
+Tests: visual check in the design preview (designer agent).
