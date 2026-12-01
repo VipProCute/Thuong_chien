@@ -1,21 +1,75 @@
 import { z } from 'zod'
 import {
-  CommandSchema, CompanyIdSchema, CompanySchema, MAX_COMMAND_HEADCOUNT, MoneyVndSchema,
+  BpsSchema, CommandSchema, CompanyIdSchema, CompanySchema, IdSchema, LedgerEntrySchema,
+  MAX_COMMAND_HEADCOUNT, MoneyVndSchema, type LedgerEntry,
   PhaseSchema, QtySchema, RegionIdSchema, RegionSchema, RoleContentSchema, RoleSchema,
   RoundSchema, SimulationDaySchema, TechStarsSchema, WorkforceGroupSchema,
   type Company, type Content,
 } from '@tc/contracts'
 
-// Local opt-in DTOs until the coordinator approves regional workforce/transfer contracts; never parse legacy saves with these.
+// Local opt-in DTOs until the coordinator approves workforce contracts; never parse legacy saves with these.
+const ManagerSchema = z.strictObject({
+  effectiveDay: SimulationDaySchema, weeklyAllowanceVnd: MoneyVndSchema, teamCapacityBonusBps: BpsSchema,
+})
+const TrainingSchema = z.strictObject({
+  startDay: SimulationDaySchema, endDay: SimulationDaySchema, capacityBonusBps: BpsSchema,
+}).refine(row => row.endDay > row.startDay, 'Training must take time')
 const GroupSchema = WorkforceGroupSchema.extend({
   regionId: RegionIdSchema, headcount: WorkforceGroupSchema.shape.headcount.positive(),
-  payrollFromDay: SimulationDaySchema,
+  payrollFromDay: SimulationDaySchema, expertProfileId: IdSchema.optional(), capacityBonusBps: BpsSchema.optional(),
+  manager: ManagerSchema.optional(), training: TrainingSchema.optional(),
 }).refine(row => row.payrollFromDay <= row.effectiveDay, 'Payroll cannot start after staff activation')
+  .refine(row => !row.manager || row.headcount === 1, 'A manager is one employee')
+  .refine(row => !row.training || row.training.startDay >= row.effectiveDay, 'Training cannot precede staff activation')
+const PolicySchema = z.strictObject({
+  kind: z.enum(['KPI', 'RETENTION']), regionId: RegionIdSchema, role: RoleSchema,
+  ruleId: IdSchema.nullable(), effectiveDay: SimulationDaySchema,
+})
+const AdvancedStateSchema = z.strictObject({
+  policies: z.array(PolicySchema).max(2 * 15 * 53),
+  churnRemainders: z.array(z.strictObject({ regionId: RegionIdSchema, role: RoleSchema, remainder: QtySchema.max(9999) })).max(15),
+  lastSettledWeek: QtySchema.max(52),
+}).superRefine((state, ctx) => {
+  for (const keys of [state.policies.map(row => `${row.kind}:${row.regionId}:${row.role}:${row.effectiveDay}`),
+    state.churnRemainders.map(row => `${row.regionId}:${row.role}`)]) {
+    if (new Set(keys).size !== keys.length) ctx.addIssue({ code: 'custom', message: 'Duplicate HRMS advanced state row' })
+  }
+})
+
+// D12/§3.3 leave these numbers open: pinned content must supply them; none are balance defaults.
+export const HrmsAdvancedContentSchema = z.strictObject({
+  expertProfiles: z.array(z.strictObject({
+    id: IdSchema, role: RoleSchema, hireCostVnd: MoneyVndSchema, hireDelayDays: SimulationDaySchema,
+    weeklyWageVnd: MoneyVndSchema, capacityBonusBps: BpsSchema,
+  })).max(100),
+  trainingPrograms: z.array(z.strictObject({
+    id: IdSchema, role: RoleSchema, costPerHeadVnd: MoneyVndSchema, durationDays: SimulationDaySchema.positive(),
+    capacityBonusBps: BpsSchema, requiresExpert: z.boolean(), requiresManager: z.boolean(),
+  })).max(100),
+  managerRules: z.array(z.strictObject({
+    id: IdSchema, role: RoleSchema, appointmentCostVnd: MoneyVndSchema, weeklyAllowanceVnd: MoneyVndSchema,
+    teamCapacityBonusBps: BpsSchema, requiresExpert: z.boolean(),
+  })).max(100),
+  kpiPlans: z.array(z.strictObject({
+    id: IdSchema, role: RoleSchema, targetPerHead: QtySchema.positive(), bonusPerHeadVnd: MoneyVndSchema,
+    requiresManager: z.boolean(),
+  })).max(100),
+  retentionPlans: z.array(z.strictObject({
+    id: IdSchema, role: RoleSchema, weeklyCostPerHeadVnd: MoneyVndSchema, churnReductionBps: BpsSchema,
+  })).max(100),
+  churnBpsByRole: z.strictObject({ sales: BpsSchema, warehouse: BpsSchema, admin: BpsSchema }),
+  capacityBonusCapBps: BpsSchema.max(6000),
+}).superRefine((content, ctx) => {
+  for (const rows of [content.expertProfiles, content.trainingPrograms, content.managerRules, content.kpiPlans, content.retentionPlans]) {
+    if (new Set(rows.map(row => row.id)).size !== rows.length) ctx.addIssue({ code: 'custom', message: 'Duplicate HRMS advanced content id' })
+  }
+})
 const WagePolicySchema = z.strictObject({
   regionId: RegionIdSchema, role: RoleSchema, weeklyVnd: MoneyVndSchema,
 })
 export const HrmsStateSchema = z.strictObject({
   companyId: CompanyIdSchema, groups: z.array(GroupSchema).max(3 * MAX_COMMAND_HEADCOUNT), wagePolicies: z.array(WagePolicySchema).max(15),
+  advanced: AdvancedStateSchema.optional(),
 }).superRefine((state, ctx) => {
   const keys = state.wagePolicies.map(row => `${row.regionId}:${row.role}`)
   if (new Set(keys).size !== keys.length) ctx.addIssue({ code: 'custom', message: 'Duplicate wage policy' })
@@ -23,7 +77,7 @@ export const HrmsStateSchema = z.strictObject({
     const count = state.groups.filter(row => row.role === role).reduce((sum, row) => sum + BigInt(row.headcount), 0n)
     if (count > BigInt(MAX_COMMAND_HEADCOUNT)) ctx.addIssue({ code: 'custom', message: 'Role headcount exceeds capacity' })
   }
-  if (state.groups.reduce((sum, row) => sum + BigInt(row.headcount) * BigInt(row.weeklyWageVnd), 0n) > BigInt(Number.MAX_SAFE_INTEGER)) {
+  if (state.groups.reduce((sum, row) => sum + BigInt(row.headcount) * (BigInt(row.weeklyWageVnd) + BigInt(row.manager?.weeklyAllowanceVnd ?? 0)), 0n) > BigInt(Number.MAX_SAFE_INTEGER)) {
     ctx.addIssue({ code: 'custom', message: 'Workforce payroll overflow' })
   }
 })
@@ -36,7 +90,17 @@ const TransferSchema = z.strictObject({
   fromRegionId: RegionIdSchema, toRegionId: RegionIdSchema,
   count: QtySchema.positive().max(MAX_COMMAND_HEADCOUNT),
 })
-export const HrmsCommandSchema = z.discriminatedUnion('type', [HireSchema, LayoffSchema, WageSchema, TransferSchema])
+const ExpertSchema = z.strictObject({ type: z.literal('HIRE_EXPERT'), regionId: RegionIdSchema, profileId: IdSchema })
+const TrainSchema = z.strictObject({
+  type: z.literal('TRAIN_STAFF'), regionId: RegionIdSchema, programId: IdSchema,
+  count: QtySchema.positive().max(MAX_COMMAND_HEADCOUNT),
+})
+const AppointSchema = z.strictObject({ type: z.literal('APPOINT_MANAGER'), regionId: RegionIdSchema, ruleId: IdSchema })
+const KpiSchema = z.strictObject({ type: z.literal('SET_KPI'), regionId: RegionIdSchema, role: RoleSchema, planId: IdSchema.nullable() })
+const RetentionSchema = KpiSchema.extend({ type: z.literal('SET_RETENTION') })
+export const HrmsCommandSchema = z.discriminatedUnion('type', [
+  HireSchema, LayoffSchema, WageSchema, TransferSchema, ExpertSchema, TrainSchema, AppointSchema, KpiSchema, RetentionSchema,
+])
 
 // GDD/catalogue do not price or time transfers, hiring fees or severance: the pinned content owner must supply them.
 const StaffingRuleSchema = z.strictObject({
@@ -53,7 +117,7 @@ const ContextSchema = z.strictObject({
   operatingRegionIds: z.array(RegionIdSchema).min(1).max(5),
   staffingRules: z.array(StaffingRuleSchema).length(3), regionLimits: z.array(RegionLimitSchema).max(15),
   // Trusted resolver output from the effective, locked portfolio (not a client flag or newly bought draft SKU).
-  activeHrmsStars: TechStarsSchema.nullable(),
+  activeHrmsStars: TechStarsSchema.nullable(), advancedContent: HrmsAdvancedContentSchema.optional(),
 })
 const DraftSchema = ContextSchema.extend({
   round: RoundSchema, phase: PhaseSchema,
@@ -73,6 +137,9 @@ export type HrmsDraftResult = {
   transferVnd: number
   severanceVnd: number
   payrollReservedVnd: number
+  advancedCosts?: { expertHiringVnd: number; trainingVnd: number; managerAppointmentVnd: number }
+  policyReservedVnd?: number
+  entries?: LedgerEntry[]
 }
 
 function checked(value: bigint): number {
@@ -91,7 +158,22 @@ function checkContext(input: HrmsContext): void {
     if (!input.regions.some(row => row.id === id && row.open)) throw new Error('Unknown or closed operating region')
   }
   if (!input.company.regionId || !input.operatingRegionIds.includes(input.company.regionId)) throw new Error('Missing home operating region')
-  for (const row of [...input.state.groups, ...input.state.wagePolicies, ...input.regionLimits]) {
+  const advanced = input.state.advanced
+  if ((advanced || input.state.groups.some(row => row.expertProfileId || row.capacityBonusBps !== undefined || row.manager || row.training))
+    && !input.advancedContent) throw new Error('HRMS advanced content required')
+  for (const group of input.state.groups) {
+    if (group.expertProfileId && !input.advancedContent?.expertProfiles.some(row => row.id === group.expertProfileId && row.role === group.role)) {
+      throw new Error('Unknown HRMS expert profile')
+    }
+  }
+  for (const policy of advanced?.policies ?? []) {
+    const plans = policy.kind === 'KPI' ? input.advancedContent!.kpiPlans : input.advancedContent!.retentionPlans
+    if (policy.ruleId !== null && !plans.some(row => row.id === policy.ruleId && row.role === policy.role)) throw new Error('Unknown HRMS policy plan')
+  }
+  const managers = input.state.groups.filter(row => row.manager).map(row => `${row.regionId}:${row.role}`)
+  if (new Set(managers).size !== managers.length) throw new Error('Only one manager per department')
+  for (const row of [...input.state.groups, ...input.state.wagePolicies, ...input.regionLimits,
+    ...(advanced?.policies ?? []), ...(advanced?.churnRemainders ?? [])]) {
     if (!input.operatingRegionIds.includes(row.regionId)) throw new Error('HRMS region is not operated by the company')
   }
   for (const regionId of input.operatingRegionIds) {
@@ -108,6 +190,106 @@ function checkCapacity(state: HrmsState, limits: HrmsContext['regionLimits']): v
       .reduce((sum, row) => sum + BigInt(row.headcount), 0n)
     if (count > BigInt(limit.maxHeadcount)) throw new Error('Regional headcount capacity exceeded')
   }
+}
+
+type Group = HrmsState['groups'][number]
+type AdvancedCommand = z.infer<typeof ExpertSchema | typeof TrainSchema | typeof AppointSchema | typeof KpiSchema | typeof RetentionSchema>
+
+function advancedState(state: HrmsState): NonNullable<HrmsState['advanced']> {
+  return state.advanced ??= { policies: [], churnRemainders: [], lastSettledWeek: 0 }
+}
+
+function inTraining(group: Group, day: number): boolean {
+  return !!group.training && group.training.startDay <= day && day < group.training.endDay
+}
+
+function managerBonus(groups: Group[], day: number): number {
+  return groups.find(row => row.manager && row.effectiveDay <= day && row.manager.effectiveDay <= day && !inTraining(row, day))
+    ?.manager?.teamCapacityBonusBps ?? 0
+}
+
+function weeklyWage(group: Group, day: number): bigint {
+  return BigInt(group.weeklyWageVnd) + BigInt(group.manager && group.manager.effectiveDay <= day ? group.manager.weeklyAllowanceVnd : 0)
+}
+
+function policyAt(state: HrmsState, kind: 'KPI' | 'RETENTION', regionId: string, role: Group['role'], day: number) {
+  return state.advanced?.policies.filter(row => row.kind === kind && row.regionId === regionId && row.role === role && row.effectiveDay <= day)
+    .sort((a, b) => b.effectiveDay - a.effectiveDay)[0]?.ruleId ?? null
+}
+
+function hrmsPosting(companyId: string, week: number, cause: string, amounts: Partial<Record<'hiring' | 'wages' | 'severance' | 'logistics', number>>): LedgerEntry[] {
+  const lines = Object.entries(amounts).filter(([, amount]) => amount > 0).map(([account, debit]) => ({ account, debit, credit: 0 }))
+  if (!lines.length) return []
+  const total = checked(lines.reduce((sum, row) => sum + BigInt(row.debit), 0n))
+  return [LedgerEntrySchema.parse({
+    companyId, txId: `hrms_${cause}_${companyId}_w${week}`, week, day: cause === 'lock' ? 1 : 7, cause: `hrms.${cause}`,
+    lines: [...lines, { account: 'cash', debit: 0, credit: total }],
+  })]
+}
+
+function applyAdvancedCommand(input: HrmsDraftInput, command: AdvancedCommand, day: number) {
+  if ((input.activeHrmsStars ?? 0) < 2) throw new Error('HRMS 2 stars required')
+  const content = input.advancedContent
+  if (!content) throw new Error('HRMS advanced content required')
+  const { state } = input
+  if (!input.operatingRegionIds.includes(command.regionId)) throw new Error('HRMS region is not operated by the company')
+  const effectiveDay = SimulationDaySchema.parse(day + 7)
+  const costs = { expertHiringVnd: 0, trainingVnd: 0, managerAppointmentVnd: 0 }
+  if (!state.advanced) advancedState(state).lastSettledWeek = input.round - 1
+  if (command.type === 'HIRE_EXPERT') {
+    const profile = content.expertProfiles.find(row => row.id === command.profileId)
+    if (!profile) throw new Error('Unknown HRMS expert profile')
+    const eta = SimulationDaySchema.parse(effectiveDay + profile.hireDelayDays)
+    const policy = state.wagePolicies.find(row => row.regionId === command.regionId && row.role === profile.role)
+    state.groups.push({
+      regionId: command.regionId, role: profile.role, headcount: 1, expertProfileId: profile.id,
+      capacityBonusBps: profile.capacityBonusBps, weeklyWageVnd: policy?.weeklyVnd ?? profile.weeklyWageVnd,
+      effectiveDay: eta, payrollFromDay: eta,
+    })
+    costs.expertHiringVnd = profile.hireCostVnd
+  } else if (command.type === 'SET_KPI' || command.type === 'SET_RETENTION') {
+    const plans = command.type === 'SET_KPI' ? content.kpiPlans : content.retentionPlans
+    const plan = plans.find(row => row.id === command.planId && row.role === command.role)
+    if (command.planId !== null && !plan) throw new Error('Unknown HRMS policy plan')
+    if (plan && 'requiresManager' in plan && plan.requiresManager && !state.groups.some(row =>
+      row.regionId === command.regionId && row.role === command.role && row.manager
+      && row.effectiveDay <= day && row.manager.effectiveDay <= day && !inTraining(row, day))) throw new Error('Active department manager required')
+    const kind = command.type === 'SET_KPI' ? 'KPI' : 'RETENTION'
+    state.advanced!.policies = state.advanced!.policies.filter(row => row.kind !== kind || row.regionId !== command.regionId
+      || row.role !== command.role || row.effectiveDay !== effectiveDay)
+    state.advanced!.policies.push({ kind, regionId: command.regionId, role: command.role, ruleId: command.planId, effectiveDay })
+  } else {
+    const rule = command.type === 'TRAIN_STAFF'
+      ? content.trainingPrograms.find(row => row.id === command.programId)
+      : content.managerRules.find(row => row.id === command.ruleId)
+    if (!rule) throw new Error('Unknown HRMS training or manager rule')
+    const department = state.groups.filter(row => row.regionId === command.regionId && row.role === rule.role)
+    if ('requiresManager' in rule && rule.requiresManager && !department.some(row => row.manager
+      && row.effectiveDay <= day && row.manager.effectiveDay <= day && !inTraining(row, day))) throw new Error('Active department manager required')
+    if (command.type === 'APPOINT_MANAGER' && department.some(row => row.manager)) throw new Error('Only one manager per department')
+    let remaining = command.type === 'TRAIN_STAFF' ? command.count : 1
+    const selected: Group[] = []
+    for (const group of department) {
+      if (!remaining || group.effectiveDay > day || group.manager || (rule.requiresExpert && !group.expertProfileId)
+        || (group.training && group.training.endDay > day)) continue
+      const count = Math.min(remaining, group.headcount)
+      const split = { ...group, headcount: count }
+      if ('durationDays' in rule) {
+        split.capacityBonusBps = Math.max(group.capacityBonusBps ?? 0, group.training?.capacityBonusBps ?? 0)
+        split.training = { startDay: effectiveDay, endDay: SimulationDaySchema.parse(effectiveDay + rule.durationDays), capacityBonusBps: rule.capacityBonusBps }
+      } else {
+        split.manager = { effectiveDay, weeklyAllowanceVnd: rule.weeklyAllowanceVnd, teamCapacityBonusBps: rule.teamCapacityBonusBps }
+      }
+      selected.push(split)
+      group.headcount -= count
+      remaining -= count
+    }
+    if (remaining) throw new Error('Insufficient eligible active workforce')
+    state.groups = [...state.groups.filter(row => row.headcount > 0), ...selected]
+    if ('costPerHeadVnd' in rule && command.type === 'TRAIN_STAFF') costs.trainingVnd = checked(BigInt(rule.costPerHeadVnd) * BigInt(command.count))
+    else if ('appointmentCostVnd' in rule) costs.managerAppointmentVnd = rule.appointmentCostVnd
+  }
+  return costs
 }
 
 /** Explicit legacy-to-Beta opt-in; wages and pending hire ETAs are preserved. */
@@ -129,8 +311,19 @@ export function applyHrmsDraft(raw: HrmsDraftInput): HrmsDraftResult {
   if (input.reservedCashVnd > input.company.cash) throw new Error('Reserved cash exceeds company cash')
   const state = input.state
   const day = (input.round - 1) * 7 + 1
+  if (state.advanced && state.advanced.lastSettledWeek !== input.round - 1) throw new Error('HRMS draft must follow the last settled week')
   let hiringVnd = 0n, transferVnd = 0n, severanceVnd = 0n
+  let expertHiringVnd = 0n, trainingVnd = 0n, managerAppointmentVnd = 0n
   for (const command of input.commands) {
+    if (command.type === 'HIRE_EXPERT' || command.type === 'TRAIN_STAFF' || command.type === 'APPOINT_MANAGER'
+      || command.type === 'SET_KPI' || command.type === 'SET_RETENTION') {
+      const costs = applyAdvancedCommand(input, command, day)
+      expertHiringVnd += BigInt(costs.expertHiringVnd)
+      trainingVnd += BigInt(costs.trainingVnd)
+      managerAppointmentVnd += BigInt(costs.managerAppointmentVnd)
+      checkCapacity(state, input.regionLimits)
+      continue
+    }
     const paid = input.activeHrmsStars !== null
     const regionId = command.type === 'TRANSFER_STAFF' ? command.fromRegionId : command.regionId ?? input.company.regionId!
     if (!input.operatingRegionIds.includes(regionId)) throw new Error('HRMS region is not operated by the company')
@@ -161,14 +354,20 @@ export function applyHrmsDraft(raw: HrmsDraftInput): HrmsDraftResult {
       const moved: HrmsState['groups'] = []
       // Only active staff may move or leave; pending hires cannot bypass their committed lead time.
       for (const group of state.groups) {
-        if (!remaining || group.regionId !== regionId || group.role !== command.role || group.effectiveDay > day) continue
+        if (!remaining || group.regionId !== regionId || group.role !== command.role || group.effectiveDay > day || inTraining(group, day)) continue
         const count = Math.min(remaining, group.headcount)
         group.headcount -= count
         remaining -= count
-        if (command.type === 'TRANSFER_STAFF') moved.push({
-          ...group, headcount: count, regionId: command.toRegionId,
-          effectiveDay: SimulationDaySchema.parse(day + rule.transferDelayDays),
-        })
+        if (command.type === 'TRANSFER_STAFF') {
+          if (group.training && group.training.endDay > day) throw new Error('Cannot transfer staff committed to training')
+          const transferred = { ...group, headcount: count, regionId: command.toRegionId,
+            effectiveDay: SimulationDaySchema.parse(day + rule.transferDelayDays) }
+          if (transferred.training) {
+            transferred.capacityBonusBps = Math.max(transferred.capacityBonusBps ?? 0, transferred.training.capacityBonusBps)
+            delete transferred.training
+          }
+          moved.push(transferred)
+        }
       }
       if (remaining) throw new Error('Insufficient active workforce')
       state.groups = [...state.groups.filter(row => row.headcount > 0), ...moved]
@@ -179,22 +378,34 @@ export function applyHrmsDraft(raw: HrmsDraftInput): HrmsDraftResult {
   }
   // Transfers retain payroll during transit; only newly hired staff wait for their activation to become billable.
   const payrollReservedVnd = checked(state.groups.filter(row => row.payrollFromDay <= day + 6)
-    .reduce((sum, row) => sum + BigInt(row.headcount) * BigInt(row.weeklyWageVnd), 0n))
-  const chargedVnd = checked(hiringVnd + transferVnd + severanceVnd)
-  const required = checked(BigInt(chargedVnd) + BigInt(payrollReservedVnd) + BigInt(input.reservedCashVnd))
+    .reduce((sum, row) => sum + BigInt(row.headcount) * weeklyWage(row, day + 6), 0n))
+  const policyReserve = input.advancedContent ? policyCosts(input, day, undefined) : { bonusVnd: 0, retentionVnd: 0 }
+  const chargedVnd = checked(hiringVnd + transferVnd + severanceVnd + expertHiringVnd + trainingVnd + managerAppointmentVnd)
+  const required = checked(BigInt(chargedVnd) + BigInt(payrollReservedVnd) + BigInt(policyReserve.bonusVnd)
+    + BigInt(policyReserve.retentionVnd) + BigInt(input.reservedCashVnd))
   if (input.commands.length > 0 && required > input.company.cash) throw new Error('Insufficient cash after HRMS costs, payroll and commitments')
+  checkContext(input)
   return {
     state: HrmsStateSchema.parse(state), cashVnd: input.company.cash - chargedVnd, chargedVnd,
     hiringVnd: checked(hiringVnd), transferVnd: checked(transferVnd), severanceVnd: checked(severanceVnd), payrollReservedVnd,
+    ...(input.advancedContent ? {
+      advancedCosts: { expertHiringVnd: checked(expertHiringVnd), trainingVnd: checked(trainingVnd), managerAppointmentVnd: checked(managerAppointmentVnd) },
+      policyReservedVnd: checked(BigInt(policyReserve.bonusVnd) + BigInt(policyReserve.retentionVnd)),
+      entries: hrmsPosting(state.companyId, input.round, 'lock', {
+        hiring: checked(hiringVnd + expertHiringVnd), logistics: checked(transferVnd), severance: checked(severanceVnd),
+        wages: checked(trainingVnd + managerAppointmentVnd),
+      }),
+    } : {}),
   }
 }
 
-/** GDD 3.3: HRMS exposes capacity; it adds no productivity buff, revenue or wage-based bonus. */
+/** No license/wage buff: only explicitly hired skills, completed training and active management affect capacity. */
 export function getHrmsProductivity(raw: HrmsContext, atDay: number): {
   regionId: Content['regions'][number]['id']
   role: Content['roles'][number]['role']
   activeHeadcount: number
   pendingHeadcount: number
+  trainingHeadcount?: number
   dailyCapacity: number
   weeklyWagesVnd: number
 }[] {
@@ -204,16 +415,111 @@ export function getHrmsProductivity(raw: HrmsContext, atDay: number): {
   if (input.activeHrmsStars === null) throw new Error('HRMS 1 star required for department productivity')
   return input.operatingRegionIds.flatMap(regionId => input.roles.map(role => {
     const groups = input.state.groups.filter(row => row.regionId === regionId && row.role === role.role)
-    const active = groups.filter(row => row.effectiveDay <= day)
+    const active = groups.filter(row => row.effectiveDay <= day && !inTraining(row, day))
     const activeHeadcount = checked(active.reduce((sum, row) => sum + BigInt(row.headcount), 0n))
+    const teamBonus = managerBonus(groups, day)
+    const capacity = active.reduce((sum, row) => {
+      const skill = Math.max(row.capacityBonusBps ?? 0, row.training && row.training.endDay <= day ? row.training.capacityBonusBps : 0)
+      const bonus = Math.min(input.advancedContent?.capacityBonusCapBps ?? 0, skill + teamBonus)
+      return sum + BigInt(row.headcount) * BigInt(role.dailyCapacity) * BigInt(10_000 + bonus)
+    }, 0n) / 10_000n
     return {
       regionId, role: role.role, activeHeadcount,
       pendingHeadcount: checked(groups.filter(row => row.effectiveDay > day).reduce((sum, row) => sum + BigInt(row.headcount), 0n)),
-      dailyCapacity: checked(BigInt(activeHeadcount) * BigInt(role.dailyCapacity)),
+      ...(input.advancedContent ? { trainingHeadcount: checked(groups.filter(row => inTraining(row, day)).reduce((sum, row) => sum + BigInt(row.headcount), 0n)) } : {}),
+      dailyCapacity: checked(capacity),
       weeklyWagesVnd: checked(groups.filter(row => row.payrollFromDay <= day)
-        .reduce((sum, row) => sum + BigInt(row.headcount) * BigInt(row.weeklyWageVnd), 0n)),
+        .reduce((sum, row) => sum + BigInt(row.headcount) * weeklyWage(row, day), 0n)),
     }
   }))
+}
+
+const ObservationSchema = z.strictObject({ regionId: RegionIdSchema, role: RoleSchema, completedUnits: QtySchema })
+const SettlementSchema = ContextSchema.extend({
+  week: RoundSchema, reservedCashVnd: MoneyVndSchema,
+  // Authoritative completed work from this week's resolver, never a client estimate or revenue multiplier.
+  observations: z.array(ObservationSchema).max(15),
+})
+export type HrmsWeekInput = z.infer<typeof SettlementSchema>
+
+function policyCosts(input: HrmsContext, day: number, observations: HrmsWeekInput['observations'] | undefined) {
+  let bonus = 0n, retention = 0n
+  const content = input.advancedContent!
+  for (const regionId of input.operatingRegionIds) {
+    for (const role of RoleSchema.options) {
+      const groups = input.state.groups.filter(row => row.regionId === regionId && row.role === role)
+      const active = groups.filter(row => row.effectiveDay <= day && !inTraining(row, day))
+      const count = active.reduce((sum, row) => sum + BigInt(row.headcount), 0n)
+      const kpiId = policyAt(input.state, 'KPI', regionId, role, day)
+      const kpi = content.kpiPlans.find(row => row.id === kpiId)
+      if (kpi && count > 0n && (!kpi.requiresManager || groups.some(row => row.manager
+        && row.effectiveDay <= day && row.manager.effectiveDay <= day && !inTraining(row, day)))) {
+        const observation = observations?.find(row => row.regionId === regionId && row.role === role)
+        if (observations && !observation) throw new Error('Missing authoritative KPI observation')
+        if (!observations || BigInt(observation!.completedUnits) >= BigInt(kpi.targetPerHead) * count) bonus += count * BigInt(kpi.bonusPerHeadVnd)
+      }
+      const retentionId = policyAt(input.state, 'RETENTION', regionId, role, day)
+      const plan = content.retentionPlans.find(row => row.id === retentionId)
+      if (plan) retention += groups.filter(row => row.payrollFromDay <= day)
+        .reduce((sum, row) => sum + BigInt(row.headcount) * BigInt(plan.weeklyCostPerHeadVnd), 0n)
+    }
+  }
+  return { bonusVnd: checked(bonus), retentionVnd: checked(retention) }
+}
+
+/** Opt-in weekly payroll replacement: persist state, cash and postings atomically, never also run legacy payroll. */
+export function settleHrmsWeek(raw: HrmsWeekInput): {
+  state: HrmsState; cashVnd: number; chargedVnd: number; payrollVnd: number; bonusVnd: number; retentionVnd: number
+  departures: { regionId: string; role: Group['role']; count: number }[]; entries: LedgerEntry[]
+} {
+  const input = SettlementSchema.parse(raw)
+  checkContext(input)
+  const content = input.advancedContent
+  if (!content) throw new Error('HRMS advanced content required')
+  const { state, week } = input
+  if (!state.advanced) advancedState(state).lastSettledWeek = week - 1
+  const advanced = state.advanced!
+  if (advanced.lastSettledWeek !== week - 1) throw new Error('HRMS settlement must be sequential and once per week')
+  const day = (week - 1) * 7 + 1
+  const payrollVnd = checked(state.groups.filter(row => row.payrollFromDay <= day + 6)
+    .reduce((sum, row) => sum + BigInt(row.headcount) * weeklyWage(row, day + 6), 0n))
+  const costs = policyCosts(input, day, input.observations)
+  const chargedVnd = checked(BigInt(payrollVnd) + BigInt(costs.bonusVnd) + BigInt(costs.retentionVnd))
+  if (checked(BigInt(chargedVnd) + BigInt(input.reservedCashVnd)) > input.company.cash) throw new Error('Insufficient cash for HRMS weekly obligations')
+  const observationKeys = input.observations.map(row => `${row.regionId}:${row.role}`)
+  if (new Set(observationKeys).size !== observationKeys.length) throw new Error('Duplicate KPI observation')
+  if (input.observations.some(row => !input.operatingRegionIds.includes(row.regionId))) throw new Error('Observation region is not operated by the company')
+  const departures = []
+  for (const regionId of input.operatingRegionIds) {
+    for (const role of RoleSchema.options) {
+      // Group-level deterministic attrition carries fractional heads; trainees still owe wages and can leave at week end.
+      const groups = state.groups.filter(row => row.regionId === regionId && row.role === role && row.payrollFromDay <= day)
+      const count = groups.reduce((sum, row) => sum + BigInt(row.headcount), 0n)
+      let carry = advanced.churnRemainders.find(row => row.regionId === regionId && row.role === role)
+      if (!carry) {
+        carry = { regionId, role, remainder: 0 }
+        advanced.churnRemainders.push(carry)
+      }
+      const planId = policyAt(state, 'RETENTION', regionId, role, day)
+      const reduction = content.retentionPlans.find(row => row.id === planId)?.churnReductionBps ?? 0
+      const rate = BigInt(content.churnBpsByRole[role]) * BigInt(10_000 - reduction) / 10_000n
+      const accrued = count * rate + BigInt(carry.remainder)
+      let remaining = Number(accrued / 10_000n)
+      carry.remainder = count > 0n ? Number(accrued % 10_000n) : 0
+      if (remaining) departures.push({ regionId, role, count: remaining })
+      for (const group of groups) {
+        const leaving = Math.min(remaining, group.headcount)
+        group.headcount -= leaving
+        remaining -= leaving
+      }
+    }
+  }
+  state.groups = state.groups.filter(row => row.headcount > 0)
+  advanced.lastSettledWeek = week
+  return {
+    state: HrmsStateSchema.parse(state), cashVnd: input.company.cash - chargedVnd, chargedVnd, payrollVnd, ...costs, departures,
+    entries: hrmsPosting(state.companyId, week, 'weekly', { wages: chargedVnd }),
+  }
 }
 
 /** Reuse the exact lock validator for previews; rejected drafts never return a partially mutated state. */
