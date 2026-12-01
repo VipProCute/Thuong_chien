@@ -27,7 +27,7 @@ const legacyHashes = {
   'utility-v1': ['bb36debc', 'a6e6aa87'],
 }
 it.each(['rules-v1', 'utility-v1'] as const)('ERROR per-seat-round seed=1 week=2: preserves legacy %s hashes', npc => {
-  const match = runMatch({ seed: 1, weeks: 2, content, model: 'logit-v2', npc, capacityRule: 'company-order' })
+  const match = runMatch({ seed: 1, weeks: 2, content, model: 'logit-v2', npc, capacityRule: 'company-order', stateRules: null })
   expect(match.stateHashes).toEqual(legacyHashes[npc])
 })
 
