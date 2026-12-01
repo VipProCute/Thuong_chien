@@ -80,7 +80,8 @@ for (const model of models) describe(`public news ${model}`, () => {
   it.each(profiles)('ERROR %s warning adds cover, not demand, then expires seed=1 week=2', profile => {
     const state = makeState(profile, 2), content = newsContent('EVENT', 'DOWN')
     const params = NPC_PARAMS[profile], saved = { ...params }
-    Object.assign(params, { tau: 1 })
+    // Test warning cover independently of tuned profiles that opt out with zero days.
+    Object.assign(params, { tau: 1, warningCoverDays: 5 })
     try {
       expect(newsFor(config, content, eventSchedule(config, content), 2)[0]!.kind).toBe('WARNING')
       expect(newsBelief(state, state.companies[0]!, content, params, config)).toEqual({ demandMultiplier: 1, extraCoverDays: params.warningCoverDays })
@@ -90,8 +91,9 @@ for (const model of models) describe(`public news ${model}`, () => {
       const baseline = commands()
       const qty = (items: typeof warned) => items.filter(command => command.type === 'PLACE_PO').reduce((sum, po) => sum + po.qty, 0)
       expect(qty(warned)).toBeGreaterThan(qty(baseline))
-      Object.assign(params, saved)
-      expect(validateCommands(state, companyId, commands(), content).rejected).toEqual([])
+      expect(validateCommands(state, companyId, warned, content).rejected).toEqual([])
+      expect(validateCommands(state, companyId, baseline, content).rejected).toEqual([])
+      Object.assign(params, { warningCoverDays: 5 })
       state.round = 4
       expect(commands()).toEqual(decideNpcCommands(state, companyId, fixtureContentMini, createRng(1), model, config))
     } finally { Object.assign(params, saved) }

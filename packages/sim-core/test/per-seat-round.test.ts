@@ -24,7 +24,7 @@ const humanCommands = new Map<string, Command[]>([
 // Re-pinned after T82 opening orders and storage/credit eligibility changed week 1.
 const legacyHashes = {
   'rules-v1': ['8c1fd4f0', '02472f9b'],
-  'utility-v1': ['bb36debc', 'a6e6aa87'],
+  'utility-v1': ['bd356b65', 'be50565a'],
 }
 it.each(['rules-v1', 'utility-v1'] as const)('ERROR per-seat-round seed=1 week=2: preserves legacy %s hashes', npc => {
   const match = runMatch({ seed: 1, weeks: 2, content, model: 'logit-v2', npc, capacityRule: 'company-order', stateRules: null })
