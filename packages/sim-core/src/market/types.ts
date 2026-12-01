@@ -1,6 +1,6 @@
 // Internal seam between the market (T02, owns src/market/**) and the round runner (T03, owns everything else in sim-core).
 // Coordinator-owned: change only through the coordinator.
-import type { ClusterId, CompanyId, Content, GtOrder, OutletId, Rng, SkuId } from '@tc/contracts'
+import type { ClusterId, CompanyId, Content, GtOrder, MatchConfig, OutletId, Rng, SkuId } from '@tc/contracts'
 
 /** One seller's goods on one outlet shelf, aggregated over lots. */
 export type ShelfStock = {
@@ -27,6 +27,7 @@ export type SellOutInput = {
   day: number; content: Content; shelves: ShelfStock[]; carry: MarketCarry; rng: Rng
   /** CohortId:categoryId → multipliers; missing entries mean 10,000 bps. */
   modifiers?: Map<string, { demandBps: number; budgetBps: number; sensitivityBps: number }>
+  priceMath?: MatchConfig['priceMath']
 }
 export type SellOutResult = { sales: ShelfSale[]; unmet: UnmetDemand[]; carry: MarketCarry }
 
@@ -43,6 +44,7 @@ export type ReorderInput = {
   /** Who supplies which outlet at what wholesale price. */
   offers: { companyId: CompanyId; outletId: OutletId; skuId: SkuId; wholesalePriceVnd: number }[]
   rng: Rng
+  priceMath?: MatchConfig['priceMath']
 }
 
 export type SellOutDay = (input: SellOutInput) => SellOutResult

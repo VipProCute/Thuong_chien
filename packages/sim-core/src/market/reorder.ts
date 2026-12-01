@@ -1,5 +1,5 @@
 import { GtOrderSchema, MoneyVndSchema, type Content } from '@tc/contracts'
-import { allocate, compare, priceWeights, safe, shelvesSnapshot, sum, valueVnd } from './allocation.ts'
+import { allocate, compare, integerPriceWeights, priceWeights, safe, shelvesSnapshot, sum, valueVnd } from './allocation.ts'
 import type { GtOrderRequest, OutletReorderDay } from './types.ts'
 
 const TARGET_COVER_DAYS = 14 // GDD §4.10: initial outlet inventory cover.
@@ -22,7 +22,7 @@ export function shelfPrice(wholesalePriceVnd: number, categoryId: string, outlet
   return safe(Number((numerator + denominator / 2n) / denominator * BigInt(PRICE_STEP_VND)))
 }
 
-export const makeOutletReorderDay = (options: { supplierBetaFromContent?: boolean }): OutletReorderDay => ({ day, content, shelves, recentSales, openOrders, offers, rng }) => {
+export const makeOutletReorderDay = (options: { supplierBetaFromContent?: boolean }): OutletReorderDay => ({ day, content, shelves, recentSales, openOrders, offers, rng, priceMath }) => {
   safe(day)
   if (day === 0) throw new RangeError('Market day must be positive')
   const stock = shelvesSnapshot(content, shelves)
@@ -96,9 +96,9 @@ export const makeOutletReorderDay = (options: { supplierBetaFromContent?: boolea
       const onOrder = sum(index.pendingBySku.get(skuId) ?? [])
       let needed = Math.min(room, Math.max(0, target - onHand - onOrder))
       if (!needed) continue
-      const beta = options.supplierBetaFromContent
-        ? (marketCategories.get(sku.categoryId)?.supplierBetaBps ?? BPS) / BPS : 1
-      const shares = allocate(needed, priceWeights(suppliers.map(offer => offer.wholesalePriceVnd), suppliers.map(() => sku.wholesalePriceVnd), beta, options.supplierBetaFromContent), rng)
+      const betaBps = options.supplierBetaFromContent ? marketCategories.get(sku.categoryId)?.supplierBetaBps ?? BPS : BPS
+      const beta = priceMath === 'integer' ? betaBps : betaBps / BPS
+      const shares = allocate(needed, (priceMath === 'integer' ? integerPriceWeights : priceWeights)(suppliers.map(offer => offer.wholesalePriceVnd), suppliers.map(() => sku.wholesalePriceVnd), beta, options.supplierBetaFromContent), rng)
       const quantities = suppliers.map(() => 0)
       const reserve = (index: number, wanted: number) => {
         const price = suppliers[index].wholesalePriceVnd

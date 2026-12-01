@@ -8,6 +8,7 @@ import { AccountSchema } from './ledger.ts'
 export const SeedSchema = z.number().int().min(0).max(0xffff_ffff)
 export const EventsModeSchema = z.enum(['off', 'on'])
 export const CapacityRuleSchema = z.enum(['company-order', 'neutral'])
+export const PriceMathSchema = z.enum(['float', 'integer'])
 export const MatchConfigSchema = z.strictObject({
   matchId: MatchIdSchema, seed: SeedSchema, contentVersion: ContentVersionSchema,
   weeks: z.literal(12).default(12), prepareSeconds: z.literal(30).default(30), mode: z.enum(['STANDARD_PVE', 'PVP']),
@@ -15,6 +16,8 @@ export const MatchConfigSchema = z.strictObject({
   marketModel: IdSchema.optional(),
   // Missing = company-order forever; only new matches opt into neutral shared capacity.
   capacityRule: CapacityRuleSchema.optional(),
+  // Missing = float forever; only new matches opt into cross-runtime integer weights.
+  priceMath: PriceMathSchema.optional(),
   // Missing = 'rules-v1' forever; explicit models opt into company-history tracking.
   npcModel: IdSchema.optional(),
   startWeekOfYear: WeekOfYearSchema.optional(),

@@ -1,5 +1,5 @@
 import { mulDivFloor, type Sku } from '@tc/contracts'
-import { allocate, compare, priceWeights, safe, shelvesSnapshot, valueVnd, WEIGHT_SCALE } from './allocation.ts'
+import { allocate, compare, integerPriceWeights, priceWeights, safe, shelvesSnapshot, valueVnd, WEIGHT_SCALE } from './allocation.ts'
 import type { MarketCarry, SellOutDay, ShelfSale, UnmetDemand } from './types.ts'
 
 const DAYS_PER_WEEK = 7 // GDD §4.3
@@ -14,7 +14,7 @@ type Demand = {
   cohortId: string; clusterId: string; beta: number; wallet: { remaining: number }
 }
 
-export const makeSellOutDay = (options: { anchored?: boolean; noBuy?: boolean }): SellOutDay => ({ day, content, shelves, carry, rng, modifiers }) => {
+export const makeSellOutDay = (options: { anchored?: boolean; noBuy?: boolean }): SellOutDay => ({ day, content, shelves, carry, rng, modifiers, priceMath }) => {
   safe(day)
   if (day === 0) throw new RangeError('Market day must be positive')
   for (const amount of Object.values(carry)) safe(amount)
@@ -60,7 +60,7 @@ export const makeSellOutDay = (options: { anchored?: boolean; noBuy?: boolean })
     const byIndices = weightCache.get(beta) ?? new Map<string, number[]>()
     let weights = byIndices.get(key)
     if (!weights) {
-      weights = priceWeights(indices.map(i => stock[i].shelfPriceVnd),
+      weights = (priceMath === 'integer' ? integerPriceWeights : priceWeights)(indices.map(i => stock[i].shelfPriceVnd),
         indices.map(i => skus.get(stock[i].skuId)!.shelfPriceVnd), beta, options.anchored)
       byIndices.set(key, weights)
       weightCache.set(beta, byIndices)
@@ -108,7 +108,8 @@ export const makeSellOutDay = (options: { anchored?: boolean; noBuy?: boolean })
         : valueVnd(cohort.count, cohort.weeklyEnvelopeVnd[category.id])) }
       wallets.push(wallet)
       const betaBps = cohort.priceSensitivityByCategoryBps?.[category.id] ?? cohort.priceSensitivityBps
-      const beta = (modifier && modifier.sensitivityBps !== BPS ? mulDivFloor(betaBps, modifier.sensitivityBps, BPS) : betaBps) / BPS
+      const effectiveBetaBps = modifier && modifier.sensitivityBps !== BPS ? mulDivFloor(betaBps, modifier.sensitivityBps, BPS) : betaBps
+      const beta = priceMath === 'integer' ? effectiveBetaBps : effectiveBetaBps / BPS
       const group = shelfGroups.get(cohort.clusterId)?.get(category.id)
       const indices = group?.indices ?? []
       const choicesInCategory = categorySkus.get(category.id) ?? []
