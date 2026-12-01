@@ -18,6 +18,7 @@ For anyone who wants to change how the market behaves (buyer reaction, outlet or
 | Experiment runner with CSV + manifest (`npm run experiment -w packages/test-harness -- <name>`) | exists (T52) |
 | Opt-in nested outlet/product choice, shared household wallets and use-group substitution | `logit-v3` (T269, with T270 pantry); typed memory in the runner and new server matches / harness `BETA_PRESET` since T271 |
 | Final ranking at match end (`scoreFinalMatch`, `MatchState.scoring`, `WeeklyReport.finalResult`) | exists (T293 scorer, wired in T271; on when content has `scoringTargets`) |
+| Tech shop, bench, equipment, upkeep in the round (`techState`, `tech_asset`/`tech_fees`) | exists (T220; on when content has `tech`; effects applied in T240) |
 | Per-day market trace, model description | planned — T65 |
 
 ## Pick the smallest level that does the job
@@ -92,6 +93,20 @@ New exports for the coordinator to wire at the package root: `logitV3`, `chooseD
 
 ### Final scoring (T271)
 Content with `scoringTargets` turns it on; legacy content leaves state and reports byte-identical. Each week `round.ts` appends one `MatchState.scoring.weeks` row per company from that week's ledger and totals (never the client): `shelfValueSold`; `totalMarketSellOutVnd` = every seller's shelf sell-out on the whole map **including local supply** (M11 denominator); `netProfitVnd` = the report's P&L accounts; `mandatoryOpexVnd` = debits to `wages`, `rent`, `tech_fees`; `operatingCashFlowVnd` = net cash of entries that touch neither `loan` nor `interest`; `debtServiceDueVnd` = 0 until loans run in the round. `scoring.companies` carries `tech_asset`/`fixed_asset` balances, the `loan` liability and the sticky insolvency verdict (a payable due by the end of the previous round still open: two rounds unpaid, GDD §4.4; no financing option exists yet). In the last week (`config.weeks`) `scoreFinalMatch` ranks the finished state and every player report carries the same `finalResult`; the server shows it from the saved report. Harness: `runMatch({ seed, content: betaContent(content), ...BETA_PRESET })`.
+
+### Tech lifecycle in the round (T220)
+Content with a `tech` section (Beta content versions only; `an-phu-beta`) opts in: `createInitialState` gives every seat a `techState` slice (capacity 1, empty bench, shop for week 1 from `config.seed`); legacy content has no slice and the validator rejects tech commands. Shared code: `sim-core/src/tech/lifecycle.ts` (`applyTechCommand`, `lockTechCompany`, `techEffects`), used by both `validate.ts` and `round.ts`, so a draft is accepted exactly when the round can apply it.
+
+**Pinned weekly order** (round `w`, shop week = `w`):
+1. **Validate** (PREPARE): tech commands replay in draft order on a copy of the slice and spend the same reserved cash counter as POs (`availableCash`), so several buys/rerolls cannot double-spend; a refund from a sale is spendable later in the same draft. `PAY_TECH_ARREARS` first releases the reservation of the payables it settles.
+2. **Lock** (`round.ts`, before day 1, ledger day 1): accepted tech commands in draft order — buy offer / direct ACTIVE, reroll, lock, focus, equip / unequip / sell, IT capacity, pay arrears.
+3. Per company, in `techState` order: lift suspensions whose arrears are all paid → **bill upkeep** for every equipped, unsuspended product (catalogue star fee; this pays the week the portfolio takes effect, `w+1`). Unpaid → one arrear + one ordinary payable (`supplierId: 'tech_upkeep'`, `purchaseOrderId` = arrear id, due next week like other expenses) + suspension from `w+1`. The last match week bills nothing (no next week).
+4. **Effects**: `techEffects(ctx, slice)` resolves equipment and vendor stacks for the slice's shop week. The state after step 5 therefore holds the effect set for `w+1` (effects start the week after lock); T240 must call it at the start of round `w+1`, **before** that round's commands. Not stored separately: it is a pure function of `techState` (request: a contract field if a persisted copy is wanted).
+5. **Next week's shop** (`advanceTechShop`, a shop locked last week keeps its unsold offers).
+6. Days: the AP loop pays a `tech_upkeep` payable like any other and settles the matching arrear (`settleTechArrear`); a sold SKU's payable stays and is paid without a slice change.
+
+**Ledger** (decisions.md): purchase and upgrade = Dr `tech_asset` / Cr `cash`; sale = Dr `cash` (floor 40 %) + Dr `tech_fees` (rest) / Cr `tech_asset` (cost); upkeep, rerolls and IT capacity = Dr `tech_fees` / Cr `cash` (or `payable` when unpaid). Zero Beta balances are dropped after each round so persisted and live states hash alike.
+**Known limits:** applicability keys = every scope the content names (shortcut until T240 maps scopes to business exposure); upkeep uses catalogue fees (vendor `it_fee` reductions are effects, T240); NPCs do not buy yet (T224).
 
 ### What a model cannot do yet
 - Keep individual household agents: v3 still batches cohort demand.

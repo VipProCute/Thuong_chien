@@ -7,3 +7,4 @@ export { decideNpcCommands, pickNpcSetup, npcModels, NPC_PARAMS, type NpcModel }
 export * from './market/index.ts'
 export { eventSchedule, seasonOf, modifiersFor, newsFor, demandDirection, type ScheduledEvent, type CohortModifiers, type SupplyModifiers, type EventModifiers } from './events/index.ts'
 export { scoreFinalMatch, SCORING_WEIGHTS_BPS, type FinalScoringInput } from './scoring.ts'
+export { applyTechCommand, techEffects, techApplicabilityKeys, TECH_UPKEEP_SUPPLIER, type TechContext } from './tech/lifecycle.ts'

@@ -79,7 +79,7 @@ describe('tech upkeep lifecycle', () => {
     expect(late.arrears).toEqual([{ payableId: `tech_upkeep_${erp}_w3`, week: 3, outstandingVnd: fee(erp) }])
     expect(late.suspendedFromWeek).toBe(4)
     expect(first.cashVnd).toBe(0)
-    expect(first.entries.map(row => row.lines.map(line => line.account))).toEqual([['rent', 'cash'], ['rent', 'payable']])
+    expect(first.entries.map(row => row.lines.map(line => line.account))).toEqual([['tech_fees', 'cash'], ['tech_fees', 'payable']])
     const next = { ...first.company, shop: { ...first.company.shop, week: 4 } }
     const week4 = billTechUpkeep({ ...base, company: next, cashVnd: 1e9 })
     expect(week4.company.products.find(row => row.productId === erp)).toMatchObject({ lastUpkeepWeek: 3, suspendedFromWeek: 4 })

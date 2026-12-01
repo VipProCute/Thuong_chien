@@ -1,6 +1,7 @@
 import { AccountSchema, CompanySchema, ContentSchema, MatchConfigSchema, MatchStateSchema, mulDivFloor } from '@tc/contracts'
 import type { Company, Content, MatchConfig, MatchState } from '@tc/contracts'
 import { acceptsStorage, shelfPrice, TRIAL_PACKS } from './market/reorder.ts'
+import { createTechState } from './tech/lifecycle.ts'
 
 export type SetupPlayer = Pick<Company, 'id' | 'name' | 'profile'>
 export type SetupPick = { companyId: string; regionId: string; categoryId: string }
@@ -24,6 +25,8 @@ export function createInitialState(config: MatchConfig, content: Content, player
     })),
     inventoryLots: [], purchaseOrders: [], gtOrders: [], receivables: [], payables: [], publicSignals: [],
     ledgerBalances: seats.map(player => ({ companyId: player.id, balances: Object.fromEntries(AccountSchema.options.map(account => [account, account === 'cash' ? data.startingCashVnd : account === 'equity' ? -data.startingCashVnd : 0])) })),
+    // Content with a tech section (Beta content versions only) opts in: empty bench, capacity 1, week-1 shop.
+    ...(data.tech ? { techState: createTechState({ seed: c.seed, content: data.tech, durationWeeks: c.weeks }, seats.map(player => player.id)) } : {}),
   })
 }
 
