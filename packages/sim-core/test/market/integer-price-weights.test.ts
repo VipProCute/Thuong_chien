@@ -31,7 +31,9 @@ describe('integer price weights', () => {
     expect(() => integerPriceWeights([100], [], 10_000)).toThrow('length')
   })
 
-  it(`${label}: realistic sweep matches legacy >=99.9%, monotone and positive`, () => {
+  it(`${label}: cold/warm sweep matches legacy >=99.9%, monotone and positive`, async () => {
+    vi.resetModules()
+    const { integerPriceWeights } = await import('../../src/market/allocation.ts')
     const content = loadContent('an-phu-m1')
     const betas = new Set([1, 10_000, 25_000, 100_000, 200_000,
       ...content.cohorts.flatMap(row => [row.priceSensitivityBps, ...Object.values(row.priceSensitivityByCategoryBps ?? {})]),
@@ -43,6 +45,7 @@ describe('integer price weights', () => {
       let previous = Infinity
       for (const price of prices) {
         const actual = integerPriceWeights([price, competitor], [10_000, 10_000], beta, anchored)
+        expect(integerPriceWeights([price, competitor], [10_000, 10_000], beta, anchored), label).toEqual(actual)
         const legacy = priceWeights([price, competitor], [10_000, 10_000], beta / 10_000, anchored)
         if (actual[0] > previous || actual.some(weight => !Number.isSafeInteger(weight) || weight < 1)) throw new Error(label)
         previous = actual[0]
@@ -57,6 +60,27 @@ describe('integer price weights', () => {
     process.stdout.write(`Integer price sweep: mismatches=${mismatches}/${cases}, maxDifference=${maxDifference}\n`)
     expect(maxDifference, label).toBeLessThanOrEqual(1)
     expect(mismatches / cases, label).toBeLessThanOrEqual(0.001)
+  })
+
+  it(`${label}: both caches clear past 50,000 entries without changing results`, async () => {
+    vi.resetModules()
+    const { integerPriceWeights } = await import('../../src/market/allocation.ts')
+    const clear = vi.spyOn(Map.prototype, 'clear')
+    const clearedCaches = clear.mock.contexts as Map<string, unknown>[]
+    try {
+      const prices = Array.from({ length: 50_001 }, (_, i) => 100_000 + i)
+      const sweep = () => prices.map(price => integerPriceWeights([price], [100_000], 10_000, true))
+      const cold = sweep()
+      expect(clear, label).toHaveBeenCalledTimes(2)
+      expect(new Set(clear.mock.contexts).size, label).toBe(2)
+      for (const cache of clearedCaches) expect(cache.size, label).toBe(0)
+      expect(sweep(), label).toEqual(cold)
+      expect(clear, label).toHaveBeenCalledTimes(4)
+      for (const cache of clearedCaches) expect(cache.size, label).toBe(0)
+      expect(integerPriceWeights([100_001], [100_000], 10_000, true), label).toEqual(cold[1])
+      expect(integerPriceWeights([100_001], [100_000], 10_000, true), label).toEqual(cold[1])
+      for (const cache of clearedCaches) expect(cache.size, label).toBe(1)
+    } finally { clear.mockRestore() }
   })
 
   it(`${label}: absent config replays float, integer round uses no libm`, () => {
