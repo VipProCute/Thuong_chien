@@ -4,7 +4,7 @@ import { MatchConfigSchema, MatchStateSchema } from '@tc/contracts'
 import type { MatchState } from '@tc/contracts'
 import type { Db } from '../src/db.ts'
 
-const slices = ['techState', 'channelsState', 'financeState', 'marketMemory', 'researchState'] as const
+const slices = ['techState', 'channelsState', 'financeState', 'marketMemory', 'researchState', 'dmsState', 'erpState', 'hrmsState'] as const
 const sliceJson = (state: MatchState) => slices.map(key => JSON.stringify(state[key]))
 
 function midSeasonState(initial: MatchState): MatchState {
@@ -51,6 +51,56 @@ function midSeasonState(initial: MatchState): MatchState {
         outstandingPrincipalVnd: 9_000_001, outstandingInterestVnd: 12_345, rateBpsPerPeriod: 123,
         periodDays: 7, openedDay: 168, dueDay: 196, lastAccruedDay: 182, interestRemainder: 69_999 }],
       supplierCredits: [{ purchaseOrderId: 'saved-credit-po', paymentTermDays: 14 }],
+    }] },
+    dmsState: { companies: [{ companyId,
+      salesAssignments: [{ regionId: 'industrial', headcount: 3 }],
+      discounts: [{ outletId: 'saved-outlet', skuId, discountBps: 123 }],
+      expansions: [{ id: 'saved-expansion', regionId: 'industrial', outletIds: ['saved-outlet'], costVnd: 12_345,
+        requiredSales: 1, leadTimeDays: 7, committedDay: 182, readyDay: 189, completedDay: null }],
+      regionPrices: [{ regionId: 'industrial', skuId, priceVnd: 21_000 }], targetSegment: 'BALANCED',
+      creditPolicies: [{ outletId: 'saved-outlet', creditLimitVnd: 123_456 }],
+      campaigns: [{ id: 'saved-campaign', txId: 'saved-campaign-tx', kind: 'MARKETING', regionId: 'industrial',
+        skuId, segment: null, costVnd: 12_345, dailyProspects: 5, durationDays: 14, committedDay: 175, endDay: 189 }],
+      segmentPrices: [{ regionId: 'industrial', skuId, segment: 'PREMIUM', priceVnd: 22_000 }],
+      competitorRules: [{ regionId: 'industrial', skuId, enabled: true, priceBps: 9900,
+        minPriceVnd: 15_000, maxPriceVnd: 25_000, rivalCompanyId: initial.companies[1]!.id }],
+      autoPrices: [{ regionId: 'industrial', skuId, enabled: true, priceBps: 10_100, minPriceVnd: 15_000, maxPriceVnd: 25_000 }],
+      autoExpand: { enabled: true, regionIds: ['industrial'], budgetVnd: 1_000_000 },
+      exclusives: [{ id: 'saved-exclusive', txId: 'saved-exclusive-tx', outletId: 'saved-outlet', skuId,
+        costVnd: 54_321, durationDays: 14, companyId, committedDay: 175, endDay: 189 }],
+    }] },
+    erpState: { companies: [{ companyId,
+      budget: { companyId, departments: [{ departmentId: 'sales', limitVnd: 1_000_000, reservedVnd: 123_456 }] },
+      policies: {
+        autoPo: { enabled: true, supplierId: 'saved-supplier', paymentTermDays: 14, minQty: 3, targetQty: 17, maxSpendVnd: 123_456 },
+        investmentPlan: { enabled: true, maxSpendVnd: 2_000_000,
+          schedule: [{ assetId: 'saved-asset-next', offerId: 'saved-asset-offer', txId: 'saved-asset-tx', day: 189 }] },
+        cashFloor: { enabled: true, minimumVnd: 3_000_000 },
+        autoBudget: { enabled: true, shares: [{ departmentId: 'sales', shareBps: 10_000 }] },
+      },
+      assets: [{ id: 'saved-asset', companyId, offerId: 'saved-asset-offer', purchasedDay: 175,
+        costVnd: 1_000_000, warehouseCapacityUnits: 1234 }],
+    }] },
+    hrmsState: { companies: [{ companyId,
+      groups: [{ role: 'sales', headcount: 2, weeklyWageVnd: 234_567, effectiveDay: 175, regionId: 'industrial',
+        payrollFromDay: 168, expertProfileId: 'saved-expert', capacityBonusBps: 123,
+        training: { startDay: 180, endDay: 187, capacityBonusBps: 234 } }],
+      wagePolicies: [{ regionId: 'industrial', role: 'sales', weeklyVnd: 345_678 }],
+      advanced: {
+        policies: [{ kind: 'KPI', regionId: 'industrial', role: 'sales', ruleId: 'saved-kpi', effectiveDay: 175 }],
+        churnRemainders: [{ regionId: 'industrial', role: 'sales', remainder: 1234 }], lastSettledWeek: 26,
+      },
+      leadership: {
+        budgets: [{ effectiveDay: 175, weeklyVnd: 1_000_000 }],
+        autoHire: [{ regionId: 'industrial', role: 'sales', effectiveDay: 175,
+          policy: { targetHeadcount: 5, maxHiresPerWeek: 1, executiveTitle: 'CCO' } }],
+        allocations: [{ role: 'sales', effectiveDay: 175, policy: { targets: [
+          { regionId: 'industrial', targetHeadcount: 3 }, { regionId: 'residential', targetHeadcount: 2 },
+        ], maxTransfersPerWeek: 1, executiveTitle: 'CCO' } }],
+        delegations: [{ title: 'CCO', effectiveDay: 175, scope: {
+          regionIds: ['industrial', 'residential'], roles: ['sales'], actions: ['HIRE', 'TRANSFER_STAFF'], maxWeeklySpendVnd: 1_000_000,
+        } }], lastAutomatedWeek: 26,
+      },
     }] },
     marketMemory: {
       pantry: [{ id: 'saved-pantry', cohortId, skuId, qty: 3, receivedDay: 180, expiryDay: 240 }],

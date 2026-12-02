@@ -9,7 +9,7 @@ import type { ServerDeps } from '../app.ts'
 import type { Db } from '../db.ts'
 import { shouldResolve, type SeatState } from '../pvp-barrier.ts'
 import { stableJson } from '../state-digest.ts'
-import { previewTechDraft } from '../tech.ts'
+import { previewTechDraft, techOwnerProjection } from '../tech.ts'
 
 export function registerRounds(app: FastifyInstance, ctx: {
   deps: ServerDeps
@@ -173,7 +173,12 @@ export function registerRounds(app: FastifyInstance, ctx: {
         const content = deps.loadContent(state.contentVersion)
         const checked = deps.engine.validateCommands(state, companyId, commands, content, cfg)
         const preview = previewTechDraft(state, cfg, content, companyId, checked.accepted)
-        const response = GetStateResponseSchema.parse({ state: await projection(t, preview, cfg, companyId) })
+        // A draft equipment change must not unlock private history before it is committed.
+        const owner = await projection(t, state, cfg, companyId)
+        const response = GetStateResponseSchema.parse({ state: { ...owner,
+          company: preview.companies.find(company => company.id === companyId),
+          tech: techOwnerProjection(preview, cfg, content, companyId),
+        } })
         return () => response
       })
       return respond()
