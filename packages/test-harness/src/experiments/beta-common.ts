@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { MessageChannel, parentPort, receiveMessageOnPort, Worker, workerData } from 'node:worker_threads'
 import { z } from 'zod'
 import { loadContent } from '@tc/content'
 import {
@@ -150,8 +151,131 @@ export function weeklyRows(arm: BetaArm, seat: Seat, seed: number, before: Match
   })
 }
 
+type BetaJob = { seed: number; seat: Seat; arm: BetaArm }
+type BetaWork = { jobs: BetaJob[]; content: Content; npcModel: string; events: 'off'; weeks: number }
+type PoolData = BetaWork & { port: import('node:worker_threads').MessagePort; signal: Int32Array; count: number; url: string }
+type PoolMessage = { progress: string } | { results: BetaRow[][] } | { error: string }
+const jobLabel = ({ seed, seat, arm }: BetaJob) => `seed=${seed} seat=${seat.id} arm=${arm.id}`
+
+// Like experiment.ts, a coordinator observes exits while the synchronous caller waits.
+const workerSource = `
+const { workerData } = require('node:worker_threads');
+function fail(error) {
+  if (workerData.betaRole !== 'pool') throw error;
+  const job = workerData.jobs[0];
+  workerData.port.postMessage({ error: 'ERROR beta-worker seed=' + job.seed + ' seat=' + job.seat.id + ' arm=' + job.arm.id + ': ' + String(error) });
+  Atomics.add(workerData.signal, 0, 1); Atomics.notify(workerData.signal, 0);
+}
+if (workerData.betaRole === 'pool') {
+  process.on('uncaughtException', fail);
+  process.on('unhandledRejection', fail);
+}
+try {
+  const { registerHooks } = require('node:module');
+  registerHooks({ resolve(specifier, context, nextResolve) {
+    try { return nextResolve(specifier, context); }
+    catch (error) {
+      if (error.code === 'ERR_MODULE_NOT_FOUND' && specifier.startsWith('.') && specifier.endsWith('.js'))
+        return nextResolve(specifier.slice(0, -3) + '.ts', context);
+      throw error;
+    }
+  }});
+  import(workerData.url).catch(fail);
+} catch (error) { fail(error); }
+`
+
+function runBetaJob(job: BetaJob, work: Pick<BetaWork, 'content' | 'npcModel' | 'events' | 'weeks'>): BetaRow[] {
+  const { seed, seat, arm } = job, { content, npcModel, events, weeks } = work
+  const rows: BetaRow[] = []
+  let week = 0
+  try {
+    const config = matchConfig(seed, content, BETA_PRESET.model, npcModel, events,
+      BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52)
+    let state = createInitialState(config, content, [{ id: 'player', name: 'Player', profile: 'PLAYER' },
+      ...profiles.map(profile => ({ id: profile.toLowerCase(), name: profile, profile }))])
+    state = startMatch(state, setupPicks(state, config, content, { regionId: seat.regionId, categoryId: seat.categoryId }), content, 30_000)
+    let previous: WeeklyReport | undefined
+    for (week = 1; week <= weeks; week++) {
+      state = { ...state, round: week, phase: 'PREPARE', phaseDeadline: week * 30_000 }
+      const commands = roundCommands(state, config, content, playerPolicy(arm, state, content, config, previous))
+      const resolved = resolveWeek(state, commands, config, content)
+      rows.push(...weeklyRows(arm, seat, seed, state, resolved))
+      state = resolved.state; previous = resolved.report
+    }
+  } catch (cause) {
+    throw new Error(`ERROR beta-job ${jobLabel(job)} week=${week}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
+  }
+  return rows
+}
+
+function coordinateBetaJobs(data: PoolData) {
+  const { jobs, port, signal, count, url, content, npcModel, events, weeks } = data
+  const workers: Worker[] = [], results = new Array<BetaRow[]>(jobs.length)
+  let cursor = 0, completed = 0, done = false
+  const send = (message: PoolMessage) => {
+    port.postMessage(message)
+    Atomics.add(signal, 0, 1); Atomics.notify(signal, 0)
+  }
+  const finish = (message: PoolMessage) => {
+    if (done) return
+    done = true
+    send(message)
+    for (const worker of workers) void worker.terminate()
+    port.close()
+  }
+  for (let i = 0; i < count; i++) {
+    let index = cursor++
+    const fail = (error: unknown) => finish({ error: `ERROR beta-worker ${jobLabel(jobs[index])}: ${error instanceof Error ? error.message : String(error)}` })
+    try {
+      const worker = new Worker(workerSource, { eval: true, workerData: { betaRole: 'job', url, content, npcModel, events, weeks } })
+      workers.push(worker)
+      worker.on('error', fail)
+      worker.on('exit', code => { if (!done) fail(`Worker exited ${code}`) })
+      worker.on('message', (message: { rows?: BetaRow[]; error?: string; elapsedMs: number }) => {
+        if (done) return
+        if (message.error !== undefined) return fail(message.error)
+        if (!message.rows) return fail('Worker returned no rows')
+        results[index] = message.rows
+        send({ progress: `job ${++completed}/${jobs.length} ${jobLabel(jobs[index])} ${message.elapsedMs}ms` })
+        if (completed === jobs.length) return finish({ results })
+        if (cursor < jobs.length) worker.postMessage(jobs[index = cursor++])
+      })
+      worker.postMessage(jobs[index])
+    } catch (error) { fail(error); return }
+  }
+}
+
+if (workerData?.betaRole === 'pool') coordinateBetaJobs(workerData as PoolData)
+if (workerData?.betaRole === 'job') {
+  parentPort!.on('message', (job: BetaJob) => {
+    const started = performance.now()
+    try { parentPort!.postMessage({ rows: runBetaJob(job, workerData), elapsedMs: Math.round(performance.now() - started) }) }
+    catch (error) { parentPort!.postMessage({ error: error instanceof Error ? error.message : String(error) }) }
+  })
+}
+
+function parallelBetaRows(work: BetaWork, count: number): BetaRow[] {
+  const { port1, port2 } = new MessageChannel(), signal = new Int32Array(new SharedArrayBuffer(4))
+  const coordinator = new Worker(workerSource, { eval: true, workerData: { ...work, betaRole: 'pool',
+    port: port2, signal, count: Math.min(count, work.jobs.length), url: import.meta.url }, transferList: [port2] })
+  try {
+    for (;;) {
+      const observed = Atomics.load(signal, 0)
+      let received
+      while ((received = receiveMessageOnPort(port1))) {
+        const message = received.message as PoolMessage
+        if ('error' in message) throw new Error(message.error)
+        if ('results' in message) return message.results.flat()
+        console.log(message.progress)
+      }
+      Atomics.wait(signal, 0, observed)
+    }
+  } finally { port1.close(); void coordinator.terminate() }
+}
+
 // The legacy runMatch fixes four participants; Beta uses the same shared engine entry points with all seven profiles.
-export function runBetaExperiment(experiment: BetaExperiment, base: Content, metadata: BetaMetadata): { rows: BetaRow[]; manifest: BetaManifest } {
+export function runBetaExperiment(experiment: BetaExperiment, base: Content, metadata: BetaMetadata,
+  options: { testWeeks?: number } = {}): { rows: BetaRow[]; manifest: BetaManifest } {
   z.array(SeedSchema).nonempty().parse(experiment.seeds)
   z.array(z.strictObject({ id: z.string().regex(/^[A-Za-z0-9._-]+$/), priceIndexBps: PriceIndexBpsSchema,
     coverDays: z.number().int().positive().max(52), buyTech: z.boolean().optional(), player: BetaPlayerSchema.optional() })).nonempty().parse(experiment.arms)
@@ -163,26 +287,19 @@ export function runBetaExperiment(experiment: BetaExperiment, base: Content, met
     throw new Error('Invalid Beta experiment duration, content, seeds, arms or seats')
   }
   const npcModel = IdSchema.parse(experiment.npcModel ?? BETA_PRESET.npc)
-  const started = performance.now(), content = experimentContent(base), rows: BetaRow[] = []
-  for (const seat of experiment.seats) for (const seed of experiment.seeds) for (const arm of experiment.arms) {
-    const config = matchConfig(seed, content, BETA_PRESET.model, npcModel, experiment.events,
-      BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52)
-    let state = createInitialState(config, content, [{ id: 'player', name: 'Player', profile: 'PLAYER' },
-      ...profiles.map(profile => ({ id: profile.toLowerCase(), name: profile, profile }))])
-    state = startMatch(state, setupPicks(state, config, content, { regionId: seat.regionId, categoryId: seat.categoryId }), content, 30_000)
-    let previous: WeeklyReport | undefined
-    for (let week = 1; week <= experiment.weeks; week++) {
-      state = { ...state, round: week, phase: 'PREPARE', phaseDeadline: week * 30_000 }
-      try {
-        const commands = roundCommands(state, config, content, playerPolicy(arm, state, content, config, previous))
-        const resolved = resolveWeek(state, commands, config, content)
-        rows.push(...weeklyRows(arm, seat, seed, state, resolved))
-        state = resolved.state; previous = resolved.report
-      } catch (cause) {
-        throw new Error(`ERROR ${experiment.name} arm=${arm.id} seat=${seat.id} seed=${seed} week=${week}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
-      }
-    }
-  }
+  // In-process by default so tests that mock sim-core keep working; the CLI opts into all cores.
+  const requested = process.env.TC_THREADS === undefined ? 1 : Number(process.env.TC_THREADS)
+  if (!Number.isSafeInteger(requested) || requested < 1) throw new Error('TC_THREADS must be a positive integer')
+  // Tests stop early but retain the production 52-week config and setup.
+  const weeks = z.number().int().min(1).max(52).parse(options.testWeeks ?? experiment.weeks)
+  const started = performance.now(), content = experimentContent(base)
+  const jobs = experiment.seats.flatMap(seat => experiment.seeds.flatMap(seed => experiment.arms.map(arm => ({ seed, seat, arm }))))
+  const work = { jobs, content, npcModel, events: experiment.events, weeks }
+  const rows = requested > 1 && jobs.length > 1 ? parallelBetaRows(work, requested) : jobs.flatMap((job, index) => {
+    const started = performance.now(), rows = runBetaJob(job, work)
+    console.log(`job ${index + 1}/${jobs.length} ${jobLabel(job)} ${Math.round(performance.now() - started)}ms`)
+    return rows
+  })
   const { seed: _seed, matchId: _matchId, ...effectiveConfig } = matchConfig(experiment.seeds[0], content, BETA_PRESET.model,
     npcModel, experiment.events, BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52)
   return { rows, manifest: {

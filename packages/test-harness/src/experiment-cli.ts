@@ -23,10 +23,15 @@ try {
   const { z } = await import('zod')
   const { positionals, values } = parseArgs({ allowPositionals: true, options: { seeds: { type: 'string' }, weeks: { type: 'string' }, 'output-dir': { type: 'string' },
     'seed-from': { type: 'string' }, seats: { type: 'string' }, 'seat-from': { type: 'string' }, player: { type: 'string' },
-    'npc-model': { type: 'string' }, 'holdout-from': { type: 'string' } } })
+    'npc-model': { type: 'string' }, 'holdout-from': { type: 'string' }, threads: { type: 'string' } } })
   const [name] = z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/)).length(1).parse(positionals)
   const seedCount = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().positive().safe()).optional().parse(values.seeds)
   const weeks = z.string().regex(/^\d+$/).transform(Number).optional().parse(values.weeks)
+  if (values.threads !== undefined) {
+    const threads = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().positive().safe()).safeParse(values.threads)
+    if (!threads.success) throw new Error('--threads must be a positive integer')
+    process.env.TC_THREADS = String(threads.data)
+  } else process.env.TC_THREADS ??= String((await import('node:os')).availableParallelism())
   const betaNames = ['beta-price-response', 'beta-balance', 'beta-npc-strength', 'beta-tech-value']
   const isBeta = betaNames.includes(name)
   const selection = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().nonnegative().safe()).optional()
