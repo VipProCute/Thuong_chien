@@ -9,6 +9,7 @@ import { OwnerChannelStateSchema } from './channels.ts'
 import { RiskOwnerProjectionSchema } from './risk.ts'
 import { ResearchOwnerViewSchema, SectorOwnerViewSchema } from './sector.ts'
 import { CompanyFinanceStateSchema } from './finance.ts'
+import { DmsStateSchema, ErpStateSchema, HrmsStateSchema } from './operations.ts'
 
 export const EmailSchema = z.string().trim().toLowerCase().max(254).email()
 export const AuthRequestSchema = z.strictObject({ email: EmailSchema })
@@ -74,6 +75,8 @@ export const OwnerMatchStateSchema = z.strictObject({
   /** Beta owner DTOs only (never the engine's match-wide slices); absent = system off or legacy response. */
   tech: TechOwnerProjectionSchema.optional(), channels: OwnerChannelStateSchema.optional(), risk: RiskOwnerProjectionSchema.optional(),
   sector: SectorOwnerViewSchema.optional(), research: ResearchOwnerViewSchema.optional(), finance: CompanyFinanceStateSchema.optional(),
+  /** Own advanced-operations rows (0.11.2); absent = no advanced state yet or legacy response. */
+  dms: DmsStateSchema.optional(), erp: ErpStateSchema.optional(), hrms: HrmsStateSchema.optional(),
 }).superRefine((state, ctx) => {
   const fail = (message: string) => ctx.addIssue({ code: 'custom', message })
   const companyId = state.company.id
@@ -81,7 +84,7 @@ export const OwnerMatchStateSchema = z.strictObject({
     if (state[key].some(row => row.companyId !== companyId)) fail('Foreign company private records')
   }
   if (state.ledgerBalances.companyId !== companyId) fail('Foreign company balances')
-  for (const owner of [state.tech?.company, state.channels, state.risk, state.sector, state.research, state.finance]) {
+  for (const owner of [state.tech?.company, state.channels, state.risk, state.sector, state.research, state.finance, state.dms, state.erp, state.hrms]) {
     if (owner && owner.companyId !== companyId) fail('Foreign company Beta state')
   }
   if ((state.sector && state.sector.matchId !== state.matchId) || (state.research && state.research.matchId !== state.matchId)) fail('Beta view belongs to another match')

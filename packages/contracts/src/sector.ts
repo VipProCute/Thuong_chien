@@ -204,7 +204,8 @@ export const ResearchOwnerViewSchema = z.strictObject({
   matchId: MatchIdSchema,
   companyId: CompanyIdSchema,
   throughRound: CompletedRoundSchema,
-  windowWeeks: z.union([z.literal(0), HistoryWindowSchema]),
+  /** 1 = the free previous-week view without DWH (decisions.md). */
+  windowWeeks: z.union([z.literal(0), z.literal(1), HistoryWindowSchema]),
   history: z.array(ResearchHistoryRowSchema).max(52),
 }).superRefine((view, ctx) => {
   const history = CompanyResearchStateSchema.safeParse({ companyId: view.companyId, throughRound: view.throughRound, history: view.history })
