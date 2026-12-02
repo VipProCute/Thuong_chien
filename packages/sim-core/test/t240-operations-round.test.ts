@@ -8,7 +8,7 @@ import { makeResolveWeek } from '../src/round.ts'
 import { marketModels } from '../src/market/index.ts'
 import { createInitialState, startMatch } from '../src/setup.ts'
 import { roundCommands } from '../src/run-round.ts'
-import { validateCommands, type RoundOperations } from '../src/validate.ts'
+import { hrmsContext, validateCommands, type RoundOperations } from '../src/validate.ts'
 
 const companyId = 'player'
 const config = { ...fixtureMatchConfig, seed: 19, stateRules: 'v2' as const }
@@ -96,6 +96,108 @@ const advanced: Command[] = [
   { type: 'SET_AUTO_ALLOCATION', role: 'sales', policy: null },
   { type: 'SET_HRMS_DELEGATION', title: 'CFO', scope: { regionIds: ['industrial'], roles: ['sales'], actions: ['HIRE'], maxWeeklySpendVnd: 10_000_000 } },
 ]
+
+describe('T298 operating footprint loss', () => {
+  function regional() {
+    const data = structuredClone(content)
+    data.regions.push({ ...data.regions[0], id: 'residential', name: 'Residential' })
+    data.clusters.push({ ...data.clusters[0], id: 'homes', regionId: 'residential' })
+    data.outlets.push(...data.outlets.map((row, i) => ({ ...row, id: i === 0 ? 'home_outlet' : `home_outlet_${i}`, clusterId: 'homes' })))
+    data.cohorts.push({ ...structuredClone(data.cohorts[0]), id: 'home_households', regionId: 'residential', clusterId: 'homes' })
+    data.channels = structuredClone(fixtureBetaContent.channels)
+    data.channels!.retailSites = [{ ...data.channels!.retailSites[0], id: 'home_site',
+      regionId: 'residential', clusterId: 'homes', staffRequired: 1, openingCostVnd: 1000 }]
+    const rules: RoundOperations = { hrms: { ...operations.hrms!, regionLimits: data.regions.flatMap(region =>
+      operations.hrms!.regionLimits.map(row => ({ ...row, regionId: region.id }))) } }
+    const state = opening(data)
+    const tech = state.techState!.companies[0]
+    const price = data.tech!.families.find(row => row.id === 'tms')!.basePriceVnd
+    tech.products.push({ productId: 'viettel_tms', familyId: 'tms', vendorId: 'viettel', stars: 2, equipped: true,
+      purchasePaymentsVnd: [price, price * 2], lastUpkeepWeek: 0, suspendedFromWeek: null, arrears: [] })
+    state.ledgerBalances[0].balances.tech_asset! += price * 3
+    state.ledgerBalances[0].balances.equity -= price * 3
+    return { data: ContentSchema.parse(data), rules, state }
+  }
+
+  test('ERROR unresolved saved site cannot crash payroll preview or invent regional scope seed=19 week=6', () => {
+    const { data, rules, state } = regional()
+    state.channelsState!.companies[0].retailSites.push({ companyId, siteId: 'unknown_site', status: 'OPEN',
+      signedWeek: 1, activationWeek: 2, closedWeek: null, openingCostVnd: 0, weeklyRentVnd: 0, weeklyFixedCashCostVnd: 0 })
+    expect(hrmsContext(state, state.companies[0], data, 3, rules).operatingRegionIds).toEqual(['industrial'])
+    expect(validateCommands(state, companyId, [], data, config, rules)).toEqual({ accepted: [], rejected: [] })
+    delete data.channels
+    expect(hrmsContext(state, state.companies[0], data, 3, rules).operatingRegionIds).toEqual(['industrial'])
+  })
+
+  test('ERROR site-open-transfer-close validates, pays idle staff and replays seed=19 week=8', () => {
+    const { data, rules, state } = regional()
+    const open: Command = { type: 'OPEN_RETAIL_SITE', siteId: 'home_site', maxWeeklyRentVnd: 1_000_000 }
+    const premature: Command = { type: 'TRANSFER_STAFF', role: 'sales', fromRegionId: 'industrial', toRegionId: 'residential', count: 1 }
+    expect(validateCommands(state, companyId, [open, premature], data, config, rules).rejected).toEqual([
+      { command: premature, reason: 'Lệnh HRMS bị từ chối: Invalid transfer destination' },
+    ])
+    const first = play(state, [open], data, rules)
+    const second = play(next(first.state), [
+      { type: 'TRANSFER_STAFF', role: 'sales', fromRegionId: 'industrial', toRegionId: 'residential', count: 1 },
+      { type: 'SET_WAGE', regionId: 'residential', role: 'sales', weeklyVnd: 2_000_000 },
+      { type: 'SET_KPI', regionId: 'residential', role: 'sales', planId: 'kpi' },
+      { type: 'SET_RETENTION', regionId: 'residential', role: 'sales', planId: 'retention' },
+    ], data, rules)
+    const close: Command = { type: 'CLOSE_RETAIL_SITE', siteId: 'home_site' }
+    const hire: Command = { type: 'HIRE', regionId: 'residential', role: 'sales', count: 1 }
+    const draft = validateCommands(next(second.state), companyId, [close, hire], data, config, rules)
+    expect(draft.accepted.map(row => row.command)).toEqual([close])
+    expect(draft.rejected).toEqual([{ command: hire, reason: 'Lệnh HRMS bị từ chối: HRMS region is not operated by the company' }])
+    const third = play(next(second.state), [close], data, rules)
+    expect(third.state.channelsState!.companies[0].retailSites[0].status).toBe('CLOSED')
+    expect(third.state.hrmsState!.companies[0].groups.find(row => row.regionId === 'residential')).toMatchObject({ headcount: 1, weeklyWageVnd: 2_000_000 })
+    expect(wages(third)).toBe(6_900_000)
+    const saved = structuredClone(third.state)
+    const ready = next(saved)
+    expect(validateCommands(ready, companyId, [], data, config, rules)).toEqual({ accepted: [], rejected: [] })
+    const fourth = play(ready, [{ type: 'SET_PRICE_INDEX', indexBps: 10_000 }], data, rules)
+    expect(wages(fourth)).toBe(wages(third))
+    const recovered = play(next(fourth.state), [{ type: 'TRANSFER_STAFF', role: 'sales', fromRegionId: 'residential', toRegionId: 'industrial', count: 1 }], data, rules)
+    expect(recovered.state.hrmsState!.companies[0].groups.some(row => row.regionId === 'residential')).toBe(false)
+    expect(third.state).toEqual(saved)
+  })
+
+  test('ERROR allocation and DMS settings survive last partner loss seed=19 week=8', () => {
+    const { data, rules, state } = regional()
+    state.companies[0].partnerOutletIds.push('home_outlet')
+    const policy = { targets: [{ regionId: 'industrial', targetHeadcount: 0 }, { regionId: 'residential', targetHeadcount: 2 }],
+      maxTransfersPerWeek: 2, executiveTitle: null }
+    const first = play(state, [
+      { type: 'SET_AUTO_ALLOCATION', role: 'sales', policy },
+      { type: 'SET_AUTO_HIRE', regionId: 'residential', role: 'sales', policy: { targetHeadcount: 3, maxHiresPerWeek: 1, executiveTitle: null } },
+      { type: 'SET_HRMS_DELEGATION', title: 'CFO', scope: { regionIds: ['industrial', 'residential'], roles: ['sales'], actions: ['HIRE'], maxWeeklySpendVnd: 100_000 } },
+      { type: 'SET_DISCOUNT', outletId: 'home_outlet', skuId: 'noodle_cup', discountBps: 100 },
+      { type: 'SET_DMS_CREDIT_POLICY', outletId: 'home_outlet', creditLimitVnd: 100_000 },
+    ], data, rules)
+    const second = play(next(first.state), [], data, rules)
+    expect(second.state.hrmsState!.companies[0].groups.some(row => row.regionId === 'residential')).toBe(true)
+    const lost = next(second.state)
+    lost.companies[0].partnerOutletIds = lost.companies[0].partnerOutletIds.filter(id => id !== 'home_outlet')
+    const invalid: Command[] = [
+      { type: 'HIRE', regionId: 'residential', role: 'sales', count: 1 },
+      { type: 'SET_AUTO_ALLOCATION', role: 'sales', policy },
+      { type: 'SET_HRMS_DELEGATION', title: 'CFO', scope: { regionIds: ['residential'], roles: ['sales'], actions: ['HIRE'], maxWeeklySpendVnd: 1 } },
+      { type: 'TRANSFER_STAFF', role: 'sales', fromRegionId: 'industrial', toRegionId: 'residential', count: 1 },
+      { type: 'SET_DISCOUNT', outletId: 'home_outlet', skuId: 'noodle_cup', discountBps: 200 },
+      { type: 'SET_DMS_CREDIT_POLICY', outletId: 'home_outlet', creditLimitVnd: 1 },
+    ]
+    const checked = validateCommands(lost, companyId, invalid, data, config, rules)
+    expect(checked.accepted).toEqual([])
+    expect(checked.rejected.map(row => row.command)).toEqual(invalid)
+    expect(checked.rejected.every(row => /Lệnh (HRMS|DMS) bị từ chối:/.test(row.reason))).toBe(true)
+    const third = play(lost, [], data, rules)
+    expect(third.state.hrmsState!.companies[0].groups).toEqual(second.state.hrmsState!.companies[0].groups)
+    expect(wages(third)).toBe(7_900_000) // Includes the hire already committed before losing the region.
+    expect(third.state.dmsState!.companies[0].discounts).toEqual(second.state.dmsState!.companies[0].discounts)
+    const fourth = play(next(third.state), [{ type: 'LAYOFF', regionId: 'residential', role: 'sales', count: 1 }], data, rules)
+    expect(wages(fourth)).toBeLessThan(wages(third))
+  })
+})
 
 describe('T240c2 advanced operations in the authoritative round', () => {
   test('ERROR operations-setup-opt-in seed=19 week=0', () => {

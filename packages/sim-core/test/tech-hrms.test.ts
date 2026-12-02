@@ -121,6 +121,56 @@ test('R14 split transitions retain prior personnel spending', () => {
       effectiveDay: 1, policy: { targetHeadcount: 4, maxHiresPerWeek: 1, executiveTitle: null } }] } }, commands: [] }).automatedCommands).toEqual([])
 })
 
+describe('T298 saved HRMS scopes after region loss', () => {
+  it('ERROR lost-region staff keep payroll and ordinary churn without policy benefits seed=1 week=2', () => {
+    const input = leadershipFixture()
+    input.commands = [
+      { type: 'TRANSFER_STAFF', role: 'sales', fromRegionId: 'industrial', toRegionId: 'residential', count: 2 },
+      { type: 'SET_WAGE', regionId: 'residential', role: 'sales', weeklyVnd: 2_000_000 },
+      { type: 'SET_KPI', regionId: 'residential', role: 'sales', planId: 'sales_kpi' },
+      { type: 'SET_RETENTION', regionId: 'residential', role: 'sales', planId: 'sales_retention' },
+      autoHire('residential'), allocation(),
+      { type: 'SET_HRMS_DELEGATION', title: 'COO', scope: { regionIds: ['industrial', 'residential'], roles: ['sales'], actions: ['TRANSFER_STAFF'], maxWeeklySpendVnd: 10_000_000 } },
+    ]
+    lock(input)
+    advance(input)
+    input.operatingRegionIds = ['industrial']
+    input.regionLimits = input.regionLimits.filter(row => row.regionId === 'industrial')
+    input.advancedContent.churnBpsByRole.sales = 5000
+    const before = structuredClone(input)
+    const preview = applyHrmsAutomation(input)
+    expect(preview.automatedCommands).toEqual([])
+    expect(preview.payrollReservedVnd).toBe(8_400_000)
+    expect(preview.policyReservedVnd).toBe(0)
+    expect(getHrmsProductivity(context(input), 8).every(row => row.regionId === 'industrial')).toBe(true)
+    const result = settleHrmsWeek(weeklyInput(input))
+    expect(result.payrollVnd).toBe(preview.payrollReservedVnd)
+    expect(result.bonusVnd).toBe(0); expect(result.retentionVnd).toBe(0)
+    expect(result.departures).toEqual([{ regionId: 'residential', role: 'sales', count: 1 }])
+    expect(input).toEqual(before)
+    input.commands = [{ type: 'TRANSFER_STAFF', role: 'sales', fromRegionId: 'residential', toRegionId: 'industrial', count: 1 }]
+    expect(applyHrmsDraft(input).state.groups.find(row => row.regionId === 'industrial' && row.role === 'sales')).toMatchObject({ headcount: 1 })
+    input.commands = [{ type: 'LAYOFF', regionId: 'residential', role: 'sales', count: 2 }]
+    expect(applyHrmsDraft(input).state.groups.some(row => row.regionId === 'residential')).toBe(false)
+  })
+
+  it('ERROR new lost-region scopes reject while saved unknown references remain invalid seed=1 week=2', () => {
+    const input = leadershipFixture()
+    input.operatingRegionIds = ['industrial']
+    const commands: HrmsDraftInput['commands'] = [
+      autoHire('residential'), allocation(),
+      { type: 'SET_HRMS_DELEGATION', title: 'COO', scope: { regionIds: ['residential'], roles: ['sales'], actions: ['HIRE'], maxWeeklySpendVnd: 1 } },
+      { type: 'HIRE', regionId: 'residential', role: 'sales', count: 1 },
+      { type: 'SET_WAGE', regionId: 'residential', role: 'sales', weeklyVnd: 1 },
+      { type: 'SET_KPI', regionId: 'residential', role: 'sales', planId: null },
+      { type: 'TRANSFER_STAFF', role: 'sales', fromRegionId: 'industrial', toRegionId: 'residential', count: 1 },
+    ]
+    for (const command of commands) expect(validateHrmsDraft({ ...input, commands: [command] }).valid).toBe(false)
+    input.state.wagePolicies.push({ regionId: 'unknown', role: 'sales', weeklyVnd: 1 })
+    expect(() => applyHrmsDraft(input)).toThrow('Unknown HRMS region')
+  })
+})
+
 describe('T229 HRMS 1 star', () => {
   test('legacy opt-in preserves headcounts, wages and pending ETAs', () => {
     const input = fixture()

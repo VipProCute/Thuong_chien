@@ -131,7 +131,7 @@ export function hrmsContext(state: MatchState, company: Company, content: Conten
   const regionIds = new Set([company.regionId!, ...content.clusters.filter(cluster => content.outlets.some(outlet =>
     outlet.clusterId === cluster.id && company.partnerOutletIds.includes(outlet.id))).map(cluster => cluster.regionId),
   ...(state.channelsState?.companies.find(row => row.companyId === company.id)?.retailSites.filter(row => row.status !== 'CLOSED')
-    .map(row => content.channels!.retailSites.find(site => site.id === row.siteId)!.regionId) ?? [])])
+    .flatMap(row => content.channels?.retailSites.find(site => site.id === row.siteId)?.regionId ?? []) ?? [])])
   return { company, state: state.hrmsState?.companies.find(row => row.companyId === company.id) ?? createHrmsState(company),
     regions: content.regions, roles: content.roles, operatingRegionIds: [...regionIds].sort(), activeHrmsStars, ...operations.hrms,
     regionLimits: operations.hrms.regionLimits.filter(row => regionIds.has(row.regionId)) }
@@ -490,7 +490,11 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
       try {
         if (!hrms) throw new Error('Advanced HRMS state is not enabled')
         const nonPayroll = BigInt(draftCompany!.cash) - cash - payrollReserved
-        const step = applyHrmsDraft({ ...hrmsContext({ ...state, hrmsState: { companies: [hrms] } }, draftCompany!, content, activeHrmsStars, operations),
+        const step = applyHrmsDraft({ ...hrmsContext({ ...state, hrmsState: { companies: [hrms] },
+          // A bid is not an operating site until the shared contest signs it; closures apply immediately.
+          channelsState: channels ? { companies: [{ ...channels, retailSites: channels.retailSites.filter(row =>
+            activeChannels?.retailSites.some(site => site.siteId === row.siteId && site.status !== 'CLOSED')) }] } : undefined },
+        draftCompany!, content, activeHrmsStars, operations),
           round: state.round, phase: state.phase, commands: [command], weeklySpentVnd: hrmsSpentVnd,
           reservedCashVnd: MoneyVndSchema.parse(Number(nonPayroll > 0n ? nonPayroll : 0n)) })
         const nextCompany = hrmsCompany(draftCompany!, step.state, step.cashVnd)
