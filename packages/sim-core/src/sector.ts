@@ -2,8 +2,8 @@ import { z } from 'zod'
 import {
   BpsSchema, CategoryIdSchema, CompanySchema, CompanySectorStateSchema, IdSchema,
   MoneyVndSchema, SectorContentSchema, SectorSwitchQuoteSchema, SimulationDaySchema,
-  SwitchSectorCommandSchema,
-  type Company, type CompanySectorState, type SectorContent, type SectorSwitchQuote,
+  SectorOwnerViewSchema, SwitchSectorCommandSchema,
+  type Company, type CompanySectorState, type Content, type MatchConfig, type MatchState, type SectorContent, type SectorSwitchQuote,
 } from '@tc/contracts'
 
 const CostsSchema = z.strictObject({
@@ -39,6 +39,80 @@ const AdvanceInputSchema = ContextSchema.extend({
     hasSellableStock: z.boolean(), suitableStorage: z.boolean(), eligibleSellingPoint: z.boolean(),
   }),
 })
+
+const RoundQuoteSchema = CostsSchema.extend({
+  companyId: IdSchema, targetCategoryId: CategoryIdSchema, day: SimulationDaySchema,
+  regionalFitBps: BpsSchema, returnRetentionBps: BpsSchema,
+  paybackWeeks: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(),
+})
+export type SectorRoundTerms = { quotes: z.infer<typeof RoundQuoteSchema>[] }
+
+export const sectorOutletAccepts = (outlet: Content['outlets'][number], category: Content['categories'][number]) =>
+  outlet.storageCapabilities ? outlet.storageCapabilities[category.storage] : outlet.storage === category.storage
+
+/** Region outlet capabilities are Beta's storage gate; signed sites must also support the target. */
+export function sectorStorageAvailable(state: MatchState, company: Company, content: Content, categoryId: string): boolean {
+  const category = content.categories.find(row => row.id === categoryId)
+  if (!category || !content.regions.some(row => row.id === company.regionId && row.open)) return false
+  const clusters = new Set(content.clusters.filter(row => row.regionId === company.regionId).map(row => row.id))
+  if (!content.outlets.some(row => clusters.has(row.clusterId) && sectorOutletAccepts(row, category))) return false
+  return (state.channelsState?.companies.find(row => row.companyId === company.id)?.retailSites ?? [])
+    .filter(row => row.status !== 'CLOSED').every(row =>
+      content.channels?.retailSites.find(site => site.id === row.siteId)?.permittedHandling.includes(category.storage) ?? false)
+}
+
+/** Shared validator/lock adapter: unmeasured economics must be supplied for this exact day and target. */
+export function sectorLockInput(state: MatchState, company: Company, targetCategoryId: string, content: Content,
+  config: MatchConfig, cashVnd: bigint, terms?: SectorRoundTerms): SectorLockInput {
+  const sector = state.sectorState?.companies.find(row => row.companyId === company.id)
+  if (!sector || !content.sector) throw new Error('Sector switching is not enabled for this match')
+  const day = (state.round - 1) * 7 + 1
+  const rows = terms?.quotes.filter(row => row.companyId === company.id && row.targetCategoryId === targetCategoryId && row.day === day) ?? []
+  if (rows.length !== 1) throw new Error('Sector switching requires one pinned day/target quote')
+  const { refitVnd, storageVnd, openingStockVnd, twoWeekOperatingVnd, regionalFitBps, returnRetentionBps, paybackWeeks } = RoundQuoteSchema.parse(rows[0])
+  return { company, sector, content: content.sector, day,
+    commands: [{ type: 'SWITCH_SECTOR', targetCategoryId }],
+    reservedCashVnd: MoneyVndSchema.parse(Number(BigInt(company.cash) - (cashVnd > 0n ? cashVnd : 0n))),
+    costs: { refitVnd, storageVnd, openingStockVnd, twoWeekOperatingVnd }, regionalFitBps, returnRetentionBps, paybackWeeks,
+    targetStorageAvailable: sectorStorageAvailable(state, company, content, targetCategoryId),
+    weeksRemaining: config.weeks - state.round + 1, projectId: `sector_${company.id}_w${state.round}` }
+}
+
+export function sectorReadiness(state: MatchState, company: Company, content: Content, day: number): SectorAdvanceInput['readiness'] {
+  const target = state.sectorState?.companies.find(row => row.companyId === company.id)?.activeProject?.toCategoryId
+  const category = content.categories.find(row => row.id === target)
+  const targetSkus = new Set(content.skus.filter(row => row.categoryId === target).map(row => row.id))
+  const channels = state.channelsState?.companies.find(row => row.companyId === company.id)
+  const suitableStorage = !!target && sectorStorageAvailable(state, company, content, target)
+  return { suitableStorage,
+    hasSellableStock: state.inventoryLots.some(lot => lot.owner.kind === 'COMPANY' && lot.owner.companyId === company.id
+      && targetSkus.has(lot.skuId) && lot.qty > 0 && lot.receivedDay <= day && lot.expiryDay >= day)
+      || (channels?.ownedShelfLots.some(lot => targetSkus.has(lot.skuId) && lot.qty > 0 && lot.receivedDay <= day && lot.expiryDay >= day
+        && channels.retailSites.some(site => site.siteId === lot.location.siteId && site.status === 'OPEN' && site.activationWeek <= state.round)) ?? false),
+    eligibleSellingPoint: !!category && (content.outlets.some(outlet => company.partnerOutletIds.includes(outlet.id) && sectorOutletAccepts(outlet, category))
+      || (channels?.retailSites.some(row => row.status === 'OPEN' && row.activationWeek <= state.round
+        && content.channels?.retailSites.find(site => site.id === row.siteId)?.permittedHandling.includes(category.storage)) ?? false)
+      || (channels?.onlineChannels.some(row => row.status === 'OPEN' && row.activationWeek <= state.round
+        && content.channels?.onlineSkuEligibility.some(sku => targetSkus.has(sku.skuId) && sku.onlineAllowed)) ?? false)) }
+}
+
+/** Authenticated callers select one owner; never return the match-wide sector slice. */
+export function getSectorOwnerView(state: MatchState, companyId: string, content: Content, config: MatchConfig,
+  terms: SectorRoundTerms | undefined, reservedCashVnd: number) {
+  const company = state.companies.find(row => row.id === companyId)
+  const sector = state.sectorState?.companies.find(row => row.companyId === companyId)
+  if (!company || !sector || !content.sector) throw new Error('Sector switching is not enabled for this owner')
+  const day = Math.max(state.sectorState!.day, (state.round - 1) * 7 + 1)
+  const quotes = day === (state.round - 1) * 7 + 1 ? content.sector.profiles.filter(row => row.categoryId !== sector.currentCategoryId
+    && sectorStorageAvailable(state, company, content, row.categoryId)
+    && terms?.quotes.some(term => term.companyId === companyId && term.targetCategoryId === row.categoryId && term.day === day)).flatMap(row => {
+      const input = sectorLockInput(state, company, row.categoryId, content, config,
+        BigInt(company.cash) - BigInt(MoneyVndSchema.parse(reservedCashVnd)), terms)
+      const validation = evaluateSwitch(LockInputSchema.parse(input))
+      return validation.quote ? [validation.quote] : []
+    }) : []
+  return SectorOwnerViewSchema.parse({ matchId: state.matchId, companyId, day, sector: structuredClone(sector), quotes })
+}
 
 export type SectorSwitchInput = z.infer<typeof SwitchInputSchema>
 export type SectorLockInput = z.infer<typeof LockInputSchema>

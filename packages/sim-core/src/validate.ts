@@ -4,6 +4,7 @@ import {
   type ChannelCommand, type CompanyChannelState, type FinanceCommand, type LedgerEntry, type MatchConfig, type MatchState, type PurchaseOrder, type ValidateCommands,
 } from '@tc/contracts'
 import { eventSchedule, modifiersFor } from './events/index.ts'
+import { canPlaceSectorPurchaseOrder, lockSectorSwitch, sectorLockInput, type SectorRoundTerms } from './sector.ts'
 import { getDisruptionCardRejection, type DisruptionCardContext } from './risk/cards.ts'
 import { counterWindowFor } from './risk/intelligence.ts'
 import { getCyberCounterEffects } from './risk/defenses.ts'
@@ -17,6 +18,7 @@ import { applyHrmsDraft, createHrmsState, type HrmsContext, type HrmsDraftResult
 
 // Optional version-pinned host overrides; otherwise use the replayable content terms.
 export type RoundOperations = {
+  sector?: SectorRoundTerms
   dms?: Pick<DmsInput, 'expansionTerms' | 'campaignTerms' | 'exclusiveTerms'>
   hrms?: Pick<HrmsContext, 'staffingRules' | 'regionLimits'> & { advancedContent: NonNullable<HrmsContext['advancedContent']> }
   // shortcut: unmeasured risk inputs are pinned by the host until content contracts can persist them.
@@ -237,6 +239,7 @@ export function applyFinanceCommand(input: {
   state: Pick<MatchState, 'purchaseOrders' | 'payables'>; company: Company; finance?: CompanyFinanceState;
   command: FinanceCommand; content: Content; activeErpStars: 1 | 2 | 3 | null;
   week: number; day: number; id: string; cashVnd: bigint; supplierCostBps?: number; supplierLeadTimeBps?: number; enforceWarehouseCapacity?: boolean
+  purchaseCategoryId?: string
 }): { company: Company; finance: CompanyFinanceState; purchaseOrders: PurchaseOrder[]; entries: LedgerEntry[]; reservedPurchaseCashVnd: number } {
   const command = CommandSchema.parse(input.command)
   if (!isFinanceCommand(command)) throw new Error('Expected finance command')
@@ -281,7 +284,7 @@ export function applyFinanceCommand(input: {
       nextFinance = { ...finance, loans: borrowed.loans }
       entries = borrowed.entries
     } else {
-      const sku = input.content.skus.find(row => row.id === command.skuId && row.categoryId === company.categoryId)
+      const sku = input.content.skus.find(row => row.id === command.skuId && row.categoryId === (input.purchaseCategoryId ?? company.categoryId))
       if (!sku) throw new Error('SKU does not belong to the company sector')
       const term = content.supplierCreditTerms.find(row => row.supplierId === command.supplierId)
       if (!term || command.paymentTermDays > term.maxPaymentTermDays) throw new Error('Unsupported supplier credit term')
@@ -329,6 +332,8 @@ export const availableCash = (state: MatchState, company: Company, finance?: Com
 // Legacy callers omit config; event-aware callers must supply it to reserve modified PO costs.
 export const validateCommands = (state: MatchState, companyId: string, commands: Command[], content: Content, config?: MatchConfig, operations?: RoundOperations): ReturnType<ValidateCommands> => {
   operations ??= operationsFromContent(content)
+  if (state.phase !== 'PREPARE') return { accepted: [], rejected: commands.map(command => ({ command,
+    reason: CommandSchema.safeParse(command).success ? 'Không trong giai đoạn chuẩn bị' : 'Lệnh không hợp lệ' })) }
   const accepted: ReturnType<ValidateCommands>['accepted'] = []
   const rejected: ReturnType<ValidateCommands>['rejected'] = []
   const company = state.companies.find(item => item.id === companyId)
@@ -351,6 +356,7 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
   const activeErpStars = effectiveProducts.find(row => row.familyId === 'erp')?.stars ?? null
   const activeDmsStars = effectiveProducts.find(row => row.familyId === 'dms')?.stars ?? null
   let draftCompany = company
+  let sector = state.sectorState?.companies.find(row => row.companyId === companyId)
   let finance = state.financeState?.companies.find(row => row.companyId === companyId)
   let purchaseOrders = state.purchaseOrders
   let channels = activeChannels
@@ -382,6 +388,20 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
     if (!CommandSchema.safeParse(command).success) reason = 'Lệnh không hợp lệ'
     else if (state.phase !== 'PREPARE') reason = 'Không trong giai đoạn chuẩn bị'
     else if (!company) reason = 'Không tìm thấy công ty'
+    else if (sector && 'skuId' in command && command.skuId !== null && !content.skus.some(sku => sku.id === command.skuId
+      && (['PLACE_PO', 'PLACE_CREDIT_PO', 'SET_REPLENISHMENT'].includes(command.type)
+        ? canPlaceSectorPurchaseOrder(sector!, sku.categoryId) : sku.categoryId === company.categoryId))) reason = 'SKU không thuộc ngành công ty'
+    else if (command.type === 'SWITCH_SECTOR') {
+      try {
+        if (!config || !sector) throw new Error('Sector switching is not enabled for this match')
+        const draftState = { ...state, sectorState: { ...state.sectorState!, companies: [sector] },
+          channelsState: channels ? { companies: [channels] } : undefined }
+        const step = lockSectorSwitch(sectorLockInput(draftState, draftCompany!, command.targetCategoryId, content, config, cash, operations?.sector))
+        cash -= BigInt(step.chargedFeeVnd); draftCompany = step.company; sector = step.sector
+      } catch (error) {
+        reason = `Lệnh chuyển ngành bị từ chối: ${error instanceof Error ? error.message : String(error)}`
+      }
+    }
     else if (isRiskCommand(command)) {
       try {
         if (!riskEnabled || !insurance) throw new Error('Risk is not enabled for this match')
@@ -421,9 +441,10 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
       }
     } else if (isFinanceCommand(command)) {
       try {
-        const modifier = supply?.get(`${company.regionId}:${company.categoryId}`)
+        const purchaseCategoryId = sector?.activeProject?.toCategoryId ?? company.categoryId!
+        const modifier = supply?.get(`${company.regionId}:${purchaseCategoryId}`)
         const step = applyFinanceCommand({ state: { purchaseOrders, payables: state.payables }, company: draftCompany!, finance,
-          command, content, activeErpStars, week: state.round, day: 1,
+          command, content, activeErpStars, purchaseCategoryId, week: state.round, day: 1,
           id: `finance_${state.round}_${state.companies.indexOf(company)}_${accepted.length}`, cashVnd: cash,
           supplierCostBps: modifier?.supplierCostBps, supplierLeadTimeBps: modifier?.leadTimeBps,
           enforceWarehouseCapacity: config?.stateRules === 'v2' })
@@ -443,7 +464,8 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
         if (command.type === 'OPEN_RETAIL_SITE' && accepted.some(row => row.command.type === 'OPEN_RETAIL_SITE' && row.command.siteId === command.siteId)) {
           throw new Error('Duplicate site bid at this lock')
         }
-        const step = applyChannelCommand({ channels, company: draftCompany!, command, content, week: state.round,
+        const step = applyChannelCommand({ channels, company: command.type === 'OPEN_RETAIL_SITE' && sector?.activeProject
+          ? { ...draftCompany!, categoryId: sector.activeProject.toCategoryId } : draftCompany!, command, content, week: state.round,
           activeStars: { DMS: activeDmsStars, CRM: activeCrmStars, ERP: activeErpStars,
             TMS: effectiveProducts.find(row => row.familyId === 'tms')?.stars ?? null }, cashVnd: cash,
           sitesState: state.channelsState, seed: config?.seed })
@@ -514,7 +536,8 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
     } else {
       if ('skuId' in command) {
         const sku = content.skus.find(item => item.id === command.skuId)
-        if (!sku || sku.categoryId !== company.categoryId) reason = 'SKU không thuộc ngành công ty'
+        if (!sku || (sector && (command.type === 'PLACE_PO' || command.type === 'SET_REPLENISHMENT')
+          ? !canPlaceSectorPurchaseOrder(sector, sku.categoryId) : sku.categoryId !== company.categoryId)) reason = 'SKU không thuộc ngành công ty'
       }
       if (!reason && command.type === 'SET_REPLENISHMENT' && (activeErpStars !== 3 || !state.erpState)) reason = 'Cần ERP 3★ để tự nhập theo min/target'
       if (!reason && command.type === 'SET_GT_DELIVERY_LIMIT') {
