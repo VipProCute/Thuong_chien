@@ -2,7 +2,7 @@ import { useState } from 'react'
 import './chart.css'
 
 export type HistoryChartProps = {
-  windowWeeks: 0 | 4 | 12 | 52
+  windowWeeks: 0 | 1 | 4 | 12 | 52
   throughRound: number
   rows: Array<{ round: number; packsSold: number }>
   forecast: Array<{ round: number; packsSold: number; lowerPacks: number; upperPacks: number }>

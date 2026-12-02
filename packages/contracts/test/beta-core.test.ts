@@ -227,3 +227,12 @@ it('owner reports expose only own scoring metrics and final ranked DTO seed=1 we
   expect(WeeklyReportSchema.safeParse({ ...finalReport, finalResult: foreignResult }).success).toBe(false)
   expect(OwnerMatchStateSchema.safeParse({ ...owner, round: 52, phase: 'FINISHED', finalResult: foreignResult }).success).toBe(false)
 })
+
+it('owner DTO carries only the own advanced-operations rows (0.11.2)', async () => {
+  const { fixtureDmsState, fixtureErpState, fixtureHrmsState } = await import('./operations-fixtures.ts')
+  const rows = { dms: fixtureDmsState, erp: fixtureErpState, hrms: fixtureHrmsState }
+  for (const [key, row] of Object.entries(rows)) {
+    expect(OwnerMatchStateSchema.safeParse({ ...owner, [key]: { ...row, companyId: company.id } }).success).toBe(true)
+    expect(OwnerMatchStateSchema.safeParse({ ...owner, [key]: { ...row, companyId: 'company_rival' } }).success).toBe(false)
+  }
+})
