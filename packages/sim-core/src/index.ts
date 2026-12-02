@@ -1,7 +1,7 @@
 export { makeResolveWeek, resolveWeek } from './round.ts'
 export { validateCommands, type RoundOperations } from './validate.ts'
 export { createRng, seedFor } from './rng/index.ts'
-export { createInitialState, startMatch } from './setup.ts'
+export { createInitialState, startMatch, type RiskSetup } from './setup.ts'
 export { setupPicks, roundCommands } from './run-round.ts'
 export { decideNpcCommands, pickNpcSetup, npcModels, NPC_PARAMS, type NpcModel } from './npc/index.ts'
 export * from './market/index.ts'

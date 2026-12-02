@@ -81,6 +81,10 @@ function addHistory(ctx: HazardContext, round: number, damaging = true) {
 }
 
 describe('hazard scheduling', () => {
+  it('ERROR 26-week matches use the same scheduling seam seed=17 week=5', () => {
+    expect(scheduleHazards({ ...scheduleInput(), matchWeeks: 26 })).toEqual(scheduleHazards(scheduleInput()))
+    expect(resolveHazards({ ...context(), matchWeeks: 26 })).toEqual(resolveHazards(context()))
+  })
   it('ERROR explicit probability and isolated RNG replay seed=17 week=5', () => {
     const input = scheduleInput()
     const copy = structuredClone(input)
@@ -148,6 +152,16 @@ describe('hazard scheduling', () => {
 })
 
 describe('hazard directives', () => {
+  it('ERROR inventory-helper valuation retains a partial lot remainder seed=17 week=5', () => {
+    const input = context('warehouse_flood')
+    input.companies[0].inventory = [{ lotId: 'fractional', regionId: 'R01', warehouseId: 'W01', storage: 'ambient',
+      qty: 100, costVnd: 1099, unitCostVnd: 10 }]
+    const effect = resolveHazards(input).effects[0]
+    expect(effect.stockLosses).toEqual([{ lotId: 'fractional', lostPacks: 15, lostCostVnd: 150 }])
+    expect(effect.lostStockCostVnd).toBe(150)
+    input.companies[0].inventory[0].costVnd = 999
+    expect(() => resolveHazards(input)).toThrow('Lot cost must cover its whole-pack unit costs')
+  })
   it('ERROR N01 regional equality no NPC exemption and immutable replay seed=17 week=5', () => {
     const ctx = context()
     const copy = structuredClone(ctx)

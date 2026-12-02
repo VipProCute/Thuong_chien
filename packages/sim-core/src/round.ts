@@ -1,4 +1,10 @@
-import { LedgerBalancesSchema, LedgerEntrySchema, mulDivFloor } from '@tc/contracts'
+import { LedgerBalancesSchema, LedgerEntrySchema, RiskIncidentSchema, RiskMatchStateSchema, RiskWarningSchema, mulDivFloor } from '@tc/contracts'
+import { getDisruptionCardRejection, resolveDisruptionCards, type DisruptionCardPlay } from './risk/cards.ts'
+import { planCardRound } from './risk/intelligence.ts'
+import { resolveCyberIncidents, type CyberIncidentInput } from './risk/cyber.ts'
+import { resolveHazards, type HazardContext } from './risk/hazards.ts'
+import { openInsuranceClaim, settleDueClaims } from './risk/insurance.ts'
+import { applyInsuranceCommand, isRiskCommand, riskFixedReserve, riskManualMode, riskOpening, riskPremium } from './validate.ts'
 import type { Company, Content, FinalRankedResult, InventoryLot, LedgerEntry, MatchState, ResolveWeek, ScoringWeek, WeeklyReport } from '@tc/contracts'
 import { marketModels } from './market/index.ts'
 import { allocateSharedCapacity } from './market/allocation.ts'
@@ -28,7 +34,7 @@ const checked = (n: number) => {
 // Default for content without logisticsPerPackVnd (GDD §2.2: transport cost per delivery, no figure given; 300đ/pack ≈ 3% of a 10,000đ pack is an assumption).
 const LOGISTICS_PER_PACK_VND = 300
 // Beta expense accounts are never posted by legacy rounds, so legacy profit is unchanged.
-const PROFIT_ACCOUNTS: string[] = ['revenue', 'cogs', 'wages', 'logistics', 'rent', 'spoilage', 'hiring', 'severance', 'interest', 'channel_fees', 'tech_fees', 'marketing']
+const PROFIT_ACCOUNTS: string[] = ['revenue', 'cogs', 'wages', 'logistics', 'rent', 'spoilage', 'hiring', 'severance', 'interest', 'channel_fees', 'tech_fees', 'marketing', 'insurance']
 // Obligations due every week whatever is sold (GDD §8.3 resilience); logistics and COGS scale with sales.
 const MANDATORY_OPEX_ACCOUNTS: string[] = ['wages', 'rent']
 const signed = (n: number) => {
@@ -114,7 +120,10 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
   // Freeze before this lock's purchases/sales: the previous lock, not the draft board, supplies the whole operating week.
   const effective = new Map(techCtx ? [...tech.values()].map(row => [row.companyId,
     techEffects({ ...techCtx, business: business(companies.get(row.companyId)!) }, row)]) : [])
-  const activeStars = (companyId: string, familyId: string) => effective.get(companyId)?.activeProducts.find(row => row.familyId === familyId)?.stars ?? null
+  let operatingDay = firstDay
+  const manualMode = (companyId: string) => riskManualMode(state, companyId, operatingDay)
+  const activeStars = (companyId: string, familyId: string) => manualMode(companyId) && ['dms', 'erp', 'hrms'].includes(familyId) ? null
+    : effective.get(companyId)?.activeProducts.find(row => row.familyId === familyId)?.stars ?? null
   const effects = new Map([...effective].map(([companyId, equipment]) => {
     const active = new Set(equipment.activeProducts.map(row => row.familyId))
     const paidApps = content.tech!.families.filter(family => family.kind === 'ACTIVE' && active.has(family.id)).length
@@ -213,8 +222,198 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
       round: state.round, phase: 'PREPARE', commands: [], reservedCashVnd: 0 })
     return BigInt(preview.payrollReservedVnd) + BigInt(preview.policyReservedVnd ?? 0)
   }
-  const spendableCash = (company: Company) => availableCash(state, company,
-    state.financeState?.companies.find(row => row.companyId === company.id), payrollReserve(company))
+  let fixedChannelsBilled = false
+  const spendableCash = (company: Company) => {
+    let cash = availableCash(state, company, state.financeState?.companies.find(row => row.companyId === company.id), payrollReserve(company))
+    if (state.riskState) {
+      const reservationState = fixedChannelsBilled ? { ...state, channelsState: undefined } : state
+      cash -= riskFixedReserve(reservationState, company, content)
+    }
+    return cash
+  }
+  const riskContext = content.risk && state.riskState ? riskOpening(state, config, content, operations) : undefined
+  if (state.riskState && !content.risk) throw new Error('Risk state requires matching risk content')
+  if (riskContext) {
+    state.riskState = riskContext.state
+    for (const company of state.companies) {
+      const premium = riskPremium(state, company, content, spendableCash(company), operations)
+      state.riskState.companies.find(row => row.companyId === company.id)!.insurance = premium.insurance
+      company.cash -= premium.premiumVnd
+      post(1, { companyId: company.id, lines: premium.lines }, 'risk.insurance.premium')
+    }
+  }
+  const cardPlays: DisruptionCardPlay[] = []
+  const riskVolume = (companyId: string) => riskContext!.companies.find(row => row.companyId === companyId)!.affectedWeeklyVolumePacks.malware
+  const riskCash = (company: Company, reserveCards = false) => {
+    const reserved = reserveCards ? cardPlays.filter(play => play.attackerCompanyId === company.id)
+      .reduce((sum, play) => sum + content.risk!.cards.find(card => card.id === play.command.cardId)!.costVnd, 0) : 0
+    const free = spendableCash(company) - BigInt(reserved)
+    return { cashVnd: company.cash, mandatoryObligationsVnd: checked(company.cash - Number(free > 0n ? free : 0n)) }
+  }
+  const riskFee = (companyId: string, amount: number, weekday: number, cause: string) => {
+    const company = companies.get(companyId)!
+    company.cash = checked(company.cash - amount)
+    post(weekday, { companyId, lines: [{ account: 'logistics', debit: amount, credit: 0 },
+      { account: 'cash', debit: 0, credit: amount }] }, cause)
+  }
+  const riskDay = (day: number, resolveCards = false) => {
+    if (!state.riskState || !riskContext || !content.risk) return
+    const weekday = day - firstDay + 1, zeroDay = day - 1
+    const equity = (companyId: string) => {
+      const balances = state.ledgerBalances.find(row => row.companyId === companyId)!.balances
+      return signed(balances.cash + balances.inventory + balances.receivable + balances.payable
+        + (balances.tech_asset ?? 0) + (balances.fixed_asset ?? 0) + (balances.loan ?? 0))
+    }
+    // Each subsystem owns its RNG namespace; counters are the immutable previous-lock window.
+    if (state.riskState.settings.cyberEnabled) {
+      if (!operations?.risk?.cyber || !content.tech) throw new Error('Random cyber requires explicit impact/exposure inputs and tech content')
+      const rules = operations.risk.cyber
+      const cyberCompanies: CyberIncidentInput['companies'] = state.companies.map(company => {
+        const opening = riskContext.companies.find(row => row.companyId === company.id)!
+        const threats: CyberIncidentInput['companies'][number]['exposedThreats'] = []
+        if (opening.exposures.includes('digital_order_channel') || opening.exposures.includes('d2c_web')) threats.push('channel_jam')
+        if (opening.exposures.includes('d2c_web')) threats.push('web_break')
+        if (opening.exposures.includes('business_endpoints')) threats.push('malware')
+        if (opening.exposures.includes('business_network')) threats.push('network_incident')
+        if (opening.exposures.includes('vendor_app')) threats.push('data_lock')
+        return { companyId: company.id, risk: state.riskState!.companies.find(row => row.companyId === company.id)!,
+          equityVnd: equity(company.id), openingCashVnd: opening.openingCashVnd, ...riskCash(company, resolveCards),
+          exposureBps: rules.exposureBps, exposedThreats: threats,
+          impacts: Object.fromEntries(Object.entries(rules.impacts).map(([threat, impact]) => [threat,
+            { ...impact, affectedWeeklyVolumePacks: riskVolume(company.id) }])),
+          vendorEffects: effective.get(company.id)?.vendors.flatMap(row => row.effects) ?? [],
+          cloudCounterEffects: state.riskState!.companies.find(row => row.companyId === company.id)!.counterWindow.counters.some(row => row.family === 'Cloud')
+            ? operations?.risk?.cloudCounterEffects ?? [] : [] }
+      })
+      const cyber = resolveCyberIncidents({ seed: config.seed, round: state.round, matchWeeks: config.weeks, tutorial: false,
+        settings: state.riskState.settings, content: content.risk.cyber, techContent: content.tech, companies: cyberCompanies })
+      for (const effect of cyber.effects.filter(row => row.incident.startedDay === zeroDay)) {
+        const own = state.riskState.companies.find(row => row.companyId === effect.companyId)!
+        own.incidents.push(effect.incident)
+        if (effect.majorIncidentRound !== null) own.lastMajorIncidentRound = effect.majorIncidentRound
+        riskFee(effect.companyId, effect.recoveryFeeVnd, weekday, 'risk.cyber.recovery')
+      }
+    }
+    const events = state.riskState.hazardSchedule.filter(event => event.startsDay === zeroDay)
+    if (state.riskState.settings.hazardsEnabled && !state.riskState.settings.peace && events.length) {
+      const hazardCompanies: HazardContext['companies'] = state.companies.map(company => {
+        const own = state.riskState!.companies.find(row => row.companyId === company.id)!
+        const opening = riskContext.companies.find(row => row.companyId === company.id)!
+        const warehouseId = `warehouse_${company.id}`
+        const shelves = state.channelsState?.companies.find(row => row.companyId === company.id)?.ownedShelfLots ?? []
+        const warehouseLots = state.inventoryLots.filter(lot => lot.owner.kind === 'COMPANY' && lot.owner.companyId === company.id
+          && lot.location.kind === 'WAREHOUSE' && lot.expiryDay >= day)
+        const inventory = [...warehouseLots.map(lot => ({ lotId: lot.id, regionId: lot.location.kind === 'WAREHOUSE' ? lot.location.regionId : company.regionId!,
+          warehouseId, storage: content.categories.find(row => row.id === skus.get(lot.skuId)!.categoryId)!.storage,
+          qty: lot.qty, costVnd: checked(lot.qty * lot.unitCostVnd + lot.costRemainderVnd), unitCostVnd: lot.unitCostVnd })),
+        ...shelves.filter(lot => lot.expiryDay >= day).map(lot => ({ lotId: lot.id,
+          regionId: content.channels!.retailSites.find(row => row.id === lot.location.siteId)!.regionId, warehouseId: null,
+          storage: content.categories.find(row => row.id === skus.get(lot.skuId)!.categoryId)!.storage,
+          qty: lot.qty, costVnd: checked(lot.qty * lot.unitCostVnd + lot.costRemainderVnd), unitCostVnd: lot.unitCostVnd }))]
+        return { companyId: company.id, equityVnd: equity(company.id), ...riskCash(company, resolveCards),
+          regionIds: [...new Set([company.regionId!, ...content.clusters.filter(cluster => company.partnerOutletIds.some(id =>
+            outletsById.get(id)?.clusterId === cluster.id)).map(row => row.regionId), ...inventory.map(row => row.regionId),
+            ...(state.channelsState?.companies.find(row => row.companyId === company.id)?.retailSites ?? [])
+              .filter(row => row.status === 'OPEN').map(row => content.channels!.retailSites.find(site => site.id === row.siteId)!.regionId)])],
+          routes: company.partnerOutletIds.map(id => ({ routeId: id, regionId: content.clusters.find(row => row.id === outletsById.get(id)!.clusterId)!.regionId })),
+          warehouses: [{ warehouseId, regionId: company.regionId! }], inventory,
+          hasVendorApp: opening.exposures.includes('vendor_app'),
+          recoveryEffects: own.counterWindow.counters.filter(row => row.family === 'Backup/DR' || row.family === 'Cloud').map(row => {
+            const effect = opening.counterEffects.find(effect => effect.family === row.family && effect.stage === 'recovery')
+            if (!effect) throw new Error(`Missing hazard recovery coefficient ${row.family}`)
+            return { family: row.family as 'Backup/DR' | 'Cloud', reductionBps: effect.reductionBps }
+          }) }
+      })
+      const impacts: HazardContext['impacts'] = []
+      for (const event of events) for (const company of hazardCompanies) {
+        const scope = event.scope
+        const exposed = scope.kind === 'COMPANY' || scope.kind === 'WAREHOUSE' ? scope.companyId === company.companyId
+          : scope.kind === 'REGION' ? company.regionIds.includes(scope.regionId) : company.routes.some(row => row.routeId === scope.routeId)
+        if (!exposed) continue
+        const impact = operations?.risk?.hazards?.[event.hazardId]
+        if (!impact) throw new Error(`Missing explicit hazard impact ${event.hazardId}`)
+        impacts.push({ ...impact, eventId: event.id, companyId: company.companyId, affectedWeeklyVolumePacks: riskVolume(company.companyId) })
+      }
+      const hazards = resolveHazards({ round: state.round, matchWeeks: config.weeks, tutorial: false, content: content.risk.hazards,
+        state: { ...state.riskState, hazardSchedule: events }, companies: hazardCompanies, impacts })
+      for (const effect of hazards.effects) {
+        for (const loss of effect.stockLosses) {
+          const consumed = consume(state.inventoryLots, lot => lot.id === loss.lotId, loss.lostPacks)
+          if (!consumed.shortBy) {
+            if (consumed.picks.reduce((sum, row) => sum + row.costVnd, 0) !== loss.lostCostVnd) throw new Error('Hazard inventory cost mismatch')
+            state.inventoryLots = consumed.lots
+          } else {
+            const channels = state.channelsState!.companies.find(row => row.companyId === effect.companyId)!
+            const lot = channels.ownedShelfLots.find(row => row.id === loss.lotId)!
+            if (!lot || lot.qty < loss.lostPacks) throw new Error('Missing hazard stock')
+            lot.qty -= loss.lostPacks
+            channels.ownedShelfLots = channels.ownedShelfLots.filter(row => row.qty > 0)
+          }
+        }
+        post(weekday, { companyId: effect.companyId, lines: [{ account: 'spoilage', debit: effect.lostStockCostVnd, credit: 0 },
+          { account: 'inventory', debit: 0, credit: effect.lostStockCostVnd }] }, 'risk.hazard.stock')
+        riskFee(effect.companyId, effect.recoveryFeeVnd, weekday, 'risk.hazard.recovery')
+        const own = state.riskState.companies.find(row => row.companyId === effect.companyId)!
+        own.incidents.push(RiskIncidentSchema.parse({ id: `hazard_${effect.eventId}_${effect.companyId}`,
+          source: { kind: 'HAZARD', hazardId: effect.hazardId, eventId: effect.eventId }, scope: effect.scope,
+          startedDay: effect.startedDay, endsDayExclusive: effect.endsDayExclusive, affectedWeeklyVolumePacks: effect.affectedWeeklyVolumePacks,
+          lostVolumePacks: mulDivFloor(effect.affectedWeeklyVolumePacks,
+            Math.max(effect.routeCapacityCutBps, effect.orderCapacityCutBps, effect.storeHoursCutBps) * (effect.endsDayExclusive - effect.startedDay), 70_000),
+          lostStockPacks: effect.lostStockPacks, exposedStockCostVnd: effect.exposedStockCostVnd, lostStockCostVnd: effect.lostStockCostVnd,
+          recoveryFeeVnd: effect.recoveryFeeVnd, directLossCapVnd: effect.directLossCapVnd }))
+        if (effect.majorIncidentRound !== null) own.lastMajorIncidentRound = effect.majorIncidentRound
+        Object.assign(own, openInsuranceClaim({ content: content.risk, risk: own, eventId: effect.eventId, round: state.round }))
+      }
+    }
+    if (resolveCards && cardPlays.length) {
+      const context = { ...riskContext, state: state.riskState, companies: riskContext.companies.map(row => ({ ...row,
+        ...riskCash(companies.get(row.companyId)!) })) }
+      const plan = planCardRound(context, config.seed, cardPlays)
+      for (const rejection of plan.rejected) {
+        const play = cardPlays.find(row => row.id === rejection.id)!
+        const cost = content.risk.cards.find(row => row.id === play.command.cardId)!.costVnd
+        plan.refunds.push({ id: play.id, round: state.round, attackerCompanyId: play.attackerCompanyId,
+          targetCompanyId: play.command.targetCompanyId, cardId: play.command.cardId, outcome: 'REFUNDED',
+          chargedVnd: cost, refundedVnd: cost, traced: false })
+      }
+      const cards = resolveDisruptionCards({ ...context, seed: config.seed, plays: plan.accepted })
+      state.riskState = cards.state
+      state.riskState.cardResolutions.push(...plan.refunds)
+      for (const play of cards.state.cardResolutions.filter(row => row.round === state.round && row.outcome !== 'REFUNDED')) {
+        riskFee(play.attackerCompanyId, play.chargedVnd, weekday, 'risk.card.cost')
+      }
+      for (const effect of cards.effects) {
+        const own = state.riskState.companies.find(row => row.companyId === effect.targetCompanyId)!
+        const volume = riskVolume(effect.targetCompanyId)
+        own.incidents.push(RiskIncidentSchema.parse({ id: effect.playId, source: { kind: 'CARD', cardId: effect.cardId, playId: effect.playId },
+          scope: { kind: 'COMPANY', companyId: effect.targetCompanyId }, startedDay: effect.startedDay, endsDayExclusive: effect.endsDayExclusive,
+          affectedWeeklyVolumePacks: volume, lostVolumePacks: Math.min(effect.maxLostVolumePacks,
+            mulDivFloor(volume, Math.max(effect.throughputCutBps, effect.capacityCutBps) * (effect.endsDayExclusive - effect.startedDay), 70_000)),
+          lostStockPacks: 0, exposedStockCostVnd: 0, lostStockCostVnd: 0, recoveryFeeVnd: effect.recoveryFeeVnd, directLossCapVnd: effect.recoveryFeeVnd }))
+        riskFee(effect.targetCompanyId, effect.recoveryFeeVnd, weekday, 'risk.card.recovery')
+      }
+      for (const penalty of cards.tracePenalties) {
+        const company = companies.get(penalty.attackerCompanyId)!
+        const headroom = riskCash(company)
+        const paid = Math.min(penalty.fineVnd, Math.max(0, company.cash - headroom.mandatoryObligationsVnd))
+        company.cash -= paid
+        const unpaid = penalty.fineVnd - paid
+        post(weekday, { companyId: company.id, lines: [{ account: 'logistics', debit: penalty.fineVnd, credit: 0 },
+          { account: 'cash', debit: 0, credit: paid }, { account: 'payable', debit: 0, credit: unpaid }].filter(line => line.debit || line.credit) as LedgerEntry['lines'] }, 'risk.card.trace')
+        if (unpaid) state.payables.push({ id: id('risk_fine'), companyId: company.id, supplierId: 'risk_fine', purchaseOrderId: penalty.playId,
+          amountVnd: unpaid, outstandingVnd: unpaid, dueDay: firstDay + 7 })
+      }
+    }
+    for (const own of state.riskState.companies) {
+      const settled = settleDueClaims({ risk: own, day: zeroDay })
+      Object.assign(own, settled.risk)
+      for (const payment of settled.paid) {
+        const company = companies.get(own.companyId)!
+        company.cash = checked(company.cash + payment.lines.filter(row => row.account === 'cash').reduce((sum, row) => sum + row.debit, 0))
+        post(weekday, { companyId: own.companyId, lines: payment.lines }, 'risk.insurance.payout')
+      }
+    }
+  }
   const commandIndices = new Map<string, number>()
   for (const row of commands) {
     const { companyId, command } = row
@@ -223,6 +422,21 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     commandIndices.set(companyId, commandIndex + 1)
     const company = companies.get(companyId)
     if (!company) throw new Error('Unknown command company')
+    if (isRiskCommand(command)) {
+      if (!riskContext || !state.riskState) throw new Error('Risk is not enabled for this match')
+      if (command.type === 'SET_INVENTORY_INSURANCE') {
+        const own = state.riskState.companies.find(row => row.companyId === companyId)!
+        own.insurance = applyInsuranceCommand(own.insurance, command.enabled, state.round, operations)
+      } else {
+        if (cardPlays.some(row => row.attackerCompanyId === companyId)) throw new Error('DUPLICATE_CARD')
+        const play = { id: `card_${companyId}_r${state.round}`, attackerCompanyId: companyId, command }
+        const code = getDisruptionCardRejection({ ...riskContext, companies: riskContext.companies.map(row => row.companyId === companyId
+          ? { ...row, ...riskCash(company) } : row) }, play)
+        if (code) throw new Error(`Risk card rejected: ${code}`)
+        cardPlays.push(play)
+      }
+      continue
+    }
     if (isTechCommand(command)) {
       const slice = tech.get(companyId)
       if (!techCtx || !slice) throw new Error('Tech is not enabled for this match')
@@ -308,10 +522,11 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
       case 'EXPAND_OUTLETS': throw new Error('Outlet expansion pricing is not defined in content')
     }
   }
+  riskDay(firstDay, true)
   for (const company of state.companies) {
     const hrms = state.hrmsState?.companies.find(row => row.companyId === company.id)
     if (hrms && !operations?.hrms) Object.assign(hrms, createHrmsState(company))
-    if (hrms && operations?.hrms) {
+    if (hrms && operations?.hrms && !manualMode(company.id)) {
       const remaining = spendableCash(company)
       const payroll = payrollReserve(company) ?? 0n
       const nonPayroll = BigInt(company.cash) - remaining - payroll
@@ -357,8 +572,9 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     channelEntries(weeklySiteCosts(state.channelsState, state.round), true)
     for (const row of state.channelsState.companies) channelEntries(weeklyOnlineFixed(row, content.channels.onlineChannels, state.round), true)
   }
+  fixedChannelsBilled = true
   for (const company of state.companies) {
-    if (state.dmsState && operations?.dms) {
+    if (state.dmsState && operations?.dms && !manualMode(company.id)) {
       const free = spendableCash(company)
       const step = applyDmsAutoExpansion({ ...dmsContext(company, firstDay), phase: 'PREPARE', ...operations.dms,
         reservedCashVnd: checked(company.cash - Number(free > 0n ? free : 0n)) })
@@ -511,6 +727,8 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
   }
   for (let day = firstDay; day < firstDay + 7; day++) {
     const weekday = day - firstDay + 1
+    operatingDay = day
+    if (day !== firstDay) riskDay(day)
     memo.clear()
     if (state.dmsState) for (const company of state.companies) {
       const { dms } = dmsContext(company, day)
@@ -663,6 +881,32 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     if (content.tech) for (const [companyId, capacity] of staffCapacity) {
       capacity.warehouse = supplyEffects(companyId, { warehousePickCapacityPacks: capacity.warehouse }).warehousePickCapacityPacks
     }
+    const riskBudgets: { id: string; companyId: string; scope: NonNullable<MatchState['riskState']>['companies'][number]['incidents'][number]['scope']; digital: boolean; left: number }[] = []
+    if (state.riskState) for (const own of state.riskState.companies) {
+      const capacity = staffCapacity.get(own.companyId)!
+      for (const incident of own.incidents) {
+        const elapsed = day - 1 - incident.startedDay, duration = incident.endsDayExclusive - incident.startedDay
+        if (elapsed < 0 || elapsed >= duration) continue
+        if (incident.source.kind === 'HAZARD' && ['warehouse_flood', 'power_outage'].includes(incident.source.hazardId)) continue
+        // Web outages gate new D2C admission below, never unrelated warehouse fulfilment.
+        if (incident.source.kind !== 'HAZARD' && (incident.source.kind === 'CARD' ? incident.source.cardId : incident.source.threat) === 'web_break') continue
+        const lost = mulDivFloor(incident.lostVolumePacks, elapsed + 1, duration) - mulDivFloor(incident.lostVolumePacks, elapsed, duration)
+        const digital = incident.source.kind === 'CARD' ? incident.source.cardId === 'channel_jam'
+          : incident.source.kind === 'CYBER' && incident.source.threat === 'channel_jam'
+        if (digital || incident.source.kind === 'HAZARD' && incident.source.hazardId === 'storm_flood') {
+          riskBudgets.push({ id: incident.id, companyId: own.companyId, scope: incident.scope, digital,
+            left: Math.max(0, capacity.warehouse - lost) })
+        } else capacity.warehouse = Math.max(0, capacity.warehouse - lost)
+      }
+    }
+    const riskBudget = (companyId: string, outletId?: string, digital = true) => riskBudgets.filter(row => {
+      if (row.companyId !== companyId) return false
+      if (row.digital) return digital
+      if (!outletId) return false
+      const regionId = content.clusters.find(cluster => cluster.id === outletsById.get(outletId)?.clusterId)?.regionId
+      return row.scope.kind === 'REGION' ? row.scope.regionId === regionId
+        : row.scope.kind === 'ROUTE' && row.scope.routeId === outletId && row.scope.regionId === regionId
+    })
     const usedLimits = new Map<string, number>(), warehouseUsed = new Map<string, number>(), salesUsed = new Map<string, Set<string>>()
     function* deliveries() {
       const due = state.gtOrders.filter(o => o.deliveryDay <= day && o.remainingQty > 0)
@@ -737,11 +981,13 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
       const creditQty = order.wholesalePriceVnd ? Math.floor(Math.max(0, outlet.creditLimitVnd - (creditUsed.get(outlet.id) ?? 0)) / order.wholesalePriceVnd) : Number.MAX_SAFE_INTEGER
       const limitLeft = Math.max(0, limit - (usedLimits.get(limitKey) ?? 0)), staffLeft = Math.max(0, capacity.warehouse - (warehouseUsed.get(company.id) ?? 0))
       const roomy = Math.max(0, Math.min(order.remainingQty, outlet.shelfCapacityPacks - (shelfUsed.get(outlet.id) ?? 0), creditQty))
-      const allowed = Math.min(roomy, limitLeft, staffLeft, sharedQty)
+      const riskLimits = riskBudget(company.id, outlet.id, riskContext?.companies.find(row => row.companyId === company.id)?.exposures.includes('digital_order_channel') ?? false)
+      const allowed = Math.min(roomy, limitLeft, staffLeft, sharedQty, ...riskLimits.map(row => row.left))
       if (seen) { seen.deliveryLimitedPacks = checked(seen.deliveryLimitedPacks + Math.max(0, Math.min(roomy, staffLeft) - limitLeft)); seen.capacityLimitedPacks = checked(seen.capacityLimitedPacks + Math.max(0, Math.min(roomy, limitLeft) - staffLeft)) }
       const { picks } = pickFefo(state.inventoryLots, l => l.owner.kind === 'COMPANY' && l.owner.companyId === company.id && l.location.kind === 'WAREHOUSE' && l.location.companyId === company.id && l.skuId === order.skuId && l.receivedDay <= day && l.expiryDay >= day, allowed)
       const qty = picks.reduce((s, p) => checked(s + p.qty), 0), cost = picks.reduce((s, p) => checked(s + p.costVnd), 0)
       if (!qty) continue
+      for (const budget of riskLimits) budget.left -= qty
       outlets.add(outlet.id); salesUsed.set(company.id, outlets); usedLimits.set(limitKey, checked((usedLimits.get(limitKey) ?? 0) + qty)); warehouseUsed.set(company.id, checked((warehouseUsed.get(company.id) ?? 0) + qty))
       const newShelfIds = new Set<string>()
       state.inventoryLots = moveToShelf(state.inventoryLots, company.id, outlet.id, order.skuId, qty, day, () => {
@@ -792,7 +1038,12 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
         const stocks = content.skus.filter(sku => sku.categoryId === company.categoryId).map(sku => ({ sku,
           qty: channels.ownedShelfLots.filter(lot => lot.location.siteId === site.id && lot.skuId === sku.id && lot.receivedDay <= day && lot.expiryDay >= day)
             .reduce((sum, lot) => checked(sum + lot.qty), 0) }))
-        const allowed = allocateSharedCapacity(stocks.map(stock => ({ qty: stock.qty, price: 0 })), site.dailyServiceCapacityPacks,
+        const powerOutage = state.riskState?.companies.find(row => row.companyId === company.id)?.incidents.some(row =>
+          row.source.kind === 'HAZARD' && row.source.hazardId === 'power_outage' && row.scope.kind === 'REGION'
+          && row.scope.regionId === site.regionId && row.startedDay <= day - 1 && day - 1 < row.endsDayExclusive)
+        const serviceCapacity = powerOutage ? mulDivFloor(site.dailyServiceCapacityPacks,
+          10_000 - operations!.risk!.hazards!.power_outage!.storeHoursCutBps, 10_000) : site.dailyServiceCapacityPacks
+        const allowed = allocateSharedCapacity(stocks.map(stock => ({ qty: stock.qty, price: 0 })), serviceCapacity,
           Number.MAX_SAFE_INTEGER, createRng(seedFor(config.seed, `owned-service:${site.id}`, day)))
         stocks.forEach(({ sku }, index) => {
           let remaining = allowed[index]
@@ -821,10 +1072,15 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
       if (group) group.push(shelf)
       else playerShelves.set(key, [shelf])
     }
+    const stopsD2c = (companyId: string) => state.riskState?.companies.find(row => row.companyId === companyId)?.incidents.some(row =>
+      row.startedDay <= day - 1 && day - 1 < row.endsDayExclusive && (row.source.kind === 'CARD' && row.source.cardId === 'web_break'
+        || row.source.kind === 'CYBER' && row.source.threat === 'web_break'
+        || row.source.kind === 'HAZARD' && row.source.hazardId === 'datacenter_outage')) ?? false
     const onlineOffers: OnlineOffer[] = []
     if (content.channels && state.channelsState) for (const channels of state.channelsState.companies) {
       const company = companies.get(channels.companyId)!
       for (const price of channels.onlinePrices) {
+        if (price.kind === 'D2C' && stopsD2c(company.id)) continue
         if (!channels.onlineChannels.some(row => row.kind === price.kind && row.status === 'OPEN' && row.activationWeek <= state.round)
           || !content.channels.onlineSkuEligibility.some(row => row.skuId === price.skuId && row.onlineAllowed)
           || skus.get(price.skuId)?.categoryId !== company.categoryId) continue
@@ -841,7 +1097,9 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     const online: SellOutInput['online'] = onlineOffers.length ? { offers: onlineOffers, admit: ({ offer, cohortId, demandOriginId, qty }) => {
       const channels = state.channelsState!.companies.find(row => row.companyId === offer.companyId)!
       const company = companies.get(offer.companyId)!
-      const left = Math.max(0, staffCapacity.get(company.id)!.warehouse - (warehouseUsed.get(company.id) ?? 0))
+      const digitalBudgets = offer.kind === 'D2C' ? riskBudget(company.id) : []
+      const left = Math.min(Math.max(0, staffCapacity.get(company.id)!.warehouse - (warehouseUsed.get(company.id) ?? 0)),
+        ...digitalBudgets.map(row => row.left))
       const dispatched = dispatchOnlineOrder({ channels, inventoryLots: state.inventoryLots, channelContent: content.channels!.onlineChannels,
         eligibility: content.channels!.onlineSkuEligibility, day, matchWeeks: config.weeks, cashVnd: company.cash,
         pickingRemainingPacks: left, rotation: 'FEFO', consumedDemandOriginIds: state.channelsState!.companies.flatMap(row => row.onlineOrders.map(order => order.demandOriginId)),
@@ -849,6 +1107,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
           cohortId, demandOriginId, lines: [{ skuId: offer.skuId, qty }],
           newCustomer: !channels.onlineOrders.some(order => order.kind === offer.kind && order.cohortId === cohortId) } })
       if (!dispatched.ok) return false
+      for (const budget of digitalBudgets) budget.left -= qty
       channels.onlineOrders = dispatched.channels.onlineOrders; state.inventoryLots = dispatched.inventoryLots
       warehouseUsed.set(company.id, checked((warehouseUsed.get(company.id) ?? 0) + qty))
       channelEntries(dispatched.entries)
@@ -1059,7 +1318,8 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
         }, activeStars(company.id, 'dwh'))
       }) }
   }
-  if (state.channelsState || state.financeState) state.ledgerBalances = state.ledgerBalances.map(row => LedgerBalancesSchema.parse(row))
+  if (state.riskState) RiskMatchStateSchema.parse(state.riskState)
+  if (state.channelsState || state.financeState || state.riskState) state.ledgerBalances = state.ledgerBalances.map(row => LedgerBalancesSchema.parse(row))
   state.version = checked(state.version + 1); state.phase = state.round === config.weeks ? 'FINISHED' : 'REPORT'; state.phaseDeadline = null
   // Scenario targets switch scoring on (Beta content); inputs come from this week's ledger and totals only.
   let week: ScoringWeek | undefined, finalResult: FinalRankedResult | undefined
@@ -1120,15 +1380,31 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     // GT alerts require real outlet ids; online settlements have their own order schedule, not a GT outlet.
     const alertState = state.channelsState ? { ...state, receivables: state.receivables.filter(row => outletsById.has(row.outletId)) } : state
     const alerts = [...(exclusiveRejections.get(companyId) ?? []), ...buildAlerts({ state: alertState, content, companyId, day: firstDay + 6, clusterSku, activity: [...activity.values()], wageShortfall, marketEvents: activeNews })]
+    const ownRisk = state.riskState?.companies.find(row => row.companyId === companyId)
+    const riskNews: WeeklyReport['marketNews'] = ownRisk ? [
+      ...ownRisk.incidents.filter(row => row.startedDay >= firstDay - 1).map(row => ({ kind: 'EVENT' as const, id: row.id,
+        name: 'Sự cố vận hành', text: `Mất ${row.lostStockPacks} gói; chi phí hàng mất ${row.lostStockCostVnd} VND; phục hồi ${row.endsDayExclusive - row.startedDay} ngày.`,
+        regionIds: 'regionId' in row.scope ? [row.scope.regionId] : [], categoryIds: company.categoryId ? [company.categoryId] : [], weeksLeft: 0 })),
+      ...ownRisk.insurance.claims.filter(row => row.incurredDay >= firstDay - 1 || row.paidDay !== null && row.paidDay >= firstDay - 1).map(row => ({
+        kind: 'EVENT' as const, id: row.id, name: 'Bảo hiểm tồn kho', text: `Bồi thường ${row.payoutVnd} VND: ${row.paidDay === null ? 'đang chờ' : 'đã thanh toán'}.`,
+        regionIds: company.regionId ? [company.regionId] : [], categoryIds: company.categoryId ? [company.categoryId] : [], weeksLeft: 0 })),
+    ] : []
     const cancelled = cancelledPos.get(companyId)
     if (cancelled) alerts.unshift({ kind: 'CAPACITY', skuId: cancelled.skuId,
       clusterId: content.clusters.find(cluster => cluster.regionId === company.regionId)!.id,
       message: `Đã hủy ${cancelled.count} đơn nhập hàng: kho vẫn thiếu chỗ sau 7 ngày quá ETA; chưa thanh toán` })
-    return { matchId: state.matchId, companyId, round: state.round, kpi: { cash: company.cash, profitLastWeek: profit, marketShareBps: share(companyId), stockDays }, alerts: alerts.slice(0, 3), marketNews, clusterSku, revenue, shelfValueSold: soldValue(companyId), cashCollected, receivablesOpen: state.receivables.filter(r => r.companyId === companyId).reduce((s, r) => checked(s + r.outstandingVnd), 0), wages, competitors: state.publicSignals.filter(s => s.companyId !== companyId),
+    return { matchId: state.matchId, companyId, round: state.round, kpi: { cash: company.cash, profitLastWeek: profit, marketShareBps: share(companyId), stockDays }, alerts: alerts.slice(0, 3), marketNews: ownRisk ? [...marketNews, ...riskNews] : marketNews, clusterSku, revenue, shelfValueSold: soldValue(companyId), cashCollected, receivablesOpen: state.receivables.filter(r => r.companyId === companyId).reduce((s, r) => checked(s + r.outstandingVnd), 0), wages, competitors: state.publicSignals.filter(s => s.companyId !== companyId),
       ...(mine ? { scoring: { netProfitVnd: mine.netProfitVnd, mandatoryOpexVnd: mine.mandatoryOpexVnd, operatingCashFlowVnd: mine.operatingCashFlowVnd,
         debtServiceDueVnd: mine.debtServiceDueVnd, totalMarketSellOutVnd: week!.totalMarketSellOutVnd } } : {}),
       ...(state.channelsState ? { channelRevenue: channelRevenue.get(companyId)! } : {}),
       ...(finalResult ? { finalResult } : {}) }
+  }
+  if (state.riskState) for (const warning of RiskWarningSchema.array().parse(operations?.risk?.warnings ?? [])) {
+    if (!state.riskState.settings.hazardsEnabled || state.riskState.settings.peace
+      || warning.issuedRound !== state.round || warning.forRound > config.weeks) continue
+    if (!content.regions.some(row => row.id === warning.regionId)) throw new Error('Unknown risk warning region')
+    marketNews.push({ kind: 'WARNING', id: `risk_warning_${warning.regionId}_${warning.issuedRound}`,
+      name: 'Cảnh báo thời tiết', text: `Rủi ro tuần tới: ${warning.band}.`, regionIds: [warning.regionId], categoryIds: [], weeksLeft: 1 })
   }
   const reports = players.map(company => buildReport(company.id))
   return { state, report: reports[0], reports, ledger, stateHash: hash(state) }
