@@ -5,6 +5,8 @@ import { Badge, Button, Card, DataTable, EmptyState, KpiTile, Money, Segmented, 
 import type { ScreenProps } from '../types.ts'
 import { projectedWageBill } from '../hrms/selectors.ts'
 import { cashAfterDraft, clampQty, draftPoTotal, outstandingTotal, qtyPresets } from './selectors.ts'
+import ErpAdvanced from './advanced.tsx'
+import { erpAdvancedProps, type ErpAdvancedSync } from '../../api/erp-advanced.ts'
 
 function LockedSwitch({ label }: { label: string }) {
   const id = useId()
@@ -17,7 +19,7 @@ function Trait({ label, pct, tone, value, valueClass, strong }: { label: string;
 
 type PoRow = { key: string; id: string; sku: string; supplier: string; qty: string; unitCost: number | null; total: number | null; eta: string; status: 'edit' | 'draft' | 'transit' }
 
-export default function ErpScreen({ view, content, draft, report, onOpenTech }: ScreenProps & { onOpenTech?: () => void }) {
+export default function ErpScreen({ view, content, draft, report, onOpenTech, erpAdvancedSync, refresh }: ScreenProps & { onOpenTech?: () => void; erpAdvancedSync?: ErpAdvancedSync }) {
   const { state } = view
   const skus = content.skus.filter(sku => sku.categoryId === state.company.categoryId)
   const [selectedSku, setSelectedSku] = useState(skus[0]?.id ?? '')
@@ -123,14 +125,17 @@ export default function ErpScreen({ view, content, draft, report, onOpenTech }: 
           </article>)}
         </div>
       </section>}
-      <Card title="Quy tắc bổ sung hàng (tự động)" subtitle="Tự đặt PO theo mức tối thiểu và mục tiêu mở khi có ERP 3★. Hiện bạn nhập hàng thủ công bằng PO ở trên.">
+      {state.tech ? <ErpAdvanced {...erpAdvancedProps({ state, content, draft, sync: erpAdvancedSync ?? {
+        preview: null, pending: draft.status === 'saving', error: null, rejected: [],
+        lockedReason: 'Chưa kết nối kiểm tra nháp ERP nâng cao; các điều khiển tạm khóa.', onRetry: () => { void refresh().catch(() => {}) },
+      } })} /> : <Card title="Quy tắc bổ sung hàng (tự động)" subtitle="Tự đặt PO theo mức tối thiểu và mục tiêu mở khi có ERP 3★. Hiện bạn nhập hàng thủ công bằng PO ở trên.">
         <DataTable<SkuRow> caption="Quy tắc bổ sung tồn theo SKU" rows={skus} rowKey={item => item.id} empty={<EmptyState title="Không có SKU trong ngành này" />} columns={[
           { key: 'name', header: 'SKU', render: item => <span className="tc-table__sku">{item.name}</span> },
           { key: 'id', header: 'Tồn tối thiểu', render: item => <Stepper size="sm" label={`Tồn tối thiểu ${item.name}`} value={0} min={0} max={30} unit="ngày" onChange={() => {}} disabled /> },
           { key: 'categoryId', header: 'Tồn mục tiêu', render: item => <Stepper size="sm" label={`Tồn mục tiêu ${item.name}`} value={0} min={0} max={30} unit="ngày" onChange={() => {}} disabled /> },
           { key: 'pack', header: 'Tự bổ sung', render: item => <LockedSwitch label={`Tự bổ sung ${item.name}`} /> },
         ]} />
-      </Card>
+      </Card>}
     </div><aside className="tc-layout__rail" aria-label="Công cụ ERP">
       <Card tone="primary" title={sku ? `Soạn PO · ${sku.name}` : 'Soạn PO'} actions={existing && <Badge tone="warn">PO nháp</Badge>} footer={<><Button variant="plain" onClick={() => draft.undo()} disabled={!editable || !draft.commands.length}><svg className="tc-icon" aria-hidden="true"><use href="#i-undo" /></svg>Hoàn tác</Button><Button variant="primary" disabled={!editable || !candidate || !offer || offer.moq > MAX_COMMAND_QTY || previewAfterCandidate === null} onClick={() => { if (candidate) draft.add(candidate) }}>Cập nhật nháp</Button></>}>
         <div className="tc-stack">
