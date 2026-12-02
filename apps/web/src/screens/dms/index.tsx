@@ -5,6 +5,8 @@ import type { DataColumn } from '@tc/ui'
 import type { ScreenProps } from '../types.ts'
 import { clusterPins, clusterRows, draftPriceIndex, orderedAlerts, priceIndexExample, regionalCompetitors } from './selectors.ts'
 import { MarketEventAlert, NewsPanel } from './news.tsx'
+import DmsAdvanced from './advanced.tsx'
+import { dmsAdvancedProps, type DmsAdvancedSync } from '../../api/dms-advanced.ts'
 import './styles.css'
 
 type Cluster = ReturnType<typeof clusterRows>[number]
@@ -18,7 +20,7 @@ export function clearSharedDraft(confirm: () => boolean, clear: () => void) {
 }
 const number = (value: number) => value.toLocaleString('vi-VN')
 
-export default function DmsScreen({ view: { state }, content, draft, report, focusClusterId, onOpenChannels }: ScreenProps & { onOpenChannels?: () => void }) {
+export default function DmsScreen({ view: { state }, content, draft, report, focusClusterId, onOpenChannels, dmsAdvancedSync }: ScreenProps & { onOpenChannels?: () => void; dmsAdvancedSync?: DmsAdvancedSync }) {
   const root = useRef<HTMLDivElement>(null)
   const drawerOpener = useRef<HTMLElement | null>(null)
   const [selected, setSelected] = useState<string | null>(focusClusterId)
@@ -121,6 +123,10 @@ export default function DmsScreen({ view: { state }, content, draft, report, foc
             <div className="tc-dms-phone tc-stack tc-stack--sm">{clusters.map(cluster => <section className={`tc-cluster${selected === cluster.id ? ' tc-cluster--focus' : ''}`} data-dms-cluster={cluster.id} tabIndex={-1} key={cluster.id} aria-label={cluster.name}><header className="tc-cluster__head"><div><h3 className="tc-cluster__name">{cluster.name}</h3><p className="tc-cluster__meta">{cluster.outletCount} tạp hóa</p></div>{cluster.rows.some(row => (row.stockoutDays ?? 0) > 0) && <Badge tone="danger">Hết hàng tuần trước</Badge>}</header>{mobileRows(cluster, 'dms-phone')}</section>)}</div>
           </> : <EmptyState title="Chưa có cụm đối tác hoặc SKU" text="Chọn khu và ngành để bắt đầu điều hành." />}
         </Card>
+        {state.tech && <DmsAdvanced {...dmsAdvancedProps({ state, content, draft, sync: dmsAdvancedSync ?? {
+          preview: null, pending: draft.status === 'saving', error: null, rejected: [],
+          lockedReason: 'Chưa kết nối kiểm tra nháp DMS nâng cao; các điều khiển tạm khóa.', onRetry: () => {},
+        } })} />}
       </div>
       <aside className="tc-layout__rail" aria-label="Công cụ nhanh">
         <div className="tc-hide-phone tc-dms-minimap"><Minimap title={`Bản đồ ${region?.name ?? ''}`} pins={pins} focusClusterId={selected ?? undefined} onSelect={openCluster} onOpenMap={() => setDrawer('map')} />{competitorSignals}</div>
