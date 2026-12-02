@@ -1,0 +1,27 @@
+.tc-hrms-advanced { min-width: 0; }
+.tc-hrms-advanced__scope { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--tc-space-3); }
+.tc-hrms-advanced__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--tc-space-4); }
+.tc-hrms-advanced__control { min-width: 0; padding: var(--tc-space-4); border: 1px solid var(--tc-border); border-radius: var(--tc-radius-control); background: var(--tc-surface); }
+.tc-hrms-advanced__control > h3 { margin-bottom: var(--tc-space-3); }
+.tc-hrms-advanced fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.tc-hrms-advanced__fields { display: grid; gap: var(--tc-space-3); }
+.tc-hrms-advanced__control button[type="submit"] { margin-top: var(--tc-space-3); white-space: normal; }
+.tc-hrms-advanced .tc-field__hint { white-space: normal; }
+.tc-hrms-advanced .tc-input, .tc-hrms-advanced .tc-select { width: 100%; min-width: 0; }
+.tc-hrms-advanced .tc-locked { display: flex; align-items: flex-start; flex-direction: column; gap: var(--tc-space-2); }
+.tc-hrms-advanced .tc-locked__chip { position: static; white-space: normal; }
+.tc-hrms-advanced__choices { display: grid; gap: var(--tc-space-2); }
+.tc-hrms-advanced__choices label { display: flex; align-items: center; gap: var(--tc-space-2); }
+.tc-hrms-advanced__target { display: grid; gap: var(--tc-space-2); padding-bottom: var(--tc-space-2); }
+.tc-hrms-advanced__target .tc-field { display: grid; }
+.tc-hrms-advanced__error { color: var(--tc-danger); overflow-wrap: anywhere; }
+.tc-hrms-advanced .tc-draft__item { overflow-wrap: anywhere; min-width: 0; }
+.tc-hrms-advanced :is(input, select, button):focus-visible { outline: 3px solid var(--tc-focus); outline-offset: 2px; }
+@container tc (max-width: 1023px) {
+  .tc-hrms-advanced__grid { grid-template-columns: minmax(0, 1fr); }
+}
+@container tc (max-width: 767px) {
+  .tc-hrms-advanced__scope { grid-template-columns: minmax(0, 1fr); }
+  .tc-hrms-advanced :is(.tc-input, .tc-select, .tc-btn), .tc-hrms-advanced__choices label { min-height: var(--tc-touch); }
+  .tc-hrms-advanced .tc-btn { max-width: 100%; white-space: normal; }
+}

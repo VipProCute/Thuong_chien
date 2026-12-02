@@ -5,6 +5,8 @@ import { Badge, Button, Card, CardList, KpiTile, Locked, Money, Stepper } from '
 import type { DataColumn } from '@tc/ui'
 import type { ScreenProps } from '../types.ts'
 import { capacityPerDay, layoffCap, projectedHeadcount, projectedWageBill, projectWorkforce } from './selectors.ts'
+import HrmsAdvanced from './advanced.tsx'
+import { hrmsAdvancedProps, type HrmsAdvancedSync } from '../../api/hrms-advanced.ts'
 
 type Role = 'sales' | 'warehouse' | 'admin'
 const roles: { role: Role; name: string; description: string; unit: string }[] = [
@@ -13,15 +15,16 @@ const roles: { role: Role; name: string; description: string; unit: string }[] =
   { role: 'admin', name: 'Hành chính (Admin)', description: 'Xử lý đơn và chứng từ', unit: 'đơn xử lý' },
 ]
 
-export default function HrmsScreen({ view, content, draft }: ScreenProps) {
+export default function HrmsScreen({ view, content, draft, refresh, hrmsAdvancedSync }: ScreenProps & { hrmsAdvancedSync?: HrmsAdvancedSync }) {
   const [counts, setCounts] = useState<Record<Role, number>>({ sales: 1, warehouse: 1, admin: 1 })
   const workforce = view.state.company.workforce
-  const projected = projectWorkforce(workforce, content.roles, draft.commands)
+  const manualCommands = draft.commands.filter(command => (command.type !== 'HIRE' && command.type !== 'LAYOFF') || command.regionId === undefined)
+  const projected = projectWorkforce(workforce, content.roles, manualCommands)
   const currentBill = projectedWageBill(workforce)
   const nextBill = projectedWageBill(projected)
   const total = roles.reduce((sum, item) => sum + projectedHeadcount(workforce, item.role), 0)
-  const hires = draft.commands.filter(command => command.type === 'HIRE')
-  const hrCommands = draft.commands.filter(command => command.type === 'HIRE' || command.type === 'LAYOFF')
+  const hires = manualCommands.filter(command => command.type === 'HIRE')
+  const hrCommands = manualCommands.filter(command => command.type === 'HIRE' || command.type === 'LAYOFF')
   const [sortDir, setSortDir] = useState<'ascending' | 'descending'>()
   const locked = view.state.phase !== 'PREPARE'
   const rows = roles.map(row => ({ ...row, headcount: projectedHeadcount(workforce, row.role), wage: content.roles.find(item => item.role === row.role)?.baseWeeklyWageVnd, capacity: capacityPerDay(workforce, content.roles, row.role), cost: projectedWageBill(workforce, row.role) }))
@@ -57,13 +60,18 @@ export default function HrmsScreen({ view, content, draft }: ScreenProps) {
           </table></div></div>
           <div className="tc-show-phone" style={{ width: '100%', flexDirection: 'column' }}><CardList columns={columns} rows={rows} rowKey={row => row.role} caption="Nhân sự theo vai trò" /></div>
         </div>
-      </section></div>
+      </section>
+        {view.state.tech && <HrmsAdvanced {...hrmsAdvancedProps({ state: view.state, content, draft, sync: hrmsAdvancedSync ?? {
+          preview: null, pending: draft.status === 'saving', error: 'Chưa kết nối kiểm tra nháp HRMS nâng cao. Cần kết nối bản xem trước dùng chung trước khi sửa.',
+          rejected: [], onRetry: () => { void refresh().catch(() => {}) },
+        } })} />}
+      </div>
       <aside className="tc-layout__rail" aria-label="Tuyển và giảm nhân sự">
         <Card tone="primary" title="Tuyển hoặc giảm theo nhóm" footer={<Button variant="plain" onClick={draft.undo} disabled={locked || hrCommands.length === 0}><svg className="tc-icon" aria-hidden="true"><use href="#i-undo" /></svg>Hoàn tác</Button>}>
           <div className="tc-stack">{roles.map(row => {
             const count = counts[row.role]
             const current = projectedHeadcount(workforce, row.role)
-            const cap = Math.min(current, layoffCap(workforce, draft.commands, row.role), MAX_COMMAND_HEADCOUNT)
+            const cap = Math.min(current, layoffCap(workforce, manualCommands, row.role), MAX_COMMAND_HEADCOUNT)
             const hireCap = Math.max(0, MAX_COMMAND_HEADCOUNT - current)
             return <div key={row.role} className="tc-stack tc-stack--sm">
               <div className="tc-table__name">{row.name}</div>
