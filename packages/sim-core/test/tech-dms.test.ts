@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest'
-import { fixtureContentMini, fixtureInventoryCase, type Content } from '@tc/contracts'
+import { describe, expect, it, vi } from 'vitest'
+import { ContentSchema, DmsStateSchema as SharedDmsStateSchema, fixtureContentMini, fixtureInventoryCase, type Content } from '@tc/contracts'
 import {
   advanceDmsExpansions, applyDmsAutoExpansion, applyDmsCommands, DmsCommandSchema, DmsStateSchema,
   getDmsCampaignReach, getDmsCreditHeadroom, getDmsSalesCapacity, getDmsTargetSegment,
-  reconcileDmsEntitlements, resolveDmsExclusiveSupplier, resolveDmsPrice, validateDmsCommands, type DmsInput,
+  prepareDmsRoundContent, reconcileDmsEntitlements, resolveDmsExclusiveSupplier, resolveDmsPrice, validateDmsCommands, type DmsInput,
 } from '../src/tech/dms.ts'
 
 // Synthetic costs, staffing and delays test mechanics only; none are Beta balance defaults.
@@ -45,6 +45,81 @@ const expandHome = { type: 'EXPAND_OUTLETS', regionId: 'industrial', budgetVnd: 
 const expandAway = { type: 'EXPAND_OUTLETS', regionId: 'residential', budgetVnd: 203 }
 
 describe('DMS 1-star standalone features', () => {
+  it('ERROR round snapshot validates once and enforces deep immutability seed=1 week=2', () => {
+    const value = input()
+    const parse = vi.spyOn(ContentSchema, 'parse')
+    const validate = vi.spyOn(ContentSchema, 'safeParse')
+    try {
+      const snapshot = prepareDmsRoundContent(value.content)
+      expect(snapshot).toEqual(value.content)
+      expect(Object.isFrozen(snapshot.outlets[0])).toBe(true)
+      expect(() => { snapshot.outlets[0].creditLimitVnd = -1 }).toThrow(TypeError)
+      expect(price({ ...value, content: snapshot }).unitPriceVnd).toBe(10_000)
+      capacity({ ...value, content: snapshot })
+      exclusiveSupplier({ ...value, content: snapshot })
+      expect(parse).toHaveBeenCalledTimes(1)
+      expect(validate).not.toHaveBeenCalled()
+      value.content.outlets[0].creditLimitVnd = -1
+      expect(snapshot.outlets[0].creditLimitVnd).toBeGreaterThanOrEqual(0)
+      expect(() => prepareDmsRoundContent(value.content)).toThrow()
+    } finally {
+      parse.mockRestore(); validate.mockRestore()
+    }
+  })
+
+  it('ERROR cached content rejects in-place invalid mutations like fresh clones seed=1 week=2', () => {
+    const value = input()
+    expect(price(value).unitPriceVnd).toBe(10_000)
+    value.content.outlets[0].creditLimitVnd = -1
+    const fresh = structuredClone(value)
+    for (const candidate of [value, fresh]) {
+      expect(() => price(candidate)).toThrow('creditLimitVnd')
+      expect(() => validateDmsCommands(candidate)).toThrow('creditLimitVnd')
+      expect(() => exclusiveSupplier(candidate)).toThrow('creditLimitVnd')
+    }
+    value.content.outlets[0].creditLimitVnd = 0
+    expect(price(value)).toEqual(price(structuredClone(value)))
+  })
+
+  it.each([undefined, () => 0, Symbol('invalid'), 1n])(
+    'ERROR JSON-omitted invalid content cannot reuse validation %s seed=1 week=2', invalid => {
+      const value = input()
+      price(value)
+      Object.assign(value.content.outlets[0], { unexpected: invalid })
+      expect(() => price(value)).toThrow('unexpected')
+      expect(() => price({ ...value, content: { ...value.content } })).toThrow('unexpected')
+    },
+  )
+
+  it('ERROR boxed numeric content cannot reuse validation seed=1 week=2', () => {
+    const value = input()
+    price(value)
+    Object.assign(value.content.outlets[0], { creditLimitVnd: new Number(value.content.outlets[0].creditLimitVnd) })
+    expect(() => price(value)).toThrow('creditLimitVnd')
+    expect(() => price(structuredClone(value))).toThrow('creditLimitVnd')
+  })
+
+  it('ERROR unchanged content skips full parsing and valid mutations revalidate seed=1 week=2', () => {
+    const value = input()
+    value.activeDmsStars = null
+    const parse = vi.spyOn(ContentSchema, 'safeParse')
+    try {
+      expect(price(value).unitPriceVnd).toBe(10_000)
+      price(value)
+      capacity(value)
+      validateDmsCommands(value)
+      exclusiveSupplier(value)
+      expect(parse).toHaveBeenCalledTimes(1)
+      value.content.skus[0].wholesalePriceVnd = 12_000
+      expect(price(value).unitPriceVnd).toBe(12_000)
+      expect(parse).toHaveBeenCalledTimes(2)
+      price(value)
+      expect(parse).toHaveBeenCalledTimes(2)
+    } finally {
+      parse.mockRestore()
+    }
+  })
+
   it.each([1, 2, 3] as const)('ERROR cumulative %s-star SKU pricing and scoped discount seed=1 week=2', stars => {
     const value = input()
     value.activeDmsStars = stars
@@ -646,6 +721,53 @@ function exclusiveSupplier(value: DmsInput, day = value.day) {
     contracts: value.dms.exclusives ?? [] })
 }
 
+describe('DMS shared state ordering', () => {
+  it('ERROR every transition canonicalizes reversed scopes and nested ids seed=1 week=2', () => {
+    const value = threeStarInput()
+    value.company.partnerOutletIds.push('gt_home_0')
+    value.expansionTerms[0].outletIds = ['gt_factory_03', 'gt_factory_02']
+    value.expansionTerms[1].outletIds = ['gt_home_2', 'gt_home_1']
+    value.exclusiveTerms!.push({ ...value.exclusiveTerms![0], id: 'another_exclusive', txId: 'another_tx', skuId: 'noodle_large' })
+    value.commands = [{ ...assign, assignments: [...assign.assignments].reverse() }, expandHome, expandAway,
+      { ...autoExpand, regionIds: [...autoExpand.regionIds].reverse() }, promo, marketing, exclusive,
+      { ...exclusive, exclusiveId: 'another_exclusive' }]
+    for (const regionId of ['residential', 'industrial']) {
+      for (const skuId of ['noodle_large', 'noodle_cup']) {
+        value.commands.push({ ...regionPrice, regionId, skuId }, { ...autoPrice, regionId, skuId },
+          { ...rivalRule, regionId, skuId }, { ...segmentPrice, regionId, skuId, segment: 'PREMIUM' },
+          { ...segmentPrice, regionId, skuId })
+      }
+    }
+    for (const outletId of ['gt_home_0', 'gt_factory_01']) {
+      value.commands.push({ ...creditPolicy, outletId },
+        { type: 'SET_DISCOUNT', outletId, skuId: 'noodle_cup', discountBps: 100 })
+    }
+    const before = structuredClone(value)
+    const result = applyDmsCommands(value)
+    expect(SharedDmsStateSchema.parse(result.dms)).toEqual(result.dms)
+    expect(result.dms.autoExpand!.regionIds).toEqual(['industrial', 'residential'])
+    expect(result.dms.expansions.map(row => row.id)).toEqual(['away_route', 'home_route'])
+    expect(value).toEqual(before)
+
+    const reversed = structuredClone(result.dms)
+    for (const field of ['salesAssignments', 'discounts', 'expansions', 'regionPrices', 'creditPolicies',
+      'campaigns', 'segmentPrices', 'competitorRules', 'autoPrices', 'exclusives'] as const) reversed[field]!.reverse()
+    for (const row of reversed.expansions) row.outletIds.reverse()
+    reversed.autoExpand!.regionIds.reverse()
+    expect(SharedDmsStateSchema.safeParse(reversed).success).toBe(false)
+    const next = { ...value, company: result.company, dms: reversed, commands: [] }
+    const snapshot = structuredClone(next)
+    const advanced = advanceDmsExpansions({ company: next.company, dms: reversed, day: 21 })
+    for (const state of [reconcileDmsEntitlements(context(next)), applyDmsCommands(next).dms,
+      applyDmsAutoExpansion(next).dms, advanced.dms]) {
+      expect(SharedDmsStateSchema.parse(state)).toEqual(state)
+    }
+    expect(advanced.company.partnerOutletIds).toEqual([...next.company.partnerOutletIds,
+      ...reversed.expansions.flatMap(row => row.outletIds)])
+    expect(next).toEqual(snapshot)
+  })
+})
+
 describe('DMS 3-star standalone features', () => {
   it('ERROR absent opt-ins preserve legacy bytes and never automate seed=1 week=2', () => {
     const value = threeStarInput(), before = JSON.stringify(value)
@@ -764,12 +886,13 @@ describe('DMS 3-star standalone features', () => {
     expect(result.company).toEqual({ ...value.company, cash: value.company.cash - result.chargedCostVnd })
     expect(applyDmsAutoExpansion(next)).toEqual(result)
     expect(applyDmsAutoExpansion({ ...next, company: result.company, dms: result.dms }).chargedCostVnd).toBe(0)
-    expect(advanceDmsExpansions({ company: result.company, dms: result.dms, day: 21 }).company.partnerOutletIds).toEqual(['gt_factory_01', 'gt_factory_02', 'gt_home_0'])
+    expect(advanceDmsExpansions({ company: result.company, dms: result.dms, day: 21 }).company.partnerOutletIds).toEqual(['gt_factory_01', 'gt_home_0', 'gt_factory_02'])
     const bounded = applyDmsAutoExpansion(apply({ ...next, commands: [{ ...autoExpand, budgetVnd: 303 }] }))
     expect(bounded.chargedCostVnd).toBe(101)
     expect(bounded.rejected[0].reason).toContain('budget')
     const ordered = apply({ ...next, commands: [{ ...autoExpand, regionIds: ['residential', 'industrial'], budgetVnd: 203 }] })
-    expect(applyDmsAutoExpansion(ordered).dms.expansions[0].regionId).toBe('residential')
+    expect(ordered.dms.autoExpand!.regionIds).toEqual(['industrial', 'residential'])
+    expect(applyDmsAutoExpansion(ordered).dms.expansions[0].regionId).toBe('industrial')
     const manual = apply({ ...next, commands: [expandHome] })
     expect(applyDmsAutoExpansion(manual).chargedCostVnd).toBe(203)
     const reserved = applyDmsAutoExpansion({ ...next, company: { ...next.company, cash: 304 }, reservedCashVnd: 1 })

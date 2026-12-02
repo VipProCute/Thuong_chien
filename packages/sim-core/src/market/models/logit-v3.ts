@@ -4,7 +4,7 @@ import type { MarketModel, SellOutInput } from '../types.ts'
 import { makeOutletReorderDay, shelfPrice } from '../reorder.ts'
 import { compare, safe, shelfKey, sum, valueVnd } from '../allocation.ts'
 import { chooseDay, choiceNeeds, key, splitSellers, type ChoiceNeed, type ChoiceResult } from './choice.ts'
-import { advancePantryDay, stockpilePantry } from './pantry.ts'
+import { advancePantryDay, preparePantryStockpiling } from './pantry.ts'
 
 const LotSchema = z.strictObject({ id: IdSchema, qty: QtySchema, receivedDay: SimulationDaySchema, expiryDay: SimulationDaySchema })
 
@@ -49,6 +49,7 @@ function stockpileDay(input: SellOutInput, choice: ChoiceResult, projected: Choi
   const carry = { ...choice.carry }
   const sales = new Map(choice.sales.map(row => [JSON.stringify([row.outletId, row.skuId, row.supplierCompanyId]), { ...row }]))
   let memory = choice.memory, bought = false
+  let reserve: ReturnType<typeof preparePantryStockpiling> | undefined
   const week = Math.floor((day - 1) / 7)
   for (const cohort of [...content.cohorts].sort((a, b) => compare(a.id, b.id))) {
     const walletKey = key('wallet', week, cohort.id)
@@ -84,7 +85,8 @@ function stockpileDay(input: SellOutInput, choice: ChoiceResult, projected: Choi
           const funds = Math.min(carry[walletKey], carry[envelopeKey])
           const maxQty = Math.min(sum(heads.map(i => sources[i][0].qty)), price ? Math.floor(funds / price) : Number.MAX_SAFE_INTEGER)
           if (!maxQty) break
-          const reserved = stockpilePantry({ content, memory, day, endDay, cohortId: cohort.id, skuId, maxQty, expiryDay, futureNeeds })
+          reserve ??= preparePantryStockpiling(content, memory)
+          const reserved = reserve({ day, endDay, cohortId: cohort.id, skuId, maxQty, expiryDay, futureNeeds })
           memory = reserved.memory
           if (!reserved.qty) {
             // A younger lot cannot leapfrog an unpurchased FEFO head on this shelf.

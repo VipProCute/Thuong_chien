@@ -2,7 +2,7 @@ import type { Command, Content, MatchConfig, MatchState, ValidatedCommand } from
 import { decideNpcCommands, pickNpcSetup } from './npc/index.ts'
 import { createRng, seedFor } from './rng/index.ts'
 import type { SetupPick } from './setup.ts'
-import { validateCommands } from './validate.ts'
+import { validateCommands, type RoundOperations } from './validate.ts'
 
 // Coverage keeps disconnected seats supplied and staffed without changing their PLAYER identity.
 const TAKEOVER_PROFILE = 'COVERAGE_BUILDER' as const
@@ -33,11 +33,11 @@ export function setupPicks(state: MatchState, config: MatchConfig, content: Cont
 }
 
 export function roundCommands(state: MatchState, config: MatchConfig, content: Content,
-  playerCommands: Command[] | ReadonlyMap<string, Command[]>, npcControlled?: ReadonlySet<string>): ValidatedCommand[] {
+  playerCommands: Command[] | ReadonlyMap<string, Command[]>, npcControlled?: ReadonlySet<string>, operations?: RoundOperations): ValidatedCommand[] {
   const companies = [...state.companies.filter(company => company.profile === 'PLAYER'), ...state.companies.filter(company => company.profile !== 'PLAYER')]
   return companies.flatMap(company => validateCommands(state, company.id,
     company.profile === 'PLAYER' && !npcControlled?.has(company.id)
       ? Array.isArray(playerCommands) ? playerCommands : playerCommands.get(company.id) ?? []
       : decideNpcCommands(state, company.id, content, createRng(seedFor(config.seed, `npc:${company.id}`, state.round)), config.npcModel, config,
-        company.profile === 'PLAYER' ? TAKEOVER_PROFILE : undefined), content, config).accepted)
+        company.profile === 'PLAYER' ? TAKEOVER_PROFILE : undefined), content, config, operations).accepted)
 }

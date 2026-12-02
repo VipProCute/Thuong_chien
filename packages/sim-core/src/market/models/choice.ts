@@ -76,6 +76,13 @@ export function chooseDay(input: ChoiceInput): ChoiceResult {
   }
   let onlineSerial = 0
   const outlets = new Map(content.outlets.map(outlet => [outlet.id, outlet]))
+  const stockByCluster = new Map<string, number[]>()
+  stock.forEach((shelf, i) => {
+    const clusterId = outlets.get(shelf.outletId)!.clusterId
+    const indices = stockByCluster.get(clusterId)
+    if (indices) indices.push(i)
+    else stockByCluster.set(clusterId, [i])
+  })
   const clusters = new Map(content.clusters.map(cluster => [cluster.id, cluster]))
   const params = new Map(content.market?.categories.map(row => [row.categoryId, row]))
   const regions = new Map(content.market?.regions?.map(row => [row.regionId, row]))
@@ -187,9 +194,9 @@ export function chooseDay(input: ChoiceInput): ChoiceResult {
     }
     const offersFor = (need: Need, predicate: (place: string) => boolean, substitute: boolean): Offer[] => {
       const grouped = new Map<string, Offer>()
-      for (let i = 0; i < stock.length; i++) {
+      for (const i of stockByCluster.get(cohort.clusterId) ?? []) {
         const shelf = stock[i], sku = skus.get(shelf.skuId)!, outlet = outlets.get(shelf.outletId)!
-        if (outlet.clusterId !== cohort.clusterId || !predicate(placeOf(outlet.id))) continue
+        if (!predicate(placeOf(outlet.id))) continue
         const same = groupId(sku) === need.group
         const edge = content.market?.substitutions?.find(row => row.fromGroupId === need.group && row.toGroupId === groupId(sku))
         if (!same && (!substitute || !edge)) continue

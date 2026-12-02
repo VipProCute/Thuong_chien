@@ -1,5 +1,5 @@
 export { makeResolveWeek, resolveWeek } from './round.ts'
-export { validateCommands } from './validate.ts'
+export { validateCommands, type RoundOperations } from './validate.ts'
 export { createRng, seedFor } from './rng/index.ts'
 export { createInitialState, startMatch } from './setup.ts'
 export { setupPicks, roundCommands } from './run-round.ts'

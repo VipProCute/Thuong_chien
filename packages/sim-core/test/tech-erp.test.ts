@@ -2,7 +2,8 @@ import { z } from 'zod'
 import { describe, expect, it } from 'vitest'
 import {
   AccountSchema, CompanySchema, SupplierSchema, LedgerEntrySchema, LoanSchema, PayableSchema, ReceivableSchema,
-  SupplierCreditSchema, CompanyFinanceStateSchema, isBalanced,
+  SupplierCreditSchema, CompanyFinanceStateSchema, ErpBudgetSchema, ErpStateSchema,
+  ErpAutomationPoliciesSchema as SharedErpAutomationPoliciesSchema, isBalanced,
   type Company, type LedgerEntry, type Payable,
 } from '@tc/contracts'
 import { applyEntries } from '../src/ledger/index.ts'
@@ -636,6 +637,58 @@ it('ERROR auto-PO waits for supplier MOQ without overshooting target seed=1 week
     autoPo: { ...input.policies.autoPo, maxSpendVnd: 5049 } } }).commitments).toEqual([])
 })
 
+describe('ERP shared state ordering', () => {
+  it('ERROR budget revisions, reservations and automation canonicalize reversed departments seed=1 week=2', () => {
+    const input = budgetInput()
+    input.limits.reverse()
+    const revised = setErpBudgets(freeze(input))
+    expect(ErpBudgetSchema.parse(revised)).toEqual(revised)
+    const reversed = { ...revised, departments: [...revised.departments].reverse() }
+    expect(ErpBudgetSchema.safeParse(reversed).success).toBe(false)
+    const automation = autoBudgetInput()
+    automation.policies.autoBudget!.shares.reverse()
+    const before = structuredClone(automation)
+    for (const budget of [reserveErpBudget({ budget: reversed, departmentId: 'sales', amountVnd: 1 }),
+      allocateErpAutoBudget({ ...automation, budget: reversed }),
+      allocateErpAutoBudget({ ...automation, budget: reversed, activeErpStars: 2 }),
+      allocateErpAutoBudget({ ...automation, budget: reversed, policies: {} })]) {
+      expect(ErpBudgetSchema.parse(budget)).toEqual(budget)
+      expect(budget.departments.map(row => row.departmentId)).toEqual(['sales', 'warehouse'])
+    }
+    expect(automation).toEqual(before)
+  })
+
+  it('ERROR retained and suspended policies canonicalize reversed schedules and shares seed=1 week=2', () => {
+    const policies = automationPolicies()
+    policies.investmentPlan!.schedule.reverse()
+    policies.autoBudget!.shares.reverse()
+    expect(SharedErpAutomationPoliciesSchema.safeParse(policies).success).toBe(false)
+    freeze(policies)
+    for (const activeErpStars of [3, 2] as const) {
+      const result = suspendErpAutomation({ policies, activeErpStars })
+      expect(SharedErpAutomationPoliciesSchema.parse(result)).toEqual(result)
+      expect(Object.values(result).every(policy => policy.enabled === (activeErpStars === 3))).toBe(true)
+    }
+    expect(policies.investmentPlan!.schedule[0].assetId).toBe('invest2')
+  })
+
+  it('ERROR asset purchases and active or skipped investment plans canonicalize asset ids seed=1 week=2', () => {
+    const first = buyErpWarehouseAsset({ ...assetInput(), assetId: 'zasset' })
+    const second = buyErpWarehouseAsset({ ...assetInput(), company: first.company, assets: first.assets, assetId: 'yasset' })
+    const assets = [...second.assets].reverse()
+    const input = freeze({ ...investmentInput(), company: second.company, assets })
+    expect(ErpStateSchema.safeParse({ companyId: company.id, assets }).success).toBe(false)
+    for (const result of [buyErpWarehouseAsset({ ...assetInput(), company: second.company, assets }),
+      executeErpInvestmentPlan(input), executeErpInvestmentPlan({ ...input, activeErpStars: 2 }),
+      executeErpInvestmentPlan({ ...input, policies: {} }), executeErpInvestmentPlan({ ...input, week: 1 })]) {
+      expect(ErpStateSchema.parse({ companyId: company.id, assets: result.assets }).assets).toEqual(result.assets)
+      expect(result.company.workforce).toEqual(company.workforce)
+      expect(result.company.partnerOutletIds).toEqual(company.partnerOutletIds)
+    }
+    expect(input.assets.map(row => row.id)).toEqual(['zasset', 'yasset'])
+  })
+})
+
 describe('ERP 3 star opt-in and safe entitlement loss', () => {
   it.each([null, 1, 2] as const)('ERROR suspends retained policies and all automatic actions at stars=%s seed=1 week=2', activeErpStars => {
     const policies = freeze(automationPolicies())
@@ -805,7 +858,7 @@ describe('ERP 3 star CEO-share automatic budgets', () => {
     expect(allocateErpAutoBudget(input)).toEqual(result)
     const reversed = allocateErpAutoBudget({ ...input, policies: { ...input.policies,
       autoBudget: { ...input.policies.autoBudget!, shares: [...input.policies.autoBudget!.shares].reverse() } } })
-    expect([...reversed.departments].reverse()).toEqual(result.departments)
+    expect(reversed.departments).toEqual(result.departments)
     expect(allocateErpAutoBudget({ ...input, availableVnd: 1000 }).departments.every(row => row.limitVnd === 0)).toBe(true)
     expect(allocateErpAutoBudget({ ...input, reservedCashVnd: 1 }).departments.map(row => row.limitVnd)).toEqual([500, 500])
   })

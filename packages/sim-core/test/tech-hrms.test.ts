@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fixtureContentMini, isBalanced, PayableSchema, RoleSchema, type Company } from '@tc/contracts'
+import { fixtureContentMini, HrmsStateSchema as SharedHrmsStateSchema, isBalanced, PayableSchema, RoleSchema, type Company } from '@tc/contracts'
 import {
   applyHrmsAutomation, applyHrmsDraft, createHrmsState, getHrmsProductivity, HrmsCommandSchema, HrmsStateSchema,
   HrmsAdvancedContentSchema, settleHrmsWeek, validateHrmsDraft, type HrmsDraftInput, type HrmsWeekInput,
@@ -103,6 +103,23 @@ function activate(input: HrmsDraftInput, commands: HrmsDraftInput['commands']) {
   lock(input)
   advance(input)
 }
+
+test('R14 split transitions retain prior personnel spending', () => {
+  const input = leadershipFixture()
+  input.company.workforce.forEach(row => { row.weeklyWageVnd = 100_000 })
+  input.state = createHrmsState(input.company)
+  input.roles.forEach(row => { row.baseWeeklyWageVnd = 100_000 })
+  input.state.leadership = { budgets: [{ effectiveDay: 1, weeklyVnd: 950_000 }],
+    autoHire: [], allocations: [], delegations: [], lastAutomatedWeek: 0 }
+  const hire = { type: 'HIRE' as const, role: 'sales' as const, regionId: 'industrial', count: 1 }
+  expect(() => applyHrmsDraft({ ...input, commands: [hire, hire] })).toThrow('personnel budget')
+  const first = applyHrmsDraft({ ...input, commands: [hire] })
+  expect(() => applyHrmsDraft({ ...input, company: { ...input.company, cash: first.cashVnd }, state: first.state,
+    weeklySpentVnd: first.chargedVnd, commands: [hire] })).toThrow('personnel budget')
+  expect(applyHrmsAutomation({ ...input, company: { ...input.company, cash: first.cashVnd }, weeklySpentVnd: first.chargedVnd,
+    state: { ...first.state, leadership: { ...first.state.leadership!, autoHire: [{ regionId: 'industrial', role: 'sales',
+      effectiveDay: 1, policy: { targetHeadcount: 4, maxHiresPerWeek: 1, executiveTitle: null } }] } }, commands: [] }).automatedCommands).toEqual([])
+})
 
 describe('T229 HRMS 1 star', () => {
   test('legacy opt-in preserves headcounts, wages and pending ETAs', () => {
@@ -848,6 +865,74 @@ describe('T278 HRMS 2 star', () => {
   }, 52)
 })
 
+describe('HRMS shared state ordering', () => {
+  test('draft commands canonicalize wage, advanced and nested leadership scopes', () => {
+    const input = leadershipFixture()
+    for (const regionId of ['residential', 'industrial']) {
+      input.commands.push({ type: 'SET_WAGE', regionId, role: 'sales', weeklyVnd: 1_500_000 },
+        { type: 'SET_RETENTION', regionId, role: 'sales', planId: null },
+        { type: 'SET_KPI', regionId, role: 'sales', planId: null }, autoHire(regionId))
+    }
+    const policy = allocation()
+    if (policy.type === 'SET_AUTO_ALLOCATION') policy.policy!.targets.reverse()
+    input.commands.push(policy, { type: 'SET_HRMS_DELEGATION', title: 'COO', scope: {
+      regionIds: ['residential', 'industrial'], roles: ['warehouse', 'sales', 'admin'],
+      actions: ['TRANSFER_STAFF', 'HIRE'], maxWeeklySpendVnd: 0,
+    } })
+    const before = structuredClone(input)
+    const state = applyHrmsDraft(input).state
+    expect(SharedHrmsStateSchema.parse(state)).toEqual(state)
+    expect(state.leadership!.allocations[0].policy!.targets.map(row => row.regionId)).toEqual(['industrial', 'residential'])
+    expect(state.leadership!.delegations[0].scope!.roles).toEqual(['admin', 'sales', 'warehouse'])
+    expect(state.groups).toEqual(before.state.groups)
+    expect(input).toEqual(before)
+  })
+
+  test('every transition canonicalizes reversed histories, settlement carries and suspension rows', () => {
+    const input: HrmsDraftInput = leadershipFixture()
+    input.round = 3
+    input.operatingRegionIds.reverse()
+    input.state.groups.reverse()
+    const scopes = input.operatingRegionIds.flatMap(regionId => (['warehouse', 'sales', 'admin'] as const).map(role => ({ regionId, role })))
+    input.state.wagePolicies = scopes.map(scope => ({ ...scope, weeklyVnd: 1 }))
+    input.state.advanced = {
+      policies: (['RETENTION', 'KPI'] as const).flatMap(kind => scopes.flatMap(scope => [22, 8].map(effectiveDay => ({
+        ...scope, kind, effectiveDay, ruleId: null,
+      })))),
+      churnRemainders: scopes.map(scope => ({ ...scope, remainder: 0 })), lastSettledWeek: 2,
+    }
+    input.state.leadership = {
+      budgets: [22, 8].map(effectiveDay => ({ effectiveDay, weeklyVnd: null })),
+      autoHire: scopes.flatMap(scope => [22, 8].map(effectiveDay => ({ ...scope, effectiveDay,
+        policy: { targetHeadcount: 0, maxHiresPerWeek: 1, executiveTitle: null },
+      }))),
+      allocations: (['warehouse', 'sales', 'admin'] as const).flatMap(role => [22, 8].map(effectiveDay => ({ role, effectiveDay,
+        policy: { targets: [{ regionId: 'residential', targetHeadcount: 0 }, { regionId: 'industrial', targetHeadcount: 2 }],
+          maxTransfersPerWeek: 1, executiveTitle: null },
+      }))),
+      delegations: (['COO', 'CFO', 'CCO'] as const).flatMap(title => [22, 8].map(effectiveDay => ({ title, effectiveDay,
+        scope: { regionIds: ['residential', 'industrial'], roles: ['warehouse', 'sales', 'admin'] as const,
+          actions: title === 'COO' ? ['TRANSFER_STAFF', 'HIRE'] as const : ['HIRE'] as const, maxWeeklySpendVnd: 0 },
+      }))).map(row => ({ ...row, scope: { ...row.scope, roles: [...row.scope.roles], actions: [...row.scope.actions] } })),
+      lastAutomatedWeek: 0,
+    }
+    expect(SharedHrmsStateSchema.safeParse(input.state).success).toBe(false)
+    const before = structuredClone(input)
+    for (const activeHrmsStars of [3, 2] as const) {
+      const current = { ...input, activeHrmsStars }
+      for (const state of [applyHrmsDraft(current).state, applyHrmsAutomation(current).state,
+        settleHrmsWeek(weeklyInput(current)).state]) {
+        expect(SharedHrmsStateSchema.parse(state)).toEqual(state)
+        expect(state.groups).toEqual(before.state.groups)
+        if (activeHrmsStars === 2) {
+          expect(state.leadership!.allocations.filter(row => row.role === 'sales').map(row => row.effectiveDay)).toEqual([8, 15, 22])
+        }
+      }
+    }
+    expect(input).toEqual(before)
+  }, 3)
+})
+
 describe('T279 HRMS 3 star', () => {
   test('all five features require effective three stars and never turn on from a license alone', () => {
     const input = leadershipFixture()
@@ -1211,8 +1296,9 @@ describe('T279 HRMS 3 star', () => {
     expect(downgraded.state.leadership!.autoHire.find(row => row.effectiveDay === 15)!.policy).toBeNull()
     expect(downgraded.state.leadership!.allocations.find(row => row.effectiveDay === 22)!.policy).toBeNull()
     expect(downgraded.state.leadership!.delegations.find(row => row.effectiveDay === 22)!.scope).toBeNull()
-    expect(downgraded.state.leadership!.allocations.at(-1)).toMatchObject({ effectiveDay: 15, policy: null })
-    expect(downgraded.state.leadership!.delegations.at(-1)).toMatchObject({ effectiveDay: 15, scope: null })
+    expect(downgraded.state.leadership!.allocations.map(row => row.effectiveDay)).toEqual([8, 15, 22])
+    expect(downgraded.state.leadership!.delegations.map(row => row.effectiveDay)).toEqual([8, 15, 22])
+    expect(downgraded.state.leadership!.delegations.find(row => row.effectiveDay === 15)!.scope).toBeNull()
     expect(input.state).toEqual(before.state)
     expect(applyHrmsDraft({ ...input, state: downgraded.state }).state).toEqual(downgraded.state)
     const settled = settleHrmsWeek(weeklyInput(input))
