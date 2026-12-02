@@ -12,7 +12,7 @@ import type { Command, Company, Content, LedgerEntry, MatchConfig, MatchState, P
 import type { ResolveWeek, ValidateCommands } from '@tc/contracts'
 import { createRng, seedFor, eventSchedule, newsFor, type roundCommands, type setupPicks } from '@tc/sim-core'
 import { roomView } from './rooms.ts'
-import { techOwnerProjection } from './tech.ts'
+import { researchOwnerProjection, techOwnerProjection } from './tech.ts'
 import { createLimiter } from './limits.ts'
 import type { Mailer } from './auth.ts'
 import { ensureAuthTables, purgeExpired, createHourlyPurger } from './auth-store.ts'
@@ -151,14 +151,20 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     if (saved) verifySavedResult(saved)
     const finalResult = saved ? WeeklyReportSchema.parse(JSON.parse(saved.report_json)).finalResult : undefined
     const tech = techOwnerProjection(state, cfg, content, companyId)
+    const research = researchOwnerProjection(state, cfg, content, companyId, tech)
     const channels = state.channelsState?.companies.find(row => row.companyId === companyId)
     const finance = state.financeState?.companies.find(row => row.companyId === companyId)
+    const dms = state.dmsState?.companies.find(row => row.companyId === companyId)
+    const erp = state.erpState?.companies.find(row => row.companyId === companyId)
+    const hrms = state.hrmsState?.companies.find(row => row.companyId === companyId)
     return OwnerMatchStateSchema.parse({
       matchId: state.matchId, contentVersion: state.contentVersion, round: state.round, phase: state.phase,
       phaseDeadline: state.phaseDeadline, version: state.version, company: own,
       ...(cfg.weeks === undefined ? {} : { weeks: cfg.weeks }),
       ...(finalResult === undefined ? {} : { finalResult }),
       ...(tech === undefined ? {} : { tech }),
+      ...(research === undefined ? {} : { research }),
+      ...(dms === undefined ? {} : { dms }), ...(erp === undefined ? {} : { erp }), ...(hrms === undefined ? {} : { hrms }),
       ...(channels === undefined ? {} : { channels: {
         companyId: channels.companyId, retailSites: channels.retailSites, onlineChannels: channels.onlineChannels,
         ownedShelfLots: channels.ownedShelfLots, channelMix: channels.channelMix, onlinePrices: channels.onlinePrices,

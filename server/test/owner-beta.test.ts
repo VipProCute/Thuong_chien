@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as engine from '@tc/sim-core'
 import { loadContent } from '@tc/content'
-import { ApiErrorSchema, GetStateResponseSchema, MatchChannelStateSchema, MatchFinanceStateSchema } from '@tc/contracts'
-import type { Content, MatchState } from '@tc/contracts'
-import { buildServer } from '../src/app.ts'
+import { ApiErrorSchema, GetReportResponseSchema, GetStateResponseSchema, MatchChannelStateSchema, MatchFinanceStateSchema, ResearchMatchStateSchema } from '@tc/contracts'
+import type { Content, MatchState, TechOwnedProduct, WeeklyReport } from '@tc/contracts'
+import { buildServer, type ServerEngine } from '../src/app.ts'
 import { sqliteDb } from '../src/db.ts'
 
 const dirs: string[] = []
@@ -15,13 +15,13 @@ const now = 1_800_000_000_000, seed = 242
 const pick = { regionId: 'industrial', categoryId: 'C07' }
 const cookieOf = (header: string | string[] | undefined) => String(header).split(';')[0]!
 
-function harness(contentLoader = loadContent) {
+function harness(contentLoader = loadContent, overrides: Partial<ServerEngine> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'tc-owner-beta-')); dirs.push(dir)
   const dbPath = join(dir, 'game.sqlite'), db = sqliteDb(dbPath)
   const app = buildServer({ engine: { ...engine, createInitialState: (...args) => {
     args[0].seed = seed
     return engine.createInitialState(...args)
-  } }, loadContent: contentLoader, db, dbPath, now: () => now })
+  }, ...overrides }, loadContent: contentLoader, db, dbPath, now: () => now })
   return { app, db }
 }
 
@@ -68,6 +68,12 @@ function addPrivateSlices(state: MatchState) {
       outstandingInterestVnd: 200, rateBpsPerPeriod: 100, periodDays: 7, openedDay: 0, dueDay: 100, lastAccruedDay: 14, interestRemainder: 12 }],
     supplierCredits: [{ purchaseOrderId: `credit-po-${id}`, paymentTermDays: 14 }],
   })) })
+  const ids = state.companies.map(({ id }) => id).sort()
+  state.dmsState = { companies: ids.map(companyId => ({ companyId, salesAssignments: [], discounts: [],
+    expansions: [{ id: `dms-${companyId}`, regionId: 'industrial', outletIds: [`out-${companyId}`], costVnd: 1, requiredSales: 1,
+      leadTimeDays: 7, committedDay: 14, readyDay: 21, completedDay: null }] })) }
+  state.erpState = { companies: ids.map(companyId => ({ companyId, budget: { companyId, departments: [{ departmentId: `erp-${companyId}`, limitVnd: 1, reservedVnd: 0 }] } })) }
+  state.hrmsState = { companies: ids.map(companyId => ({ companyId, groups: [], wagePolicies: [{ regionId: 'industrial', role: 'sales', weeklyVnd: 1 }] })) }
 }
 
 it.each([false, true])('projects only own channels and finance across match/round views (PvP=%s)', async pvp => {
@@ -96,13 +102,17 @@ it.each([false, true])('projects only own channels and finance across match/roun
         const owner = GetStateResponseSchema.parse(response.json()).state
         expect(owner.channels).toEqual({ ...channel, onlineOrders: channel.onlineOrders.map(({ cohortId: _cohort, demandOriginId: _origin, ...order }) => order) })
         expect(owner.finance).toEqual(finance)
+        for (const key of ['dms', 'erp', 'hrms'] as const) {
+          expect(owner[key]).toEqual(state[`${key}State`]!.companies.find(row => row.companyId === companyId))
+          expect(owner).not.toHaveProperty(`${key}State`)
+        }
         expect(owner.channels!.onlineOrders[0]!.settlement).toEqual({ dueDay: 10, amountVnd: 900, outstandingVnd: 900 })
         expect(owner).not.toHaveProperty('channelsState')
         expect(owner).not.toHaveProperty('financeState')
         expect(response.body).not.toContain('secret-cohort')
         expect(response.body).not.toContain('secret-origin')
         for (const rival of state.companies.filter(row => row.id !== companyId)) {
-          for (const prefix of ['site-', 'shelf-', 'order-', 'loan-', 'credit-po-']) expect(response.body).not.toContain(`${prefix}${rival.id}`)
+          for (const prefix of ['site-', 'shelf-', 'order-', 'loan-', 'credit-po-', 'dms-', 'out-', 'erp-']) expect(response.body).not.toContain(`${prefix}${rival.id}`)
         }
       }
     }
@@ -156,5 +166,143 @@ it('keeps legacy setup without explicit storage capabilities unchanged and Beta 
     expect(response.statusCode).toBe(200)
     expect(response.json().state).not.toHaveProperty('channels')
     expect(response.json().state).not.toHaveProperty('finance')
+    expect(response.json().state).not.toHaveProperty('research')
+  } finally { await h.app.close() }
+})
+
+function addResearch(state: MatchState, throughRound: number) {
+  state.researchState = ResearchMatchStateSchema.parse({ matchId: state.matchId, throughRound,
+    companies: state.companies.map(({ id }, index) => ({ companyId: id, throughRound,
+      history: Array.from({ length: throughRound }, (_, i) => ({ companyId: id, round: i + 1,
+        sectors: [{ categoryId: 'C07', packsSold: 100 + index, revenueVnd: 20_000 + index, contributionVnd: -100 - index }],
+        cashVnd: 50_000 + index, inventoryCostVnd: 1000 + index, receivablesVnd: 2000 + index,
+        payablesVnd: 3000 + index, wagesVnd: 4000 + index, profitVnd: -5000 - index,
+      })),
+    })),
+  })
+}
+
+function dwhProduct(stars: TechOwnedProduct['stars']): TechOwnedProduct {
+  const product = loadContent('an-phu-beta').tech!.products.find(row => row.familyId === 'dwh')!
+  return { productId: product.id, familyId: product.familyId, vendorId: product.vendorId, stars,
+    purchasePaymentsVnd: Array.from({ length: stars }, () => 1_000_000), equipped: true,
+    lastUpkeepWeek: 52, suspendedFromWeek: null, arrears: [] }
+}
+
+it.each([0, 1, 2, 3, 'benched', 'suspended'] as const)('isolates research on eight seats at the contract DWH tier %s', async tier => {
+  onTestFailed(({ task }) => { console.error(`ERROR ${task.name} seed=${seed} week=52`) })
+  const h = harness()
+  try {
+    const { id, cookies } = await create(h, true, 8)
+    for (const cookie of cookies) expect((await h.app.inject({ method: 'POST', url: `/api/matches/${id}/start`, headers: { cookie }, payload: pick })).statusCode).toBe(200)
+    const state: MatchState = JSON.parse((await h.db.get<{ state_json: string }>('SELECT state_json FROM matches WHERE id=?', id))!.state_json)
+    state.round = 52; state.phase = 'REPORT'; state.phaseDeadline = null
+    addResearch(state, 52)
+    for (const company of state.techState!.companies) {
+      company.shop.week = 52
+      company.products = tier === 0 ? [] : [dwhProduct(typeof tier === 'number' ? tier : 3)]
+      if (tier === 'benched') company.products[0]!.equipped = false
+      if (tier === 'suspended') {
+        company.products[0]!.suspendedFromWeek = 52
+        company.products[0]!.lastUpkeepWeek = 51
+        company.products[0]!.arrears = [{ payableId: 'unpaid-dwh', week: 51, outstandingVnd: 1000 }]
+      }
+    }
+    await h.db.run("UPDATE matches SET state_json=?,phase='REPORT',round=52,deadline=NULL WHERE id=?", JSON.stringify(state), id)
+    const windowWeeks = typeof tier === 'number' && tier > 0 ? [0, 4, 12, 52][tier]! : 0
+    for (const [index, cookie] of cookies.entries()) {
+      const companyId = `player_${index + 1}`
+      for (const method of ['GET', 'POST'] as const) {
+        const response = await h.app.inject({ method, url: `/api/matches/${id}/${method === 'GET' ? 'state' : 'start'}`,
+          headers: { cookie }, ...(method === 'POST' ? { payload: pick } : {}) })
+        expect(response.statusCode).toBe(200)
+        const owner = GetStateResponseSchema.parse(response.json()).state
+        const history = state.researchState!.companies.find(row => row.companyId === companyId)!.history
+        expect(owner.research).toEqual({ matchId: id, companyId, throughRound: 52, windowWeeks,
+          history: history.filter(row => row.round > 52 - windowWeeks) })
+        expect(owner.research!.history).toHaveLength(windowWeeks)
+        expect(owner).not.toHaveProperty('researchState')
+        expect(owner.competitors).toEqual(state.publicSignals.filter(row => row.companyId !== companyId))
+      }
+    }
+    expect(JSON.parse((await h.db.get<{ state_json: string }>('SELECT state_json FROM matches WHERE id=?', id))!.state_json).researchState).toEqual(state.researchState)
+  } finally { await h.app.close() }
+})
+
+it('applies the research window to draft previews and Ready responses without truncating stored history', async () => {
+  onTestFailed(({ task }) => { console.error(`ERROR ${task.name} seed=${seed} week=52`) })
+  const h = harness()
+  try {
+    const { id, cookies } = await create(h, true, 8)
+    for (const cookie of cookies) expect((await h.app.inject({ method: 'POST', url: `/api/matches/${id}/start`, headers: { cookie }, payload: pick })).statusCode).toBe(200)
+    const state: MatchState = JSON.parse((await h.db.get<{ state_json: string }>('SELECT state_json FROM matches WHERE id=?', id))!.state_json)
+    state.round = 52
+    addResearch(state, 51)
+    for (const company of state.techState!.companies) { company.shop.week = 52; company.products = [dwhProduct(1)] }
+    const benched = state.techState!.companies[1]!
+    benched.products = [{ ...dwhProduct(3), equipped: false }]
+    await h.db.run('UPDATE matches SET state_json=?,round=52 WHERE id=?', JSON.stringify(state), id)
+    const cookie = cookies[0]!, expected = state.researchState!.companies[0]!.history.slice(-4)
+    const preview = await h.app.inject({ method: 'GET', url: `/api/matches/${id}/rounds/52/draft/preview`, headers: { cookie } })
+    expect(preview.statusCode).toBe(200)
+    expect(preview.json().state.research.history).toEqual(expected)
+    const commands = [{ type: 'EQUIP_TECH', productId: benched.products[0]!.productId, sellReplaced: false }]
+    const draft = await h.app.inject({ method: 'PUT', url: `/api/matches/${id}/rounds/52/draft`, headers: { cookie: cookies[1]! },
+      payload: { round: 52, expectedVersion: state.version, idempotencyKey: 'preview-dwh', commands } })
+    expect(draft.statusCode).toBe(200)
+    expect(draft.json().accepted).toEqual(commands)
+    const planned = await h.app.inject({ method: 'GET', url: `/api/matches/${id}/rounds/52/draft/preview`, headers: { cookie: cookies[1]! } })
+    expect(planned.statusCode).toBe(200)
+    expect(planned.json().state.tech.company.products[0].equipped).toBe(true)
+    expect(planned.json().state.research).toMatchObject({ windowWeeks: 0, history: [] })
+    const ready = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/52/ready`, headers: { cookie },
+      payload: { expectedVersion: state.version, idempotencyKey: 'research-ready' } })
+    expect(ready.statusCode).toBe(200)
+    expect(ready.json().state.research.history).toEqual(expected)
+    expect(ready.json().report).toBeNull()
+    expect(JSON.parse((await h.db.get<{ state_json: string }>('SELECT state_json FROM matches WHERE id=?', id))!.state_json).researchState).toEqual(state.researchState)
+  } finally { await h.app.close() }
+})
+
+it.each([false, true])('returns only owner channel revenue in Ready, retries and report reads (PvP=%s)', async pvp => {
+  onTestFailed(({ task }) => { console.error(`ERROR ${task.name} seed=${seed} week=1`) })
+  const reports: WeeklyReport[] = []
+  const h = harness(loadContent, { resolveWeek: state => {
+    reports.push(...state.companies.filter(row => row.profile === 'PLAYER').map((company, i) => ({
+      matchId: state.matchId, companyId: company.id, round: state.round,
+      kpi: { cash: company.cash, profitLastWeek: 0, marketShareBps: null }, alerts: [], clusterSku: [],
+      revenue: 123_000 + i, shelfValueSold: 0, cashCollected: 0, receivablesOpen: 0, wages: 0,
+      channelRevenue: [{ channel: 'MARKETPLACE' as const, revenueVnd: 123_000 + i, packs: 7 + i }],
+      competitors: state.publicSignals.filter(row => row.companyId !== company.id),
+    })))
+    return { state, report: reports[0]!, reports, ledger: [], stateHash: 'channel-revenue-test' }
+  } })
+  try {
+    const { id, cookies } = await create(h, pvp, pvp ? 8 : 1)
+    for (const cookie of cookies) expect((await h.app.inject({ method: 'POST', url: `/api/matches/${id}/start`, headers: { cookie }, payload: pick })).statusCode).toBe(200)
+    const state: MatchState = JSON.parse((await h.db.get<{ state_json: string }>('SELECT state_json FROM matches WHERE id=?', id))!.state_json)
+    for (const [index, cookie] of cookies.entries()) {
+      const ready = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/1/ready`, headers: { cookie },
+        payload: { expectedVersion: state.version, idempotencyKey: `channel-ready-${index}` } })
+      expect(ready.statusCode).toBe(200)
+      if (index < cookies.length - 1) expect(ready.json().report).toBeNull()
+      else expect(ready.json().report).toEqual({ ...reports[index], marketNews: [] })
+    }
+    for (const [index, cookie] of cookies.entries()) {
+      const companyId = pvp ? `player_${index + 1}` : 'player'
+      const report = reports.find(row => row.companyId === companyId)!
+      for (const retry of [false, true]) {
+        const response = await h.app.inject({ method: retry ? 'POST' : 'GET', url: `/api/matches/${id}/rounds/1/${retry ? 'ready' : 'report'}`, headers: { cookie },
+          ...(retry ? { payload: { expectedVersion: state.version, idempotencyKey: `channel-ready-${index}` } } : {}) })
+        expect(response.statusCode).toBe(200)
+        const own = GetReportResponseSchema.parse({ report: response.json().report }).report
+        expect(own.companyId).toBe(companyId)
+        expect(own.channelRevenue).toEqual(report.channelRevenue)
+        expect(own.competitors).toEqual(report.competitors)
+        for (const rival of reports.filter(row => row.companyId !== companyId)) {
+          expect(response.json().report.channelRevenue).not.toEqual(rival.channelRevenue)
+        }
+      }
+    }
   } finally { await h.app.close() }
 })

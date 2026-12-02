@@ -1,5 +1,5 @@
-import { TechCommandSchema, TechFeatureSchema, TechOwnerProjectionSchema } from '@tc/contracts'
-import type { Content, MatchConfig, MatchState, TechOwnerProjection, ValidatedCommand } from '@tc/contracts'
+import { ResearchOwnerViewSchema, TechCommandSchema, TechFeatureSchema, TechOwnerProjectionSchema } from '@tc/contracts'
+import type { Content, MatchConfig, MatchState, ResearchOwnerView, TechOwnerProjection, ValidatedCommand } from '@tc/contracts'
 import { applyTechCommand, techEffects, type TechContext } from '@tc/sim-core'
 
 function techContext(state: MatchState, config: MatchConfig, content: Content, companyId: string): TechContext {
@@ -66,6 +66,21 @@ export function techOwnerProjection(state: MatchState, config: MatchConfig, cont
           minHistoryWeeks: effect.requires.minHistoryWeeks, minPaidActiveApps: effect.requires.minPaidActiveApps },
       })),
     })),
+  })
+}
+
+/** History access follows effective equipment, not merely an owned or unpaid DWH license. */
+export function researchOwnerProjection(state: MatchState, config: MatchConfig, content: Content, companyId: string,
+  tech: TechOwnerProjection | undefined): ResearchOwnerView | undefined {
+  const research = state.researchState?.companies.find(row => row.companyId === companyId)
+  if (!research || !state.researchState || !content.research) return undefined
+  const dwh = tech && content.tech ? techEffects(techContext(state, config, content, companyId), tech.company)
+    .activeProducts.find(product => product.familyId === 'dwh') : undefined
+  // shortcut: the shared contract allows 0/4/12/52 only; add the free previous-week view once its owner permits windowWeeks=1.
+  const windowWeeks = dwh ? content.research.historyWeeksByStar[dwh.stars - 1]! : 0
+  return ResearchOwnerViewSchema.parse({
+    matchId: state.researchState.matchId, companyId, throughRound: state.researchState.throughRound, windowWeeks,
+    history: research.history.filter(row => row.round > state.researchState!.throughRound - windowWeeks),
   })
 }
 
