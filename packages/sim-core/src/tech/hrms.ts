@@ -176,6 +176,8 @@ const DraftSchema = ContextSchema.extend({
   round: RoundSchema, phase: PhaseSchema,
   // Non-payroll commitments only; this module reserves the resulting workforce's payroll separately.
   reservedCashVnd: MoneyVndSchema, commands: z.array(HrmsCommandSchema).max(50),
+  // Prior transitions in this weekly lock already paid cash, but still consume the personnel budget.
+  weeklySpentVnd: MoneyVndSchema.optional(),
 })
 
 export type HrmsState = z.infer<typeof HrmsStateSchema>
@@ -193,6 +195,37 @@ export type HrmsDraftResult = {
   advancedCosts?: { expertHiringVnd: number; trainingVnd: number; managerAppointmentVnd: number; executiveHiringVnd?: number }
   policyReservedVnd?: number
   entries?: LedgerEntry[]
+}
+
+function sortBy<T>(rows: T[], key: (row: T) => string): void {
+  rows.sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0)
+}
+function canonicalHrmsState(state: HrmsState): HrmsState {
+  const scope = (row: { regionId: string; role: string }) => `${row.regionId}:${row.role}`
+  const dayKey = (day: number) => String(day).padStart(5, '0')
+  sortBy(state.wagePolicies, scope)
+  if (state.advanced) {
+    sortBy(state.advanced.policies, row => `${row.kind}:${scope(row)}:${dayKey(row.effectiveDay)}`)
+    sortBy(state.advanced.churnRemainders, scope)
+  }
+  const leadership = state.leadership
+  if (leadership) {
+    leadership.budgets.sort((a, b) => a.effectiveDay - b.effectiveDay)
+    sortBy(leadership.autoHire, row => `${scope(row)}:${dayKey(row.effectiveDay)}`)
+    sortBy(leadership.allocations, row => `${row.role}:${dayKey(row.effectiveDay)}`)
+    sortBy(leadership.delegations, row => `${row.title}:${dayKey(row.effectiveDay)}`)
+    for (const row of leadership.allocations) {
+      if (row.policy) sortBy(row.policy.targets, target => target.regionId)
+    }
+    for (const row of leadership.delegations) {
+      if (row.scope) {
+        row.scope.regionIds.sort()
+        row.scope.roles.sort()
+        row.scope.actions.sort()
+      }
+    }
+  }
+  return state
 }
 
 function checked(value: bigint): number {
@@ -559,10 +592,10 @@ function applyDraft(raw: HrmsDraftInput, automatedFrom: number): HrmsDraftResult
   const budget = latest(state.leadership?.budgets ?? [], day)?.weeklyVnd
   if (budget != null && input.commands.some(command => !command.type.startsWith('SET_AUTO_')
     && command.type !== 'SET_HRMS_BUDGET' && command.type !== 'SET_HRMS_DELEGATION')
-    && personnelCommitment(input, chargedVnd, day) > budget) throw new Error('HRMS personnel budget exceeded')
+    && checked(BigInt(personnelCommitment(input, chargedVnd, day)) + BigInt(input.weeklySpentVnd ?? 0)) > budget) throw new Error('HRMS personnel budget exceeded')
   checkContext(input)
   return {
-    state: HrmsStateSchema.parse(state), cashVnd: input.company.cash - chargedVnd, chargedVnd,
+    state: canonicalHrmsState(HrmsStateSchema.parse(state)), cashVnd: input.company.cash - chargedVnd, chargedVnd,
     hiringVnd: checked(hiringVnd), transferVnd: checked(transferVnd), severanceVnd: checked(severanceVnd), payrollReservedVnd,
     ...(input.advancedContent || state.leadership ? {
       advancedCosts: { expertHiringVnd: checked(expertHiringVnd), trainingVnd: checked(trainingVnd), managerAppointmentVnd: checked(managerAppointmentVnd),
@@ -643,7 +676,7 @@ export function applyHrmsAutomation(raw: HrmsDraftInput): HrmsDraftResult & { au
       const current = personnelCommitment({ ...input, state: result.state }, result.chargedVnd, day)
       const extra = Math.max(0, commitment - current)
       const used = title === null ? 0 : spent.get(title) ?? 0
-      if ((budget != null && commitment > budget) || commitment > input.company.cash - input.reservedCashVnd
+      if ((budget != null && BigInt(commitment) + BigInt(input.weeklySpentVnd ?? 0) > BigInt(budget)) || commitment > input.company.cash - input.reservedCashVnd
         || BigInt(used) + BigInt(extra) > BigInt(scope.maxWeeklySpendVnd)) {
         high = amount - 1
       } else {
@@ -817,7 +850,7 @@ export function settleHrmsWeek(raw: HrmsWeekInput): {
   state.groups = state.groups.filter(row => row.headcount > 0)
   advanced.lastSettledWeek = week
   return {
-    state: HrmsStateSchema.parse(state), cashVnd: input.company.cash - chargedVnd, chargedVnd, payrollVnd, unpaidPayrollVnd, bonusVnd, retentionVnd, departures,
+    state: canonicalHrmsState(HrmsStateSchema.parse(state)), cashVnd: input.company.cash - chargedVnd, chargedVnd, payrollVnd, unpaidPayrollVnd, bonusVnd, retentionVnd, departures,
     entries: hrmsPosting(state.companyId, week, 'weekly', { wages: wagesVnd }, unpaidPayrollVnd),
     payables: unpaidPayrollVnd ? [PayableSchema.parse({
       id: `hrms_payroll_${state.companyId}_w${week}`, companyId: state.companyId, supplierId: 'wages',

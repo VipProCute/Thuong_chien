@@ -2,6 +2,7 @@ import { AccountSchema, CompanySchema, ContentSchema, MatchConfigSchema, MatchSt
 import type { Company, Content, MatchConfig, MatchState } from '@tc/contracts'
 import { acceptsStorage, shelfPrice, TRIAL_PACKS } from './market/reorder.ts'
 import { createTechState } from './tech/lifecycle.ts'
+import { createHrmsState } from './tech/hrms.ts'
 
 export type SetupPlayer = Pick<Company, 'id' | 'name' | 'profile'>
 export type SetupPick = { companyId: string; regionId: string; categoryId: string }
@@ -27,6 +28,11 @@ export function createInitialState(config: MatchConfig, content: Content, player
     ledgerBalances: seats.map(player => ({ companyId: player.id, balances: Object.fromEntries(AccountSchema.options.map(account => [account, account === 'cash' ? data.startingCashVnd : account === 'equity' ? -data.startingCashVnd : 0])) })),
     // Content with a tech section (Beta content versions only) opts in: empty bench, capacity 1, week-1 shop.
     ...(data.tech ? { techState: createTechState({ seed: c.seed, content: data.tech, durationWeeks: c.weeks }, seats.map(player => player.id)) } : {}),
+    ...(data.tech ? {
+      dmsState: { companies: seats.map(player => ({ companyId: player.id, salesAssignments: [], discounts: [], expansions: [] })).sort((a, b) => a.companyId < b.companyId ? -1 : 1) },
+      erpState: { companies: seats.map(player => ({ companyId: player.id })).sort((a, b) => a.companyId < b.companyId ? -1 : 1) },
+      hrmsState: { companies: seats.map(player => ({ companyId: player.id, groups: [], wagePolicies: [] })).sort((a, b) => a.companyId < b.companyId ? -1 : 1) },
+    } : {}),
     ...(data.channels ? { channelsState: { companies: seats.map(player => ({ companyId: player.id,
       retailSites: [], onlineChannels: [], ownedShelfLots: [], channelMix: [], onlinePrices: [], onlineOrders: [] })) } } : {}),
     ...(data.research ? { researchState: { matchId: c.matchId, throughRound: 0,
@@ -128,5 +134,6 @@ export function startMatch(state: MatchState, picks: SetupPick[], content: Conte
       stock.set(order.skuId, stock.get(order.skuId)! - order.qty)
     }
   }
+  if (initial.hrmsState) initial.hrmsState.companies = initial.hrmsState.companies.map(row => createHrmsState(companies.find(company => company.id === row.companyId)!))
   return MatchStateSchema.parse({ ...initial, companies, inventoryLots, gtOrders: gtOrders.filter(order => order.qty > 0), ledgerBalances, round: 1, phase: 'PREPARE', phaseDeadline, version: initial.version + 1 })
 }

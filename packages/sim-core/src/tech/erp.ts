@@ -34,6 +34,10 @@ function requirePaid(stars: z.infer<typeof StarsSchema>): void {
   if (StarsSchema.parse(stars) === null) throw new Error('ERP 1 star is required for a new paid feature')
 }
 
+function sortBy<T>(rows: T[], key: (row: T) => string): T[] {
+  return rows.sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0)
+}
+
 function unique(ids: string[]): void {
   if (new Set(ids).size !== ids.length) throw new Error('Duplicate ERP obligation or transaction id')
 }
@@ -338,9 +342,9 @@ export function setErpBudgets(input: {
   if (budget.departments.some(row => row.reservedVnd > 0 && !limits.some(limit => limit.departmentId === row.departmentId))) {
     throw new Error('ERP budget revision cannot remove reserved spending')
   }
-  return BudgetSchema.parse({ companyId: budget.companyId, departments: limits.map(row => ({ ...row,
+  return BudgetSchema.parse({ companyId: budget.companyId, departments: sortBy(limits.map(row => ({ ...row,
     reservedVnd: budget.departments.find(previous => previous.departmentId === row.departmentId)?.reservedVnd ?? 0,
-  })) })
+  })), row => row.departmentId) })
 }
 
 /** Existing commitments can still consume their signed budget after a downgrade; caller persists atomically with spending. */
@@ -352,7 +356,7 @@ export function reserveErpBudget(input: { budget: ErpBudget; departmentId: strin
   if (!department) throw new Error('Unknown ERP budget department')
   const reservedVnd = sum([department.reservedVnd, amount])
   if (reservedVnd > department.limitVnd) throw new Error('ERP department budget exceeded')
-  return { ...budget, departments: budget.departments.map(row => row.departmentId === id ? { ...row, reservedVnd } : row) }
+  return { ...budget, departments: sortBy(budget.departments.map(row => row.departmentId === id ? { ...row, reservedVnd } : row), row => row.departmentId) }
 }
 
 const WarehouseOfferSchema = z.strictObject({
@@ -383,7 +387,7 @@ export function buyErpWarehouseAsset(input: {
   return {
     company: { ...company, cash: company.cash - asset.costVnd,
       warehouseCapacityUnits: sum([company.warehouseCapacityUnits, asset.warehouseCapacityUnits]) },
-    assets: [...assets, asset], entries: posting(context, 'erp.asset_purchase', asset.costVnd, 'fixed_asset', 'cash'),
+    assets: sortBy([...assets, asset], row => row.id), entries: posting(context, 'erp.asset_purchase', asset.costVnd, 'fixed_asset', 'cash'),
   }
 }
 
@@ -487,6 +491,8 @@ export function suspendErpAutomation(input: {
 }): ErpAutomationPolicies {
   const stars = StarsSchema.parse(input.activeErpStars)
   const policies = ErpAutomationPoliciesSchema.parse(input.policies)
+  if (policies.investmentPlan) sortBy(policies.investmentPlan.schedule, row => row.assetId)
+  if (policies.autoBudget) sortBy(policies.autoBudget.shares, row => row.departmentId)
   if (stars === 3) return policies
   for (const policy of Object.values(policies)) policy.enabled = false
   return policies
@@ -548,7 +554,7 @@ export function executeErpInvestmentPlan(input: z.infer<typeof InvestmentInputSc
   unique(data.assets.map(row => row.id))
   unique(data.offers.map(row => row.id))
   let company = data.company
-  let assets = data.assets
+  let assets = sortBy(data.assets, row => row.id)
   const entries: LedgerEntry[] = []
   const policy = data.policies.investmentPlan
   if (data.activeErpStars !== 3 || !policy?.enabled) return { company, assets, entries }
@@ -588,7 +594,10 @@ const AutoBudgetInputSchema = z.strictObject({
 export function allocateErpAutoBudget(input: z.infer<typeof AutoBudgetInputSchema>): ErpBudget {
   const data = AutoBudgetInputSchema.parse(input)
   const policy = data.policies.autoBudget
-  if (data.activeErpStars !== 3 || !policy?.enabled) return data.budget
+  if (data.activeErpStars !== 3 || !policy?.enabled) {
+    sortBy(data.budget.departments, row => row.departmentId)
+    return data.budget
+  }
   if (data.budget.departments.some(row => row.reservedVnd > 0 && !policy.shares.some(share => share.departmentId === row.departmentId))) {
     throw new Error('ERP auto-budget cannot remove reserved spending')
   }

@@ -1,12 +1,52 @@
 import {
   ChannelCommandSchemas, CommandSchema, CompanyChannelStateSchema, CompanyFinanceStateSchema, CompanySchema, FinanceContentSchema,
-  IdSchema, MoneyVndSchema, QtySchema, RoundSchema, type Command, type Company, type CompanyFinanceState, type Content,
+  IdSchema, LedgerEntrySchema, MoneyVndSchema, QtySchema, RoundSchema, type Command, type Company, type CompanyFinanceState, type Content,
   type ChannelCommand, type CompanyChannelState, type FinanceCommand, type LedgerEntry, type MatchConfig, type MatchState, type PurchaseOrder, type ValidateCommands,
 } from '@tc/contracts'
 import { eventSchedule, modifiersFor } from './events/index.ts'
 import { applyTechCommand, isTechCommand, techEffects } from './tech/lifecycle.ts'
-import { accrueErpLoanInterest, borrowErpLoan, planErpPurchases, repayErpLoan, setErpCreditLimits } from './tech/erp.ts'
-import { applyDmsCommands } from './tech/dms.ts'
+import { accrueErpLoanInterest, borrowErpLoan, planErpPurchases, repayErpLoan, reserveErpBudget, setErpCreditLimits } from './tech/erp.ts'
+import { applyDmsCommands, validateDmsCommands, type DmsInput } from './tech/dms.ts'
+import { applyHrmsDraft, createHrmsState, type HrmsContext, type HrmsDraftResult } from './tech/hrms.ts'
+
+// Trusted, version-pinned host inputs until content contracts carry these authoritative economics.
+export type RoundOperations = {
+  dms?: Pick<DmsInput, 'expansionTerms' | 'campaignTerms' | 'exclusiveTerms'>
+  hrms?: Pick<HrmsContext, 'staffingRules' | 'regionLimits'> & { advancedContent: NonNullable<HrmsContext['advancedContent']> }
+}
+
+export const isDmsCommand = (command: Command): command is import('@tc/contracts').DmsCommand =>
+  command.type === 'SET_PRICE' || command.type === 'EXPAND_OUTLETS'
+  || ['SET_SALES_ASSIGNMENT', 'SET_DISCOUNT', 'SET_REGION_PRICE', 'SET_TARGET_SEGMENT', 'SET_SEGMENT_PRICE',
+    'SET_DMS_AUTO_PRICE', 'SET_COMPETITOR_RULE', 'SET_DMS_AUTO_EXPAND', 'SIGN_DMS_EXCLUSIVE',
+    'SET_DMS_CREDIT_POLICY', 'RUN_PROMOTION', 'RUN_MARKETING'].includes(command.type)
+export const isHrmsCommand = (command: Command): command is import('@tc/contracts').HrmsCommand =>
+  ['HIRE', 'LAYOFF', 'SET_WAGE', 'TRANSFER_STAFF', 'HIRE_EXPERT', 'TRAIN_STAFF', 'APPOINT_MANAGER', 'SET_KPI',
+    'SET_RETENTION', 'HIRE_EXECUTIVE', 'SET_HRMS_BUDGET', 'SET_AUTO_HIRE', 'SET_AUTO_ALLOCATION', 'SET_HRMS_DELEGATION'].includes(command.type)
+
+export function hrmsContext(state: MatchState, company: Company, content: Content,
+  activeHrmsStars: HrmsContext['activeHrmsStars'], operations?: RoundOperations): HrmsContext {
+  if (!operations?.hrms) throw new Error('Authoritative HRMS staffing rules are not configured')
+  const regionIds = new Set([company.regionId!, ...content.clusters.filter(cluster => content.outlets.some(outlet =>
+    outlet.clusterId === cluster.id && company.partnerOutletIds.includes(outlet.id))).map(cluster => cluster.regionId),
+  ...(state.channelsState?.companies.find(row => row.companyId === company.id)?.retailSites.filter(row => row.status !== 'CLOSED')
+    .map(row => content.channels!.retailSites.find(site => site.id === row.siteId)!.regionId) ?? [])])
+  return { company, state: state.hrmsState?.companies.find(row => row.companyId === company.id) ?? createHrmsState(company),
+    regions: content.regions, roles: content.roles, operatingRegionIds: [...regionIds].sort(), activeHrmsStars, ...operations.hrms,
+    regionLimits: operations.hrms.regionLimits.filter(row => regionIds.has(row.regionId)) }
+}
+
+export function hrmsCompany(company: Company, state: HrmsContext['state'], cash = company.cash): Company {
+  return CompanySchema.parse({ ...company, cash, workforce: state.groups.map(({ role, headcount, weeklyWageVnd, effectiveDay }) =>
+    ({ role, headcount, weeklyWageVnd, effectiveDay })) })
+}
+
+export function hrmsLockEntries(companyId: string, week: number, result: HrmsDraftResult): LedgerEntry[] {
+  return result.entries ?? (result.chargedVnd ? [{ companyId, txId: `hrms_lock_${companyId}_w${week}`, week, day: 1, cause: 'hrms.lock',
+    lines: [{ account: 'hiring', debit: result.hiringVnd, credit: 0 }, { account: 'logistics', debit: result.transferVnd, credit: 0 },
+      { account: 'severance', debit: result.severanceVnd, credit: 0 }, { account: 'cash', debit: 0, credit: result.chargedVnd }]
+      .filter(line => line.debit || line.credit) as LedgerEntry['lines'] }] : [])
+}
 import { activateOnlineChannels, closeOnlineChannel, openOnlineChannel } from './channels/online.ts'
 import { activateSites, closeSite, resolveSiteOpenings } from './channels/sites.ts'
 
@@ -171,11 +211,8 @@ export function applyFinanceCommand(input: {
   return { company: CompanySchema.parse(nextCompany), finance: CompanyFinanceStateSchema.parse(nextFinance), purchaseOrders, entries, reservedPurchaseCashVnd }
 }
 
-// GDD §3.1–3.3
-const FREE_FEATURES: readonly string[] = ['dms.basic', 'erp.manual', 'hrms.manual']
-
 // Cash a draft may spend = cash minus what this round already owes: due payables, POs arriving, wages (GDD §2.1, §4.4).
-export const availableCash = (state: MatchState, company: Company, finance?: CompanyFinanceState): bigint => {
+export const availableCash = (state: MatchState, company: Company, finance?: CompanyFinanceState, payrollReservedVnd?: bigint): bigint => {
   const lastDay = state.round * 7
   return [
     ...state.payables.filter(p => p.companyId === company.id && p.dueDay <= lastDay).map(p => BigInt(p.outstandingVnd)),
@@ -183,12 +220,13 @@ export const availableCash = (state: MatchState, company: Company, finance?: Com
       const term = finance?.companyId === company.id ? finance.supplierCredits.find(row => row.purchaseOrderId === p.id)?.paymentTermDays ?? 0 : 0
       return p.companyId === company.id && p.etaDay + term <= lastDay
     }).map(p => BigInt(p.qty) * BigInt(p.unitCostVnd)),
-    ...company.workforce.filter(g => g.effectiveDay <= lastDay).map(g => BigInt(g.headcount) * BigInt(g.weeklyWageVnd)),
+    payrollReservedVnd ?? company.workforce.filter(g => g.effectiveDay <= lastDay)
+      .reduce((sum, g) => sum + BigInt(g.headcount) * BigInt(g.weeklyWageVnd), 0n),
   ].reduce((cash, owed) => cash - owed, BigInt(company.cash))
 }
 
 // Legacy callers omit config; event-aware callers must supply it to reserve modified PO costs.
-export const validateCommands = (state: MatchState, companyId: string, commands: Command[], content: Content, config?: MatchConfig): ReturnType<ValidateCommands> => {
+export const validateCommands = (state: MatchState, companyId: string, commands: Command[], content: Content, config?: MatchConfig, operations?: RoundOperations): ReturnType<ValidateCommands> => {
   const accepted: ReturnType<ValidateCommands>['accepted'] = []
   const rejected: ReturnType<ValidateCommands>['rejected'] = []
   const company = state.companies.find(item => item.id === companyId)
@@ -213,7 +251,20 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
   let finance = state.financeState?.companies.find(row => row.companyId === companyId)
   let purchaseOrders = state.purchaseOrders
   let channels = activeChannels
+  let budget = state.erpState?.companies.find(row => row.companyId === companyId)?.budget
   const activeCrmStars = effectiveProducts.find(row => row.familyId === 'crm')?.stars ?? null
+  const activeHrmsStars = effectiveProducts.find(row => row.familyId === 'hrms')?.stars ?? null
+  let dms = state.dmsState?.companies.find(row => row.companyId === companyId)
+  let hrms = state.hrmsState?.companies.find(row => row.companyId === companyId)
+  let hrmsSpentVnd = 0
+  let payrollReserved = company?.workforce.filter(row => row.effectiveDay <= state.round * 7)
+    .reduce((sum, row) => sum + BigInt(row.headcount) * BigInt(row.weeklyWageVnd), 0n) ?? 0n
+  if (company && hrms && operations?.hrms && state.round >= 1) {
+    const preview = applyHrmsDraft({ ...hrmsContext(state, company, content, activeHrmsStars, operations),
+      round: state.round, phase: 'PREPARE', commands: [], reservedCashVnd: 0 })
+    const next = BigInt(preview.payrollReservedVnd) + BigInt(preview.policyReservedVnd ?? 0)
+    cash += payrollReserved - next; payrollReserved = next
+  }
 
   for (const command of commands) {
     let reason = ''
@@ -247,6 +298,10 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
           id: `finance_${state.round}_${state.companies.indexOf(company)}_${accepted.length}`, cashVnd: cash,
           supplierCostBps: modifier?.supplierCostBps, supplierLeadTimeBps: modifier?.leadTimeBps,
           enforceWarehouseCapacity: config?.stateRules === 'v2' })
+        const purchase = command.type === 'PLACE_CREDIT_PO' ? step.purchaseOrders.at(-1) : undefined
+        const nextBudget = budget && purchase && purchase.qty * purchase.unitCostVnd > 0
+          ? reserveErpBudget({ budget, departmentId: 'purchasing', amountVnd: purchase.qty * purchase.unitCostVnd }) : budget
+        budget = nextBudget
         cash += BigInt(step.company.cash) - BigInt(draftCompany!.cash) - BigInt(step.reservedPurchaseCashVnd)
         draftCompany = step.company
         finance = step.finance
@@ -268,6 +323,59 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
       } catch (error) {
         reason = `Lệnh kênh bán bị từ chối: ${error instanceof Error ? error.message : String(error)}`
       }
+    } else if (command.type === 'SET_PRICE' && activeDmsStars === null) {
+      reason = 'Cần DMS 1★ để đặt giá riêng từng SKU'
+    } else if (command.type === 'SET_WAGE' && activeHrmsStars === null) {
+      reason = 'Cần HRMS 1★ để đổi lương'
+    } else if (isDmsCommand(command) && (dms || command.type !== 'EXPAND_OUTLETS')) {
+      try {
+        if (!dms && command.type !== 'SET_PRICE') throw new Error('Advanced DMS state is not enabled')
+        const input: DmsInput = { company: draftCompany!, content, activeDmsStars, day: (state.round - 1) * 7 + 1,
+          dms: dms ?? { companyId, salesAssignments: [], discounts: [], expansions: [] }, phase: state.phase,
+          commands: [command], reservedCashVnd: MoneyVndSchema.parse(Number(BigInt(draftCompany!.cash) - (cash > 0n ? cash : 0n))),
+          expansionTerms: [], ...operations?.dms,
+          rivalExclusives: state.dmsState?.companies.filter(row => row.companyId !== companyId).flatMap(row => row.exclusives ?? []) }
+        const validation = validateDmsCommands(input)
+        if (validation.rejected.length) throw new Error(validation.rejected[0]!.reason)
+        if (command.type === 'RUN_PROMOTION' || command.type === 'RUN_MARKETING') {
+          throw new Error('Campaign reach is not available yet: the market seam has no shared prospect bucket')
+        }
+        if (command.type === 'SET_SEGMENT_PRICE' || (command.type === 'SET_TARGET_SEGMENT' && command.segment !== null)) {
+          throw new Error('Segment pricing/targeting is not available yet: GT quotes have no authoritative buyer segment')
+        }
+        const step = applyDmsCommands(input)
+        // Exclusive outlet-acquisition fees use the existing logistics expense until marketing is contracted.
+        for (const item of step.entries ?? []) LedgerEntrySchema.parse({ ...item,
+          lines: item.lines.map(line => ({ ...line, account: line.account === 'marketing' ? 'logistics' : line.account })) })
+        const committed = channels?.retailSites.filter(row => row.status !== 'CLOSED').reduce((sum, row) =>
+          sum + (content.channels!.retailSites.find(site => site.id === row.siteId)!.staffRequired ?? 0), 0) ?? 0
+        if (command.type === 'SET_SALES_ASSIGNMENT' && step.dms.salesAssignments.reduce((sum, row) => sum + row.headcount, 0)
+          > draftCompany!.workforce.filter(row => row.role === 'sales' && row.effectiveDay <= (state.round - 1) * 7 + 1)
+            .reduce((sum, row) => sum + row.headcount, 0) - committed) throw new Error('Sales staff are committed to stores')
+        cash -= BigInt(step.chargedCostVnd); draftCompany = step.company
+        if (dms) dms = step.dms
+      } catch (error) {
+        reason = `Lệnh DMS bị từ chối: ${error instanceof Error ? error.message : String(error)}`
+      }
+    } else if (isHrmsCommand(command) && (operations?.hrms || !['HIRE', 'LAYOFF'].includes(command.type) || 'regionId' in command)) {
+      try {
+        if (!hrms) throw new Error('Advanced HRMS state is not enabled')
+        const nonPayroll = BigInt(draftCompany!.cash) - cash - payrollReserved
+        const step = applyHrmsDraft({ ...hrmsContext({ ...state, hrmsState: { companies: [hrms] } }, draftCompany!, content, activeHrmsStars, operations),
+          round: state.round, phase: state.phase, commands: [command], weeklySpentVnd: hrmsSpentVnd,
+          reservedCashVnd: MoneyVndSchema.parse(Number(nonPayroll > 0n ? nonPayroll : 0n)) })
+        const nextCompany = hrmsCompany(draftCompany!, step.state, step.cashVnd)
+        const committed = channels?.retailSites.filter(row => row.status !== 'CLOSED').reduce((sum, row) =>
+          sum + (content.channels!.retailSites.find(site => site.id === row.siteId)!.staffRequired ?? 0), 0) ?? 0
+        if (nextCompany.workforce.filter(row => row.role === 'sales' && row.effectiveDay <= (state.round - 1) * 7 + 1)
+          .reduce((sum, row) => sum + row.headcount, 0) < committed) throw new Error('Sales staff are committed to stores')
+        const nextPayroll = BigInt(step.payrollReservedVnd) + BigInt(step.policyReservedVnd ?? 0)
+        cash += BigInt(step.cashVnd) - BigInt(draftCompany!.cash) + payrollReserved - nextPayroll
+        hrmsSpentVnd = MoneyVndSchema.parse(hrmsSpentVnd + step.chargedVnd)
+        payrollReserved = nextPayroll; draftCompany = nextCompany; hrms = step.state
+      } catch (error) {
+        reason = `Lệnh HRMS bị từ chối: ${error instanceof Error ? error.message : String(error)}`
+      }
     } else if (!legacyTypes.has(command.type)) {
       reason = 'Lệnh Beta chưa được tích hợp'
     } else {
@@ -275,20 +383,7 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
         const sku = content.skus.find(item => item.id === command.skuId)
         if (!sku || sku.categoryId !== company.categoryId) reason = 'SKU không thuộc ngành công ty'
       }
-      if (!reason && command.type === 'SET_PRICE') {
-        if (activeDmsStars === null) reason = 'Cần DMS 1★ để đặt giá riêng từng SKU'
-        else {
-          try {
-            draftCompany = applyDmsCommands({ company: draftCompany!, content, activeDmsStars, day: (state.round - 1) * 7 + 1,
-              dms: { companyId, salesAssignments: [], discounts: [], expansions: [] }, phase: state.phase,
-              commands: [command], reservedCashVnd: 0, expansionTerms: [] }).company
-          } catch (error) {
-            reason = `Lệnh DMS bị từ chối: ${error instanceof Error ? error.message : String(error)}`
-          }
-        }
-      }
-      if (!reason && command.type === 'SET_WAGE' && !FREE_FEATURES.includes('hrms.wage')) reason = 'Cần HRMS 1★ để đổi lương'
-      if (!reason && command.type === 'SET_REPLENISHMENT' && !FREE_FEATURES.includes('erp.auto_po')) reason = 'Cần ERP 3★ để tự nhập theo min/target'
+      if (!reason && command.type === 'SET_REPLENISHMENT' && (activeErpStars !== 3 || !state.erpState)) reason = 'Cần ERP 3★ để tự nhập theo min/target'
       if (!reason && command.type === 'SET_GT_DELIVERY_LIMIT') {
         const cluster = content.clusters.find(item => item.id === command.clusterId)
         if (!cluster || cluster.regionId !== company.regionId || !content.outlets.some(outlet => outlet.clusterId === cluster.id && company.partnerOutletIds.includes(outlet.id))) {
@@ -301,7 +396,7 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
       }
       if (!reason && command.type === 'EXPAND_OUTLETS') {
         const region = content.regions.find(item => item.id === command.regionId)
-        if (command.regionId !== company.regionId && !FREE_FEATURES.includes('dms.region_expand')) reason = 'Cần DMS 1★ để mở vùng khác'
+        if (command.regionId !== company.regionId && activeDmsStars === null) reason = 'Cần DMS 1★ để mở vùng khác'
         else if (!region || !region.open) reason = 'Địa bàn không hợp lệ'
         else reason = 'Chưa có chi phí mở điểm bán'
       }
@@ -317,7 +412,14 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
           const cost = BigInt(command.qty) * unitCost
           if (cost > BigInt(Number.MAX_SAFE_INTEGER)) reason = 'Giá trị đơn hàng quá lớn'
           else if (cost > cash) reason = `Không đủ tiền: thiếu ${cost - (cash > 0n ? cash : 0n)} VND sau khi giữ lại lương, công nợ đến hạn và đơn đã đặt`
-          else cash -= cost
+          else {
+            try {
+              if (budget && cost > 0n) budget = reserveErpBudget({ budget, departmentId: 'purchasing', amountVnd: Number(cost) })
+              cash -= cost
+            } catch (error) {
+              reason = `Lệnh ngân sách bị từ chối: ${error instanceof Error ? error.message : String(error)}`
+            }
+          }
         }
       }
       if (!reason && (command.type === 'HIRE' || command.type === 'LAYOFF' || command.type === 'SET_WAGE')) {

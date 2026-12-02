@@ -143,8 +143,16 @@ export function stockpilePantry(input: PantryPurchase & { content: Content; memo
   qty: number; memory: MarketMemory
 } {
   const { content, memory, ...request } = input
-  const purchase = PurchaseSchema.parse(request)
+  return preparePantryStockpiling(content, memory)(request)
+}
+
+/** A day's extra purchases share one validated, privately owned memory snapshot. */
+export function preparePantryStockpiling(content: Content, memory?: MarketMemory) {
   const state = snapshot(content, memory)
+  return (request: PantryPurchase) => reservePantry(state, PurchaseSchema.parse(request))
+}
+
+function reservePantry(state: ReturnType<typeof snapshot>, purchase: PantryPurchase): { qty: number; memory: MarketMemory } {
   const { day, endDay, cohortId, skuId, expiryDay } = purchase
   const sku = state.skus.get(skuId), cohort = state.cohorts.get(cohortId)
   if (!sku || !cohort) throw new RangeError('Unknown pantry buyer or SKU')

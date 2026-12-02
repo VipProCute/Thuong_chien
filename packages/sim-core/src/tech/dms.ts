@@ -93,8 +93,43 @@ export const DmsCommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('RUN_PROMOTION'), campaignId: IdSchema, budgetVnd: CommandSchema.options[4].shape.budgetVnd }),
   z.strictObject({ type: z.literal('RUN_MARKETING'), campaignId: IdSchema, budgetVnd: CommandSchema.options[4].shape.budgetVnd }),
 ])
+// The round calls these per outlet per day; re-parsing the whole content each time cost minutes per match.
+const validContent = new WeakMap<object, string>()
+const immutableContent = new WeakSet<object>()
+
+/** Round-local validated snapshot; freezing the parsed copy never mutates caller-owned content. */
+export function prepareDmsRoundContent(content: Content): Content {
+  const snapshot = ContentSchema.parse(content)
+  const freeze = (value: unknown): void => {
+    if (value === null || typeof value !== 'object' || Object.isFrozen(value)) return
+    for (const child of Object.values(value)) freeze(child)
+    Object.freeze(value)
+  }
+  freeze(snapshot)
+  immutableContent.add(snapshot)
+  return snapshot
+}
+
+const ContentOnce = z.any().superRefine((value, ctx) => {
+  if (value !== null && typeof value === 'object' && immutableContent.has(value)) return
+  let cacheable = true
+  const fingerprint = JSON.stringify(value, function (key, item: unknown) {
+    // JSON-omitted values and toJSON projections cannot safely key runtime validation.
+    if (item === undefined || typeof item === 'function' || typeof item === 'symbol'
+      || typeof item === 'bigint' || (typeof item === 'number' && !Number.isFinite(item))
+      || (item !== null && typeof item === 'object' && !Array.isArray(item)
+        && Object.getPrototypeOf(item) !== Object.prototype && Object.getPrototypeOf(item) !== null)
+      || item !== this[key]) cacheable = false
+    return typeof item === 'bigint' ? null : item
+  })
+  if (cacheable && fingerprint !== undefined && typeof value === 'object' && value
+    && validContent.get(value) === fingerprint) return
+  const parsed = ContentSchema.safeParse(value)
+  if (!parsed.success) parsed.error.issues.forEach(issue => ctx.addIssue({ code: 'custom', message: issue.message, path: issue.path }))
+  else if (cacheable && fingerprint !== undefined) validContent.set(value, fingerprint)
+}) as unknown as typeof ContentSchema
 const ContextSchema = z.strictObject({
-  company: CompanySchema, dms: DmsStateSchema, content: ContentSchema, day: SimulationDaySchema,
+  company: CompanySchema, dms: DmsStateSchema, content: ContentOnce, day: SimulationDaySchema,
   // Supplied by the authoritative final-lock resolver after purchase timing, upkeep and applicability.
   activeDmsStars: TechStarsSchema.nullable(),
 })
@@ -118,6 +153,26 @@ export type DmsCampaignPosting = Omit<LedgerEntry, 'lines'> & {
   lines: { account: 'marketing' | 'cash'; debit: number; credit: number }[]
 }
 export type DmsTransition = { company: Company; dms: DmsState; chargedCostVnd: number; entries?: DmsCampaignPosting[] }
+
+function sortBy<T>(rows: T[], key: (row: T) => string): T[] {
+  return rows.sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0)
+}
+function canonicalDmsState(state: DmsState): DmsState {
+  const scope = (row: { regionId: string; skuId: string }) => `${row.regionId}:${row.skuId}`
+  sortBy(state.salesAssignments, row => row.regionId)
+  sortBy(state.discounts, row => `${row.outletId}:${row.skuId}`)
+  sortBy(state.expansions, row => row.id)
+  for (const row of state.expansions) row.outletIds.sort()
+  if (state.regionPrices) sortBy(state.regionPrices, scope)
+  if (state.creditPolicies) sortBy(state.creditPolicies, row => row.outletId)
+  if (state.campaigns) sortBy(state.campaigns, row => row.id)
+  if (state.segmentPrices) sortBy(state.segmentPrices, row => `${scope(row)}:${row.segment}`)
+  if (state.competitorRules) sortBy(state.competitorRules, scope)
+  if (state.autoPrices) sortBy(state.autoPrices, scope)
+  if (state.autoExpand) state.autoExpand.regionIds.sort()
+  if (state.exclusives) sortBy(state.exclusives, row => row.id)
+  return state
+}
 
 function checked(value: bigint): number {
   if (value < 0n || value > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError('DMS arithmetic overflow')
@@ -213,7 +268,7 @@ export function reconcileDmsEntitlements(input: z.infer<typeof ContextSchema>): 
     for (const policy of [...(dms.competitorRules ?? []), ...(dms.autoPrices ?? [])]) policy.enabled = false
     if (dms.autoExpand) dms.autoExpand.enabled = false
   }
-  return dms
+  return canonicalDmsState(dms)
 }
 
 function evaluate(input: DmsInput): DmsValidation & DmsTransition {
@@ -274,7 +329,7 @@ function evaluate(input: DmsInput): DmsValidation & DmsTransition {
       }
       case 'SET_DMS_AUTO_EXPAND': {
         if (command.regionIds.some(id => !input.content.regions.some(row => row.id === id && row.open))) reason = 'Auto expansion requires open regions'
-        else { const { type: _type, ...policy } = command; dms.autoExpand = policy }
+        else { const { type: _type, ...policy } = command; dms.autoExpand = { ...policy, regionIds: [...policy.regionIds] } }
         break
       }
       case 'SIGN_DMS_EXCLUSIVE': {
@@ -363,7 +418,7 @@ function evaluate(input: DmsInput): DmsValidation & DmsTransition {
             ? command.assignments.find(assignment => assignment.regionId === row.regionId)?.headcount ?? 0
             : row.regionId === company.regionId ? activeSales(company, input.day) : 0) < pendingSales(dms, row.regionId))) {
           reason = 'Sales are committed to an expansion'
-        } else dms.salesAssignments = command.assignments
+        } else dms.salesAssignments = [...command.assignments]
         break
       }
       case 'EXPAND_OUTLETS': {
@@ -394,6 +449,7 @@ function evaluate(input: DmsInput): DmsValidation & DmsTransition {
     if (reason) result.rejected.push({ command: raw, reason })
     else result.accepted.push(command)
   }
+  canonicalDmsState(dms)
   return result
 }
 
@@ -446,21 +502,43 @@ export function advanceDmsExpansions(input: Pick<Context, 'company' | 'dms' | 'd
   const ready = dms.expansions.filter(row => row.completedDay === null && row.readyDay <= day)
   return {
     company: { ...company, partnerOutletIds: [...new Set([...company.partnerOutletIds, ...ready.flatMap(row => row.outletIds)])] },
-    dms: { ...dms, expansions: dms.expansions.map(row => ready.includes(row) ? { ...row, completedDay: day } : row) },
+    dms: canonicalDmsState({ ...dms, expansions: dms.expansions.map(row => ready.includes(row) ? { ...row, completedDay: day } : row) }),
     chargedCostVnd: 0,
   }
 }
 
-const PriceInputSchema = ContextSchema.extend({
+const PriceContextSchema = ContextSchema.extend({ previousPublicReport: PublicPriceReportSchema.optional() })
+const PriceInputSchema = PriceContextSchema.extend({
   skuId: SkuIdSchema, outletId: OutletIdSchema, signedOrder: GtOrderSchema.nullable(),
-  segment: SegmentSchema.optional(), previousPublicReport: PublicPriceReportSchema.optional(),
+  segment: SegmentSchema.optional(),
 })
+function checkPriceContext(context: z.infer<typeof PriceContextSchema>): void {
+  checkContext(context)
+  const report = context.previousPublicReport
+  if (report && report.week !== Math.ceil(context.day / 7) - 1) throw new Error('Price rules require the previous week public report')
+  if (report?.prices.some(row => !context.content.regions.some(region => region.id === row.regionId)
+    || !context.content.skus.some(item => item.id === row.skuId))) throw new Error('Unknown public price scope')
+}
+
+/** Validate once per company/day; only typed catalogue IDs enter the inner quote loop. */
+export function prepareDmsPrices(input: z.infer<typeof PriceContextSchema>) {
+  const context = PriceContextSchema.parse(input)
+  checkPriceContext(context)
+  return (skuId: string, outletId: string) => dmsPrice({ ...context, skuId, outletId, signedOrder: null })
+}
 /** GT price only: discounts change the next net wholesale offer, not GT shelf prices or signed invoices. */
 export function resolveDmsPrice(input: z.infer<typeof PriceInputSchema>): {
   unitPriceVnd: number; source: 'SIGNED' | 'SEGMENT' | 'COMPETITOR' | 'AUTO' | 'REGION' | 'SKU' | 'GENERIC'; discountBps: number
 } {
   const context = PriceInputSchema.parse(input)
-  checkContext(context)
+  if (context.signedOrder === null) checkPriceContext(context)
+  else checkContext(context)
+  return dmsPrice(context)
+}
+
+function dmsPrice(context: z.infer<typeof PriceInputSchema>): {
+  unitPriceVnd: number; source: 'SIGNED' | 'SEGMENT' | 'COMPETITOR' | 'AUTO' | 'REGION' | 'SKU' | 'GENERIC'; discountBps: number
+} {
   const { company, dms, content, activeDmsStars, skuId, outletId, signedOrder } = context
   const sku = content.skus.find(row => row.id === skuId)
   if (!sku || !company.partnerOutletIds.includes(outletId)) throw new Error('Price requires a known SKU and partner outlet')
@@ -477,9 +555,6 @@ export function resolveDmsPrice(input: z.infer<typeof PriceInputSchema>): {
   const segmented = activeDmsStars === 3 ? dms.segmentPrices?.find(row => row.skuId === skuId
     && row.regionId === regionId && row.segment === context.segment) : undefined
   const report = context.previousPublicReport
-  if (report && report.week !== Math.ceil(context.day / 7) - 1) throw new Error('Price rules require the previous week public report')
-  if (report?.prices.some(row => !content.regions.some(region => region.id === row.regionId)
-    || !content.skus.some(item => item.id === row.skuId))) throw new Error('Unknown public price scope')
   const rule = activeDmsStars === 3 ? dms.competitorRules?.find(row => row.enabled && row.regionId === regionId && row.skuId === skuId) : undefined
   const auto = activeDmsStars === 3 ? dms.autoPrices?.find(row => row.enabled && row.regionId === regionId && row.skuId === skuId) : undefined
   const observed = (companyId: string) => report?.prices.find(row => row.companyId === companyId && row.regionId === regionId && row.skuId === skuId)
@@ -546,7 +621,7 @@ export function getDmsCampaignReach(input: z.infer<typeof ReachInputSchema>): nu
 }
 
 const ExclusiveInputSchema = z.strictObject({
-  content: ContentSchema, day: SimulationDaySchema, outletId: OutletIdSchema, skuId: SkuIdSchema,
+  content: ContentOnce, day: SimulationDaySchema, outletId: OutletIdSchema, skuId: SkuIdSchema,
   contracts: z.array(ExclusiveSchema),
 })
 /** New GT offers only; signed orders survive, and software rights do not cancel a paid exclusive. */
@@ -558,12 +633,54 @@ export function resolveDmsExclusiveSupplier(input: z.infer<typeof ExclusiveInput
     && row.committedDay <= day && day < row.endDay)?.companyId ?? null
 }
 
+const ReservedCreditSchema = z.strictObject({
+  id: IdSchema, companyId: CompanyIdSchema, outletId: OutletIdSchema, amountVnd: MoneyVndSchema,
+})
 const CreditInputSchema = ContextSchema.extend({
   outletId: OutletIdSchema, creditLimits: CreditLimitsSchema.nullable(), receivables: z.array(ReceivableSchema),
-  reservedCredits: z.array(z.strictObject({
-    id: IdSchema, companyId: CompanyIdSchema, outletId: OutletIdSchema, amountVnd: MoneyVndSchema,
-  })).optional(),
+  reservedCredits: z.array(ReservedCreditSchema).optional(),
 })
+const CreditBookSchema = z.strictObject({
+  contexts: z.array(ContextSchema.extend({ creditLimits: CreditLimitsSchema.nullable() })),
+  receivables: z.array(ReceivableSchema), reservedCredits: z.array(ReservedCreditSchema),
+})
+
+/** One validated, indexed credit snapshot for the day's sequential reorder admissions. */
+export function createDmsCreditBook(input: z.infer<typeof CreditBookSchema>) {
+  const { contexts, receivables, reservedCredits } = CreditBookSchema.parse(input)
+  const owners = new Map(contexts.map(context => {
+    checkContext(context)
+    return [context.company.id, context] as const
+  }))
+  const ids = new Set<string>()
+  const byCompany = new Map<string, bigint>(), byOutlet = new Map<string, bigint>(), byPair = new Map<string, bigint>()
+  const reserve = ({ id, companyId, outletId, amountVnd }: z.infer<typeof ReservedCreditSchema>) => {
+    if (ids.has(id)) throw new Error('Duplicate DMS credit exposure')
+    ids.add(id)
+    const amount = BigInt(amountVnd), pair = `${companyId}:${outletId}`
+    byCompany.set(companyId, (byCompany.get(companyId) ?? 0n) + amount)
+    byOutlet.set(outletId, (byOutlet.get(outletId) ?? 0n) + amount)
+    byPair.set(pair, (byPair.get(pair) ?? 0n) + amount)
+  }
+  for (const row of receivables) reserve({ ...row, amountVnd: row.outstandingVnd })
+  for (const row of reservedCredits) reserve(row)
+  const outlets = new Map(contexts[0]?.content.outlets.map(outlet => [outlet.id, outlet]))
+  return {
+    reserve,
+    headroom(companyId: string, outletId: string): number {
+      const context = owners.get(companyId)
+      const outlet = outlets.get(outletId)
+      if (!context || !outlet || !context.company.partnerOutletIds.includes(outletId)) throw new Error('Credit requires a known partner outlet')
+      const ownLimit = (context.activeDmsStars ?? 0) < 2 ? outlet.creditLimitVnd
+        : context.dms.creditPolicies?.find(row => row.outletId === outletId)?.creditLimitVnd ?? outlet.creditLimitVnd
+      return Math.max(0, Math.min(
+        ownLimit - checked(byPair.get(`${companyId}:${outletId}`) ?? 0n),
+        outlet.creditLimitVnd - checked(byOutlet.get(outletId) ?? 0n),
+        context.creditLimits === null ? Number.MAX_SAFE_INTEGER : context.creditLimits.receivableLimitVnd - checked(byCompany.get(companyId) ?? 0n),
+      ))
+    },
+  }
+}
 /** New orders only: signed invoices stay payable even after a limit cut or downgrade. */
 export function getDmsCreditHeadroom(input: z.infer<typeof CreditInputSchema>): number {
   const context = CreditInputSchema.parse(input)
