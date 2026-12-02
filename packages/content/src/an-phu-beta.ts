@@ -235,7 +235,7 @@ const base = {
   contentVersion: 'an-phu-beta',
   map: regionData.map, regions: regionData.regions, clusters: regionData.clusters, outlets: regionData.outlets,
   categories, skus, suppliers, cohorts, roles: anPhuM1.roles.map(role => ({ ...role, baseWeeklyWageVnd: role.baseWeeklyWageVnd * 2 })),
-  startingCashVnd: 500_000_000, startingWarehouseCapacityUnits: 12_000, startingOutletCount: regionData.startingOutletCount,
+  startingCashVnd: 500_000_000, startingWarehouseCapacityUnits: 24_000, startingOutletCount: regionData.startingOutletCount,
   startingWorkforce: { ...anPhuM1.startingWorkforce }, startingInventory, market,
   // Placeholders (GDD 8.3: calibrated at S0): 2x opening cash, 1x opening cash, a fair 1/8 share of eight companies.
   scoringTargets: { equityVnd: 1_000_000_000, cumulativeProfitVnd: 500_000_000, marketShareBps: 1250 },
