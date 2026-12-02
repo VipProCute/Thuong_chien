@@ -1,10 +1,12 @@
-import { AccountSchema, CompanySchema, ContentSchema, MatchConfigSchema, MatchStateSchema, mulDivFloor } from '@tc/contracts'
+import { z } from 'zod'
+import { AccountSchema, BpsSchema, CompanySchema, ContentSchema, MatchConfigSchema, MatchStateSchema, mulDivFloor } from '@tc/contracts'
 import type { Company, Content, MatchConfig, MatchState } from '@tc/contracts'
 import { acceptsStorage, shelfPrice, TRIAL_PACKS } from './market/reorder.ts'
 import { createTechState } from './tech/lifecycle.ts'
 import { createHrmsState } from './tech/hrms.ts'
 import { RiskMatchStateSchema, RiskSettingsSchema, type RiskSettings } from '@tc/contracts'
 import { scheduleHazards, type HazardScheduleInput } from './risk/hazards.ts'
+import { sectorStorageAvailable } from './sector.ts'
 
 export type RiskSetup = {
   settings: RiskSettings
@@ -63,10 +65,14 @@ export function createInitialState(config: MatchConfig, content: Content, player
   })
 }
 
-export function startMatch(state: MatchState, picks: SetupPick[], content: Content, phaseDeadline: number): MatchState {
+const SectorSetupSchema = z.strictObject({ initialRecognitionBps: BpsSchema })
+export type SectorSetup = z.infer<typeof SectorSetupSchema>
+
+export function startMatch(state: MatchState, picks: SetupPick[], content: Content, phaseDeadline: number, sectorSetup?: SectorSetup): MatchState {
   const initial = MatchStateSchema.parse(state)
   const data = ContentSchema.parse(content)
   const choices = PicksSchema.parse(picks)
+  sectorSetup = sectorSetup ? SectorSetupSchema.parse(sectorSetup) : undefined
   if (initial.phase !== 'SETUP') throw new Error('Match is not in SETUP')
   if (initial.contentVersion !== data.contentVersion) throw new Error('Content version mismatch')
   if (choices.length !== initial.companies.length || new Set(choices.map(pick => pick.companyId)).size !== choices.length || choices.some(pick => !initial.companies.some(company => company.id === pick.companyId))) throw new Error('Exactly one pick per company is required')
@@ -156,5 +162,12 @@ export function startMatch(state: MatchState, picks: SetupPick[], content: Conte
     }
   }
   if (initial.hrmsState) initial.hrmsState.companies = initial.hrmsState.companies.map(row => createHrmsState(companies.find(company => company.id === row.companyId)!))
-  return MatchStateSchema.parse({ ...initial, companies, inventoryLots, gtOrders: gtOrders.filter(order => order.qty > 0), ledgerBalances, round: 1, phase: 'PREPARE', phaseDeadline, version: initial.version + 1 })
+  if (sectorSetup && !data.sector) throw new Error('Sector setup requires sector content')
+  const sectorState = sectorSetup ? { matchId: initial.matchId, day: 0, companies: companies.map(company => {
+    if (!data.sector!.profiles.some(row => row.categoryId === company.categoryId)) throw new Error('Missing opening sector profile')
+    if (!sectorStorageAvailable(initial, company, data, company.categoryId!)) throw new Error('Opening sector storage is unavailable')
+    return { companyId: company.id, currentCategoryId: company.categoryId!, activeProject: null, lastCompletedDay: null,
+      recognition: [{ categoryId: company.categoryId!, recognitionBps: sectorSetup.initialRecognitionBps, lastActiveDay: 0, evaluatedDay: 0 }] }
+  }) } : undefined
+  return MatchStateSchema.parse({ ...initial, ...(sectorState ? { sectorState } : {}), companies, inventoryLots, gtOrders: gtOrders.filter(order => order.qty > 0), ledgerBalances, round: 1, phase: 'PREPARE', phaseDeadline, version: initial.version + 1 })
 }
