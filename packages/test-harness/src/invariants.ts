@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import { isBalanced, type MatchState, type WeeklyReport } from '@tc/contracts'
+import { AccountSchema, isBalanced, type MatchState, type WeeklyReport } from '@tc/contracts'
 import { eventSchedule, makeResolveWeek, marketModels } from '@tc/sim-core'
 import { matchConfig, type MatchResult } from './match.ts'
 
@@ -14,6 +14,11 @@ export function checkInvariants(result: MatchResult): string[] {
       if (state.purchaseOrders.some(po => po.etaDay + 7 <= index * 7)) fail('stuck-po', index)
     }
     for (const value of Object.values(state.marketCarry ?? {})) if (!Number.isSafeInteger(value)) fail('market-carry', index)
+    for (const channels of state.channelsState?.companies ?? []) for (const order of channels.onlineOrders) {
+      if ((order.status === 'IN_TRANSIT' || (order.status === 'REFUSED' && order.returnedDay === null)) && order.transitLots === undefined) {
+        fail('transit-stock', index, `company=${channels.companyId} order=${order.id} missing snapshots`)
+      }
+    }
     for (const lot of state.inventoryLots) if (lot.location.kind === 'SHELF') {
       const price = shelfPrices.get(lot.id)
       if (price !== undefined && lot.shelfPriceVnd !== price) fail('shelf-price', index, `lot=${lot.id}`)
@@ -40,8 +45,16 @@ export function checkInvariants(result: MatchResult): string[] {
   if (result.startWeekOfYear !== undefined) config.startWeekOfYear = result.startWeekOfYear
   const schedule = eventSchedule(config, result.content)
   const resolveWeek = makeResolveWeek(result.models ?? marketModels)
-  const onHand = (state: MatchState, companyId: string, skuId: string) => state.inventoryLots.filter(lot =>
-    lot.skuId === skuId && (lot.location.kind === 'WAREHOUSE' ? lot.location.companyId === companyId : lot.supplierCompanyId === companyId))
+  const channelLots = (state: MatchState, companyId: string) => {
+    const channels = state.channelsState?.companies.find(row => row.companyId === companyId)
+    return [...channels?.ownedShelfLots ?? [], ...channels?.onlineOrders.filter(order =>
+      order.status === 'IN_TRANSIT' || (order.status === 'REFUSED' && order.returnedDay === null))
+      .flatMap(order => order.transitLots ?? []) ?? []]
+  }
+  const onHand = (state: MatchState, companyId: string, skuId: string) => [
+    ...state.inventoryLots.filter(lot => lot.location.kind === 'WAREHOUSE' ? lot.location.companyId === companyId : lot.supplierCompanyId === companyId),
+    ...channelLots(state, companyId),
+  ].filter(lot => lot.skuId === skuId)
   for (let index = 0; index < result.reports.length; index++) {
     const week = index + 1, firstDay = index * 7 + 1, lastDay = firstDay + 6
     const start = result.states[index], end = result.states[index + 1]
@@ -56,7 +69,16 @@ export function checkInvariants(result: MatchResult): string[] {
       if (cash !== BigInt(finalCash)) fail('cash-ledger', week, `company=${company.id}`)
       if (result.stateRules === 'v2') {
         const balances = end.ledgerBalances.find(row => row.companyId === company.id)!.balances
-        const inventory = end.inventoryLots.filter(lot => lot.location.kind === 'WAREHOUSE' && lot.location.companyId === company.id)
+        const openingBalances = start.ledgerBalances.find(row => row.companyId === company.id)!.balances
+        const lines = result.ledger.filter(entry => entry.week === week && entry.companyId === company.id && isBalanced(entry)).flatMap(entry => entry.lines)
+        for (const account of AccountSchema.options) {
+          const expected = lines.filter(line => line.account === account)
+            .reduce((sum, line) => sum + BigInt(line.debit) - BigInt(line.credit), BigInt(openingBalances[account] ?? 0))
+          if (expected !== BigInt(balances[account] ?? 0)) fail('account-ledger', week, `company=${company.id} account=${account}`)
+        }
+        if (Object.values(balances).reduce((sum, value) => sum + BigInt(value ?? 0), 0n) !== 0n) fail('ledger-balances', week, `company=${company.id}`)
+        if (balances.cash !== finalCash) fail('cash-ledger', week, `company=${company.id} balance`)
+        const inventory = [...end.inventoryLots.filter(lot => lot.location.kind === 'WAREHOUSE' && lot.location.companyId === company.id), ...channelLots(end, company.id)]
           .reduce((sum, lot) => sum + BigInt(lot.qty) * BigInt(lot.unitCostVnd) + BigInt(lot.costRemainderVnd), 0n)
         if (inventory !== BigInt(balances.inventory)) fail('inventory-ledger', week, `company=${company.id}`)
         if (end.receivables.filter(row => row.companyId === company.id).reduce((sum, row) => sum + BigInt(row.outstandingVnd), 0n) !== BigInt(balances.receivable)) fail('receivable-ledger', week, `company=${company.id}`)
@@ -89,13 +111,17 @@ export function checkInvariants(result: MatchResult): string[] {
         const received = pending(start) + ordered - pending(end)
         const sold = report.clusterSku.filter(row => row.skuId === sku.id).reduce((sum, row) => sum + row.shelfSold, 0)
         const knownExpired = openingLots.filter(lot => lot.expiryDay < firstDay).reduce((sum, lot) => sum + lot.qty, 0)
+        const returns = end.channelsState?.companies.find(row => row.companyId === company.id)?.onlineOrders
+          .filter(order => order.status === 'RETURNED' && order.returnedDay !== null && order.returnedDay >= firstDay && order.returnedDay <= lastDay) ?? []
+        const returned = returns.flatMap(order => order.lines).filter(line => line.skuId === sku.id).reduce((sum, line) => sum + line.qty, 0)
         // shortcut: midweek expiry is bounded, not observed; upgrade when public quantity movements exist.
         const maxExpired = openingLots.filter(lot => lot.expiryDay < lastDay).reduce((sum, lot) => sum + lot.qty, 0)
           + (firstDay + sku.expiryDays < lastDay ? received : 0)
+          + returns.flatMap(order => order.transitLots ?? []).filter(lot => lot.skuId === sku.id && lot.expiryDay < lastDay).reduce((sum, lot) => sum + lot.qty, 0)
         // shortcut: PO removals have no movement record; bound possible v2 cancellations until receipt/cancellation quantities are exposed.
         const maxCancelled = result.stateRules === 'v2' ? start.purchaseOrders.filter(po => po.companyId === company.id && po.skuId === sku.id
           && po.etaDay + 7 <= lastDay && !end.purchaseOrders.some(pending => pending.id === po.id)).reduce((sum, po) => sum + po.qty, 0) : 0
-        const loss = opening + received - sold - closing
+        const loss = opening + received + returned - sold - closing
         if (received < 0 || loss < knownExpired || loss > maxExpired + maxCancelled) {
           fail('inventory', week, `company=${company.id} sku=${sku.id} start=${opening} received=${received} sold=${sold} onHand=${closing} loss=${loss} expired=[${knownExpired},${maxExpired}]`)
         }

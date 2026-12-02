@@ -22,7 +22,8 @@ registerHooks({
 try {
   const { z } = await import('zod')
   const { positionals, values } = parseArgs({ allowPositionals: true, options: { seeds: { type: 'string' }, weeks: { type: 'string' }, 'output-dir': { type: 'string' },
-    'seed-from': { type: 'string' }, seats: { type: 'string' }, 'seat-from': { type: 'string' } } })
+    'seed-from': { type: 'string' }, seats: { type: 'string' }, 'seat-from': { type: 'string' }, player: { type: 'string' },
+    'npc-model': { type: 'string' }, 'holdout-from': { type: 'string' } } })
   const [name] = z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/)).length(1).parse(positionals)
   const seedCount = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().positive().safe()).optional().parse(values.seeds)
   const weeks = z.string().regex(/^\d+$/).transform(Number).optional().parse(values.weeks)
@@ -31,9 +32,13 @@ try {
   const selection = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().nonnegative().safe()).optional()
   const seedFrom = selection.parse(values['seed-from']), seats = selection.parse(values.seats), seatFrom = selection.parse(values['seat-from'])
   if (!isBeta && [seedFrom, seats, seatFrom].some(value => value !== undefined)) throw new Error('--seed-from/--seats/--seat-from require a registered Beta experiment')
+  if (values.player !== undefined && !['beta-balance', 'beta-npc-strength'].includes(name)) throw new Error('--player applies to beta-balance and beta-npc-strength only')
+  const holdoutFrom = selection.parse(values['holdout-from'])
+  if ((values['npc-model'] !== undefined || holdoutFrom !== undefined) && name !== 'beta-npc-strength') throw new Error('--npc-model/--holdout-from require beta-npc-strength')
   if (isBeta && weeks !== undefined && weeks !== 52) throw new Error('Beta experiments require 52 weeks')
   const module = await import(`./experiments/${name}.ts`)
-  const experiment = isBeta ? module.createExperiment({ seeds: seedCount, seedFrom, seats, seatFrom }) as import('./experiments/beta-common.ts').BetaExperiment
+  const experiment = isBeta ? module.createExperiment({ seeds: seedCount, seedFrom, seats, seatFrom, ...(values.player === undefined ? {} : { player: values.player }),
+    ...(values['npc-model'] === undefined ? {} : { npcModel: values['npc-model'] }), ...(holdoutFrom === undefined ? {} : { holdoutFrom }) }) as import('./experiments/beta-common.ts').BetaExperiment
     : { ...module.default, ...(weeks === undefined ? {} : { weeks }), seeds: seedCount === undefined ? module.default.seeds : module.default.seeds.slice(0, seedCount) } as import('./experiment.ts').Experiment
   const { loadContent } = await import('@tc/content')
   const { runExperiment, toCsv, medianTable } = await import('./experiment.ts')

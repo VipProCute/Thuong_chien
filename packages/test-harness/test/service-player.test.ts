@@ -1,0 +1,156 @@
+import { describe, expect, it } from 'vitest'
+import { MAX_COMMAND_QTY, fixtureContentMini, type Content, type MatchState, type WeeklyReport } from '@tc/contracts'
+import { createInitialState, startMatch, validateCommands } from '@tc/sim-core'
+import { matchConfig, playerCommands } from '../src/match.ts'
+import { servicePlayer } from '../src/service-player.ts'
+
+function fixture() {
+  const content = structuredClone(fixtureContentMini)
+  const sku = content.skus[0]
+  content.startingInventory[0].qty = 70
+  content.suppliers = [
+    { id: 'cheap', name: 'Cheap', offers: [{ skuId: sku.id, leadTimeDays: 4, unitCostVnd: 100, moq: 10 }] },
+    { id: 'medium', name: 'Medium', offers: [{ skuId: sku.id, leadTimeDays: 2, unitCostVnd: 120, moq: 10 }] },
+    { id: 'fast', name: 'Fast', offers: [{ skuId: sku.id, leadTimeDays: 1, unitCostVnd: 150, moq: 10 }] },
+  ]
+  const config = matchConfig(1, content)
+  const state = startMatch(createInitialState(config, content, [{ id: 'player', name: 'Player', profile: 'PLAYER' }]),
+    [{ companyId: 'player', regionId: 'industrial', categoryId: sku.categoryId }], content, 30_000)
+  state.inventoryLots = []
+  state.purchaseOrders = []
+  const report: WeeklyReport = { matchId: state.matchId, companyId: 'player', round: 1,
+    kpi: { cash: state.companies[0].cash, profitLastWeek: 0, marketShareBps: null }, alerts: [], competitors: [],
+    clusterSku: [{ clusterId: content.clusters[0].id, skuId: sku.id, delivered: 0, shelfSold: 0,
+      warehouseStock: 0, shelfStock: 0, stockoutDays: 7, demandServedBps: 0 }],
+    revenue: 0, shelfValueSold: 0, cashCollected: 0, receivablesOpen: 0, wages: 0 }
+  return { content, state, report, sku, config }
+}
+function stock(state: MatchState, content: Content, qty: number) {
+  state.inventoryLots = [{ id: 'stock', skuId: content.skus[0].id, qty, unitCostVnd: 100, costRemainderVnd: 0,
+    owner: { kind: 'COMPANY', companyId: 'player' }, location: { kind: 'WAREHOUSE', companyId: 'player', regionId: 'industrial' },
+    supplierCompanyId: null, receivedDay: 0, expiryDay: 180 }]
+}
+function pending(state: MatchState, content: Content, qty: number) {
+  state.purchaseOrders = [{ id: 'pending', companyId: 'player', supplierId: 'cheap', skuId: content.skus[0].id,
+    qty, unitCostVnd: 100, placedDay: 0, etaDay: 4, payableId: null }]
+}
+
+describe('T260a servicePlayer', () => {
+  it('ERROR service-zero-recovery seed=1 week=2: empty warehouse and zero delivered/sold still replenish', () => {
+    const { content, state, report, sku } = fixture()
+    state.round = 2
+    expect(playerCommands(state, content, report, 14)).toEqual([])
+    expect(servicePlayer(state, content, report, 14)).toEqual([
+      { type: 'PLACE_PO', supplierId: 'fast', skuId: sku.id, qty: 220 },
+    ])
+    expect(servicePlayer(state, content, undefined, 14)).toEqual(servicePlayer(state, content, report, 14))
+    content.startingInventory = []
+    expect(servicePlayer(state, content, report, 14).length).toBeGreaterThan(0)
+    expect(servicePlayer(state, content, report, 0)).toEqual([])
+  })
+
+  it('ERROR service-demand seed=1 week=2: estimates own shelfSold plus censored-day unmet, never deliveries or all-seller fill', () => {
+    const { content, state, report, sku } = fixture()
+    report.clusterSku[0] = { ...report.clusterSku[0], delivered: 999, shelfSold: 80, stockoutDays: 3, demandServedBps: 1000 }
+    // 80 sold / 4 observed days = 20/day; target = 20 * (1 + 7 + 14).
+    expect(servicePlayer(state, content, report, 14)).toEqual([{ type: 'PLACE_PO', supplierId: 'fast', skuId: sku.id, qty: 440 }])
+    report.clusterSku[0].delivered = 0
+    report.clusterSku[0].demandServedBps = 10000
+    expect(servicePlayer(state, content, report, 14)[0]).toMatchObject({ qty: 440 })
+    report.clusterSku.push({ ...report.clusterSku[0], clusterId: 'other-cluster', shelfSold: 40, stockoutDays: 0 })
+    expect(servicePlayer(state, content, report, 14)[0]).toMatchObject({ qty: 570 })
+    report.clusterSku[0].stockoutDays = 7
+    expect(servicePlayer(state, content, report, 14)[0]).toMatchObject({ qty: 1890 })
+  })
+
+  it('ERROR service-lead-choice seed=1 week=1: chooses cheapest on-time offer, otherwise fastest, with lead + review + cover', () => {
+    const { content, state, report, sku } = fixture()
+    stock(state, content, 15)
+    expect(servicePlayer(state, content, report, 14)).toEqual([{ type: 'PLACE_PO', supplierId: 'fast', skuId: sku.id, qty: 210 }])
+    stock(state, content, 25)
+    expect(servicePlayer(state, content, report, 14)[0]).toMatchObject({ supplierId: 'medium', qty: 210 })
+    stock(state, content, 50)
+    expect(servicePlayer(state, content, report, 14)[0]).toMatchObject({ supplierId: 'cheap', qty: 200 })
+    stock(state, content, 0)
+    pending(state, content, 50)
+    expect(servicePlayer(state, content, report, 14)[0]).toMatchObject({ supplierId: 'cheap', qty: 200 })
+    pending(state, content, 300)
+    expect(servicePlayer(state, content, report, 14)).toEqual([])
+    content.suppliers.reverse()
+    state.purchaseOrders = []
+    expect(servicePlayer(state, content, report, 14)[0]).toMatchObject({ supplierId: 'fast', qty: 220 })
+  })
+
+  it('ERROR service-cash-cap seed=1 week=1: reserves two payrolls and existing POs before new MOQ-sized orders', () => {
+    const { content, state, report, config } = fixture()
+    const player = state.companies[0]
+    const reserve = 2 * player.workforce.reduce((sum, group) => sum + group.headcount * group.weeklyWageVnd, 0)
+    pending(state, content, 10)
+    player.cash = reserve + 1000 + 3100
+    const commands = servicePlayer(state, content, report, 14)
+    expect(commands).toMatchObject([{ supplierId: 'fast', qty: 20 }])
+    expect(validateCommands(state, player.id, commands, content, config).rejected).toEqual([])
+    player.cash = reserve + 1000 + 900
+    expect(servicePlayer(state, content, report, 14)).toEqual([])
+    player.cash = reserve
+    expect(servicePlayer(state, content, report, 14)).toEqual([])
+  })
+
+  it('ERROR service-capacity-cap seed=1 week=1: counts stock and pending capacity, caps before rounding MOQ', () => {
+    const { content, state, report } = fixture()
+    content.skus[0].pack.capacityUnits = 2
+    stock(state, content, 5)
+    pending(state, content, 10)
+    state.companies[0].warehouseCapacityUnits = 85
+    expect(servicePlayer(state, content, report, 14)[0]).toMatchObject({ qty: 20 })
+    state.companies[0].warehouseCapacityUnits = 49
+    expect(servicePlayer(state, content, report, 14)).toEqual([])
+    state.companies[0].warehouseCapacityUnits = 20
+    expect(servicePlayer(state, content, report, 14)).toEqual([])
+  })
+
+  it('ERROR service-shared-caps seed=1 week=1: earlier SKUs consume the same cash and capacity budget', () => {
+    const { content, state, report, sku } = fixture()
+    content.skus.push({ ...sku, id: 'second-sku' })
+    content.startingInventory.push({ ...content.startingInventory[0], skuId: 'second-sku' })
+    for (const supplier of content.suppliers) supplier.offers.push({ ...supplier.offers[0], skuId: 'second-sku' })
+    state.companies[0].warehouseCapacityUnits = 250
+    expect(servicePlayer(state, content, report, 14)).toMatchObject([{ skuId: sku.id, qty: 220 }, { skuId: 'second-sku', qty: 30 }])
+    const player = state.companies[0]
+    player.warehouseCapacityUnits = 10000
+    player.cash = 2 * player.workforce.reduce((sum, group) => sum + group.headcount * group.weeklyWageVnd, 0) + 35000
+    expect(servicePlayer(state, content, report, 14)).toMatchObject([{ skuId: sku.id, qty: 220 }, { skuId: 'second-sku', qty: 10 }])
+  })
+
+  it('ERROR service-command-cap seed=1 week=1: respects MAX_COMMAND_QTY, zero-cost offers and unavailable MOQs', () => {
+    const { content, state, report } = fixture()
+    content.startingInventory[0].qty = MAX_COMMAND_QTY
+    state.companies[0].warehouseCapacityUnits = 10 * MAX_COMMAND_QTY
+    content.suppliers[2].offers[0].unitCostVnd = 0
+    expect(servicePlayer(state, content, report, 14)[0]).toMatchObject({ supplierId: 'fast', qty: MAX_COMMAND_QTY })
+    content.suppliers.forEach(supplier => { supplier.offers[0].moq = MAX_COMMAND_QTY + 1 })
+    expect(servicePlayer(state, content, report, 14)).toEqual([])
+    content.suppliers = []
+    expect(servicePlayer(state, content, report, 14)).toEqual([])
+  })
+
+  it('ERROR service-own-only seed=1 week=1: is pure, deterministic and never reads private market or rival quantities', () => {
+    const { content, state, report } = fixture()
+    const snapshot = structuredClone({ content, state, report })
+    const commands = servicePlayer(state, content, report, 14)
+    expect({ content, state, report }).toEqual(snapshot)
+    const hidden = () => { throw new Error('ERROR service-hidden-read seed=1 week=1') }
+    for (const key of ['marketCarry', 'marketMemory', 'researchState', 'riskState', 'recentSales', 'gtOrders']) Object.defineProperty(state, key, { get: hidden })
+    for (const key of ['cohorts', 'market', 'events']) Object.defineProperty(content, key, { get: hidden })
+    state.companies.push({ ...state.companies[0], id: 'rival', profile: 'COST_LEADER' })
+    Object.defineProperty(state.companies[1], 'cash', { get: hidden })
+    state.inventoryLots.push({ id: 'rival', skuId: content.skus[0].id, qty: 10, unitCostVnd: 0, costRemainderVnd: 0,
+      owner: { kind: 'COMPANY', companyId: 'rival' }, location: { kind: 'WAREHOUSE', companyId: 'rival', regionId: 'industrial' },
+      supplierCompanyId: null, receivedDay: 0, expiryDay: 180 })
+    Object.defineProperty(state.inventoryLots[0], 'qty', { get: hidden })
+    state.purchaseOrders.push({ id: 'rival', companyId: 'rival', supplierId: 'cheap', skuId: content.skus[0].id,
+      qty: 10, unitCostVnd: 100, placedDay: 0, etaDay: 4, payableId: null })
+    Object.defineProperty(state.purchaseOrders[0], 'qty', { get: hidden })
+    expect(servicePlayer(state, content, report, 14)).toEqual(commands)
+  })
+})

@@ -2,19 +2,25 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { loadContent } from '@tc/content'
 import {
-  CompanyProfileSchema, ContentSchema, PriceIndexBpsSchema, SeedSchema, SignedMoneyVndSchema,
+  CompanyProfileSchema, ContentSchema, IdSchema, PriceIndexBpsSchema, SeedSchema, SignedMoneyVndSchema,
   type Command, type Content, type MatchConfig, type MatchState, type RoundResult, type WeeklyReport,
 } from '@tc/contracts'
 import { applyTechCommand, createInitialState, resolveWeek, roundCommands, setupPicks, startMatch, validateCommands } from '@tc/sim-core'
 import { BETA_PRESET, betaContent, matchConfig, playerCommands } from '../match.ts'
 import { median } from '../experiment.ts'
+import { servicePlayer } from '../service-player.ts'
+
+export { channelPlayer } from '../channel-player.ts'
 
 export const profiles = CompanyProfileSchema.options.filter(profile => profile !== 'PLAYER')
 export type Seat = { id: string; regionId: string; categoryId: string }
-export type BetaArm = { id: string; priceIndexBps: number; coverDays: number; buyTech?: boolean }
+export const BetaPlayerSchema = z.enum(['service', 'baseline'])
+export type BetaPlayer = z.infer<typeof BetaPlayerSchema>
+export type BetaArm = { id: string; priceIndexBps: number; coverDays: number; buyTech?: boolean; player?: BetaPlayer }
 export type BetaExperiment = {
   name: string; contentName: 'an-phu-beta'; weeks: 52; seeds: number[]; seats: Seat[]; arms: BetaArm[]
   preset: typeof BETA_PRESET; events: 'off'; risks: 'off'; summary: (rows: BetaRow[]) => string
+  npcModel?: string; trainingSeeds?: number[]; holdoutSeeds?: number[]
 }
 export type BetaRow = {
   arm: string; seed: number; week: number; sampleSeat: string; companyId: string; profile: string
@@ -30,6 +36,8 @@ export type BetaManifest = BetaMetadata & {
   name: string; contentName: string; contentVersion: string; contentSha256: string; node: string; elapsedMs: number
   seeds: number[]; weeks: 52; seats: Seat[]; arms: BetaArm[]; preset: typeof BETA_PRESET
   effectiveConfig: Omit<MatchConfig, 'seed' | 'matchId'>; profiles: typeof profiles; techProductId: string | null
+  playerPolicies: Record<string, BetaPlayer>
+  npcModel?: string; trainingSeeds?: number[]; holdoutSeeds?: number[]
   measurement: Record<string, string>; limits: string[]
 }
 
@@ -94,7 +102,8 @@ export function playerPolicy(arm: BetaArm, state: MatchState, content: Content, 
       { type: 'BUY_DIRECT_ACTIVE', productId: techProduct(content)!, equip: true }, player.cash)
     operationalState = { ...state, companies: state.companies.map(company => company.id === player.id ? { ...company, cash: bought.cashVnd } : company) }
   }
-  commands.push(...playerCommands(operationalState, content, previous, arm.coverDays))
+  const policy = arm.player === 'service' ? servicePlayer : playerCommands
+  commands.push(...policy(operationalState, content, previous, arm.coverDays))
   const player = state.companies.find(company => company.profile === 'PLAYER')!
   const validated = validateCommands(state, player.id, commands, content, config)
   if (validated.rejected.length) throw new Error(`ERROR beta-player-command seed=${config.seed} week=${state.round}: ${validated.rejected.map(row => `${row.command.type}: ${row.reason}`).join('; ')}`)
@@ -145,7 +154,7 @@ export function weeklyRows(arm: BetaArm, seat: Seat, seed: number, before: Match
 export function runBetaExperiment(experiment: BetaExperiment, base: Content, metadata: BetaMetadata): { rows: BetaRow[]; manifest: BetaManifest } {
   z.array(SeedSchema).nonempty().parse(experiment.seeds)
   z.array(z.strictObject({ id: z.string().regex(/^[A-Za-z0-9._-]+$/), priceIndexBps: PriceIndexBpsSchema,
-    coverDays: z.number().int().positive().max(52), buyTech: z.boolean().optional() })).nonempty().parse(experiment.arms)
+    coverDays: z.number().int().positive().max(52), buyTech: z.boolean().optional(), player: BetaPlayerSchema.optional() })).nonempty().parse(experiment.arms)
   if (experiment.weeks !== 52 || base.contentVersion !== loadContent('an-phu-beta').contentVersion
     || !experiment.seats.length || new Set(experiment.seeds).size !== experiment.seeds.length
     || new Set(experiment.arms.map(arm => arm.id)).size !== experiment.arms.length
@@ -153,9 +162,10 @@ export function runBetaExperiment(experiment: BetaExperiment, base: Content, met
     || experiment.seats.some(seat => !eligibleSeats(base).some(row => row.id === seat.id && row.regionId === seat.regionId && row.categoryId === seat.categoryId))) {
     throw new Error('Invalid Beta experiment duration, content, seeds, arms or seats')
   }
+  const npcModel = IdSchema.parse(experiment.npcModel ?? BETA_PRESET.npc)
   const started = performance.now(), content = experimentContent(base), rows: BetaRow[] = []
   for (const seat of experiment.seats) for (const seed of experiment.seeds) for (const arm of experiment.arms) {
-    const config = matchConfig(seed, content, BETA_PRESET.model, BETA_PRESET.npc, experiment.events,
+    const config = matchConfig(seed, content, BETA_PRESET.model, npcModel, experiment.events,
       BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52)
     let state = createInitialState(config, content, [{ id: 'player', name: 'Player', profile: 'PLAYER' },
       ...profiles.map(profile => ({ id: profile.toLowerCase(), name: profile, profile }))])
@@ -174,29 +184,33 @@ export function runBetaExperiment(experiment: BetaExperiment, base: Content, met
     }
   }
   const { seed: _seed, matchId: _matchId, ...effectiveConfig } = matchConfig(experiment.seeds[0], content, BETA_PRESET.model,
-    BETA_PRESET.npc, experiment.events, BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52)
+    npcModel, experiment.events, BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52)
   return { rows, manifest: {
     ...metadata, name: experiment.name, contentName: experiment.contentName, contentVersion: content.contentVersion,
     contentSha256: createHash('sha256').update(JSON.stringify(content)).digest('hex'), node: process.version,
     elapsedMs: Math.round(performance.now() - started), seeds: [...experiment.seeds], weeks: 52,
     seats: experiment.seats, arms: experiment.arms, preset: BETA_PRESET, effectiveConfig, profiles,
     techProductId: experiment.arms.some(arm => arm.buyTech) ? techProduct(content) ?? null : null,
+    playerPolicies: Object.fromEntries(experiment.arms.map(arm => [arm.id, arm.player ?? 'baseline'])),
+    npcModel, ...(experiment.trainingSeeds ? { trainingSeeds: experiment.trainingSeeds } : {}),
+    ...(experiment.holdoutSeeds ? { holdoutSeeds: experiment.holdoutSeeds } : {}),
     measurement: {
+      servicePlayer: 'Own clusterSku.shelfSold extrapolated using stockoutDays (no own lost-pack count in reports); opening inventory floor and only one previous report, not retained multi-week history. Inventory-position target includes supplier lead + 7-day review + coverDays.',
       pairing: 'Every arm uses identical seeds and player setup seats; NPC setup uses shared setupPicks and independent seeded streams.',
       profit: 'Ledger credits minus debits of all P&L accounts, including interest, channel_fees, tech_fees and insurance; tech purchases are assets.',
       fill: 'GT shelfSold-weighted demandServedBps; no demand/unavailable NPC report = blank; aggregate W4–52 by shelfSold, then median seeds.',
       bankrupt: 'Sticky canonical scoring insolvency (two-round overdue obligation); unavailable = blank. Unpaid wages are a separate proxy.',
       tech: 'One direct enabled DMS 1-star purchase, equipped in week 1; no upgrades, rerolls or unlocked-control advantage. Same 100/14 operations.',
       channels: 'GT packs from recentSales; online recognized revenue snapshot deltas (net returns). Owned-store revenue is unavailable, not zero.',
-      wins: 'NPC summary splits cumulative-ledger-profit ties; finalRank separately records canonical final scoring, not profit wins.',
+      wins: 'NPC strength splits canonical final-rank ties; profit is used only to select the training plan.',
       gates: 'G1: strict falling median packs at 95/100/105/110 and midpoint elasticity [-3.5,-0.7] per sampled industry/region. G2: W6–52 positive profit, W4–52 fill 60–90%, max plan median net margin <=25%; diagnostic restatement, not full Beta acceptance.',
     },
     limits: [
       'Small sampled-seat defaults are diagnostics, never full 5-region/20-industry acceptance; enumerate --seats/--seat-from for coverage.',
-      'Events/seasons/cards/hazards/cyber are off for balance isolation (risk content removed); NPCs use the unchanged utility-v2 policy.',
+      `Events/seasons/cards/hazards/cyber are off for balance isolation (risk content removed); NPC model: ${npcModel}.`,
       'NPC fill is unavailable without per-NPC reports; owned-store channel attribution and pruned online-order accounting need engine telemetry.',
       'Tech trial measures one paid DMS1 holding policy, not all families/star levels or optimal technology use; effects require engine integration.',
-      'Seven-profile win-rate target bands are to measure; the old three-profile 15–40% floor is not applicable.',
+      'NPC strength thresholds are diagnostic point estimates; small or correlated samples cannot establish full Beta acceptance.',
     ],
   } }
 }
