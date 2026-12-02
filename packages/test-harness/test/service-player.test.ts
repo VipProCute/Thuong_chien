@@ -109,17 +109,57 @@ describe('T260a servicePlayer', () => {
     expect(servicePlayer(state, content, report, 14)).toEqual([])
   })
 
-  it('ERROR service-shared-caps seed=1 week=1: earlier SKUs consume the same cash and capacity budget', () => {
+  it('ERROR service-shared-caps seed=1 week=1: shares cash and capacity with deterministic MOQ rounding', () => {
     const { content, state, report, sku } = fixture()
     content.skus.push({ ...sku, id: 'second-sku' })
     content.startingInventory.push({ ...content.startingInventory[0], skuId: 'second-sku' })
     for (const supplier of content.suppliers) supplier.offers.push({ ...supplier.offers[0], skuId: 'second-sku' })
     state.companies[0].warehouseCapacityUnits = 250
-    expect(servicePlayer(state, content, report, 14)).toMatchObject([{ skuId: sku.id, qty: 220 }, { skuId: 'second-sku', qty: 30 }])
+    expect(servicePlayer(state, content, report, 14)).toMatchObject([{ skuId: sku.id, qty: 130 }, { skuId: 'second-sku', qty: 120 }])
     const player = state.companies[0]
     player.warehouseCapacityUnits = 10000
     player.cash = 2 * player.workforce.reduce((sum, group) => sum + group.headcount * group.weeklyWageVnd, 0) + 35000
-    expect(servicePlayer(state, content, report, 14)).toMatchObject([{ skuId: sku.id, qty: 220 }, { skuId: 'second-sku', qty: 10 }])
+    expect(servicePlayer(state, content, report, 14)).toMatchObject([{ skuId: sku.id, qty: 120 }, { skuId: 'second-sku', qty: 110 }])
+  })
+
+  it.each(['space', 'cash'] as const)('ERROR service-three-sku-%s seed=1 week=1: SKU1 alone exceeds space but all SKUs receive demand-proportional capacity', constraint => {
+    const { content, state, report, sku, config } = fixture()
+    content.skus = [2, 3, 4].map((capacityUnits, index) => ({ ...sku, id: `sku-${index}`, pack: { ...sku.pack, capacityUnits } }))
+    content.startingInventory = content.skus.map((row, index) => ({ ...content.startingInventory[0], skuId: row.id, qty: 700 / 2 ** index }))
+    content.suppliers = [{ id: 'supplier', name: 'Supplier', offers: content.skus.map((row, index) => ({
+      skuId: row.id, leadTimeDays: 1, unitCostVnd: 100 * 2 ** index, moq: 5,
+    })) }]
+    report.clusterSku = content.skus.map((row, index) => ({ ...report.clusterSku[0], skuId: row.id, shelfSold: 700 / 2 ** index, stockoutDays: 0 }))
+    const player = state.companies[0]
+    player.warehouseCapacityUnits = constraint === 'space' ? 907 : 3000
+    if (constraint === 'cash') player.cash = 2 * player.workforce.reduce((sum, group) => sum + group.headcount * group.weeklyWageVnd, 0) + 60000
+    const commands = servicePlayer(state, content, report, 14)
+    expect(commands).toEqual(content.skus.map((row, index) => ({ type: 'PLACE_PO', supplierId: 'supplier', skuId: row.id, qty: 200 / 2 ** index })))
+    expect(validateCommands(state, player.id, commands, content, config).rejected).toEqual([])
+    expect(servicePlayer(state, content, report, 14)).toEqual(commands)
+  })
+
+  it('ERROR service-target-redistribution seed=1 week=1: releases a satisfied SKU share to the remaining demand', () => {
+    const { content, state, report, sku } = fixture()
+    content.skus.push({ ...sku, id: 'second-sku' })
+    content.startingInventory.push({ ...content.startingInventory[0], skuId: 'second-sku', qty: 700 })
+    for (const supplier of content.suppliers) supplier.offers.push({ ...supplier.offers[0], skuId: 'second-sku' })
+    stock(state, content, 190)
+    state.companies[0].warehouseCapacityUnits = 1190
+    expect(servicePlayer(state, content, report, 14)).toMatchObject([{ skuId: sku.id, qty: 60 }, { skuId: 'second-sku', qty: 940 }])
+  })
+
+  it('ERROR service-safe-products seed=1 week=1: demand and capacity products cannot overflow money or command bounds', () => {
+    const { content, state, report, sku } = fixture()
+    report.clusterSku[0].shelfSold = Number.MAX_SAFE_INTEGER
+    content.skus[0].pack.capacityUnits = Number.MAX_SAFE_INTEGER
+    state.companies[0].warehouseCapacityUnits = Number.MAX_SAFE_INTEGER
+    content.suppliers = [{ id: 'free', name: 'Free', offers: [{ skuId: sku.id, leadTimeDays: 0, unitCostVnd: 0, moq: 1 }] }]
+    expect(servicePlayer(state, content, report, 14)).toEqual([{ type: 'PLACE_PO', supplierId: 'free', skuId: sku.id, qty: 1 }])
+    content.skus[0].pack.capacityUnits = 1
+    content.suppliers[0].offers[0].unitCostVnd = Math.floor(Number.MAX_SAFE_INTEGER / 2)
+    state.companies[0].cash = Number.MAX_SAFE_INTEGER
+    expect(servicePlayer(state, content, report, 14)).toEqual([{ type: 'PLACE_PO', supplierId: 'free', skuId: sku.id, qty: 1 }])
   })
 
   it('ERROR service-command-cap seed=1 week=1: respects MAX_COMMAND_QTY, zero-cost offers and unavailable MOQs', () => {
