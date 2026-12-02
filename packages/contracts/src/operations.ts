@@ -17,6 +17,24 @@ function ordered<T extends z.ZodType>(schema: T, max: number, key: (row: z.infer
   return z.array(schema).max(max).refine(rows => increasing(rows.map(key)), 'Rows must have unique, ascending ids/scopes')
 }
 
+export const ExpansionTermsSchema = z.strictObject({
+  id: IdSchema, regionId: RegionIdSchema, outletIds: z.array(OutletIdSchema).min(1),
+  costVnd: MoneyVndSchema.positive(), requiredSales: QtySchema.positive().max(10_000),
+  leadTimeDays: DaySchema.positive(),
+}).refine(value => new Set(value.outletIds).size === value.outletIds.length, 'Duplicate expansion outlet')
+export const ExclusiveTermsSchema = z.strictObject({
+  id: IdSchema, txId: IdSchema, outletId: OutletIdSchema, skuId: SkuIdSchema,
+  costVnd: MoneyVndSchema.positive(), durationDays: DaySchema.positive(),
+})
+export const StaffingRuleSchema = z.strictObject({
+  role: RoleSchema, hireDelayDays: DaySchema, hireCostPerHeadVnd: MoneyVndSchema,
+  transferDelayDays: DaySchema, transferCostPerHeadVnd: MoneyVndSchema,
+  severancePerHeadVnd: MoneyVndSchema,
+})
+export const RegionLimitSchema = z.strictObject({
+  regionId: RegionIdSchema, role: RoleSchema, maxHeadcount: HeadcountSchema,
+})
+
 const AssignmentSchema = z.strictObject({ regionId: RegionIdSchema, headcount: HeadcountSchema })
 const DiscountSchema = z.strictObject({ outletId: OutletIdSchema, skuId: SkuIdSchema, discountBps: BpsSchema })
 const ExpansionSchema = z.strictObject({
@@ -123,6 +141,44 @@ export const ErpMatchStateSchema = z.strictObject({ companies: ordered(ErpStateS
 
 const ExecutiveTitleSchema = z.enum(['CFO', 'COO', 'CCO', 'CTO'])
 const AutomationActionSchema = z.enum(['HIRE', 'TRANSFER_STAFF'])
+// D12/§3.3 leave these numbers open: pinned content must supply them; none are balance defaults.
+export const HrmsAdvancedContentSchema = z.strictObject({
+  expertProfiles: z.array(z.strictObject({
+    id: IdSchema, role: RoleSchema, hireCostVnd: MoneyVndSchema, hireDelayDays: DaySchema,
+    weeklyWageVnd: MoneyVndSchema, capacityBonusBps: BpsSchema,
+  })).max(100),
+  trainingPrograms: z.array(z.strictObject({
+    id: IdSchema, role: RoleSchema, costPerHeadVnd: MoneyVndSchema, durationDays: DaySchema.positive(),
+    capacityBonusBps: BpsSchema, requiresExpert: z.boolean(), requiresManager: z.boolean(),
+  })).max(100),
+  managerRules: z.array(z.strictObject({
+    id: IdSchema, role: RoleSchema, appointmentCostVnd: MoneyVndSchema, weeklyAllowanceVnd: MoneyVndSchema,
+    teamCapacityBonusBps: BpsSchema, requiresExpert: z.boolean(),
+  })).max(100),
+  kpiPlans: z.array(z.strictObject({
+    id: IdSchema, role: RoleSchema, targetPerHead: QtySchema.positive(), bonusPerHeadVnd: MoneyVndSchema,
+    requiresManager: z.boolean(),
+  })).max(100),
+  retentionPlans: z.array(z.strictObject({
+    id: IdSchema, role: RoleSchema, weeklyCostPerHeadVnd: MoneyVndSchema, churnReductionBps: BpsSchema,
+  })).max(100),
+  churnBpsByRole: z.strictObject({ sales: BpsSchema, warehouse: BpsSchema, admin: BpsSchema }),
+  capacityBonusCapBps: BpsSchema.max(6000),
+  // §3.3 leaves C-level economics to measure; optional pinned profiles, never invented defaults.
+  executiveProfiles: z.array(z.strictObject({
+    id: IdSchema, title: ExecutiveTitleSchema, role: RoleSchema,
+    hireCostVnd: MoneyVndSchema, hireDelayDays: DaySchema, weeklyWageVnd: MoneyVndSchema,
+    capacityBonusBps: BpsSchema, allowedActions: z.array(AutomationActionSchema).max(2),
+  }).refine(row => new Set(row.allowedActions).size === row.allowedActions.length, 'Duplicate executive action')).max(4).optional(),
+}).superRefine((content, ctx) => {
+  if (content.executiveProfiles && (new Set(content.executiveProfiles.map(row => row.id)).size !== content.executiveProfiles.length
+    || new Set(content.executiveProfiles.map(row => row.title)).size !== content.executiveProfiles.length)) {
+    ctx.addIssue({ code: 'custom', message: 'Duplicate executive profile or title' })
+  }
+  for (const rows of [content.expertProfiles, content.trainingPrograms, content.managerRules, content.kpiPlans, content.retentionPlans]) {
+    if (new Set(rows.map(row => row.id)).size !== rows.length) ctx.addIssue({ code: 'custom', message: 'Duplicate HRMS advanced content id' })
+  }
+})
 const AutoHirePolicySchema = z.strictObject({
   targetHeadcount: HeadcountSchema, maxHiresPerWeek: HeadcountSchema.positive(), executiveTitle: ExecutiveTitleSchema.nullable(),
 })

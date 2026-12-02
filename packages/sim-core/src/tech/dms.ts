@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import {
   BpsSchema, CommandSchema, CompanyIdSchema, CompanySchema, ContentSchema, CreditLimitsSchema, GtOrderSchema,
+  ExpansionTermsSchema, ExclusiveTermsSchema,
   IdSchema, MoneyVndSchema, OutletIdSchema, PhaseSchema, QtySchema, ReceivableSchema, RegionIdSchema,
   RoundSchema, SimulationDaySchema, SkuIdSchema, TechStarsSchema, mulDivFloor,
   type Company, type Content, type LedgerEntry,
@@ -8,11 +9,6 @@ import {
 
 const AssignmentSchema = z.strictObject({ regionId: RegionIdSchema, headcount: QtySchema.max(10_000) })
 const DiscountSchema = z.strictObject({ outletId: OutletIdSchema, skuId: SkuIdSchema, discountBps: BpsSchema })
-const ExpansionTermsSchema = z.strictObject({
-  id: IdSchema, regionId: RegionIdSchema, outletIds: z.array(OutletIdSchema).min(1),
-  costVnd: MoneyVndSchema.positive(), requiredSales: QtySchema.positive().max(10_000),
-  leadTimeDays: SimulationDaySchema.positive(),
-}).refine(value => new Set(value.outletIds).size === value.outletIds.length, 'Duplicate expansion outlet')
 const ExpansionSchema = ExpansionTermsSchema.safeExtend({
   committedDay: SimulationDaySchema, readyDay: SimulationDaySchema, completedDay: SimulationDaySchema.nullable(),
   automated: z.literal(true).optional(),
@@ -32,10 +28,6 @@ const CompetitorRuleSchema = PricePolicySchema.safeExtend({ rivalCompanyId: Comp
 const AutoExpandSchema = z.strictObject({
   enabled: z.boolean(), regionIds: z.array(RegionIdSchema).min(1), budgetVnd: CommandSchema.options[4].shape.budgetVnd,
 }).refine(row => new Set(row.regionIds).size === row.regionIds.length, 'Duplicate automation region')
-const ExclusiveTermsSchema = z.strictObject({
-  id: IdSchema, txId: IdSchema, outletId: OutletIdSchema, skuId: SkuIdSchema,
-  costVnd: MoneyVndSchema.positive(), durationDays: SimulationDaySchema.positive(),
-})
 const ExclusiveSchema = ExclusiveTermsSchema.extend({
   companyId: CompanyIdSchema, committedDay: SimulationDaySchema, endDay: SimulationDaySchema,
 }).refine(row => row.endDay === row.committedDay + row.durationDays, 'Invalid exclusive timing')

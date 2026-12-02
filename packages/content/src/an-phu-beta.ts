@@ -6,6 +6,7 @@ import { betaRegionContent as regionData } from './beta-regions.ts'
 import { createBetaChannels } from './beta-channels.ts'
 import { betaRisk, riskToMeasure } from './beta-risk.ts'
 import { betaTech, techToMeasure } from './beta-tech.ts'
+import { createBetaOperations, operationsToMeasure } from './beta-operations.ts'
 
 // T253 assembles playable Beta data, not balance approval; see rationale's documented limits.
 // Every assumption is explained in docs/seed-rationale.md ("Beta: T253 ...").
@@ -253,11 +254,13 @@ const base = {
 } satisfies Record<string, unknown>
 
 const withoutChannels = ContentSchema.parse(base)
-export const anPhuBeta: Content = ContentSchema.parse({ ...withoutChannels, ...createBetaChannels(withoutChannels) })
+export const anPhuBeta: Content = ContentSchema.parse({
+  ...withoutChannels, ...createBetaChannels(withoutChannels), operations: createBetaOperations(withoutChannels),
+})
 
 /** Every input that is still a documented default (see docs/seed-rationale.md, "Beta: T253"). */
 export const betaToMeasure: Record<string, 'to measure'> = {
-  ...techToMeasure, ...riskToMeasure,
+  ...techToMeasure, ...riskToMeasure, ...operationsToMeasure,
   walletFlexibleHeadroomAndMaxTransaction: 'to measure',
   noBuyWeightC02toC05C07toC20: 'to measure',
   supplierBetaC02toC05C08toC10: 'to measure',

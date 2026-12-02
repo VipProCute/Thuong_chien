@@ -1,5 +1,6 @@
 import { expect, onTestFailed } from 'vitest'
 import type { FastifyInstance } from 'fastify'
+import { loadContent } from '@tc/content'
 import { MatchConfigSchema, MatchStateSchema } from '@tc/contracts'
 import type { MatchState } from '@tc/contracts'
 import type { Db } from '../src/db.ts'
@@ -9,9 +10,16 @@ const sliceJson = (state: MatchState) => slices.map(key => JSON.stringify(state[
 
 function midSeasonState(initial: MatchState): MatchState {
   const companyId = initial.companies[0]!.id
-  const skuId = 'c07_noodle_cup', categoryId = 'C07', cohortId = 'persistence-cohort'
+  const content = loadContent('an-phu-beta')
+  const skuId = 'C07-01', categoryId = 'C07', cohortId = content.cohorts[0]!.id
+  const expansion = content.operations!.dms!.expansionTerms.find(row => row.regionId === 'industrial')!
+  const exclusive = content.operations!.dms!.exclusiveTerms.find(row => row.skuId === skuId && row.id === `exclusive_industrial_${skuId}`)!
+  const expert = content.operations!.hrms!.advancedContent.expertProfiles.find(row => row.role === 'sales')!
+  const training = content.operations!.hrms!.advancedContent.trainingPrograms.find(row => row.role === 'sales')!
   return MatchStateSchema.parse({
     ...initial, round: 26, phase: 'REPORT', phaseDeadline: null, version: 26,
+    // HRMS allocations span two regions, so the company must operate both (a residential partner outlet).
+    companies: initial.companies.map((company, index) => index ? company : { ...company, partnerOutletIds: [...new Set([...company.partnerOutletIds, 'res_mkt_01', exclusive.outletId])].sort() }),
     techState: { profile: 'BETA', durationWeeks: 52, companies: [{
       companyId, capacityLevel: 2, capacityUpgradeWeek: 5, everOwnedActiveFamilies: ['dms'],
       products: [{ productId: 'misa_dms', familyId: 'dms', vendorId: 'misa', stars: 2,
@@ -26,8 +34,8 @@ function midSeasonState(initial: MatchState): MatchState {
         ] },
     }] },
     channelsState: { companies: [{ companyId,
-      retailSites: [{ siteId: 'saved-site', companyId, status: 'OPEN', signedWeek: 24, activationWeek: 25,
-        closedWeek: null, openingCostVnd: 1_000_000, weeklyRentVnd: 100_000, weeklyFixedCashCostVnd: 150_000 }],
+      retailSites: [{ siteId: 'saved-site', companyId, status: 'CLOSED', signedWeek: 24, activationWeek: 25,
+        closedWeek: 26, openingCostVnd: 1_000_000, weeklyRentVnd: 100_000, weeklyFixedCashCostVnd: 150_000 }],
       ownedShelfLots: [{ id: 'saved-shelf-lot', skuId, owner: { kind: 'COMPANY', companyId },
         location: { kind: 'OWNED_SHELF', companyId, siteId: 'saved-site' }, supplierCompanyId: null,
         qty: 7, unitCostVnd: 11_111, costRemainderVnd: 3, receivedDay: 175, expiryDay: 240 }],
@@ -54,11 +62,11 @@ function midSeasonState(initial: MatchState): MatchState {
     }] },
     dmsState: { companies: [{ companyId,
       salesAssignments: [{ regionId: 'industrial', headcount: 3 }],
-      discounts: [{ outletId: 'saved-outlet', skuId, discountBps: 123 }],
-      expansions: [{ id: 'saved-expansion', regionId: 'industrial', outletIds: ['saved-outlet'], costVnd: 12_345,
-        requiredSales: 1, leadTimeDays: 7, committedDay: 182, readyDay: 189, completedDay: null }],
+      discounts: [{ outletId: exclusive.outletId, skuId, discountBps: 123 }],
+      expansions: [{ ...expansion, outletIds: [...expansion.outletIds].sort(), committedDay: 182,
+        readyDay: 182 + expansion.leadTimeDays, completedDay: null }],
       regionPrices: [{ regionId: 'industrial', skuId, priceVnd: 21_000 }], targetSegment: 'BALANCED',
-      creditPolicies: [{ outletId: 'saved-outlet', creditLimitVnd: 123_456 }],
+      creditPolicies: [{ outletId: exclusive.outletId, creditLimitVnd: 123_456 }],
       campaigns: [{ id: 'saved-campaign', txId: 'saved-campaign-tx', kind: 'MARKETING', regionId: 'industrial',
         skuId, segment: null, costVnd: 12_345, dailyProspects: 5, durationDays: 14, committedDay: 175, endDay: 189 }],
       segmentPrices: [{ regionId: 'industrial', skuId, segment: 'PREMIUM', priceVnd: 22_000 }],
@@ -66,8 +74,7 @@ function midSeasonState(initial: MatchState): MatchState {
         minPriceVnd: 15_000, maxPriceVnd: 25_000, rivalCompanyId: initial.companies[1]!.id }],
       autoPrices: [{ regionId: 'industrial', skuId, enabled: true, priceBps: 10_100, minPriceVnd: 15_000, maxPriceVnd: 25_000 }],
       autoExpand: { enabled: true, regionIds: ['industrial'], budgetVnd: 1_000_000 },
-      exclusives: [{ id: 'saved-exclusive', txId: 'saved-exclusive-tx', outletId: 'saved-outlet', skuId,
-        costVnd: 54_321, durationDays: 14, companyId, committedDay: 175, endDay: 189 }],
+      exclusives: [{ ...exclusive, companyId, committedDay: 175, endDay: 175 + exclusive.durationDays }],
     }] },
     erpState: { companies: [{ companyId,
       budget: { companyId, departments: [{ departmentId: 'sales', limitVnd: 1_000_000, reservedVnd: 123_456 }] },
@@ -82,12 +89,12 @@ function midSeasonState(initial: MatchState): MatchState {
         costVnd: 1_000_000, warehouseCapacityUnits: 1234 }],
     }] },
     hrmsState: { companies: [{ companyId,
-      groups: [{ role: 'sales', headcount: 2, weeklyWageVnd: 234_567, effectiveDay: 175, regionId: 'industrial',
-        payrollFromDay: 168, expertProfileId: 'saved-expert', capacityBonusBps: 123,
-        training: { startDay: 180, endDay: 187, capacityBonusBps: 234 } }],
+      groups: [{ role: 'sales', headcount: 2, weeklyWageVnd: expert.weeklyWageVnd, effectiveDay: 175, regionId: 'industrial',
+        payrollFromDay: 168, expertProfileId: expert.id, capacityBonusBps: expert.capacityBonusBps,
+        training: { startDay: 180, endDay: 180 + training.durationDays, capacityBonusBps: training.capacityBonusBps } }],
       wagePolicies: [{ regionId: 'industrial', role: 'sales', weeklyVnd: 345_678 }],
       advanced: {
-        policies: [{ kind: 'KPI', regionId: 'industrial', role: 'sales', ruleId: 'saved-kpi', effectiveDay: 175 }],
+        policies: [{ kind: 'KPI', regionId: 'industrial', role: 'sales', ruleId: 'kpi_sales', effectiveDay: 175 }],
         churnRemainders: [{ regionId: 'industrial', role: 'sales', remainder: 1234 }], lastSettledWeek: 26,
       },
       leadership: {
@@ -107,7 +114,7 @@ function midSeasonState(initial: MatchState): MatchState {
       futureDemandDebits: [{ cohortId, categoryId, day: 185, units: 2 }],
       deferredNeeds: [{ id: 'saved-need', cohortId, categoryId, comparisonGroupId: 'saved-group',
         units: 1, budgetVnd: 25_000, createdDay: 181, expiryDay: 188 }],
-      loyalty: [{ kind: 'OUTLET', cohortId, outletId: 'saved-outlet', affinityBps: 4321 },
+      loyalty: [{ kind: 'OUTLET', cohortId, outletId: exclusive.outletId, affinityBps: 4321 },
         { kind: 'BRAND', cohortId, brandId: 'saved-brand', affinityBps: 1234 }],
     },
     researchState: { matchId: initial.matchId, throughRound: 26, companies: [{ companyId, throughRound: 26,

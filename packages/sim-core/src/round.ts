@@ -17,7 +17,7 @@ import { activateSites, closeSite, resolveSiteOpenings, weeklySiteCosts } from '
 import { activateOnlineChannels, collectOnlineSettlement, deliverOnlineOrder, dispatchOnlineOrder, plannedReturnDay, returnOnlineOrder, weeklyOnlineFixed } from './channels/online.ts'
 import { sellOwnedShelf, transferOwnedStock } from './channels/retail.ts'
 import { accrueErpLoanInterest, allocateErpAutoBudget, planErpAutoPurchase, repayErpLoan, reserveErpBudget, suspendErpAutomation } from './tech/erp.ts'
-import { applyChannelCommand, applyFinanceCommand, availableCash, hrmsCompany, hrmsContext, hrmsLockEntries, isChannelCommand, isDmsCommand, isFinanceCommand, isHrmsCommand, siteOpeningGate, type RoundOperations } from './validate.ts'
+import { applyChannelCommand, applyFinanceCommand, availableCash, hrmsCompany, hrmsContext, hrmsLockEntries, isChannelCommand, isDmsCommand, isFinanceCommand, isHrmsCommand, operationsFromContent, siteOpeningGate, type RoundOperations } from './validate.ts'
 import { advanceDmsExpansions, applyDmsAutoExpansion, applyDmsCommands, createDmsCreditBook, getDmsSalesCapacity, prepareDmsPrices, prepareDmsRoundContent, reconcileDmsEntitlements, resolveDmsExclusiveSupplier } from './tech/dms.ts'
 import { applyHrmsAutomation, applyHrmsDraft, createHrmsState, getHrmsProductivity, settleHrmsWeek } from './tech/hrms.ts'
 
@@ -49,11 +49,12 @@ const hash = (value: unknown) => {
   return (h >>> 0).toString(16).padStart(8, '0')
 }
 
-export const makeResolveWeek = (models: Record<string, MarketModel>, operations?: RoundOperations): ResolveWeek => (input, commands, config, content) => {
+export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperations?: RoundOperations): ResolveWeek => (input, commands, config, content) => {
   const modelId = config.marketModel ?? 'logit-v1'
   const model = models[modelId]
   if (!Object.hasOwn(models, modelId) || !model) throw new Error(`Unknown market model ${modelId}`)
   if (content.tech) content = prepareDmsRoundContent(content)
+  const operations = hostOperations ?? operationsFromContent(content)
   const state: MatchState = structuredClone(input)
   if (state.round < 1 || state.round > config.weeks || state.matchId !== config.matchId || state.contentVersion !== config.contentVersion || content.contentVersion !== config.contentVersion) throw new Error('Invalid round configuration')
   // Legacy rules never prune settled invoices or blocked POs, so state would grow for a whole year.

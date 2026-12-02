@@ -46,7 +46,8 @@ async function create(h: ReturnType<typeof harness>, pvp: boolean, seats = 1, co
 function addPrivateSlices(state: MatchState) {
   state.channelsState = MatchChannelStateSchema.parse({ companies: state.companies.map(({ id }) => ({
     companyId: id,
-    retailSites: [{ siteId: `site-${id}`, companyId: id, status: 'OPEN', signedWeek: 1, activationWeek: 2, closedWeek: null,
+    // Synthetic site ids are not in content: keep the site closed so engine code never looks up its region.
+    retailSites: [{ siteId: `site-${id}`, companyId: id, status: 'CLOSED', signedWeek: 1, activationWeek: 2, closedWeek: 3,
       openingCostVnd: 1_000, weeklyRentVnd: 100, weeklyFixedCashCostVnd: 200 }],
     onlineChannels: [{ companyId: id, kind: 'MARKETPLACE', status: 'OPEN', openedWeek: 1, activationWeek: 1, closedWeek: null }],
     ownedShelfLots: [{ id: `shelf-${id}`, skuId: 'C07-01', owner: { kind: 'COMPANY', companyId: id },
@@ -69,9 +70,10 @@ function addPrivateSlices(state: MatchState) {
     supplierCredits: [{ purchaseOrderId: `credit-po-${id}`, paymentTermDays: 14 }],
   })) })
   const ids = state.companies.map(({ id }) => id).sort()
+  const expansion = loadContent('an-phu-beta').operations!.dms!.expansionTerms.find(row => row.regionId === 'industrial')!
   state.dmsState = { companies: ids.map(companyId => ({ companyId, salesAssignments: [], discounts: [],
-    expansions: [{ id: `dms-${companyId}`, regionId: 'industrial', outletIds: [`out-${companyId}`], costVnd: 1, requiredSales: 1,
-      leadTimeDays: 7, committedDay: 14, readyDay: 21, completedDay: null }] })) }
+    expansions: [{ ...expansion, outletIds: [...expansion.outletIds].sort(),
+      committedDay: 14, readyDay: 14 + expansion.leadTimeDays, completedDay: null }] })) }
   state.erpState = { companies: ids.map(companyId => ({ companyId, budget: { companyId, departments: [{ departmentId: `erp-${companyId}`, limitVnd: 1, reservedVnd: 0 }] } })) }
   state.hrmsState = { companies: ids.map(companyId => ({ companyId, groups: [], wagePolicies: [{ regionId: 'industrial', role: 'sales', weeklyVnd: 1 }] })) }
 }

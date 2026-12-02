@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import {
   BpsSchema, CommandSchema, CompanyIdSchema, CompanySchema, IdSchema, LedgerEntrySchema,
-  MAX_COMMAND_HEADCOUNT, MoneyVndSchema, type LedgerEntry,
+  MAX_COMMAND_HEADCOUNT, MoneyVndSchema, HrmsAdvancedContentSchema, StaffingRuleSchema, RegionLimitSchema, type LedgerEntry,
   PayableSchema, PhaseSchema, QtySchema, RegionIdSchema, RegionSchema, RoleContentSchema, RoleSchema,
   RoundSchema, SimulationDaySchema, TechStarsSchema, WorkforceGroupSchema,
   type Company, type Content, type Payable,
@@ -70,44 +70,7 @@ const AdvancedStateSchema = z.strictObject({
   }
 })
 
-// D12/§3.3 leave these numbers open: pinned content must supply them; none are balance defaults.
-export const HrmsAdvancedContentSchema = z.strictObject({
-  expertProfiles: z.array(z.strictObject({
-    id: IdSchema, role: RoleSchema, hireCostVnd: MoneyVndSchema, hireDelayDays: SimulationDaySchema,
-    weeklyWageVnd: MoneyVndSchema, capacityBonusBps: BpsSchema,
-  })).max(100),
-  trainingPrograms: z.array(z.strictObject({
-    id: IdSchema, role: RoleSchema, costPerHeadVnd: MoneyVndSchema, durationDays: SimulationDaySchema.positive(),
-    capacityBonusBps: BpsSchema, requiresExpert: z.boolean(), requiresManager: z.boolean(),
-  })).max(100),
-  managerRules: z.array(z.strictObject({
-    id: IdSchema, role: RoleSchema, appointmentCostVnd: MoneyVndSchema, weeklyAllowanceVnd: MoneyVndSchema,
-    teamCapacityBonusBps: BpsSchema, requiresExpert: z.boolean(),
-  })).max(100),
-  kpiPlans: z.array(z.strictObject({
-    id: IdSchema, role: RoleSchema, targetPerHead: QtySchema.positive(), bonusPerHeadVnd: MoneyVndSchema,
-    requiresManager: z.boolean(),
-  })).max(100),
-  retentionPlans: z.array(z.strictObject({
-    id: IdSchema, role: RoleSchema, weeklyCostPerHeadVnd: MoneyVndSchema, churnReductionBps: BpsSchema,
-  })).max(100),
-  churnBpsByRole: z.strictObject({ sales: BpsSchema, warehouse: BpsSchema, admin: BpsSchema }),
-  capacityBonusCapBps: BpsSchema.max(6000),
-  // §3.3 leaves C-level economics to measure; optional pinned profiles, never invented defaults.
-  executiveProfiles: z.array(z.strictObject({
-    id: IdSchema, title: ExecutiveTitleSchema, role: RoleSchema,
-    hireCostVnd: MoneyVndSchema, hireDelayDays: SimulationDaySchema, weeklyWageVnd: MoneyVndSchema,
-    capacityBonusBps: BpsSchema, allowedActions: z.array(AutomationActionSchema).max(2),
-  }).refine(row => new Set(row.allowedActions).size === row.allowedActions.length, 'Duplicate executive action')).max(4).optional(),
-}).superRefine((content, ctx) => {
-  if (content.executiveProfiles && (new Set(content.executiveProfiles.map(row => row.id)).size !== content.executiveProfiles.length
-    || new Set(content.executiveProfiles.map(row => row.title)).size !== content.executiveProfiles.length)) {
-    ctx.addIssue({ code: 'custom', message: 'Duplicate executive profile or title' })
-  }
-  for (const rows of [content.expertProfiles, content.trainingPrograms, content.managerRules, content.kpiPlans, content.retentionPlans]) {
-    if (new Set(rows.map(row => row.id)).size !== rows.length) ctx.addIssue({ code: 'custom', message: 'Duplicate HRMS advanced content id' })
-  }
-})
+export { HrmsAdvancedContentSchema } from '@tc/contracts'
 const WagePolicySchema = z.strictObject({
   regionId: RegionIdSchema, role: RoleSchema, weeklyVnd: MoneyVndSchema,
 })
@@ -155,15 +118,6 @@ export const HrmsCommandSchema = z.discriminatedUnion('type', [
   ...LeadershipCommandSchema.options,
 ])
 
-// GDD/catalogue do not price or time transfers, hiring fees or severance: the pinned content owner must supply them.
-const StaffingRuleSchema = z.strictObject({
-  role: RoleSchema, hireDelayDays: SimulationDaySchema, hireCostPerHeadVnd: MoneyVndSchema,
-  transferDelayDays: SimulationDaySchema, transferCostPerHeadVnd: MoneyVndSchema,
-  severancePerHeadVnd: MoneyVndSchema,
-})
-const RegionLimitSchema = z.strictObject({
-  regionId: RegionIdSchema, role: RoleSchema, maxHeadcount: QtySchema.max(MAX_COMMAND_HEADCOUNT),
-})
 const ContextSchema = z.strictObject({
   company: CompanySchema, state: HrmsStateSchema,
   regions: z.array(RegionSchema).min(1).max(5), roles: z.array(RoleContentSchema).length(3),

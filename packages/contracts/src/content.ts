@@ -6,6 +6,7 @@ import { OnlineReachSchema, PublicChannelContentSchema } from './channels.ts'
 import { RiskContentSchema } from './risk.ts'
 import { ResearchContentSchema, SectorContentSchema } from './sector.ts'
 import { FinanceContentSchema } from './finance.ts'
+import { ExpansionTermsSchema, ExclusiveTermsSchema, StaffingRuleSchema, RegionLimitSchema, HrmsAdvancedContentSchema } from './operations.ts'
 
 export const ContentVersionSchema = z.string().min(1).max(80).regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)
 export const StorageSchema = z.enum(['ambient', 'chilled', 'frozen', 'fresh'])
@@ -177,6 +178,11 @@ export const ContentSchema = z.strictObject({
   /** Beta sections; absent = the system is off. Map geometry stays in regions/clusters/outlets (routes: to measure). */
   tech: TechContentSchema.optional(), channels: PublicChannelContentSchema.optional(), risk: RiskContentSchema.optional(),
   sector: SectorContentSchema.optional(), research: ResearchContentSchema.optional(), finance: FinanceContentSchema.optional(),
+  operations: z.strictObject({
+    dms: z.strictObject({ expansionTerms: z.array(ExpansionTermsSchema), exclusiveTerms: z.array(ExclusiveTermsSchema) }).optional(),
+    hrms: z.strictObject({ staffingRules: z.array(StaffingRuleSchema).length(3),
+      regionLimits: z.array(RegionLimitSchema).max(15), advancedContent: HrmsAdvancedContentSchema }).optional(),
+  }).optional(),
   /** Hidden online demand (T203 ChannelContent.onlineReach), top-level like cohorts so public content omits it. */
   onlineReach: z.array(OnlineReachSchema).max(10_000).optional(),
 }).superRefine((content, ctx) => {
@@ -263,6 +269,35 @@ export const ContentSchema = z.strictObject({
   for (const profile of content.sector?.profiles ?? []) if (!categories.has(profile.categoryId)) fail('Unknown sector category')
   const suppliers = new Set(content.suppliers.map(supplier => supplier.id))
   for (const term of content.finance?.supplierCreditTerms ?? []) if (!suppliers.has(term.supplierId)) fail('Unknown credit supplier')
+  const dms = content.operations?.dms
+  if (dms) {
+    unique(dms.expansionTerms.map(row => row.id), 'expansion terms')
+    unique(dms.expansionTerms.map(row => row.regionId), 'expansion regions')
+    unique(dms.exclusiveTerms.map(row => row.id), 'exclusive terms')
+    unique(dms.exclusiveTerms.map(row => row.txId), 'exclusive transactions')
+    const outlets = new Map(content.outlets.map(outlet => [outlet.id, outlet]))
+    for (const term of dms.expansionTerms) {
+      if (!regions.has(term.regionId)) fail('Unknown expansion region')
+      for (const id of term.outletIds) {
+        const outlet = outlets.get(id)
+        if (!outlet || clusters.get(outlet.clusterId)?.regionId !== term.regionId) fail('Invalid expansion outlet region')
+      }
+    }
+    for (const term of dms.exclusiveTerms) {
+      if (!outlets.has(term.outletId) || !skus.has(term.skuId)) fail('Unknown exclusive outlet or SKU')
+    }
+  }
+  const hrms = content.operations?.hrms
+  if (hrms) {
+    unique(hrms.staffingRules.map(row => row.role), 'staffing roles')
+    unique(hrms.regionLimits.map(row => `${row.regionId}:${row.role}`), 'region limits')
+    for (const row of hrms.regionLimits) if (!regions.has(row.regionId)) fail('Unknown staffing region')
+    for (const region of content.regions) {
+      for (const role of content.roles) {
+        if (!hrms.regionLimits.some(row => row.regionId === region.id && row.role === role.role)) fail('Missing staffing region/role limit')
+      }
+    }
+  }
   if (content.market) {
     unique(content.market.categories.map(row => row.categoryId), 'market categories')
     unique(content.market.localSupply.map(row => `${row.clusterId}|${row.categoryId}`), 'local supply rows')
