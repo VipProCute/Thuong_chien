@@ -2,6 +2,7 @@ import type { Command, Company, Content, MatchConfig, MatchState, Rng } from '@t
 import { decideNpcCommands as decideRules, pickNpcSetup as pickRules } from './rules-v1.ts'
 import { utilityV1 } from './utility-v1.ts'
 import { utilityV2 } from './utility-v2.ts'
+import { utilityV3 } from './utility-v3.ts'
 
 export type NpcModel = {
   id: string
@@ -12,6 +13,7 @@ export const npcModels: Record<string, NpcModel> = {
   'rules-v1': { id: 'rules-v1', pickSetup: pickRules, decide: decideRules },
   'utility-v1': utilityV1,
   'utility-v2': utilityV2,
+  'utility-v3': utilityV3,
 }
 
 const modelFor = (id = 'rules-v1'): NpcModel => {

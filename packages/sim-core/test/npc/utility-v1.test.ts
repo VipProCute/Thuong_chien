@@ -30,7 +30,7 @@ describe('NPC utility-v1', () => {
   })
 
   it('ERROR registry rejects unknown and inherited model ids seed=1 week=1', () => {
-    expect(Object.keys(npcModels)).toEqual(['rules-v1', 'utility-v1', 'utility-v2'])
+    expect(Object.keys(npcModels)).toEqual(['rules-v1', 'utility-v1', 'utility-v2', 'utility-v3'])
     for (const model of ['unknown', 'toString', '__proto__']) {
       expect(() => decideNpcCommands(makeState(), companyId, fixtureContentMini, createRng(1), model)).toThrow('Unknown NPC model')
       expect(() => pickNpcSetup(makeState(), companyId, fixtureContentMini, createRng(1), model)).toThrow('Unknown NPC model')
