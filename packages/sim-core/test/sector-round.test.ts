@@ -184,6 +184,10 @@ describe('T256 shared sector round', () => {
     expect(third.ledger.some(row => row.cause === 'Giao hàng GT')).toBe(true)
     expect(third.report.clusterSku.some(row => row.skuId === 'noodle_cup' && row.shelfSold > 0)).toBe(true)
   })
+  test('ERROR sector-idle-no-status-news seed=23 week=1: no switch, no sector status item in the 8 news slots', () => {
+    const idle = play(opening(), [])
+    expect(idle.reports!.flatMap(report => report.marketNews ?? []).some(row => row.id.startsWith('sector_'))).toBe(false)
+  })
   test('ERROR sector-owner-private-status-and-frozen-reports seed=23 week=2', () => {
     const first = play(opening(), [switchCommand, po()])
     const own = getSectorOwnerView(first.state, 'a', content, config, operations.sector, 0)

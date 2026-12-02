@@ -5,13 +5,8 @@ import {
   SectorOwnerViewSchema, SwitchSectorCommandSchema,
   type Company, type CompanySectorState, type Content, type MatchConfig, type MatchState, type SectorContent, type SectorSwitchQuote,
 } from '@tc/contracts'
+import { CostsSchema, RoundQuoteSchema } from '../../contracts/src/sector.ts'
 
-const CostsSchema = z.strictObject({
-  refitVnd: MoneyVndSchema,
-  storageVnd: MoneyVndSchema,
-  openingStockVnd: MoneyVndSchema,
-  twoWeekOperatingVnd: MoneyVndSchema,
-})
 const ContextSchema = z.strictObject({
   company: CompanySchema,
   sector: CompanySectorStateSchema,
@@ -40,12 +35,16 @@ const AdvanceInputSchema = ContextSchema.extend({
   }),
 })
 
-const RoundQuoteSchema = CostsSchema.extend({
-  companyId: IdSchema, targetCategoryId: CategoryIdSchema, day: SimulationDaySchema,
-  regionalFitBps: BpsSchema, returnRetentionBps: BpsSchema,
-  paybackWeeks: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(),
-})
 export type SectorRoundTerms = { quotes: z.infer<typeof RoundQuoteSchema>[] }
+
+export function sectorTermsFromContent(content: Content, state: MatchState): SectorRoundTerms | undefined {
+  const setup = content.sectorSetup
+  if (!setup) return undefined
+  const day = (state.round - 1) * 7 + 1
+  return { quotes: state.companies.flatMap(company => setup.quotes
+    .filter(quote => quote.regionId === company.regionId)
+    .map(({ regionId, ...quote }) => ({ ...quote, companyId: company.id, day }))) }
+}
 
 export const sectorOutletAccepts = (outlet: Content['outlets'][number], category: Content['categories'][number]) =>
   outlet.storageCapabilities ? outlet.storageCapabilities[category.storage] : outlet.storage === category.storage
@@ -67,6 +66,7 @@ export function sectorLockInput(state: MatchState, company: Company, targetCateg
   const sector = state.sectorState?.companies.find(row => row.companyId === company.id)
   if (!sector || !content.sector) throw new Error('Sector switching is not enabled for this match')
   const day = (state.round - 1) * 7 + 1
+  terms ??= sectorTermsFromContent(content, state)
   const rows = terms?.quotes.filter(row => row.companyId === company.id && row.targetCategoryId === targetCategoryId && row.day === day) ?? []
   if (rows.length !== 1) throw new Error('Sector switching requires one pinned day/target quote')
   const { refitVnd, storageVnd, openingStockVnd, twoWeekOperatingVnd, regionalFitBps, returnRetentionBps, paybackWeeks } = RoundQuoteSchema.parse(rows[0])
@@ -103,6 +103,7 @@ export function getSectorOwnerView(state: MatchState, companyId: string, content
   const sector = state.sectorState?.companies.find(row => row.companyId === companyId)
   if (!company || !sector || !content.sector) throw new Error('Sector switching is not enabled for this owner')
   const day = Math.max(state.sectorState!.day, (state.round - 1) * 7 + 1)
+  terms ??= sectorTermsFromContent(content, state)
   const quotes = day === (state.round - 1) * 7 + 1 ? content.sector.profiles.filter(row => row.categoryId !== sector.currentCategoryId
     && sectorStorageAvailable(state, company, content, row.categoryId)
     && terms?.quotes.some(term => term.companyId === companyId && term.targetCategoryId === row.categoryId && term.day === day)).flatMap(row => {

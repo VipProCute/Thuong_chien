@@ -3,8 +3,8 @@ import { CategoryIdSchema, ClusterIdSchema, IdSchema, OutletIdSchema, RegionIdSc
 import { BpsSchema, MoneyVndSchema, QtySchema } from './money.ts'
 import { TechContentSchema } from './tech.ts'
 import { OnlineReachSchema, PublicChannelContentSchema } from './channels.ts'
-import { RiskContentSchema } from './risk.ts'
-import { ResearchContentSchema, SectorContentSchema } from './sector.ts'
+import { RiskContentSchema, RiskSetupSchema } from './risk.ts'
+import { ResearchContentSchema, SectorContentSchema, SectorSetupSchema } from './sector.ts'
 import { FinanceContentSchema } from './finance.ts'
 import { ExpansionTermsSchema, ExclusiveTermsSchema, StaffingRuleSchema, RegionLimitSchema, HrmsAdvancedContentSchema } from './operations.ts'
 
@@ -178,6 +178,7 @@ export const ContentSchema = z.strictObject({
   /** Beta sections; absent = the system is off. Map geometry stays in regions/clusters/outlets (routes: to measure). */
   tech: TechContentSchema.optional(), channels: PublicChannelContentSchema.optional(), risk: RiskContentSchema.optional(),
   sector: SectorContentSchema.optional(), research: ResearchContentSchema.optional(), finance: FinanceContentSchema.optional(),
+  riskSetup: RiskSetupSchema.optional(), sectorSetup: SectorSetupSchema.optional(),
   operations: z.strictObject({
     dms: z.strictObject({ expansionTerms: z.array(ExpansionTermsSchema), exclusiveTerms: z.array(ExclusiveTermsSchema) }).optional(),
     hrms: z.strictObject({ staffingRules: z.array(StaffingRuleSchema).length(3),
@@ -267,6 +268,26 @@ export const ContentSchema = z.strictObject({
   unique((content.onlineReach ?? []).map(row => `${row.cohortId}|${row.categoryId}|${row.occasion}`), 'online reach')
   for (const row of content.onlineReach ?? []) if (!cohorts.has(row.cohortId) || !categories.has(row.categoryId)) fail('Unknown online reach cohort or category')
   for (const profile of content.sector?.profiles ?? []) if (!categories.has(profile.categoryId)) fail('Unknown sector category')
+  if (content.riskSetup) {
+    if (!content.risk) fail('Risk setup requires risk content')
+    for (const rule of content.riskSetup.scheduleRules) if (rule.regionId && !regions.has(rule.regionId)) fail('Unknown hazard rule region')
+    for (const warning of content.riskSetup.operations.warnings ?? []) if (!regions.has(warning.regionId)) fail('Unknown risk warning region')
+    const cyber = content.riskSetup.operations.cyber
+    if (cyber && content.risk) {
+      const [min, max] = content.risk.cyber.exposureMultiplierBps
+      if (cyber.exposureBps < min || cyber.exposureBps > max) fail('Cyber exposure outside the content range')
+      if (['channel_jam', 'web_break', 'malware', 'data_lock', 'network_incident'].some(key => !(key in cyber.impacts))) fail('Missing cyber impact')
+    }
+    if (content.riskSetup.settings.cyberEnabled && !cyber) fail('Enabled cyber requires impact inputs')
+    for (const rule of content.riskSetup.scheduleRules) if (!content.riskSetup.operations.hazards?.[rule.hazardId]) fail('Missing hazard impact')
+  }
+  if (content.sectorSetup) {
+    if (!content.sector) fail('Sector setup requires sector content')
+    unique(content.sectorSetup.quotes.map(row => `${row.regionId}:${row.targetCategoryId}`), 'sector setup quotes')
+    for (const row of content.sectorSetup.quotes) {
+      if (!regions.has(row.regionId) || !content.sector?.profiles.some(profile => profile.categoryId === row.targetCategoryId)) fail('Unknown sector quote region or category')
+    }
+  }
   const suppliers = new Set(content.suppliers.map(supplier => supplier.id))
   for (const term of content.finance?.supplierCreditTerms ?? []) if (!suppliers.has(term.supplierId)) fail('Unknown credit supplier')
   const dms = content.operations?.dms

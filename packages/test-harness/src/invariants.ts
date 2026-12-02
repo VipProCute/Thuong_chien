@@ -95,7 +95,8 @@ export function checkInvariants(result: MatchResult): string[] {
         report = resolved.report
       }
       for (const news of report.marketNews ?? []) {
-        if (news.kind === 'SEASON') continue
+        // Only calendar events can leak the future; own sector/risk status items are not in the schedule.
+        if (news.kind === 'SEASON' || !schedule.some(event => event.eventId === news.id)) continue
         const visible = schedule.some(event => event.eventId === news.id && news.regionIds.includes(event.regionId)
           && news.categoryIds.every(id => event.categoryIds.includes(id)) && event.startRound <= report.round + 1
           && (news.kind === 'WARNING' ? event.warned && event.startRound === report.round + 1
