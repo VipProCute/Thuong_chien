@@ -6,6 +6,7 @@ import {
   type RiskCompanyState, type RiskMatchState,
 } from '@tc/contracts'
 import { createRng, seedFor } from '../rng/index.ts'
+import { RiskHazardCandidateSchema, RiskHazardImpactSchema } from '../../../contracts/src/risk.ts'
 
 const RoundSchema = z.number().int().min(1).max(52)
 const MatchWeeksSchema = z.union([z.literal(12), z.literal(26), z.literal(52)])
@@ -13,7 +14,7 @@ const ScheduleInputSchema = z.strictObject({
   seed: z.number().int().min(0).max(0xffffffff), round: RoundSchema,
   matchWeeks: MatchWeeksSchema, tutorial: z.boolean(), settings: RiskSettingsSchema,
   // Placement, durations and probabilities are content inputs, not invented distributions.
-  candidates: z.array(z.strictObject({ event: RiskHazardScheduleSchema, occurrenceBps: BpsSchema })).max(52),
+  candidates: z.array(RiskHazardCandidateSchema).max(52),
 })
 const InventorySchema = z.strictObject({
   lotId: LotIdSchema, regionId: RegionIdSchema, warehouseId: IdSchema.nullable(),
@@ -34,12 +35,7 @@ const CompanySchema = z.strictObject({
     family: z.enum(['Backup/DR', 'Cloud']), reductionBps: BpsSchema,
   })).max(2),
 })
-const ImpactSchema = z.strictObject({
-  eventId: IdSchema, companyId: CompanyIdSchema, affectedWeeklyVolumePacks: QtySchema,
-  // Effective physical severity after non-tech protection; power spoilage/hour remains to measure.
-  inventoryLossBps: BpsSchema, recoveryFeeVnd: MoneyVndSchema,
-  storeHoursCutBps: BpsSchema,
-})
+const ImpactSchema = RiskHazardImpactSchema
 const ResolveInputSchema = z.strictObject({
   round: RoundSchema, matchWeeks: MatchWeeksSchema, tutorial: z.boolean(),
   content: RiskContentSchema.shape.hazards, state: RiskMatchStateSchema,

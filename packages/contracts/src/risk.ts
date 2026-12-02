@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { CompanyIdSchema, IdSchema, RegionIdSchema } from './ids.ts'
-import { MoneyVndSchema, QtySchema, mulDivFloor } from './money.ts'
+import { BpsSchema, MoneyVndSchema, QtySchema, mulDivFloor } from './money.ts'
 
 const Round = z.number().int().min(1).max(52)
 const RoundBoundary = z.number().int().min(0).max(56)
@@ -297,6 +297,52 @@ export const RiskOwnerProjectionSchema = RiskCompanyStateSchema.safeExtend({
   if (view.outgoingCards.some(play => play.attackerCompanyId !== view.companyId || play.round > view.asOfRound)) ctx.addIssue({ code: 'custom', message: 'Only own resolved outgoing cards are visible' })
   if (new Set(view.warnings.map(warning => warning.regionId)).size !== view.warnings.length
     || view.warnings.some(warning => warning.issuedRound !== view.asOfRound || warning.forRound > view.matchWeeks)) ctx.addIssue({ code: 'custom', message: 'Only distinct current next-round warnings within the match are visible' })
+})
+
+export const RiskCyberImpactSchema = z.strictObject({
+  baseDays: z.number().int().min(1).max(28), affectedWeeklyVolumePacks: QtySchema,
+  throughputCutBps: BpsSchema, dataLossVnd: MoneyVndSchema, recoveryFeeVnd: MoneyVndSchema,
+})
+export const RiskHazardImpactSchema = z.strictObject({
+  eventId: IdSchema, companyId: CompanyIdSchema, affectedWeeklyVolumePacks: QtySchema,
+  inventoryLossBps: BpsSchema, recoveryFeeVnd: MoneyVndSchema, storeHoursCutBps: BpsSchema,
+})
+export const RiskCloudCounterEffectSchema = z.strictObject({
+  family: z.literal('Cloud'), stage: z.enum(['impact', 'recovery']), reductionBps: BpsSchema,
+})
+export const RiskHazardCandidateSchema = z.strictObject({ event: RiskHazardScheduleSchema, occurrenceBps: BpsSchema })
+export const RiskRoundOperationsSchema = z.strictObject({
+  warnings: z.array(RiskWarningSchema).max(260).optional(),
+  inventoryAverages: z.array(z.strictObject({ companyId: CompanyIdSchema, round: Round, averageInventoryCostVnd: MoneyVndSchema })).max(416).optional(),
+  cyber: z.strictObject({ exposureBps: QtySchema.max(100_000), impacts: z.partialRecord(Threat, RiskCyberImpactSchema) }).optional(),
+  hazards: z.partialRecord(RiskHazardIdSchema, RiskHazardImpactSchema.omit({ eventId: true, companyId: true, affectedWeeklyVolumePacks: true })).optional(),
+  cloudCounterEffects: z.array(RiskCloudCounterEffectSchema).max(2).optional(),
+})
+/** Scoped opportunities expand to actual seats/warehouses/routes; no player ids are baked into content. */
+export const RiskScheduleRuleSchema = z.strictObject({
+  id: IdSchema, hazardId: RiskHazardIdSchema, round: Round.min(4),
+  durationDays: z.number().int().min(1).max(4), occurrenceBps: BpsSchema,
+  scope: z.enum(['REGION', 'ROUTE', 'WAREHOUSE', 'COMPANY']), regionId: RegionIdSchema.optional(),
+}).superRefine((rule, ctx) => {
+  const valid = {
+    storm_flood: (rule.scope === 'REGION' || rule.scope === 'ROUTE') && rule.durationDays >= 2,
+    warehouse_flood: rule.scope === 'WAREHOUSE' && rule.durationDays === 1,
+    power_outage: rule.scope === 'REGION' && rule.durationDays <= 2,
+    datacenter_outage: rule.scope === 'COMPANY' && rule.durationDays <= 3,
+  }[rule.hazardId]
+  if (!valid || ((rule.scope === 'REGION' || rule.scope === 'ROUTE' || rule.scope === 'WAREHOUSE') && !rule.regionId)
+    || (rule.scope === 'COMPANY' && rule.regionId)) ctx.addIssue({ code: 'custom', message: 'Invalid hazard rule scope or duration' })
+})
+export const RiskSetupSchema = z.strictObject({
+  settings: RiskSettingsSchema,
+  scheduleRules: z.array(RiskScheduleRuleSchema).max(52), seasonWindows: z.array(RiskSeasonWindowSchema).max(2),
+  operations: RiskRoundOperationsSchema.omit({ inventoryAverages: true }),
+  inventoryAverage: z.literal('opening_owned_stock'),
+}).superRefine((setup, ctx) => {
+  if (new Set(setup.scheduleRules.map(row => row.id)).size !== setup.scheduleRules.length) ctx.addIssue({ code: 'custom', message: 'Duplicate hazard rule' })
+  if (new Set(setup.operations.cloudCounterEffects?.map(row => row.stage)).size !== (setup.operations.cloudCounterEffects?.length ?? 0)) {
+    ctx.addIssue({ code: 'custom', message: 'Duplicate Cloud stage' })
+  }
 })
 
 export const RiskCommandSchemas = [

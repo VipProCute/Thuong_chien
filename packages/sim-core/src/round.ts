@@ -61,7 +61,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
   const model = models[modelId]
   if (!Object.hasOwn(models, modelId) || !model) throw new Error(`Unknown market model ${modelId}`)
   if (content.tech) content = prepareDmsRoundContent(content)
-  const operations = hostOperations ?? operationsFromContent(content)
+  const operations = hostOperations ?? operationsFromContent(content, input)
   const state: MatchState = structuredClone(input)
   if (state.sectorState && !content.sector) throw new Error('Sector state requires matching sector content')
   if (state.round < 1 || state.round > config.weeks || state.matchId !== config.matchId || state.contentVersion !== config.contentVersion || content.contentVersion !== config.contentVersion) throw new Error('Invalid round configuration')
@@ -1452,7 +1452,8 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     const alerts = [...(exclusiveRejections.get(companyId) ?? []), ...buildAlerts({ state: alertState, content, companyId, day: firstDay + 6, clusterSku, activity: [...activity.values()], wageShortfall, marketEvents: activeNews })]
     const sector = sectorOf(companyId)
     const project = sector?.activeProject
-    const sectorNews: WeeklyReport['marketNews'] = sector ? [{ kind: 'EVENT', id: `sector_status_${companyId}_w${state.round}`,
+    // Status only while switching or in the week it completes: idle weeks must not use the 8 news slots.
+    const sectorNews: WeeklyReport['marketNews'] = sector && (project || (sector.lastCompletedDay ?? -1) >= firstDay - 1) ? [{ kind: 'EVENT', id: `sector_status_${companyId}_w${state.round}`,
       name: 'Chuyển ngành', text: project
         ? `Đang chuẩn bị ${project.fromCategoryId} → ${project.toCategoryId}; sớm nhất ngày ${project.readyDay}; đã trả ${project.chargedFeeVnd} VND. Hàng cũ và nghĩa vụ đã ký tiếp tục.`
         : `Ngành hiện tại ${sector.currentCategoryId}; ${sector.lastCompletedDay === null ? 'chưa chuyển ngành' : `hoàn tất ngày ${sector.lastCompletedDay}`}.`,

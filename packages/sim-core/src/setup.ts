@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { AccountSchema, BpsSchema, CompanySchema, ContentSchema, MatchConfigSchema, MatchStateSchema, mulDivFloor } from '@tc/contracts'
+import { AccountSchema, CompanySchema, ContentSchema, MatchConfigSchema, MatchStateSchema, mulDivFloor } from '@tc/contracts'
 import type { Company, Content, MatchConfig, MatchState } from '@tc/contracts'
 import { acceptsStorage, shelfPrice, TRIAL_PACKS } from './market/reorder.ts'
 import { createTechState } from './tech/lifecycle.ts'
@@ -7,6 +7,24 @@ import { createHrmsState } from './tech/hrms.ts'
 import { RiskMatchStateSchema, RiskSettingsSchema, type RiskSettings } from '@tc/contracts'
 import { scheduleHazards, type HazardScheduleInput } from './risk/hazards.ts'
 import { sectorStorageAvailable } from './sector.ts'
+import { SectorSetupSchema as ContentSectorSetupSchema } from '../../contracts/src/sector.ts'
+
+export function riskSetupFromContent(content: Content, config: MatchConfig, players: SetupPlayer[]): RiskSetup | undefined {
+  const setup = content.riskSetup
+  if (!setup || !(setup.settings.disruptionEnabled || setup.settings.cyberEnabled || setup.settings.hazardsEnabled)) return undefined
+  const candidates: NonNullable<RiskSetup['candidates']> = []
+  for (const rule of setup.scheduleRules.filter(row => row.round <= config.weeks)) {
+    const base = { hazardId: rule.hazardId, startsDay: (rule.round - 1) * 7, durationDays: rule.durationDays }
+    const scopes: NonNullable<MatchState['riskState']>['hazardSchedule'][number]['scope'][] = rule.scope === 'COMPANY'
+      ? [...players].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).map(row => ({ kind: 'COMPANY', companyId: row.id }))
+      : rule.scope === 'WAREHOUSE' ? [...players].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).map(row => ({ kind: 'WAREHOUSE', companyId: row.id, warehouseId: `warehouse_${row.id}`, regionId: rule.regionId! }))
+        : rule.scope === 'ROUTE' ? content.outlets.filter(row => content.clusters.some(cluster => cluster.id === row.clusterId && cluster.regionId === rule.regionId))
+          .map(row => ({ kind: 'ROUTE', routeId: row.id, regionId: rule.regionId! }))
+          : [{ kind: 'REGION', regionId: rule.regionId! }]
+    scopes.forEach((scope, index) => candidates.push({ occurrenceBps: rule.occurrenceBps, event: { ...base, id: `${rule.id}_${index}`, scope } }))
+  }
+  return { settings: setup.settings, candidates, seasonWindows: setup.seasonWindows.filter(row => row.endRound <= config.weeks) }
+}
 
 export type RiskSetup = {
   settings: RiskSettings
@@ -26,6 +44,7 @@ export function createInitialState(config: MatchConfig, content: Content, player
   const seats = PlayersSchema.parse(players)
   if (c.contentVersion !== data.contentVersion) throw new Error('Content version mismatch')
   if (new Set(seats.map(player => player.id)).size !== seats.length) throw new Error('Duplicate company')
+  riskSetup ??= riskSetupFromContent(data, c, seats)
   if (riskSetup && !data.risk) throw new Error('Risk setup requires risk content')
   const settings = riskSetup ? RiskSettingsSchema.parse(riskSetup.settings) : undefined
   const riskState = settings ? RiskMatchStateSchema.parse({ settings, cardResolutions: [],
@@ -65,13 +84,14 @@ export function createInitialState(config: MatchConfig, content: Content, player
   })
 }
 
-const SectorSetupSchema = z.strictObject({ initialRecognitionBps: BpsSchema })
+const SectorSetupSchema = ContentSectorSetupSchema.pick({ initialRecognitionBps: true })
 export type SectorSetup = z.infer<typeof SectorSetupSchema>
 
 export function startMatch(state: MatchState, picks: SetupPick[], content: Content, phaseDeadline: number, sectorSetup?: SectorSetup): MatchState {
   const initial = MatchStateSchema.parse(state)
   const data = ContentSchema.parse(content)
   const choices = PicksSchema.parse(picks)
+  sectorSetup ??= data.sectorSetup ? { initialRecognitionBps: data.sectorSetup.initialRecognitionBps } : undefined
   sectorSetup = sectorSetup ? SectorSetupSchema.parse(sectorSetup) : undefined
   if (initial.phase !== 'SETUP') throw new Error('Match is not in SETUP')
   if (initial.contentVersion !== data.contentVersion) throw new Error('Content version mismatch')

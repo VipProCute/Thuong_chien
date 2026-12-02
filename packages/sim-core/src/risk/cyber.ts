@@ -5,6 +5,7 @@ import {
   type RiskCompanyState,
 } from '@tc/contracts'
 import { createRng, seedFor } from '../rng/index.ts'
+import { RiskCyberImpactSchema, RiskCloudCounterEffectSchema } from '../../../contracts/src/risk.ts'
 import {
   applyCyberDefenseReduction, capCyberMitigatedLoss, getCyberDefenseProfile, getCyberRecoveryDays,
   type CyberCounterEffect, type CyberThreat,
@@ -12,10 +13,7 @@ import {
 
 const ThreatSchema = z.enum(['channel_jam', 'web_break', 'malware', 'data_lock', 'network_incident'])
 // Per-threat severity is a host/content input (to measure): the contract fixes no durations, cuts or fees for random cyber.
-const ImpactSchema = z.strictObject({
-  baseDays: z.number().int().min(1).max(28), affectedWeeklyVolumePacks: QtySchema,
-  throughputCutBps: BpsSchema, dataLossVnd: MoneyVndSchema, recoveryFeeVnd: MoneyVndSchema,
-})
+const ImpactSchema = RiskCyberImpactSchema
 const CompanySchema = z.strictObject({
   companyId: CompanyIdSchema,
   risk: RiskCompanyStateSchema, equityVnd: SignedMoneyVndSchema, openingCashVnd: MoneyVndSchema,
@@ -24,9 +22,7 @@ const CompanySchema = z.strictObject({
   exposureBps: QtySchema.max(100_000), exposedThreats: z.array(ThreatSchema).max(5),
   impacts: z.partialRecord(ThreatSchema, ImpactSchema),
   vendorEffects: z.array(TechEffectSchema).max(16),
-  cloudCounterEffects: z.array(z.strictObject({
-    family: z.literal('Cloud'), stage: z.enum(['impact', 'recovery']), reductionBps: BpsSchema,
-  })).max(2),
+  cloudCounterEffects: z.array(RiskCloudCounterEffectSchema).max(2),
 })
 const InputSchema = z.strictObject({
   seed: z.number().int().min(0).max(0xffffffff), round: z.number().int().min(1).max(52),

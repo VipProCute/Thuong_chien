@@ -8,8 +8,8 @@ import { canPlaceSectorPurchaseOrder, lockSectorSwitch, sectorLockInput, type Se
 import { getDisruptionCardRejection, type DisruptionCardContext } from './risk/cards.ts'
 import { counterWindowFor } from './risk/intelligence.ts'
 import { getCyberCounterEffects } from './risk/defenses.ts'
-import type { CyberIncidentInput } from './risk/cyber.ts'
-import type { HazardContext } from './risk/hazards.ts'
+import type { RiskRoundOperationsSchema } from '../../contracts/src/risk.ts'
+import type { z } from 'zod'
 import { chargeWeeklyPremium, setInventoryInsurance } from './risk/insurance.ts'
 import { applyTechCommand, isTechCommand, techEffects } from './tech/lifecycle.ts'
 import { accrueErpLoanInterest, borrowErpLoan, planErpPurchases, repayErpLoan, reserveErpBudget, setErpCreditLimits } from './tech/erp.ts'
@@ -21,18 +21,17 @@ export type RoundOperations = {
   sector?: SectorRoundTerms
   dms?: Pick<DmsInput, 'expansionTerms' | 'campaignTerms' | 'exclusiveTerms'>
   hrms?: Pick<HrmsContext, 'staffingRules' | 'regionLimits'> & { advancedContent: NonNullable<HrmsContext['advancedContent']> }
-  // shortcut: unmeasured risk inputs are pinned by the host until content contracts can persist them.
-  risk?: {
-    warnings?: import('@tc/contracts').RiskOwnerProjection['warnings']
-    inventoryAverages?: { companyId: string; round: number; averageInventoryCostVnd: number }[]
-    cyber?: { exposureBps: number; impacts: CyberIncidentInput['companies'][number]['impacts'] }
-    hazards?: Partial<Record<import('@tc/contracts').RiskContent['hazards']['events'][number]['id'],
-      Omit<HazardContext['impacts'][number], 'eventId' | 'companyId' | 'affectedWeeklyVolumePacks'>>>
-    cloudCounterEffects?: CyberIncidentInput['companies'][number]['cloudCounterEffects']
-  }
+  risk?: z.infer<typeof RiskRoundOperationsSchema>
 }
 
-export const operationsFromContent = (content: Content): RoundOperations | undefined => content.operations
+export function operationsFromContent(content: Content, state?: MatchState): RoundOperations | undefined {
+  if (!content.riskSetup) return content.operations
+  return { ...content.operations, risk: { ...content.riskSetup.operations,
+    ...(state ? { inventoryAverages: state.companies.map(company => ({ companyId: company.id, round: state.round,
+      averageInventoryCostVnd: MoneyVndSchema.parse(state.ledgerBalances.find(row => row.companyId === company.id)!.balances.inventory),
+    })) } : {}),
+  } }
+}
 
 export function riskFixedReserve(state: MatchState, company: Company, content: Content): bigint {
   const channels = state.channelsState?.companies.find(row => row.companyId === company.id)
@@ -104,7 +103,7 @@ export function riskOpening(state: MatchState, config: MatchConfig, content: Con
   return { round: state.round, content: content.risk, state: risk, companies: rows }
 }
 
-/** Premium sampling must be explicit until a persisted weekly inventory average is contracted. */
+/** Host samples win; content may explicitly select the opening owned-stock cost proxy. */
 export function riskPremium(state: MatchState, company: Company, content: Content, headroom: bigint, operations?: RoundOperations) {
   const insurance = state.riskState!.companies.find(row => row.companyId === company.id)!.insurance
   const sample = operations?.risk?.inventoryAverages?.filter(row => row.companyId === company.id && row.round === state.round) ?? []
@@ -128,7 +127,7 @@ export const isHrmsCommand = (command: Command): command is import('@tc/contract
 
 export function hrmsContext(state: MatchState, company: Company, content: Content,
   activeHrmsStars: HrmsContext['activeHrmsStars'], operations?: RoundOperations): HrmsContext {
-  operations ??= operationsFromContent(content)
+  operations ??= operationsFromContent(content, state)
   if (!operations?.hrms) throw new Error('Authoritative HRMS staffing rules are not configured')
   const regionIds = new Set([company.regionId!, ...content.clusters.filter(cluster => content.outlets.some(outlet =>
     outlet.clusterId === cluster.id && company.partnerOutletIds.includes(outlet.id))).map(cluster => cluster.regionId),
@@ -331,7 +330,7 @@ export const availableCash = (state: MatchState, company: Company, finance?: Com
 
 // Legacy callers omit config; event-aware callers must supply it to reserve modified PO costs.
 export const validateCommands = (state: MatchState, companyId: string, commands: Command[], content: Content, config?: MatchConfig, operations?: RoundOperations): ReturnType<ValidateCommands> => {
-  operations ??= operationsFromContent(content)
+  operations ??= operationsFromContent(content, state)
   if (state.phase !== 'PREPARE') return { accepted: [], rejected: commands.map(command => ({ command,
     reason: CommandSchema.safeParse(command).success ? 'Không trong giai đoạn chuẩn bị' : 'Lệnh không hợp lệ' })) }
   const accepted: ReturnType<ValidateCommands>['accepted'] = []

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CategoryIdSchema, CompanyIdSchema, IdSchema, MatchIdSchema } from './ids.ts'
+import { CategoryIdSchema, CompanyIdSchema, IdSchema, MatchIdSchema, RegionIdSchema } from './ids.ts'
 import { BpsSchema, MoneyVndSchema, QtySchema, SignedMoneyVndSchema } from './money.ts'
 
 const DaySchema = z.number().int().min(0).max(10_000)
@@ -7,6 +7,22 @@ const CompletedRoundSchema = z.number().int().min(0).max(52)
 const HistoryRoundSchema = CompletedRoundSchema.min(1)
 const SwitchKindSchema = z.enum(['NEAR', 'FAR'])
 const HistoryWindowSchema = z.union([z.literal(4), z.literal(12), z.literal(52)])
+
+export const CostsSchema = z.strictObject({
+  refitVnd: MoneyVndSchema,
+  storageVnd: MoneyVndSchema,
+  openingStockVnd: MoneyVndSchema,
+  twoWeekOperatingVnd: MoneyVndSchema,
+})
+export const RoundQuoteSchema = CostsSchema.extend({
+  companyId: IdSchema, targetCategoryId: CategoryIdSchema, day: DaySchema,
+  regionalFitBps: BpsSchema, returnRetentionBps: BpsSchema,
+  paybackWeeks: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(),
+})
+export const SectorSetupSchema = z.strictObject({
+  initialRecognitionBps: BpsSchema,
+  quotes: z.array(RoundQuoteSchema.omit({ companyId: true, day: true }).extend({ regionId: RegionIdSchema })),
+})
 
 export const SectorProfileSchema = z.strictObject({
   categoryId: CategoryIdSchema,

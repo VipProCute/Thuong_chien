@@ -34,7 +34,7 @@ export function setupPicks(state: MatchState, config: MatchConfig, content: Cont
 
 export function roundCommands(state: MatchState, config: MatchConfig, content: Content,
   playerCommands: Command[] | ReadonlyMap<string, Command[]>, npcControlled?: ReadonlySet<string>, operations?: RoundOperations): ValidatedCommand[] {
-  operations ??= operationsFromContent(content)
+  operations ??= operationsFromContent(content, state)
   const companies = [...state.companies.filter(company => company.profile === 'PLAYER'), ...state.companies.filter(company => company.profile !== 'PLAYER')]
   return companies.flatMap(company => validateCommands(state, company.id,
     company.profile === 'PLAYER' && !npcControlled?.has(company.id)

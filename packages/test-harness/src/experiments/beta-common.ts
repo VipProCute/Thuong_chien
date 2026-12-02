@@ -75,7 +75,8 @@ export function defineBetaExperiment(name: string, arms: BetaArm[], summary: Bet
 }
 
 export function experimentContent(content: Content): Content {
-  const { risk: _risk, ...baseline } = content
+  // Risk off for balance runs: drop the catalogue and its setup together, or content validation fails.
+  const { risk: _risk, riskSetup: _riskSetup, ...baseline } = content
   return ContentSchema.parse(betaContent({ ...baseline, seasons: [], events: [], scenarioStarts: [] }))
 }
 

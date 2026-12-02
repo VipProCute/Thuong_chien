@@ -9,7 +9,7 @@ import { preparePantryStockpiling, stockpilePantry } from '../src/market/models/
 import { scenario } from './market/fixtures.ts'
 
 it('ERROR beta-perf seed=1 week=1..2: eight companies stay within the threefold regression budget', () => {
-  const content = experimentContent(loadContent('an-phu-beta'))
+  const content = experimentContent({ ...loadContent('an-phu-beta'), riskSetup: undefined })
   const config = matchConfig(1, content, BETA_PRESET.model, BETA_PRESET.npc, 'off', 'neutral', 'integer', 'v2', 52)
   let state = createInitialState(config, content, [{ id: 'player', name: 'Player', profile: 'PLAYER' },
     ...CompanyProfileSchema.options.filter(profile => profile !== 'PLAYER').map(profile => ({ id: profile.toLowerCase(), name: profile, profile }))])
@@ -29,8 +29,8 @@ it('ERROR beta-perf seed=1 week=1..2: eight companies stay within the threefold 
   console.log(`Beta eight-company weeks: ${timings.map(ms => `${Math.round(ms)} ms`).join(', ')}`)
   // ~4.9 s for both weeks on this PC; 12 s catches a 3x regression, including commands and hashing.
   expect(timings.reduce((sum, ms) => sum + ms, 0), 'ERROR beta-perf seed=1 week=1..2').toBeLessThan(12_000)
-  expect(hashes[0], 'ERROR beta-perf-hash seed=1 week=1').toBe('a6cb0122')
-  expect(hashes[1], 'ERROR beta-perf-hash seed=1 week=2').toBe('768057ed')
+  expect(hashes[0], 'ERROR beta-perf-hash seed=1 week=1').toBe('5939bbc3')
+  expect(hashes[1], 'ERROR beta-perf-hash seed=1 week=2').toBe('95ea1e6a')
 }, 30_000)
 
 it('ERROR beta-pantry-batch seed=1 week=1: sequential purchases match standalone snapshots and conserve future debits', () => {
