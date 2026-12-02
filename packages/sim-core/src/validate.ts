@@ -4,6 +4,12 @@ import {
   type ChannelCommand, type CompanyChannelState, type FinanceCommand, type LedgerEntry, type MatchConfig, type MatchState, type PurchaseOrder, type ValidateCommands,
 } from '@tc/contracts'
 import { eventSchedule, modifiersFor } from './events/index.ts'
+import { getDisruptionCardRejection, type DisruptionCardContext } from './risk/cards.ts'
+import { counterWindowFor } from './risk/intelligence.ts'
+import { getCyberCounterEffects } from './risk/defenses.ts'
+import type { CyberIncidentInput } from './risk/cyber.ts'
+import type { HazardContext } from './risk/hazards.ts'
+import { chargeWeeklyPremium, setInventoryInsurance } from './risk/insurance.ts'
 import { applyTechCommand, isTechCommand, techEffects } from './tech/lifecycle.ts'
 import { accrueErpLoanInterest, borrowErpLoan, planErpPurchases, repayErpLoan, reserveErpBudget, setErpCreditLimits } from './tech/erp.ts'
 import { applyDmsCommands, validateDmsCommands, type DmsInput } from './tech/dms.ts'
@@ -13,9 +19,101 @@ import { applyHrmsDraft, createHrmsState, type HrmsContext, type HrmsDraftResult
 export type RoundOperations = {
   dms?: Pick<DmsInput, 'expansionTerms' | 'campaignTerms' | 'exclusiveTerms'>
   hrms?: Pick<HrmsContext, 'staffingRules' | 'regionLimits'> & { advancedContent: NonNullable<HrmsContext['advancedContent']> }
+  // shortcut: unmeasured risk inputs are pinned by the host until content contracts can persist them.
+  risk?: {
+    warnings?: import('@tc/contracts').RiskOwnerProjection['warnings']
+    inventoryAverages?: { companyId: string; round: number; averageInventoryCostVnd: number }[]
+    cyber?: { exposureBps: number; impacts: CyberIncidentInput['companies'][number]['impacts'] }
+    hazards?: Partial<Record<import('@tc/contracts').RiskContent['hazards']['events'][number]['id'],
+      Omit<HazardContext['impacts'][number], 'eventId' | 'companyId' | 'affectedWeeklyVolumePacks'>>>
+    cloudCounterEffects?: CyberIncidentInput['companies'][number]['cloudCounterEffects']
+  }
 }
 
 export const operationsFromContent = (content: Content): RoundOperations | undefined => content.operations
+
+export function riskFixedReserve(state: MatchState, company: Company, content: Content): bigint {
+  const channels = state.channelsState?.companies.find(row => row.companyId === company.id)
+  const siteFees = channels?.retailSites.filter(row => row.status === 'OPEN' && row.activationWeek <= state.round)
+    .reduce((sum, row) => sum + BigInt(row.weeklyFixedCashCostVnd), 0n) ?? 0n
+  const onlineFees = channels?.onlineChannels.filter(row => row.status === 'OPEN' && row.activationWeek <= state.round).reduce((sum, row) => {
+    const fee = content.channels?.onlineChannels.find(term => term.kind === row.kind)?.weeklyFixedVnd
+    if (fee === null || fee === undefined) throw new Error('Unresolved weekly online obligation')
+    return sum + BigInt(fee)
+  }, 0n) ?? 0n
+  const loans = state.financeState?.companies.find(row => row.companyId === company.id)?.loans.filter(row => row.dueDay <= state.round * 7)
+    .reduce((sum, row) => sum + BigInt(row.outstandingPrincipalVnd) + BigInt(row.outstandingInterestVnd), 0n) ?? 0n
+  return BigInt(content.regions.find(row => row.id === company.regionId)?.weeklyRentVnd ?? 0) + siteFees + onlineFees + loans
+}
+
+export function riskManualMode(state: MatchState, companyId: string, day: number): boolean {
+  return state.riskState?.companies.find(row => row.companyId === companyId)?.incidents.some(row =>
+    row.startedDay <= day - 1 && day - 1 < row.endsDayExclusive
+    && (row.source.kind === 'CARD' && row.source.cardId === 'data_lock'
+      || row.source.kind === 'CYBER' && row.source.threat === 'data_lock'
+      || row.source.kind === 'HAZARD' && row.source.hazardId === 'datacenter_outage')) ?? false
+}
+
+export function applyInsuranceCommand(insurance: import('@tc/contracts').RiskCompanyState['insurance'], enabled: boolean,
+  round: number, operations?: RoundOperations) {
+  if (enabled && !insurance.enabled && !operations?.risk?.inventoryAverages) {
+    throw new Error('Insurance enrolment requires a configured inventory averaging input')
+  }
+  return setInventoryInsurance(insurance, enabled, round)
+}
+
+export const isRiskCommand = (command: Command): command is import('@tc/contracts').RiskCommand =>
+  command.type === 'PLAY_DISRUPTION_CARD' || command.type === 'SET_INVENTORY_INSURANCE'
+
+/** Same previous-lock snapshot for validation and resolution; the draft can neither add nor remove counters. */
+export function riskOpening(state: MatchState, config: MatchConfig, content: Content, operations?: RoundOperations): DisruptionCardContext {
+  if (!content.risk || !state.riskState) throw new Error('Risk is not enabled for this match')
+  const risk = structuredClone(state.riskState)
+  const families = { anti_ddos: 'Anti-DDoS', waf: 'WAF', edr: 'EDR', backup_dr: 'Backup/DR', ngfw: 'NGFW', soc_siem: 'SOC/SIEM', cloud: 'Cloud' } as const
+  const rows = state.companies.map(company => {
+    const savedChannels = state.channelsState?.companies.find(row => row.companyId === company.id)
+    const channels = savedChannels ? activateOnlineChannels(savedChannels, state.round) : undefined
+    const tech = state.techState?.companies.find(row => row.companyId === company.id)
+    const equipment = tech && content.tech ? techEffects({ seed: config.seed, content: content.tech,
+      durationWeeks: config.weeks, business: { company, content, channels },
+      research: state.researchState && content.research ? { state: state.researchState, content: content.research } : undefined }, tech) : undefined
+    const own = risk.companies.find(row => row.companyId === company.id)!
+    own.counterWindow = counterWindowFor(state.round, (equipment?.activeProducts ?? []).flatMap(product => {
+      const family = families[product.familyId as keyof typeof families]
+      return family ? [{ family, star: product.stars, activeFromRound: state.round }] : []
+    }))
+    const exposures: DisruptionCardContext['companies'][number]['exposures'] = []
+    if (equipment?.activeProducts.some(row => content.tech!.families.find(family => family.id === row.familyId)?.kind === 'ACTIVE')) exposures.push('vendor_app')
+    if (equipment?.activeProducts.some(row => row.familyId === 'dms')) exposures.push('digital_order_channel')
+    if (channels?.onlineChannels.some(row => row.kind === 'D2C' && row.status === 'OPEN' && row.activationWeek <= state.round)) exposures.push('d2c_web')
+    if (company.workforce.some(row => row.role === 'admin' && row.headcount > 0 && row.effectiveDay <= (state.round - 1) * 7 + 1)) exposures.push('business_endpoints', 'business_network')
+    const volume = QtySchema.parse(company.workforce.filter(row => row.role === 'warehouse' && row.effectiveDay <= (state.round - 1) * 7 + 1)
+      .reduce((sum, row) => sum + row.headcount, 0) * content.roles.find(row => row.role === 'warehouse')!.dailyCapacity * 7)
+    const free = availableCash(state, company, state.financeState?.companies.find(row => row.companyId === company.id))
+    return { companyId: company.id, openingCashVnd: company.cash, cashVnd: company.cash,
+      mandatoryObligationsVnd: MoneyVndSchema.parse(Number(BigInt(company.cash) - (free > 0n ? free : 0n))),
+      insolvent: (state.scoring?.companies.find(row => row.companyId === company.id)?.insolvent ?? false)
+        || state.payables.some(row => row.companyId === company.id && row.outstandingVnd > 0 && row.dueDay < (state.round - 1) * 7 + 1),
+      exposures, affectedWeeklyVolumePacks: { channel_jam: volume, web_break: volume, malware: volume, data_lock: volume },
+      counterEffects: content.tech ? getCyberCounterEffects({ round: state.round, content: content.tech,
+        counterWindow: own.counterWindow, vendorEffects: equipment?.vendors.flatMap(row => row.effects) ?? [],
+        cloudCounterEffects: own.counterWindow.counters.some(row => row.family === 'Cloud') ? operations?.risk?.cloudCounterEffects ?? [] : [] }) : [] }
+  })
+  return { round: state.round, content: content.risk, state: risk, companies: rows }
+}
+
+/** Premium sampling must be explicit until a persisted weekly inventory average is contracted. */
+export function riskPremium(state: MatchState, company: Company, content: Content, headroom: bigint, operations?: RoundOperations) {
+  const insurance = state.riskState!.companies.find(row => row.companyId === company.id)!.insurance
+  const sample = operations?.risk?.inventoryAverages?.filter(row => row.companyId === company.id && row.round === state.round) ?? []
+  if (insurance.enabled && insurance.coveredRound !== null && insurance.coveredRound < state.round && sample.length !== 1) {
+    throw new Error('Insurance requires one authoritative weekly inventory average')
+  }
+  const averageInventoryCostVnd = sample[0]?.averageInventoryCostVnd ?? 0
+  return chargeWeeklyPremium({ content: content.risk!, round: state.round, insurance,
+    averageInventoryCostVnd,
+    headroomVnd: MoneyVndSchema.parse(Number(headroom > 0n ? headroom : 0n)) })
+}
 
 export const isDmsCommand = (command: Command): command is import('@tc/contracts').DmsCommand =>
   command.type === 'SET_PRICE' || command.type === 'EXPAND_OUTLETS'
@@ -248,7 +346,8 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
     business: { company, content, channels: activeChannels },
     research: state.researchState && content.research ? { state: state.researchState, content: content.research } : undefined,
   } : undefined
-  const effectiveProducts = tech && techCtx ? techEffects(techCtx, tech).activeProducts : []
+  const effectiveProducts = (tech && techCtx ? techEffects(techCtx, tech).activeProducts : []).filter(row =>
+    !riskManualMode(state, companyId, (state.round - 1) * 7 + 1) || !['dms', 'erp', 'hrms'].includes(row.familyId))
   const activeErpStars = effectiveProducts.find(row => row.familyId === 'erp')?.stars ?? null
   const activeDmsStars = effectiveProducts.find(row => row.familyId === 'dms')?.stars ?? null
   let draftCompany = company
@@ -270,11 +369,37 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
     cash += payrollReserved - next; payrollReserved = next
   }
 
+  let riskContext: DisruptionCardContext | undefined
+  const riskEnabled = !!(config && content.risk && state.riskState)
+  let insurance = state.riskState?.companies.find(row => row.companyId === companyId)?.insurance
+  if (company && riskEnabled) {
+    cash -= riskFixedReserve(state, company, content)
+    cash -= BigInt(riskPremium(state, company, content, cash, operations).premiumVnd)
+  }
+  let playedCard = false
   for (const command of commands) {
     let reason = ''
     if (!CommandSchema.safeParse(command).success) reason = 'Lệnh không hợp lệ'
     else if (state.phase !== 'PREPARE') reason = 'Không trong giai đoạn chuẩn bị'
     else if (!company) reason = 'Không tìm thấy công ty'
+    else if (isRiskCommand(command)) {
+      try {
+        if (!riskEnabled || !insurance) throw new Error('Risk is not enabled for this match')
+        if (command.type === 'SET_INVENTORY_INSURANCE') insurance = applyInsuranceCommand(insurance, command.enabled, state.round, operations)
+        else {
+          riskContext ??= riskOpening(state, config!, content, operations)
+          if (playedCard) throw new Error('DUPLICATE_CARD')
+          const context = { ...riskContext, companies: riskContext.companies.map(row => row.companyId === companyId ? { ...row,
+            cashVnd: draftCompany!.cash, mandatoryObligationsVnd: MoneyVndSchema.parse(Number(BigInt(draftCompany!.cash) - (cash > 0n ? cash : 0n))) } : row) }
+          const code = getDisruptionCardRejection(context, { id: 'draft', attackerCompanyId: companyId, command })
+          if (code) throw new Error(code)
+          cash -= BigInt(content.risk!.cards.find(row => row.id === command.cardId)!.costVnd)
+          playedCard = true
+        }
+      } catch (error) {
+        reason = `Lệnh rủi ro bị từ chối: ${error instanceof Error ? error.message : String(error)}`
+      }
+    }
     else if (isTechCommand(command)) {
       if (!tech || !techCtx) reason = 'Trận này chưa mở cửa hàng công nghệ'
       else {

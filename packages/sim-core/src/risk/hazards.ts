@@ -8,7 +8,7 @@ import {
 import { createRng, seedFor } from '../rng/index.ts'
 
 const RoundSchema = z.number().int().min(1).max(52)
-const MatchWeeksSchema = z.union([z.literal(12), z.literal(52)])
+const MatchWeeksSchema = z.union([z.literal(12), z.literal(26), z.literal(52)])
 const ScheduleInputSchema = z.strictObject({
   seed: z.number().int().min(0).max(0xffffffff), round: RoundSchema,
   matchWeeks: MatchWeeksSchema, tutorial: z.boolean(), settings: RiskSettingsSchema,
@@ -18,7 +18,9 @@ const ScheduleInputSchema = z.strictObject({
 const InventorySchema = z.strictObject({
   lotId: LotIdSchema, regionId: RegionIdSchema, warehouseId: IdSchema.nullable(),
   storage: StorageSchema, qty: QtySchema.positive(), costVnd: MoneyVndSchema,
-})
+  unitCostVnd: MoneyVndSchema.optional(),
+}).refine(lot => lot.unitCostVnd === undefined || BigInt(lot.unitCostVnd) * BigInt(lot.qty) <= BigInt(lot.costVnd),
+  'Lot cost must cover its whole-pack unit costs')
 const CompanySchema = z.strictObject({
   companyId: CompanyIdSchema, equityVnd: SignedMoneyVndSchema,
   cashVnd: MoneyVndSchema, mandatoryObligationsVnd: MoneyVndSchema,
@@ -158,11 +160,15 @@ function stockLosses(inventory: Company['inventory'], severityBps: number, budge
     let { lostPacks } = allocation
     if (lot.costVnd > 0) {
       // Largest whole-pack write-off whose floor-allocated lot cost fits the remaining budget.
-      const affordable = ((BigInt(budgetVnd) + 1n) * BigInt(lot.qty) - 1n) / BigInt(lot.costVnd)
+      const affordable = lot.unitCostVnd === undefined
+        ? ((BigInt(budgetVnd) + 1n) * BigInt(lot.qty) - 1n) / BigInt(lot.costVnd)
+        : lot.unitCostVnd === 0 ? BigInt(lot.qty) : BigInt(budgetVnd) / BigInt(lot.unitCostVnd)
       if (affordable < BigInt(lostPacks)) lostPacks = Number(affordable)
+      if (lostPacks === lot.qty && lot.costVnd > budgetVnd) lostPacks--
     }
     if (lostPacks === 0) continue
-    const lostCostVnd = mulDivFloor(lot.costVnd, lostPacks, lot.qty)
+    const lostCostVnd = lot.unitCostVnd === undefined ? mulDivFloor(lot.costVnd, lostPacks, lot.qty)
+      : lostPacks === lot.qty ? lot.costVnd : lostPacks * lot.unitCostVnd
     budgetVnd -= lostCostVnd
     losses.push({ lotId: lot.lotId, lostPacks, lostCostVnd })
   }

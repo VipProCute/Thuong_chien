@@ -3,6 +3,14 @@ import type { Company, Content, MatchConfig, MatchState } from '@tc/contracts'
 import { acceptsStorage, shelfPrice, TRIAL_PACKS } from './market/reorder.ts'
 import { createTechState } from './tech/lifecycle.ts'
 import { createHrmsState } from './tech/hrms.ts'
+import { RiskMatchStateSchema, RiskSettingsSchema, type RiskSettings } from '@tc/contracts'
+import { scheduleHazards, type HazardScheduleInput } from './risk/hazards.ts'
+
+export type RiskSetup = {
+  settings: RiskSettings
+  candidates?: HazardScheduleInput['candidates']
+  seasonWindows?: NonNullable<MatchState['riskState']>['seasonWindows']
+}
 
 export type SetupPlayer = Pick<Company, 'id' | 'name' | 'profile'>
 export type SetupPick = { companyId: string; regionId: string; categoryId: string }
@@ -10,13 +18,26 @@ export type SetupPick = { companyId: string; regionId: string; categoryId: strin
 const PlayersSchema = CompanySchema.pick({ id: true, name: true, profile: true }).array().min(1).max(8)
 const PicksSchema = CompanySchema.pick({ regionId: true, categoryId: true }).extend({ companyId: CompanySchema.shape.id, regionId: CompanySchema.shape.regionId.unwrap(), categoryId: CompanySchema.shape.categoryId.unwrap() }).array()
 
-export function createInitialState(config: MatchConfig, content: Content, players: SetupPlayer[]): MatchState {
+export function createInitialState(config: MatchConfig, content: Content, players: SetupPlayer[], riskSetup?: RiskSetup): MatchState {
   const c = MatchConfigSchema.parse(config)
   const data = ContentSchema.parse(content)
   const seats = PlayersSchema.parse(players)
   if (c.contentVersion !== data.contentVersion) throw new Error('Content version mismatch')
   if (new Set(seats.map(player => player.id)).size !== seats.length) throw new Error('Duplicate company')
+  if (riskSetup && !data.risk) throw new Error('Risk setup requires risk content')
+  const settings = riskSetup ? RiskSettingsSchema.parse(riskSetup.settings) : undefined
+  const riskState = settings ? RiskMatchStateSchema.parse({ settings, cardResolutions: [],
+    seasonWindows: riskSetup!.seasonWindows ?? [],
+    hazardSchedule: (riskSetup!.candidates ?? []).flatMap(candidate => scheduleHazards({ seed: c.seed,
+      round: Math.floor(candidate.event.startsDay / 7) + 1, matchWeeks: c.weeks, tutorial: false, settings,
+      candidates: [candidate] })).sort((a, b) => a.startsDay - b.startsDay || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
+    companies: seats.map(player => ({ companyId: player.id, lastCardRound: null, shieldThroughRound: 0,
+      lastMajorIncidentRound: null, counterWindow: { resolveRound: 1, equipmentThroughRound: 0, counters: [] }, incidents: [],
+      insurance: { enabled: false, coveredRound: null, averageInventoryCostVnd: 0, premiumVnd: 0, claims: [] } })),
+  }) : undefined
+  if (riskState?.seasonWindows.some(window => window.endRound > c.weeks)) throw new Error('Risk season exceeds match duration')
   return MatchStateSchema.parse({
+    ...(riskState ? { riskState } : {}),
     matchId: c.matchId, contentVersion: c.contentVersion, round: 0, phase: 'SETUP', phaseDeadline: null, version: 0,
     companies: seats.map(player => ({
       ...player, cash: data.startingCashVnd, regionId: null, categoryId: null, partnerOutletIds: [],
