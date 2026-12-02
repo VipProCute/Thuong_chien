@@ -240,13 +240,16 @@ function MatchShell({ matchId }: { matchId: string }) {
   const phaseLabel = { SETUP: 'Chọn khu', PREPARE: 'Chuẩn bị', LOCKED: 'Đã chốt', RESOLVING: 'Đang chạy', REPORT: 'Báo cáo', FINISHED: 'Kết thúc' }[state.phase]
   const showingChannels = Boolean(state.channels && channelsOpen && (route === 'dms' || route === 'erp'))
   const screenLabel = showingChannels ? `${tab.toUpperCase()} · Kênh bán` : showingShop ? 'ERP · Cửa hàng công nghệ' : { setup: 'Chọn khu và ngành', dms: 'DMS · Điều hành kinh doanh', erp: 'ERP · Kho và tài chính', hrms: 'HRMS · Nhân sự', report: 'Báo cáo tuần' }[route]
+  const advancedSync = { preview: techDraft.state, pending: techDraft.pending, error: techDraft.error, rejected: techDraft.rejected,
+    lockedReason: draftLocked ? 'Đã chốt hoặc đã hết pha chuẩn bị.' : undefined, onRetry: () => { retry(); techDraft.retry() } }
   const screen = showingChannels ? <ChannelsMatch key={`${state.matchId}:${state.company.id}:${state.round}`} state={state} preview={techDraft.state} content={content} draft={screenDraft}
     rejected={techDraft.rejected} pending={techDraft.pending} error={techDraft.error} mode={route === 'erp' ? 'erp' : 'dms'}
     lockedReason={draftLocked ? 'Đã chốt hoặc đã hết pha chuẩn bị; không thể sửa kênh bán.' : undefined}
     onRetry={() => { retry(); techDraft.retry() }} onBack={() => setChannelsOpen(false)} onOpenTech={openShop} onViewChange={setTab} />
     : showingShop && techProps ? <div className="tc-page"><TechShop {...techProps} /></div>
-    : route === 'erp' ? <ErpScreen {...props} onOpenTech={hasTech ? openShop : undefined} />
-    : route === 'dms' ? <DmsScreen {...props} onOpenChannels={state.channels ? () => setChannelsOpen(true) : undefined} /> : <Screen {...props} />
+    : route === 'erp' ? <ErpScreen {...props} onOpenTech={hasTech ? openShop : undefined} erpAdvancedSync={advancedSync} />
+    : route === 'dms' ? <DmsScreen {...props} onOpenChannels={state.channels ? () => setChannelsOpen(true) : undefined} dmsAdvancedSync={advancedSync} />
+    : route === 'hrms' ? <HrmsScreen {...props} hrmsAdvancedSync={advancedSync} /> : <Screen {...props} />
   return <div className="tc-viewport"><div className={`tc-app${hasTech ? ' tc-app--tech' : ''}`}>
     <style>{'@container tc (max-width: 767px) { :is(.tc-dms, .tc-hrms) .tc-stepper--sm .tc-stepper__btn { width: var(--tc-touch); min-width: var(--tc-touch); min-height: var(--tc-touch); } }'}</style>
     <div className="tc-sr-only" role="status" aria-live="polite" aria-atomic="true">Tuần {Math.max(1, state.round)} · {phaseLabel} · {screenLabel}</div>
