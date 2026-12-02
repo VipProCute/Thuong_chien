@@ -1,4 +1,6 @@
 export { runMatch, BETA_PRESET, betaContent } from './match.ts'
 export type { MatchResult } from './match.ts'
 export { checkInvariants } from './invariants.ts'
+export { channelPlayer } from './channel-player.ts'
+export { servicePlayer } from './service-player.ts'
 export { runPlan } from './plan.ts'

@@ -215,11 +215,13 @@ describe('T260 summaries use saved paired rows, never run additional matches', (
   })
 
   it('ERROR beta-strength seed=1 week=1..52: splits eight-way profit ties and reports each profile', () => {
-    const rows = year(strength.arms).flatMap(row => ['PLAYER', ...profiles].map(profile => ({ ...row, profile, companyId: profile.toLowerCase() })))
+    // H02: wins come from the canonical final ranking; an eight-way tie at rank 1 splits 1/8 each.
+    const rows = year(strength.arms).flatMap(row => ['PLAYER', ...profiles].map(profile => ({ ...row, profile, companyId: profile.toLowerCase(), finalRank: row.week === 52 ? 1 : '' as const })))
     const text = strength.summary(rows)
-    expect(text).toContain('Player sensible wins=0.1250; in-sample best-grid wins=0.1250')
-    for (const profile of profiles) expect(text).toContain(`${profile} | 0.1250 | 0.0000 | 10000.0000`)
-    expect(text).toContain('to measure')
+    expect(text).toContain('Sensible player win share=0.1250 FAIL (20–40%)')
+    expect(text).toContain('In-sample best plan win share=0.1250')
+    for (const profile of profiles) expect(text).toContain(`${profile} | 0.1250 | 1 | 0.1250 | PASS | 0.0000 | PASS`)
+    expect(text).toContain('too small')
     expect(() => strength.summary(rows.filter(row => row.profile !== 'BALANCED'))).toThrow(/ERROR beta-strength-missing-BALANCED/)
   })
 

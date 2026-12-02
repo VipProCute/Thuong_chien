@@ -1,5 +1,5 @@
 import { median } from '../experiment.ts'
-import { defineBetaExperiment, maybeMedian, playerRuns, priceCoverArms, type BetaOptions, type BetaRow } from './beta-common.ts'
+import { BetaPlayerSchema, defineBetaExperiment, maybeMedian, playerRuns, priceCoverArms, type BetaOptions, type BetaPlayer, type BetaRow } from './beta-common.ts'
 
 export function summary(rows: BetaRow[]): string {
   const runs = playerRuns(rows, priceCoverArms().map(arm => arm.id))
@@ -21,5 +21,11 @@ export function summary(rows: BetaRow[]): string {
     }), 'Restates fill/margin/profit windows only; capacity, optimum price, NPC dominance and full-matrix acceptance remain separate gates.'].join('\n')
 }
 
-export const createExperiment = (options: BetaOptions = {}) => defineBetaExperiment('beta-balance', priceCoverArms(), summary, options)
+export type BetaBalanceOptions = BetaOptions & { player?: BetaPlayer }
+export const createExperiment = (options: BetaBalanceOptions = {}) => {
+  const { player: inputPlayer, ...selection } = options
+  const player = BetaPlayerSchema.default('baseline').parse(inputPlayer)
+  const arms = priceCoverArms().map(arm => player === 'baseline' ? arm : { ...arm, player })
+  return defineBetaExperiment('beta-balance', arms, summary, selection)
+}
 export default createExperiment()
