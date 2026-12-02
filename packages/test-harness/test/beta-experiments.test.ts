@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { loadContent } from '@tc/content'
 import { ContentSchema, type LedgerEntry, type MatchState, type RoundResult } from '@tc/contracts'
 import * as core from '@tc/sim-core'
@@ -13,6 +13,10 @@ import price, { createExperiment as priceExperiment } from '../src/experiments/b
 import balance, { createExperiment as balanceExperiment } from '../src/experiments/beta-balance.ts'
 import strength from '../src/experiments/beta-npc-strength.ts'
 import tech, { createExperiment as techExperiment } from '../src/experiments/beta-tech-value.ts'
+
+// vi.spyOn mocks of @tc/sim-core do not reach worker threads; Modal sets TC_THREADS for the whole suite.
+beforeEach(() => { vi.stubEnv('TC_THREADS', '1') })
+afterEach(() => { vi.unstubAllEnvs() })
 
 const base = loadContent('an-phu-beta'), content = experimentContent(base)
 const metadata = { gitCommit: 'abc123', contractsVersion: 'test', startedAt: '2026-12-01T00:00:00.000Z' }
