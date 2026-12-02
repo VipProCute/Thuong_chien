@@ -9,11 +9,13 @@ import { accrueErpLoanInterest, borrowErpLoan, planErpPurchases, repayErpLoan, r
 import { applyDmsCommands, validateDmsCommands, type DmsInput } from './tech/dms.ts'
 import { applyHrmsDraft, createHrmsState, type HrmsContext, type HrmsDraftResult } from './tech/hrms.ts'
 
-// Trusted, version-pinned host inputs until content contracts carry these authoritative economics.
+// Optional version-pinned host overrides; otherwise use the replayable content terms.
 export type RoundOperations = {
   dms?: Pick<DmsInput, 'expansionTerms' | 'campaignTerms' | 'exclusiveTerms'>
   hrms?: Pick<HrmsContext, 'staffingRules' | 'regionLimits'> & { advancedContent: NonNullable<HrmsContext['advancedContent']> }
 }
+
+export const operationsFromContent = (content: Content): RoundOperations | undefined => content.operations
 
 export const isDmsCommand = (command: Command): command is import('@tc/contracts').DmsCommand =>
   command.type === 'SET_PRICE' || command.type === 'EXPAND_OUTLETS'
@@ -26,6 +28,7 @@ export const isHrmsCommand = (command: Command): command is import('@tc/contract
 
 export function hrmsContext(state: MatchState, company: Company, content: Content,
   activeHrmsStars: HrmsContext['activeHrmsStars'], operations?: RoundOperations): HrmsContext {
+  operations ??= operationsFromContent(content)
   if (!operations?.hrms) throw new Error('Authoritative HRMS staffing rules are not configured')
   const regionIds = new Set([company.regionId!, ...content.clusters.filter(cluster => content.outlets.some(outlet =>
     outlet.clusterId === cluster.id && company.partnerOutletIds.includes(outlet.id))).map(cluster => cluster.regionId),
@@ -227,6 +230,7 @@ export const availableCash = (state: MatchState, company: Company, finance?: Com
 
 // Legacy callers omit config; event-aware callers must supply it to reserve modified PO costs.
 export const validateCommands = (state: MatchState, companyId: string, commands: Command[], content: Content, config?: MatchConfig, operations?: RoundOperations): ReturnType<ValidateCommands> => {
+  operations ??= operationsFromContent(content)
   const accepted: ReturnType<ValidateCommands>['accepted'] = []
   const rejected: ReturnType<ValidateCommands>['rejected'] = []
   const company = state.companies.find(item => item.id === companyId)
