@@ -199,11 +199,11 @@ function checkContext({ company, dms, content, day }: Context): void {
     || !content.categories.some(row => row.id === company.categoryId)) throw new Error('Unknown company region or sector')
   if (company.partnerOutletIds.some(id => !content.outlets.some(row => row.id === id))
     || dms.salesAssignments.some(row => !content.regions.some(region => region.id === row.regionId))
-    || dms.discounts.some(row => !company.partnerOutletIds.includes(row.outletId)
+    || dms.discounts.some(row => !content.outlets.some(outlet => outlet.id === row.outletId)
       || !content.skus.some(sku => sku.id === row.skuId))) throw new Error('Unknown DMS scope')
   if ((dms.regionPrices ?? []).some(row => !content.regions.some(region => region.id === row.regionId)
     || !content.skus.some(sku => sku.id === row.skuId))
-    || (dms.creditPolicies ?? []).some(row => !company.partnerOutletIds.includes(row.outletId))
+    || (dms.creditPolicies ?? []).some(row => !content.outlets.some(outlet => outlet.id === row.outletId))
     || (dms.campaigns ?? []).some(row => row.committedDay > day
       || !content.regions.some(region => region.id === row.regionId)
       || !content.skus.some(sku => sku.id === row.skuId))) throw new Error('Invalid DMS 2★ scope or commitment')
@@ -211,14 +211,13 @@ function checkContext({ company, dms, content, day }: Context): void {
     !content.regions.some(region => region.id === row.regionId) || !content.skus.some(sku => sku.id === row.skuId))
     || (dms.competitorRules ?? []).some(row => row.rivalCompanyId === company.id)
     || dms.autoExpand?.regionIds.some(id => !content.regions.some(region => region.id === id))
-    || (dms.exclusives ?? []).some(row => row.companyId !== company.id || !company.partnerOutletIds.includes(row.outletId))) {
+    || (dms.exclusives ?? []).some(row => row.companyId !== company.id)) {
     throw new Error('Invalid DMS 3★ scope or commitment')
   }
   checkExclusives(dms.exclusives ?? [], content, day)
   for (const project of dms.expansions) {
     if (project.committedDay > day || (project.completedDay !== null && project.completedDay > day)
-      || project.outletIds.some(id => regionForOutlet(content, id) !== project.regionId)
-      || (project.completedDay !== null && project.outletIds.some(id => !company.partnerOutletIds.includes(id)))) {
+      || project.outletIds.some(id => regionForOutlet(content, id) !== project.regionId)) {
       throw new Error('Invalid DMS commitment')
     }
   }

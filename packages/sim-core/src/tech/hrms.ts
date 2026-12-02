@@ -213,7 +213,7 @@ function checkContext(input: HrmsContext): void {
     ...(leadership?.allocations.flatMap(row => row.policy?.targets.map(target => target.regionId) ?? []) ?? []),
     ...(leadership?.delegations.flatMap(row => row.scope?.regionIds ?? []) ?? []),
   ]
-  if (leadershipRegions.some(id => !input.operatingRegionIds.includes(id))) throw new Error('HRMS region is not operated by the company')
+  if (leadershipRegions.some(id => !input.regions.some(row => row.id === id))) throw new Error('Unknown HRMS region')
   for (const [rows, action] of [[leadership?.autoHire ?? [], 'HIRE'], [leadership?.allocations ?? [], 'TRANSFER_STAFF']] as const) {
     for (const row of rows) {
       const title = row.policy?.executiveTitle
@@ -241,7 +241,7 @@ function checkContext(input: HrmsContext): void {
   if (new Set(managers).size !== managers.length) throw new Error('Only one manager per department')
   for (const row of [...input.state.groups, ...input.state.wagePolicies, ...input.regionLimits,
     ...(advanced?.policies ?? []), ...(advanced?.churnRemainders ?? [])]) {
-    if (!input.operatingRegionIds.includes(row.regionId)) throw new Error('HRMS region is not operated by the company')
+    if (!input.regions.some(region => region.id === row.regionId)) throw new Error('Unknown HRMS region')
   }
   for (const regionId of input.operatingRegionIds) {
     for (const role of RoleSchema.options) {
@@ -304,7 +304,10 @@ function latest<T extends { effectiveDay: number }>(rows: T[], day: number): T |
 function applyLeadershipCommand(input: HrmsDraftInput, command: z.infer<typeof LeadershipCommandSchema>, day: number): number {
   if (input.activeHrmsStars !== 3) throw new Error('HRMS 3 stars required')
   const effectiveDay = SimulationDaySchema.parse(day + 7)
-  if ('regionId' in command && !input.operatingRegionIds.includes(command.regionId)) throw new Error('HRMS region is not operated by the company')
+  const regionIds = 'regionId' in command ? [command.regionId]
+    : command.type === 'SET_AUTO_ALLOCATION' ? command.policy?.targets.map(row => row.regionId) ?? []
+    : command.type === 'SET_HRMS_DELEGATION' ? command.scope?.regionIds ?? [] : []
+  if (regionIds.some(id => !input.operatingRegionIds.includes(id))) throw new Error('HRMS region is not operated by the company')
   if (command.type === 'HIRE_EXECUTIVE') {
     const profile = input.advancedContent?.executiveProfiles?.find(row => row.id === command.profileId)
     if (!profile) throw new Error('Unknown HRMS executive profile; pinned content required')
@@ -484,7 +487,11 @@ function applyDraft(raw: HrmsDraftInput, automatedFrom: number): HrmsDraftResult
     }
     const paid = input.activeHrmsStars !== null
     const regionId = command.type === 'TRANSFER_STAFF' ? command.fromRegionId : command.regionId ?? input.company.regionId!
-    if (!input.operatingRegionIds.includes(regionId)) throw new Error('HRMS region is not operated by the company')
+    // A lost region cannot gain operations, but its continuing payroll can be unwound.
+    if (!input.operatingRegionIds.includes(regionId) && !((command.type === 'LAYOFF' || command.type === 'TRANSFER_STAFF')
+      && state.groups.some(row => row.regionId === regionId && row.role === command.role))) {
+      throw new Error('HRMS region is not operated by the company')
+    }
     if ((command.type === 'SET_WAGE' || command.type === 'TRANSFER_STAFF'
       || (command.type === 'HIRE' && regionId !== input.company.regionId)) && !paid) throw new Error('HRMS 1 star required')
     const rule = input.staffingRules.find(row => row.role === command.role)!
@@ -596,7 +603,7 @@ export function applyHrmsAutomation(raw: HrmsDraftInput): HrmsDraftResult & { au
     const scope = latest(leadership!.delegations.filter(row => row.title === title), day)?.scope
     const profile = input.advancedContent?.executiveProfiles?.find(row => row.title === title)
     const executive = result.state.groups.find(row => row.executiveProfileId === profile?.id
-      && row.executiveProfileId !== undefined && row.effectiveDay <= day && !inTraining(row, day))
+      && row.executiveProfileId !== undefined && input.operatingRegionIds.includes(row.regionId) && row.effectiveDay <= day && !inTraining(row, day))
     if (!scope || !profile?.allowedActions.includes(action) || !executive || !scope.actions.includes(action)
       || !scope.roles.includes(role) || regionIds.some(id => !scope.regionIds.includes(id))) return undefined
     return scope
@@ -652,7 +659,7 @@ export function applyHrmsAutomation(raw: HrmsDraftInput): HrmsDraftResult & { au
   const regions = [...input.operatingRegionIds].sort()
   for (const role of RoleSchema.options) {
     const policy = latest(leadership.allocations.filter(row => row.role === role), day)?.policy
-    if (!policy) continue
+    if (!policy || policy.targets.some(row => !input.operatingRegionIds.includes(row.regionId))) continue
     let remaining = policy.maxTransfersPerWeek
     const targets = [...policy.targets].sort((a, b) => a.regionId < b.regionId ? -1 : a.regionId > b.regionId ? 1 : 0)
     for (const target of targets) {
@@ -776,7 +783,7 @@ export function settleHrmsWeek(raw: HrmsWeekInput): {
   if (new Set(observationKeys).size !== observationKeys.length) throw new Error('Duplicate KPI observation')
   if (input.observations.some(row => !input.operatingRegionIds.includes(row.regionId))) throw new Error('Observation region is not operated by the company')
   const departures = []
-  for (const regionId of input.operatingRegionIds) {
+  for (const regionId of new Set([...input.operatingRegionIds, ...state.groups.map(row => row.regionId)])) {
     for (const role of RoleSchema.options) {
       // Group-level deterministic attrition carries fractional heads; trainees still owe wages and can leave at week end.
       const groups = state.groups.filter(row => row.regionId === regionId && row.role === role && row.payrollFromDay <= day)
@@ -787,7 +794,7 @@ export function settleHrmsWeek(raw: HrmsWeekInput): {
         advanced.churnRemainders.push(carry)
       }
       const planId = policyAt(state, 'RETENTION', regionId, role, day)
-      const reduction = retentionVnd === costs.retentionVnd
+      const reduction = input.operatingRegionIds.includes(regionId) && retentionVnd === costs.retentionVnd
         ? content.retentionPlans.find(row => row.id === planId)?.churnReductionBps ?? 0 : 0
       const rate = BigInt(content.churnBpsByRole[role]) * BigInt(10_000 - reduction) / 10_000n
       const accrued = count * rate + BigInt(carry.remainder)

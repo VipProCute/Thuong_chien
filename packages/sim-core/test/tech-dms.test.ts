@@ -721,6 +721,36 @@ function exclusiveSupplier(value: DmsInput, day = value.day) {
     contracts: value.dms.exclusives ?? [] })
 }
 
+describe('T298 saved DMS scopes after partner loss', () => {
+  it('ERROR saved outlet settings and completed expansion survive partner loss seed=1 week=3', () => {
+    const value = threeStarInput()
+    value.commands = [exclusive,
+      { type: 'SET_DISCOUNT', outletId: 'gt_factory_01', skuId: 'noodle_cup', discountBps: 100 },
+      { type: 'SET_DMS_CREDIT_POLICY', outletId: 'gt_factory_01', creditLimitVnd: 100 },
+      { type: 'EXPAND_OUTLETS', regionId: 'industrial', budgetVnd: 101 }]
+    let next = apply(value)
+    const completed = advanceDmsExpansions({ company: next.company, dms: next.dms, day: 21 })
+    next = { ...next, company: completed.company, dms: completed.dms, day: 21 }
+    next.company.partnerOutletIds = []
+    const before = structuredClone(next)
+    expect(validateDmsCommands(next).rejected).toEqual([])
+    expect(apply(next).dms).toEqual(next.dms)
+    expect(reconcileDmsEntitlements(context(next))).toEqual(next.dms)
+    expect(advanceDmsExpansions({ company: next.company, dms: next.dms, day: next.day }).company.partnerOutletIds).toEqual([])
+    expect(exclusiveSupplier(next, 20)).toBe(next.company.id)
+    next.commands = [
+      { type: 'SET_DISCOUNT', outletId: 'gt_factory_01', skuId: 'noodle_cup', discountBps: 200 },
+      { type: 'SET_DMS_CREDIT_POLICY', outletId: 'gt_factory_01', creditLimitVnd: 1 }, exclusive,
+    ]
+    expect(validateDmsCommands(next).accepted).toEqual([])
+    expect(validateDmsCommands(next).rejected.every(row => /partner|scope/.test(row.reason))).toBe(true)
+    next.commands = []
+    expect(next).toEqual(before)
+    next.dms.discounts[0].outletId = 'missing'
+    expect(() => validateDmsCommands(next)).toThrow('scope')
+  })
+})
+
 describe('DMS shared state ordering', () => {
   it('ERROR every transition canonicalizes reversed scopes and nested ids seed=1 week=2', () => {
     const value = threeStarInput()
