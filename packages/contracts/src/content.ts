@@ -163,6 +163,8 @@ export const ContentSchema = z.strictObject({
   startingCashVnd: MoneyVndSchema,
   startingWarehouseCapacityUnits: QtySchema.positive(),
   startingOutletCount: QtySchema.positive(),
+  /** Opt-in GT cold-start cover; absent preserves one-pack trials and historical replay. */
+  openingGtCoverDays: z.number().int().min(1).max(14).optional(),
   startingWorkforce: z.strictObject({ sales: QtySchema, warehouse: QtySchema, admin: QtySchema }),
   startingInventory: z.array(z.strictObject({ skuId: SkuIdSchema, qty: QtySchema, unitCostVnd: MoneyVndSchema, expiryDay: QtySchema.positive() })),
   market: MarketParamsSchema.optional(),
