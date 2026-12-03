@@ -75,7 +75,8 @@ export function moneyGraph(ledger: readonly LedgerEntry[], snapshots: readonly B
 export function checkConservation(graph: MoneyGraph): { companyId: string; week: number; account: Account; expectedVnd: number; actualVnd: number }[] {
   const failures: ReturnType<typeof checkConservation> = []
   const companies = new Set([...graph.snapshots.map(row => row.companyId), ...graph.edges.map(edge => edge.companyId)])
-  const maxWeek = Math.max(0, ...graph.snapshots.map(row => row.week), ...graph.edges.map(edge => edge.week))
+  // A loop, not Math.max(...rows): a 52-week Beta graph has enough edges to overflow the call stack (R18).
+  const maxWeek = [...graph.snapshots, ...graph.edges].reduce((max, row) => row.week > max ? row.week : max, 0)
   for (const companyId of companies) for (let week = 1; week <= maxWeek; week++) {
     const start = graph.snapshots.find(row => row.companyId === companyId && row.week === week - 1)
     const end = graph.snapshots.find(row => row.companyId === companyId && row.week === week)
