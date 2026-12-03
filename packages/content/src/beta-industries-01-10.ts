@@ -57,7 +57,7 @@ const skus = SkuSchema.array().parse(goods.map(([id, name, label, standardUnits,
 const suppliers = SupplierSchema.array().parse(categories.flatMap(category =>
   (['economy', 'balanced', 'fast'] as const).map(profile => ({
     id: `sup_${category.id}_${profile}`,
-    name: `Nguồn hàng mô phỏng ${category.id} — ${profile === 'economy' ? 'Tiết kiệm' : profile === 'balanced' ? 'Cân bằng' : 'Giao nhanh'}`,
+    name: `Nguồn hàng mô phỏng ${category.name} — ${profile === 'economy' ? 'Tiết kiệm' : profile === 'balanced' ? 'Cân bằng' : 'Giao nhanh'}`,
     offers: goods.filter(([id]) => id.startsWith(`${category.id}-`)).map(([skuId, , , , , , , , cost, moq, days]) => ({
       skuId,
       unitCostVnd: profile === 'economy' ? cost * 96 / 100 : profile === 'fast' ? cost * 104 / 100 : cost,
