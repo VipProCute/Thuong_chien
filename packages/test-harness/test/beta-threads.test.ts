@@ -4,6 +4,7 @@ import * as os from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
 import { loadContent } from '@tc/content'
 import { defineBetaExperiment, runBetaExperiment, toBetaCsv } from '../src/experiments/beta-common.ts'
+import { publicBestSeat } from '../src/experiments/beta-player-seat.ts'
 
 vi.mock('node:os', async importOriginal => ({
   ...await importOriginal<typeof import('node:os')>(), availableParallelism: vi.fn(() => 2),
@@ -63,6 +64,19 @@ it('ERROR beta-threads-rotation seed=1 week=1: workers preserve the seven-shift 
   expect(toBetaCsv(parallel.rows)).toBe(toBetaCsv(serial.rows))
   expect({ ...parallel.manifest, elapsedMs: 0 }).toEqual({ ...serial.manifest, elapsedMs: 0 })
   expect(parallel.rows.filter(row => row.profile === 'PLAYER').map(row => row.profileShift)).toEqual([0, 1, 2, 3, 4, 5, 6])
+}, 120_000)
+
+it('ERROR beta-threads-public-seat seed=1 week=1: worker jobs receive public-best and retain serial CSV bytes', () => {
+  vi.spyOn(console, 'log').mockImplementation(() => {})
+  const selected = { ...experiment, playerSeat: 'public-best' as const }
+  vi.stubEnv('TC_THREADS', '1')
+  const serial = runBetaExperiment(selected, base, metadata, { testWeeks: 1 })
+  vi.stubEnv('TC_THREADS', '2')
+  const parallel = runBetaExperiment(selected, base, metadata, { testWeeks: 1 })
+  expect(toBetaCsv(parallel.rows)).toBe(toBetaCsv(serial.rows))
+  expect({ ...parallel.manifest, elapsedMs: 0 }).toEqual({ ...serial.manifest, elapsedMs: 0 })
+  expect(parallel.rows.every(row => row.chosenSeat === publicBestSeat(base).id)).toBe(true)
+  expect(parallel.rows.filter(row => row.profile === 'PLAYER').every(row => row.assignedSeat === row.chosenSeat)).toBe(true)
 }, 120_000)
 
 it.each(['1', '2'])('ERROR beta-threads-failure seed=1 week=0: %s threads fail the whole run with job identity', threads => {
