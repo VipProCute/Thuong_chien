@@ -43,9 +43,9 @@ const goods: [string, string, string, number, number, number, number, number, nu
   ['C09-01', 'Nước mắm 650 ml', 'chai 650 ml', 65, 2, 365, 40000, 48000, 30000, 20, 3, 'fish_sauce'],
   ['C09-02', 'Nước tương 500 ml', 'chai 500 ml', 50, 1, 365, 10000, 12000, 7500, 30, 3, 'soy_sauce'],
   ['C09-03', 'Hạt nêm 900 g', 'túi 900 g', 90, 3, 365, 60000, 72000, 45000, 10, 3, 'seasoning_granules'],
-  ['C10-01', 'Dầu ăn 400 ml', 'chai 400 ml', 4, 1, 365, 20000, 22400, 15000, 30, 3, 'cooking_oil'],
-  ['C10-02', 'Dầu ăn 1 L', 'chai 1 L', 10, 2, 365, 50000, 56000, 37500, 20, 3, 'cooking_oil'],
-  ['C10-03', 'Dầu ăn 2 L', 'can 2 L', 20, 4, 365, 95000, 106400, 71250, 10, 3, 'cooking_oil'],
+  ['C10-01', 'Dầu ăn 400 ml', 'chai 400 ml', 4, 1, 365, 20000, 22400, 18800, 30, 3, 'cooking_oil'],
+  ['C10-02', 'Dầu ăn 1 L', 'chai 1 L', 10, 2, 365, 50000, 56000, 47000, 20, 3, 'cooking_oil'],
+  ['C10-03', 'Dầu ăn 2 L', 'can 2 L', 20, 4, 365, 95000, 106400, 89300, 10, 3, 'cooking_oil'],
 ]
 
 const skus = SkuSchema.array().parse(goods.map(([id, name, label, standardUnits, capacityUnits, expiryDays, wholesalePriceVnd, shelfPriceVnd, , , , comparisonGroupId]) => ({

@@ -129,6 +129,22 @@ describe('an-phu-beta content', () => {
     expect(beta.startingInventory.filter(lot => lot.skuId.startsWith('C01-')).map(lot => lot.qty)).toEqual([2842, 947, 315])
   })
 
+  it('ERROR T262a: recomputes C10 opening packs at the new economy costs without increasing opening assets', () => {
+    const lots = beta.startingInventory.filter(lot => lot.skuId.startsWith('C10-'))
+    expect(lots, 'ERROR T262a derived opening lots').toEqual([
+      { skuId: 'C10-01', qty: 178, unitCostVnd: 18_048, expiryDay: 365 },
+      { skuId: 'C10-02', qty: 178, unitCostVnd: 45_120, expiryDay: 365 },
+      { skuId: 'C10-03', qty: 71, unitCostVnd: 85_728, expiryDay: 365 },
+    ])
+    expect(lots.reduce((sum, lot) => sum + lot.qty * lot.unitCostVnd, 0), 'ERROR T262a opening value').toBe(17_330_592)
+    const shown = publicContent(beta)
+    for (const profile of ['economy', 'balanced', 'fast']) {
+      const id = `sup_C10_${profile}`
+      expect(shown.suppliers.find(supplier => supplier.id === id), `ERROR T262a public costs ${profile}`)
+        .toEqual(beta.suppliers.find(supplier => supplier.id === id))
+    }
+  })
+
   it('ERROR F11 #6 seed=1 week=1: preserves residential C20 demand as 1.5/36/10 in every actual use group', () => {
     for (const cohort of beta.cohorts.filter(row => row.regionId === 'residential')) {
       const expected = { toilet_paper: 1.5, facial_tissue: 36, kitchen_paper: 10 }
