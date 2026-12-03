@@ -33,8 +33,8 @@ try {
     if (!threads.success) throw new Error('--threads must be a positive integer')
     process.env.TC_THREADS = String(threads.data)
   } else process.env.TC_THREADS ??= String((await import('node:os')).availableParallelism())
-  const betaNames = ['beta-price-response', 'beta-balance', 'beta-npc-strength', 'beta-tech-value']
-  const isBeta = betaNames.includes(name)
+  const betaNames = ['beta-price-response', 'beta-balance', 'beta-npc-strength', 'beta-tech-value', 'beta-coverage']
+  const isBeta = betaNames.includes(name), isCoverage = name === 'beta-coverage'
   const selection = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().nonnegative().safe()).optional()
   const seedFrom = selection.parse(values['seed-from']), seats = selection.parse(values.seats), seatFrom = selection.parse(values['seat-from'])
   if (!isBeta && [seedFrom, seats, seatFrom].some(value => value !== undefined)) throw new Error('--seed-from/--seats/--seat-from require a registered Beta experiment')
@@ -50,7 +50,7 @@ try {
     ...(values['npc-model'] === undefined ? {} : { npcModel: values['npc-model'] }), ...(holdoutFrom === undefined ? {} : { holdoutFrom }),
     ...(values.arms === undefined ? {} : { arms: values.arms.split(',') }),
     ...(playerSeat === undefined ? {} : { playerSeat }),
-    ...(values['rotate-profiles'] === undefined ? {} : { rotateProfiles: values['rotate-profiles'] }) }) as import('./experiments/beta-common.ts').BetaExperiment
+    ...(values['rotate-profiles'] === undefined ? {} : { rotateProfiles: values['rotate-profiles'] }) }) as import('./experiments/beta-common.ts').BetaExperiment | import('./experiments/beta-coverage.ts').CoverageExperiment
     : { ...module.default, ...(weeks === undefined ? {} : { weeks }), seeds: seedCount === undefined ? module.default.seeds : module.default.seeds.slice(0, seedCount) } as import('./experiment.ts').Experiment
   const { loadContent } = await import('@tc/content')
   const { runExperiment, toCsv, medianTable } = await import('./experiment.ts')
@@ -61,7 +61,12 @@ try {
     cwd: fileURLToPath(new URL('..', import.meta.url)), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
   }).trim() } catch { /* A source archive may not have git metadata. */ }
   const metadata = { gitCommit, contractsVersion: version, startedAt: new Date().toISOString() }
-  const result = isBeta ? await (async () => {
+  const result = isCoverage ? await (async () => {
+    const coverage = await import('./experiments/beta-coverage.ts')
+    const result = await coverage.runCoverageExperiment(experiment as import('./experiments/beta-coverage.ts').CoverageExperiment,
+      loadContent('an-phu-beta'), metadata)
+    return { ...result, csv: coverage.toCoverageCsv(result.rows), renderSummary: () => coverage.summary(result.rows) }
+  })() : isBeta ? await (async () => {
     const { runBetaExperiment, toBetaCsv } = await import('./experiments/beta-common.ts')
     const beta = experiment as import('./experiments/beta-common.ts').BetaExperiment
     const result = runBetaExperiment(beta, loadContent('an-phu-beta'), metadata)
