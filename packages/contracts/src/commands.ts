@@ -6,7 +6,7 @@ import { ChannelCommandSchemas } from './channels.ts'
 import { RiskCommandSchemas } from './risk.ts'
 import { SectorCommandSchemas } from './sector.ts'
 import { FinanceCommandSchemas } from './finance.ts'
-import { DmsCommandSchemas, HrmsCommandSchemas } from './operations.ts'
+import { DmsCommandSchemas, ErpCommandSchemas, HrmsCommandSchemas } from './operations.ts'
 
 export const MAX_COMMAND_MONEY_VND = 1_000_000_000_000
 export const MAX_COMMAND_QTY = 1_000_000
@@ -29,13 +29,15 @@ export const CommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('SET_PRICE_INDEX'), indexBps: PriceIndexBpsSchema }),
   // Beta commands append after the legacy nine so option indexes stay stable; the engine gates them by entitlement.
   ...TechCommandSchemas, ...ChannelCommandSchemas, ...RiskCommandSchemas, ...SectorCommandSchemas, ...FinanceCommandSchemas,
-  ...DmsCommandSchemas, ...HrmsCommandSchemas,
+  ...DmsCommandSchemas, ...HrmsCommandSchemas, ...ErpCommandSchemas,
 ])
 
 export const DmsCommandSchema = z.discriminatedUnion('type', [CommandSchema.options[0], CommandSchema.options[4], ...DmsCommandSchemas])
 export const HrmsCommandSchema = z.discriminatedUnion('type', [CommandSchema.options[5], CommandSchema.options[6], CommandSchema.options[7], ...HrmsCommandSchemas])
+export const ErpCommandSchema = z.discriminatedUnion('type', [CommandSchema.options[2], CommandSchema.options[3], ...FinanceCommandSchemas, ...ErpCommandSchemas])
 export type DmsCommand = z.infer<typeof DmsCommandSchema>
 export type HrmsCommand = z.infer<typeof HrmsCommandSchema>
+export type ErpCommand = z.infer<typeof ErpCommandSchema>
 
 export const RoundSchema = z.number().int().min(1).max(52)
 export const VersionSchema = QtySchema

@@ -24,7 +24,7 @@ import { activateSites, closeSite, resolveSiteOpenings, weeklySiteCosts } from '
 import { activateOnlineChannels, collectOnlineSettlement, deliverOnlineOrder, dispatchOnlineOrder, plannedReturnDay, returnOnlineOrder, weeklyOnlineFixed } from './channels/online.ts'
 import { sellOwnedShelf, transferOwnedStock } from './channels/retail.ts'
 import { accrueErpLoanInterest, allocateErpAutoBudget, planErpAutoPurchase, repayErpLoan, reserveErpBudget, suspendErpAutomation } from './tech/erp.ts'
-import { applyChannelCommand, applyFinanceCommand, availableCash, hrmsCompany, hrmsContext, hrmsLockEntries, isChannelCommand, isDmsCommand, isFinanceCommand, isHrmsCommand, operationsFromContent, siteOpeningGate, type RoundOperations } from './validate.ts'
+import { applyChannelCommand, applyErpCommand, applyFinanceCommand, availableCash, hrmsCompany, hrmsContext, hrmsLockEntries, isChannelCommand, isDmsCommand, isErpCommand, isFinanceCommand, isHrmsCommand, operationsFromContent, siteOpeningGate, type RoundOperations } from './validate.ts'
 import { advanceDmsExpansions, applyDmsAutoExpansion, applyDmsCommands, createDmsCreditBook, getDmsSalesCapacity, prepareDmsPrices, prepareDmsRoundContent, reconcileDmsEntitlements, resolveDmsExclusiveSupplier } from './tech/dms.ts'
 import { applyHrmsAutomation, applyHrmsDraft, createHrmsState, getHrmsProductivity, settleHrmsWeek } from './tech/hrms.ts'
 
@@ -479,6 +479,29 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
         for (const ap of state.payables) if (ap.companyId === companyId && ap.supplierId === TECH_UPKEEP_SUPPLIER && ap.purchaseOrderId === arrear.payableId) ap.outstandingVnd = 0
       }
       techStep(company, applyTechCommand({ ...techCtx, business: business(company) }, slice, command, company.cash))
+      continue
+    }
+    if (isErpCommand(command)) {
+      const finance = state.financeState?.companies.find(row => row.companyId === companyId)
+      // Due POs are in spendableCash already; cash orders signed at this lock also reserve future receipts.
+      const futureCash = state.purchaseOrders.filter(po => po.companyId === companyId && po.etaDay > state.round * 7
+        && !input.purchaseOrders.some(old => old.id === po.id) && !finance?.supplierCredits.some(credit => credit.purchaseOrderId === po.id))
+        .reduce((sum, po) => sum + BigInt(po.qty) * BigInt(po.unitCostVnd), 0n)
+      const free = BigInt(company.cash) - BigInt(riskCash(company, true).mandatoryObligationsVnd) - futureCash
+      const modifier = modifiers.supply.get(`${company.regionId}:${purchaseCategory(company)}`)
+      const step = applyErpCommand({ state, company, erp: state.erpState?.companies.find(row => row.companyId === companyId), finance,
+        command, content, activeErpStars: activeStars(companyId, 'erp'), purchaseCategoryId: purchaseCategory(company)!,
+        week: state.round, id: `erp_${state.round}_${state.companies.indexOf(company)}_${commandIndex}`, cashVnd: free,
+        supplierCostBps: modifier?.supplierCostBps, supplierLeadTimeBps: modifier?.leadTimeBps,
+        enforceWarehouseCapacity: config.stateRules === 'v2' })
+      Object.assign(company, step.company)
+      state.erpState!.companies = state.erpState!.companies.map(row => row.companyId === companyId ? step.erp : row)
+      if (step.finance) {
+        state.financeState ??= { companies: [] }
+        state.financeState.companies = [...state.financeState.companies.filter(row => row.companyId !== companyId), step.finance]
+      }
+      state.purchaseOrders = step.purchaseOrders
+      for (const item of step.entries) post(1, { companyId, lines: item.lines }, item.cause)
       continue
     }
     if (isFinanceCommand(command)) {
