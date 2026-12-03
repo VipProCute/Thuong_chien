@@ -52,6 +52,19 @@ it('ERROR beta-threads-queue seed=2,1 week=1: queued jobs on 2 threads merge in 
     selected.seats.flatMap(seat => selected.seeds.flatMap(seed => selected.arms.map(arm => [seat.id, seed, arm.id]))))
 }, 120_000)
 
+it('ERROR beta-threads-rotation seed=1 week=1: workers preserve the seven-shift schedule and diagnostic CSV bytes', () => {
+  vi.spyOn(console, 'log').mockImplementation(() => {})
+  const rotated = { ...experiment, arms: [experiment.arms[0]], npcModel: 'utility-v3', rotateProfiles: true }
+  vi.stubEnv('TC_THREADS', '1')
+  const serial = runBetaExperiment(rotated, base, metadata, { testWeeks: 1 })
+  vi.stubEnv('TC_THREADS', '2')
+  const parallel = runBetaExperiment(rotated, base, metadata, { testWeeks: 1 })
+  expect(serial.rows).toHaveLength(7 * 8)
+  expect(toBetaCsv(parallel.rows)).toBe(toBetaCsv(serial.rows))
+  expect({ ...parallel.manifest, elapsedMs: 0 }).toEqual({ ...serial.manifest, elapsedMs: 0 })
+  expect(parallel.rows.filter(row => row.profile === 'PLAYER').map(row => row.profileShift)).toEqual([0, 1, 2, 3, 4, 5, 6])
+}, 120_000)
+
 it.each(['1', '2'])('ERROR beta-threads-failure seed=1 week=0: %s threads fail the whole run with job identity', threads => {
   vi.stubEnv('TC_THREADS', threads)
   vi.spyOn(console, 'log').mockImplementation(() => {})
