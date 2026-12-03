@@ -19,6 +19,33 @@ const report: WeeklyReport = {
   wages: 0, competitors: [], marketNews: [],
 }
 
+it('ERROR T305 optional owner telemetry preserves legacy reports seed=1 week=1', () => {
+  expect(WeeklyReportSchema.parse(report)).toEqual(report)
+  expect(WeeklyReportSchema.parse(report)).not.toHaveProperty('ownStockoutDays')
+  expect(WeeklyReportSchema.parse(report)).not.toHaveProperty('openingGtDay1')
+  for (const ownStockoutDays of [0, 1, 7]) {
+    expect(WeeklyReportSchema.parse({ ...report, ownStockoutDays }).ownStockoutDays).toBe(ownStockoutDays)
+  }
+  for (const ownStockoutDays of [-1, 8, 1.5, null, '1']) {
+    expect(WeeklyReportSchema.safeParse({ ...report, ownStockoutDays }).success).toBe(false)
+  }
+  const openingGtDay1 = { deliveredPacks: 10, shelfBeforeSalesPacks: 12, shelfAfterSalesPacks: 5, demandFulfilledPacks: 7,
+    marketLostDemand: [{ clusterId: 'factory_gate', skuId: 'noodle_cup', lostPacks: 3 }] }
+  const withTelemetry = { ...report, ownStockoutDays: 2, openingGtDay1 }
+  expect(WeeklyReportSchema.parse(JSON.parse(JSON.stringify(withTelemetry)))).toEqual(withTelemetry)
+  expect(WeeklyReportSchema.safeParse({ ...withTelemetry, round: 2 }).success).toBe(false)
+  for (const patch of [{ deliveredPacks: 13 }, { shelfBeforeSalesPacks: -1 }, { shelfAfterSalesPacks: 6 },
+    { demandFulfilledPacks: 1.5 }, { deliveredPacks: Number.MAX_SAFE_INTEGER + 1 },
+    { marketLostDemand: [{ ...openingGtDay1.marketLostDemand[0], lostPacks: -1 }] }, { companyId: 'rival' }]) {
+    expect(WeeklyReportSchema.safeParse({ ...withTelemetry, openingGtDay1: { ...openingGtDay1, ...patch } }).success).toBe(false)
+  }
+  const rival = { companyId: 'rival', name: 'Rival', regionId: null, categoryId: null, observedPrices: [], marketShareBps: null, activeOutletCount: 0 }
+  for (const privateField of [{ ownStockoutDays: 2 }, { openingGtDay1 }]) {
+    expect(WeeklyReportSchema.safeParse({ ...report, competitors: [{ ...rival, ...privateField }] }).success).toBe(false)
+    expect(OwnerMatchStateSchema.safeParse({ ...ownerState, ...privateField }).success).toBe(false)
+  }
+})
+
 it('keeps the contract guide within 80 lines', () => {
   const guide = readFileSync(new URL('../../../docs/contracts.md', import.meta.url), 'utf8')
   expect(guide.trimEnd().split('\n').length).toBeLessThanOrEqual(85)

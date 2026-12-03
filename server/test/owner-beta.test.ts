@@ -211,7 +211,7 @@ it.each([0, 1, 2, 3, 'benched', 'suspended'] as const)('isolates research on eig
       }
     }
     await h.db.run("UPDATE matches SET state_json=?,phase='REPORT',round=52,deadline=NULL WHERE id=?", JSON.stringify(state), id)
-    const windowWeeks = typeof tier === 'number' && tier > 0 ? [0, 4, 12, 52][tier]! : 0
+    const windowWeeks = typeof tier === 'number' && tier > 0 ? [0, 4, 12, 52][tier]! : 1
     for (const [index, cookie] of cookies.entries()) {
       const companyId = `player_${index + 1}`
       for (const method of ['GET', 'POST'] as const) {
@@ -256,7 +256,7 @@ it('applies the research window to draft previews and Ready responses without tr
     const planned = await h.app.inject({ method: 'GET', url: `/api/matches/${id}/rounds/52/draft/preview`, headers: { cookie: cookies[1]! } })
     expect(planned.statusCode).toBe(200)
     expect(planned.json().state.tech.company.products[0].equipped).toBe(true)
-    expect(planned.json().state.research).toMatchObject({ windowWeeks: 0, history: [] })
+    expect(planned.json().state.research).toMatchObject({ windowWeeks: 1, history: state.researchState!.companies[1]!.history.slice(-1) })
     const ready = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/52/ready`, headers: { cookie },
       payload: { expectedVersion: state.version, idempotencyKey: 'research-ready' } })
     expect(ready.statusCode).toBe(200)
@@ -266,7 +266,7 @@ it('applies the research window to draft previews and Ready responses without tr
   } finally { await h.app.close() }
 })
 
-it.each([false, true])('returns only owner channel revenue in Ready, retries and report reads (PvP=%s)', async pvp => {
+it.each([false, true])('returns only owner channel revenue and telemetry in Ready, retries and report reads (PvP=%s)', async pvp => {
   onTestFailed(({ task }) => { console.error(`ERROR ${task.name} seed=${seed} week=1`) })
   const reports: WeeklyReport[] = []
   const h = harness(loadContent, { resolveWeek: state => {
@@ -275,6 +275,8 @@ it.each([false, true])('returns only owner channel revenue in Ready, retries and
       kpi: { cash: company.cash, profitLastWeek: 0, marketShareBps: null }, alerts: [], clusterSku: [],
       revenue: 123_000 + i, shelfValueSold: 0, cashCollected: 0, receivablesOpen: 0, wages: 0,
       channelRevenue: [{ channel: 'MARKETPLACE' as const, revenueVnd: 123_000 + i, packs: 7 + i }],
+      ownStockoutDays: i,
+      openingGtDay1: { deliveredPacks: 10 + i, shelfBeforeSalesPacks: 10 + i, shelfAfterSalesPacks: 3, demandFulfilledPacks: 7 + i, marketLostDemand: [] },
       competitors: state.publicSignals.filter(row => row.companyId !== company.id),
     })))
     return { state, report: reports[0]!, reports, ledger: [], stateHash: 'channel-revenue-test' }
@@ -300,7 +302,13 @@ it.each([false, true])('returns only owner channel revenue in Ready, retries and
         const own = GetReportResponseSchema.parse({ report: response.json().report }).report
         expect(own.companyId).toBe(companyId)
         expect(own.channelRevenue).toEqual(report.channelRevenue)
+        expect(own.ownStockoutDays).toBe(report.ownStockoutDays)
+        expect(own.openingGtDay1).toEqual(report.openingGtDay1)
         expect(own.competitors).toEqual(report.competitors)
+        for (const signal of own.competitors) {
+          expect(signal).not.toHaveProperty('ownStockoutDays')
+          expect(signal).not.toHaveProperty('openingGtDay1')
+        }
         for (const rival of reports.filter(row => row.companyId !== companyId)) {
           expect(response.json().report.channelRevenue).not.toEqual(rival.channelRevenue)
         }

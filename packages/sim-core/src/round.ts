@@ -711,7 +711,12 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     if (unpaid) state.payables.push({ id: id('payable'), companyId: company.id, supplierId: account, purchaseOrderId: `${account}_${state.round}_${weekday}`, amountVnd: unpaid, outstandingVnd: unpaid, dueDay })
     return { paid, unpaid }
   }
+  const ownerTelemetry = !!content.scoringTargets
   const historyStockouts = config.npcModel === undefined ? undefined : new Map(state.companies.map(company => [company.id, new Set<number>()]))
+  const ownStockouts = historyStockouts ?? (ownerTelemetry ? new Map(state.companies.map(company => [company.id, new Set<number>()])) : undefined)
+  const openingGtDay1 = new Map<string, NonNullable<WeeklyReport['openingGtDay1']>>(ownerTelemetry && state.round === 1
+    ? players.map(company => [company.id, { deliveredPacks: 0, shelfBeforeSalesPacks: 0, shelfAfterSalesPacks: 0,
+      demandFulfilledPacks: 0, marketLostDemand: [] }]) : [])
   const totals = new Map<string, { delivered: number; sold: number; value: number; stockout: number }>()
   const row = (companyId: string, clusterId: string, skuId: string) => {
     const key = `${companyId}|${clusterId}|${skuId}`
@@ -1082,6 +1087,8 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
       post(weekday, saleOnCredit(company.id, amount), 'Giao hàng GT'); post(weekday, costOfSale(company.id, cost), 'Giá vốn hàng GT')
       sectorSale(company.id, order.skuId, amount, cost)
       row(company.id, order.clusterId, order.skuId).delivered += qty
+      const opening = day === 1 ? openingGtDay1.get(company.id) : undefined
+      if (opening) opening.deliveredPacks = checked(opening.deliveredPacks + qty)
       const logisticsRate = mulDivFloor(content.logisticsPerPackVnd ?? LOGISTICS_PER_PACK_VND,
         modifiers.supply.get(`${content.clusters.find(cluster => cluster.id === order.clusterId)!.regionId}:${skus.get(order.skuId)!.categoryId}`)?.logisticsBps ?? 10000, 10000)
       logisticsDue.set(company.id, checked((logisticsDue.get(company.id) ?? 0) + product(qty, logisticsRate)))
@@ -1143,7 +1150,12 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     }
     // An order still open 2 days after its delivery day will never ship; nothing was invoiced, so dropping it has no ledger effect.
     state.gtOrders = state.gtOrders.filter(o => o.remainingQty > 0 && day < o.deliveryDay + 2)
-    const dayShelves = [...shelves().map(shelf => shelf.supplierCompanyId !== 'local' ? shelf : { ...shelf,
+    const gtShelves = shelves()
+    if (day === 1) for (const shelf of gtShelves) {
+      const opening = openingGtDay1.get(shelf.supplierCompanyId)
+      if (opening) opening.shelfBeforeSalesPacks = checked(opening.shelfBeforeSalesPacks + shelf.qty)
+    }
+    const dayShelves = [...gtShelves.map(shelf => shelf.supplierCompanyId !== 'local' ? shelf : { ...shelf,
       lots: [{ id: `local_${shelf.outletId}_${shelf.skuId}_${day}`, qty: shelf.qty, receivedDay: day,
         expiryDay: day + skus.get(shelf.skuId)!.expiryDays }] }), ...ownedShelves]
     const playerShelves = new Map<string, ShelfStock[]>()
@@ -1237,12 +1249,27 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
       for (const pick of consumed.picks) consumedLots.set(pick.lotId, null)
       for (const lot of consumed.lots) consumedLots.set(lot.id, lot)
       saleLots.set(key, consumed.lots)
+      const opening = day === 1 ? openingGtDay1.get(sale.supplierCompanyId) : undefined
+      if (opening) opening.demandFulfilledPacks = checked(opening.demandFulfilledPacks + sale.qty)
       history.push({ day, outletId: sale.outletId, skuId: sale.skuId, supplierCompanyId: sale.supplierCompanyId, qty: sale.qty })
     }
     // Own shelves can exhaust even when rivals satisfy all demand; keep this separate from legacy report stockouts.
-    if (historyStockouts) for (const shelf of dayShelves) {
-      const days = historyStockouts.get(shelf.supplierCompanyId)
+    if (ownStockouts) for (const shelf of dayShelves) {
+      const days = ownStockouts.get(shelf.supplierCompanyId)
       if (days && !(saleLots.get(shelfKey(shelf.outletId, shelf.skuId, shelf.supplierCompanyId)) ?? []).some(lot => lot.qty > 0)) days.add(day)
+    }
+    if (day === 1) for (const [companyId, opening] of openingGtDay1) {
+      const ownShelves = gtShelves.filter(shelf => shelf.supplierCompanyId === companyId)
+      for (const shelf of ownShelves) for (const lot of saleLots.get(shelfKey(shelf.outletId, shelf.skuId, companyId)) ?? []) {
+        opening.shelfAfterSalesPacks = checked(opening.shelfAfterSalesPacks + lot.qty)
+      }
+      for (const miss of result.unmet) {
+        if (miss.branch !== 'LOST' || !ownShelves.some(shelf => shelf.skuId === miss.skuId
+          && outletsById.get(shelf.outletId)!.clusterId === miss.clusterId)) continue
+        const previous = opening.marketLostDemand.find(row => row.clusterId === miss.clusterId && row.skuId === miss.skuId)
+        if (previous) previous.lostPacks = checked(previous.lostPacks + miss.qty)
+        else opening.marketLostDemand.push({ clusterId: miss.clusterId, skuId: miss.skuId, lostPacks: miss.qty })
+      }
     }
     const remainingLots: InventoryLot[] = []
     for (const lot of state.inventoryLots) {
@@ -1508,6 +1535,8 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     return { matchId: state.matchId, companyId, round: state.round, kpi: { cash: company.cash, profitLastWeek: profit, marketShareBps: share(companyId), stockDays }, alerts: alerts.slice(0, 3), marketNews: ownRisk || sector ? [...marketNews, ...riskNews, ...sectorNews] : marketNews, clusterSku, revenue, shelfValueSold: soldValue(companyId), cashCollected, receivablesOpen: state.receivables.filter(r => r.companyId === companyId).reduce((s, r) => checked(s + r.outstandingVnd), 0), wages, competitors: state.publicSignals.filter(s => s.companyId !== companyId),
       ...(mine ? { scoring: { netProfitVnd: mine.netProfitVnd, mandatoryOpexVnd: mine.mandatoryOpexVnd, operatingCashFlowVnd: mine.operatingCashFlowVnd,
         debtServiceDueVnd: mine.debtServiceDueVnd, totalMarketSellOutVnd: week!.totalMarketSellOutVnd } } : {}),
+      ...(ownerTelemetry ? { ownStockoutDays: ownStockouts!.get(companyId)!.size } : {}),
+      ...(openingGtDay1.has(companyId) ? { openingGtDay1: openingGtDay1.get(companyId)! } : {}),
       ...(state.channelsState ? { channelRevenue: channelRevenue.get(companyId)! } : {}),
       ...(finalResult ? { finalResult } : {}) }
   }

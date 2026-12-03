@@ -76,8 +76,8 @@ export function researchOwnerProjection(state: MatchState, config: MatchConfig, 
   if (!research || !state.researchState || !content.research) return undefined
   const dwh = tech && content.tech ? techEffects(techContext(state, config, content, companyId), tech.company)
     .activeProducts.find(product => product.familyId === 'dwh') : undefined
-  // shortcut: the shared contract allows 0/4/12/52 only; add the free previous-week view once its owner permits windowWeeks=1.
-  const windowWeeks = dwh ? content.research.historyWeeksByStar[dwh.stars - 1]! : 0
+  // shortcut: fresh no-DWH matches need the collector to retain a free snapshot before this view can contain a row.
+  const windowWeeks = dwh ? content.research.historyWeeksByStar[dwh.stars - 1]! : 1
   return ResearchOwnerViewSchema.parse({
     matchId: state.researchState.matchId, companyId, throughRound: state.researchState.throughRound, windowWeeks,
     history: research.history.filter(row => row.round > state.researchState!.throughRound - windowWeeks),
