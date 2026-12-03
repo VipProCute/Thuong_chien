@@ -139,6 +139,35 @@ export const ErpStateSchema = z.strictObject({
 })
 export const ErpMatchStateSchema = z.strictObject({ companies: ordered(ErpStateSchema, 8, row => row.companyId) })
 
+const BudgetLimitSchema = z.strictObject(ErpBudgetSchema.shape.departments.element.shape).pick({ departmentId: true, limitVnd: true })
+const InvestmentPlanSchema = ErpAutomationPoliciesSchema.shape.investmentPlan.unwrap()
+const AutoBudgetSchema = ErpAutomationPoliciesSchema.shape.autoBudget.unwrap()
+export const ErpCommandSchemas = [
+  z.strictObject({ type: z.literal('SET_ERP_BUDGET'), limits: z.array(BudgetLimitSchema).max(MAX_ROWS) })
+    .refine(row => new Set(row.limits.map(item => item.departmentId)).size === row.limits.length, 'Duplicate ERP department')
+    .refine(row => row.limits.reduce((total, item) => total + BigInt(item.limitVnd), 0n) <= BigInt(Number.MAX_SAFE_INTEGER), 'ERP budget total overflows'),
+  z.strictObject({ type: z.literal('BUY_ERP_ASSET'), offerId: ErpWarehouseAssetSchema.shape.offerId }),
+  z.strictObject({
+    type: z.literal('SIGN_ERP_CONTRACT'), supplierId: SupplierIdSchema, skuId: SkuIdSchema,
+    deliveries: z.array(z.strictObject({ placedDay: DaySchema, qty: QtySchema.positive().max(1_000_000), paymentTermDays: PaymentTermSchema })).min(1).max(52),
+  }),
+  z.strictObject({
+    type: z.literal('SET_ERP_SOURCE_MIX'), skuId: SkuIdSchema, qty: QtySchema.positive().max(1_000_000),
+    sources: z.array(z.strictObject({ supplierId: SupplierIdSchema, shareBps: BpsSchema, paymentTermDays: PaymentTermSchema })).min(1).max(50),
+  }).refine(row => new Set(row.sources.map(item => item.supplierId)).size === row.sources.length, 'Duplicate ERP supplier')
+    .refine(row => row.sources.reduce((total, item) => total + BigInt(item.shareBps), 0n) === 10_000n, 'ERP source shares must sum to 10000 bps'),
+  z.strictObject(InvestmentPlanSchema.shape).extend({
+    type: z.literal('SET_ERP_INVESTMENT_PLAN'),
+    schedule: z.array(InvestmentPlanSchema.shape.schedule.element.omit({ assetId: true, txId: true })
+      .extend({ day: DaySchema.positive() })).max(52),
+  }),
+  z.strictObject({ type: z.literal('REFINANCE_ERP_LOAN'), loanId: IdSchema, offerId: IdSchema, maxCashContributionVnd: MoneyVndSchema }),
+  ErpAutomationPoliciesSchema.shape.cashFloor.unwrap().extend({ type: z.literal('SET_ERP_CASH_FLOOR') }),
+  AutoBudgetSchema.safeExtend({
+    type: z.literal('SET_ERP_AUTO_BUDGET'), shares: z.array(AutoBudgetSchema.shape.shares.element).min(1).max(MAX_ROWS),
+  }).refine(row => new Set(row.shares.map(item => item.departmentId)).size === row.shares.length, 'Duplicate ERP department'),
+] as const
+
 const ExecutiveTitleSchema = z.enum(['CFO', 'COO', 'CCO', 'CTO'])
 const AutomationActionSchema = z.enum(['HIRE', 'TRANSFER_STAFF'])
 // D12/§3.3 leave these numbers open: pinned content must supply them; none are balance defaults.

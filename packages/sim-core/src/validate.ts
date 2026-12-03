@@ -12,9 +12,12 @@ import type { RiskRoundOperationsSchema } from '../../contracts/src/risk.ts'
 import type { z } from 'zod'
 import { chargeWeeklyPremium, setInventoryInsurance } from './risk/insurance.ts'
 import { applyTechCommand, isTechCommand, techEffects } from './tech/lifecycle.ts'
-import { accrueErpLoanInterest, borrowErpLoan, planErpPurchases, repayErpLoan, reserveErpBudget, setErpCreditLimits } from './tech/erp.ts'
+import { accrueErpLoanInterest, allocateErpAutoBudget, borrowErpLoan, erpSpendableCash, planErpPurchases, planErpSourceMix, refinanceErpLoan, repayErpLoan, reserveErpBudget, setErpBudgets, setErpCreditLimits, signErpSupplyContract } from './tech/erp.ts'
+import { ErpStateSchema, type ErpCommandSchemas, type ErpState } from '../../contracts/src/operations.ts'
 import { applyDmsCommands, validateDmsCommands, type DmsInput } from './tech/dms.ts'
 import { applyHrmsDraft, createHrmsState, type HrmsContext, type HrmsDraftResult } from './tech/hrms.ts'
+
+type ErpCommand = z.infer<(typeof ErpCommandSchemas)[number]>
 
 // Optional version-pinned host overrides; otherwise use the replayable content terms.
 export type RoundOperations = {
@@ -314,6 +317,121 @@ export function applyFinanceCommand(input: {
   return { company: CompanySchema.parse(nextCompany), finance: CompanyFinanceStateSchema.parse(nextFinance), purchaseOrders, entries, reservedPurchaseCashVnd }
 }
 
+class ErpCommandError extends Error {}
+
+export const isErpCommand = (command: Command): command is ErpCommand =>
+  ['SET_ERP_BUDGET', 'BUY_ERP_ASSET', 'SIGN_ERP_CONTRACT', 'SET_ERP_SOURCE_MIX', 'SET_ERP_INVESTMENT_PLAN',
+    'REFINANCE_ERP_LOAN', 'SET_ERP_CASH_FLOOR', 'SET_ERP_AUTO_BUDGET'].includes(command.type)
+
+export function erpCommandCash(cashVnd: bigint, activeErpStars: 1 | 2 | 3 | null, erp?: ErpState): number {
+  return erpSpendableCash({ activeErpStars, cashVnd: MoneyVndSchema.parse(Number(cashVnd > 0n ? cashVnd : 0n)),
+    reservedCashVnd: 0, cashFloor: erp?.policies?.cashFloor })
+}
+
+/** Validator and lock share authoritative prices, generated ids and atomic family/finance transitions. */
+export function applyErpCommand(input: {
+  state: Pick<MatchState, 'purchaseOrders' | 'payables'>; company: Company; erp?: ErpState; finance?: CompanyFinanceState;
+  command: ErpCommand; content: Content; activeErpStars: 1 | 2 | 3 | null; week: number; id: string; cashVnd: bigint;
+  purchaseCategoryId?: string; supplierCostBps?: number; supplierLeadTimeBps?: number; enforceWarehouseCapacity?: boolean
+}): { company: Company; erp: ErpState; finance?: CompanyFinanceState; purchaseOrders: PurchaseOrder[];
+  entries: LedgerEntry[]; reservedPurchaseCashVnd: number } {
+  const command = CommandSchema.parse(input.command)
+  if (!isErpCommand(command)) throw new Error('Lệnh ERP không hợp lệ')
+  const threeStars = ['SET_ERP_INVESTMENT_PLAN', 'REFINANCE_ERP_LOAN', 'SET_ERP_CASH_FLOOR', 'SET_ERP_AUTO_BUDGET'].includes(command.type)
+  if ((input.activeErpStars ?? 0) < (threeStars ? 3 : 2)) throw new ErpCommandError(threeStars ? 'Cần ERP 3★ để dùng tính năng này' : 'Cần ERP 2★ để dùng tính năng này')
+  if (!input.erp || input.erp.companyId !== input.company.id) throw new Error('Không có dữ liệu ERP của công ty')
+  let erp = ErpStateSchema.parse(input.erp)
+  let finance = input.finance && CompanyFinanceStateSchema.parse(input.finance)
+  if (finance && finance.companyId !== input.company.id) throw new Error('Dữ liệu tài chính không thuộc công ty')
+  let company = CompanySchema.parse(input.company)
+  let purchaseOrders = input.state.purchaseOrders
+  let entries: LedgerEntry[] = []
+  let reservedPurchaseCashVnd = 0
+  const available = erpCommandCash(input.cashVnd, input.activeErpStars, erp)
+  const today = (input.week - 1) * 7 + 1
+  const budget = erp.budget ?? { companyId: company.id, departments: [] }
+  switch (command.type) {
+    case 'SET_ERP_BUDGET':
+      erp.budget = setErpBudgets({ activeErpStars: input.activeErpStars, budget, limits: command.limits, availableVnd: available })
+      break
+    case 'BUY_ERP_ASSET':
+      throw new ErpCommandError('Chưa có chào bán tài sản kho trong nội dung')
+    case 'SET_ERP_INVESTMENT_PLAN': {
+      if (command.enabled || command.schedule.length) throw new ErpCommandError('Chưa có chào bán tài sản kho để lập kế hoạch đầu tư')
+      erp.policies = { ...erp.policies, investmentPlan: { enabled: false, maxSpendVnd: command.maxSpendVnd, schedule: [] } }
+      break
+    }
+    case 'SET_ERP_CASH_FLOOR': {
+      if (command.enabled && BigInt(command.minimumVnd) > (input.cashVnd > 0n ? input.cashVnd : 0n)) throw new ErpCommandError('Không đủ tiền sau khi giữ lại nghĩa vụ đã ký')
+      const { type: _type, ...cashFloor } = command
+      erp.policies = { ...erp.policies, cashFloor }
+      break
+    }
+    case 'SET_ERP_AUTO_BUDGET': {
+      const { type: _type, ...autoBudget } = command
+      autoBudget.shares.sort((a, b) => a.departmentId < b.departmentId ? -1 : a.departmentId > b.departmentId ? 1 : 0)
+      const policies = { ...erp.policies, autoBudget }
+      // Check reserved departments/funding now; the existing round allocator funds the policy after lock.
+      allocateErpAutoBudget({ activeErpStars: input.activeErpStars, policies, budget,
+        availableVnd: MoneyVndSchema.parse(Number(input.cashVnd > 0n ? input.cashVnd : 0n)), reservedCashVnd: 0 })
+      erp = { ...erp, budget, policies }
+      break
+    }
+    case 'REFINANCE_ERP_LOAN': {
+      if (!input.content.finance?.loanOffers.length) throw new ErpCommandError('Chưa có điều khoản tái cấp vốn trong nội dung')
+      const offer = input.content.finance.loanOffers.find(row => row.id === command.offerId)
+      if (!offer) throw new Error('Không tìm thấy chào vay tái cấp vốn')
+      if (!finance?.loans.some(row => row.id === command.loanId && row.companyId === company.id)) throw new Error('Không tìm thấy khoản vay của công ty')
+      const result = refinanceErpLoan({ company, activeErpStars: input.activeErpStars, loans: finance.loans,
+        loanId: command.loanId, newLoanId: input.id, offer, maxOutstandingPrincipalVnd: offer.maxPrincipalVnd,
+        maxCashContributionVnd: command.maxCashContributionVnd,
+        reservedCashVnd: MoneyVndSchema.parse(Number(BigInt(company.cash) - (input.cashVnd > 0n ? input.cashVnd : 0n))),
+        cashFloor: erp.policies?.cashFloor, txIds: { accrual: `${input.id}_interest`, draw: `${input.id}_draw`, repayment: `${input.id}_repay` },
+        week: input.week, day: 1 })
+      company = result.company; finance = { ...finance, loans: result.loans }; entries = result.entries
+      break
+    }
+    case 'SIGN_ERP_CONTRACT':
+    case 'SET_ERP_SOURCE_MIX': {
+      const sku = input.content.skus.find(row => row.id === command.skuId && row.categoryId === (input.purchaseCategoryId ?? company.categoryId))
+      if (!sku) throw new Error('SKU không thuộc ngành nhập hàng của công ty')
+      const rows = command.type === 'SIGN_ERP_CONTRACT' ? command.deliveries.map(row => ({ ...row, supplierId: command.supplierId })) : command.sources
+      for (const row of rows) {
+        if (!input.content.suppliers.some(supplier => supplier.id === row.supplierId && supplier.offers.some(offer => offer.skuId === sku.id))) throw new Error('Nhà cung cấp không bán SKU này')
+        if (row.paymentTermDays > 0 && (!finance?.creditLimits || !input.content.finance?.supplierCreditTerms.some(term =>
+          term.supplierId === row.supplierId && term.maxPaymentTermDays >= row.paymentTermDays))) throw new Error('Chưa có hạn mức hoặc điều khoản tín dụng nhà cung cấp')
+      }
+      if (command.type === 'SIGN_ERP_CONTRACT' && command.deliveries.some(row => row.placedDay < today)) throw new Error('Lịch giao hàng không được trước ngày ký')
+      const suppliers = input.content.suppliers.map(supplier => ({ ...supplier, offers: supplier.offers.map(offer => ({ ...offer,
+        unitCostVnd: MoneyVndSchema.parse(Number(BigInt(offer.unitCostVnd) * BigInt(input.supplierCostBps ?? 10_000) / 10_000n)),
+        leadTimeDays: input.supplierLeadTimeBps === undefined || input.supplierLeadTimeBps === 10_000 ? offer.leadTimeDays
+          : Math.max(1, Number((BigInt(offer.leadTimeDays) * BigInt(input.supplierLeadTimeBps) + 9999n) / 10_000n)),
+      })) }))
+      const pendingCreditVnd = MoneyVndSchema.parse(Number(purchaseOrders.filter(row => row.companyId === company.id && row.payableId === null
+        && finance?.supplierCredits.some(credit => credit.purchaseOrderId === row.id))
+        .reduce((sum, row) => sum + BigInt(row.qty) * BigInt(row.unitCostVnd), 0n)))
+      const common = { companyId: company.id, activeErpStars: input.activeErpStars, skuId: sku.id,
+        limits: finance?.creditLimits ?? { receivableLimitVnd: 0, payableLimitVnd: 0 }, payables: input.state.payables, pendingCreditVnd }
+      const planned = command.type === 'SIGN_ERP_CONTRACT'
+        ? signErpSupplyContract({ ...common, id: input.id, signedDay: today, supplier: suppliers.find(row => row.id === command.supplierId)!,
+          deliveries: command.deliveries.map((row, i) => ({ ...row, id: `${input.id}_po${i}` })) })
+        : planErpSourceMix({ ...common, placedDay: today, qty: command.qty, suppliers,
+          sources: command.sources.map((row, i) => ({ ...row, id: `${input.id}_po${i}` })) })
+      if (planned.commitments.some(row => purchaseOrders.some(po => po.id === row.purchaseOrder.id))) throw new Error('Đơn ERP đã được ký')
+      if (input.enforceWarehouseCapacity && planned.commitments.some(row => BigInt(row.purchaseOrder.qty) * BigInt(sku.pack.capacityUnits) > BigInt(company.warehouseCapacityUnits))) throw new Error('Số lượng đơn hàng vượt tổng sức chứa kho')
+      const reserved = planned.commitments.filter(row => row.paymentTermDays === 0 || row.purchaseOrder.etaDay + row.paymentTermDays <= input.week * 7)
+        .reduce((sum, row) => sum + BigInt(row.purchaseOrder.qty) * BigInt(row.purchaseOrder.unitCostVnd), 0n)
+      reservedPurchaseCashVnd = MoneyVndSchema.parse(Number(reserved))
+      if (reservedPurchaseCashVnd > available) throw new ErpCommandError('Không đủ tiền sau khi giữ lại nghĩa vụ đã ký và sàn tiền mặt')
+      if (erp.budget && planned.totalCostVnd > 0) erp.budget = reserveErpBudget({ budget: erp.budget, departmentId: 'purchasing', amountVnd: planned.totalCostVnd })
+      purchaseOrders = [...purchaseOrders, ...planned.commitments.map(row => row.purchaseOrder)]
+      if (planned.supplierCredits.length) finance = { ...finance!, supplierCredits: [...finance!.supplierCredits, ...planned.supplierCredits] }
+      break
+    }
+  }
+  return { company, erp: ErpStateSchema.parse(erp), finance: finance && CompanyFinanceStateSchema.parse(finance), purchaseOrders, entries, reservedPurchaseCashVnd }
+}
+
 // Cash a draft may spend = cash minus what this round already owes: due payables, POs arriving, wages (GDD §2.1, §4.4).
 export const availableCash = (state: MatchState, company: Company, finance?: CompanyFinanceState, payrollReservedVnd?: bigint): bigint => {
   const lastDay = state.round * 7
@@ -359,7 +477,8 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
   let finance = state.financeState?.companies.find(row => row.companyId === companyId)
   let purchaseOrders = state.purchaseOrders
   let channels = activeChannels
-  let budget = state.erpState?.companies.find(row => row.companyId === companyId)?.budget
+  let erp = state.erpState?.companies.find(row => row.companyId === companyId)
+  let budget = erp?.budget
   const activeCrmStars = effectiveProducts.find(row => row.familyId === 'crm')?.stars ?? null
   const activeHrmsStars = effectiveProducts.find(row => row.familyId === 'hrms')?.stars ?? null
   let dms = state.dmsState?.companies.find(row => row.companyId === companyId)
@@ -388,7 +507,7 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
     else if (state.phase !== 'PREPARE') reason = 'Không trong giai đoạn chuẩn bị'
     else if (!company) reason = 'Không tìm thấy công ty'
     else if (sector && 'skuId' in command && command.skuId !== null && !content.skus.some(sku => sku.id === command.skuId
-      && (['PLACE_PO', 'PLACE_CREDIT_PO', 'SET_REPLENISHMENT'].includes(command.type)
+      && (['PLACE_PO', 'PLACE_CREDIT_PO', 'SET_REPLENISHMENT', 'SIGN_ERP_CONTRACT', 'SET_ERP_SOURCE_MIX'].includes(command.type)
         ? canPlaceSectorPurchaseOrder(sector!, sku.categoryId) : sku.categoryId === company.categoryId))) reason = 'SKU không thuộc ngành công ty'
     else if (command.type === 'SWITCH_SECTOR') {
       try {
@@ -438,6 +557,20 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
           reason = `Lệnh công nghệ bị từ chối: ${error instanceof Error ? error.message : String(error)}`
         }
       }
+    } else if (isErpCommand(command)) {
+      try {
+        const purchaseCategoryId = sector?.activeProject?.toCategoryId ?? company.categoryId!
+        const modifier = supply?.get(`${company.regionId}:${purchaseCategoryId}`)
+        const step = applyErpCommand({ state: { purchaseOrders, payables: state.payables }, company: draftCompany!,
+          erp: erp && { ...erp, budget }, finance, command, content, activeErpStars, purchaseCategoryId,
+          week: state.round, id: `erp_${state.round}_${state.companies.indexOf(company)}_${accepted.length}`, cashVnd: cash,
+          supplierCostBps: modifier?.supplierCostBps, supplierLeadTimeBps: modifier?.leadTimeBps,
+          enforceWarehouseCapacity: config?.stateRules === 'v2' })
+        cash += BigInt(step.company.cash) - BigInt(draftCompany!.cash) - BigInt(step.reservedPurchaseCashVnd)
+        draftCompany = step.company; erp = step.erp; budget = erp.budget; finance = step.finance; purchaseOrders = step.purchaseOrders
+      } catch (error) {
+        reason = error instanceof ErpCommandError ? error.message : 'Lệnh ERP không hợp lệ: vượt hạn mức, tràn số hoặc sai dữ liệu tham chiếu'
+      }
     } else if (isFinanceCommand(command)) {
       try {
         const purchaseCategoryId = sector?.activeProject?.toCategoryId ?? company.categoryId!
@@ -447,6 +580,9 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
           id: `finance_${state.round}_${state.companies.indexOf(company)}_${accepted.length}`, cashVnd: cash,
           supplierCostBps: modifier?.supplierCostBps, supplierLeadTimeBps: modifier?.leadTimeBps,
           enforceWarehouseCapacity: config?.stateRules === 'v2' })
+        if (erp?.policies?.cashFloor?.enabled && step.reservedPurchaseCashVnd > erpCommandCash(cash, activeErpStars, erp)) {
+          throw new Error('Không đủ tiền sau khi giữ lại sàn tiền mặt')
+        }
         const purchase = command.type === 'PLACE_CREDIT_PO' ? step.purchaseOrders.at(-1) : undefined
         const nextBudget = budget && purchase && purchase.qty * purchase.unitCostVnd > 0
           ? reserveErpBudget({ budget, departmentId: 'purchasing', amountVnd: purchase.qty * purchase.unitCostVnd }) : budget
@@ -566,6 +702,7 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
           const unitCost = BigInt(offer.unitCostVnd) * BigInt(costBps) / 10000n
           const cost = BigInt(command.qty) * unitCost
           if (cost > BigInt(Number.MAX_SAFE_INTEGER)) reason = 'Giá trị đơn hàng quá lớn'
+          else if (activeErpStars === 3 && erp?.policies?.cashFloor?.enabled && cost > BigInt(erpCommandCash(cash, activeErpStars, erp))) reason = 'Không đủ tiền sau khi giữ lại sàn tiền mặt'
           else if (cost > cash) reason = `Không đủ tiền: thiếu ${cost - (cash > 0n ? cash : 0n)} VND sau khi giữ lại lương, công nợ đến hạn và đơn đã đặt`
           else {
             try {
