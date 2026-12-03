@@ -32,9 +32,9 @@ const expectedGoods: [string, number, number, number, number, number, number, nu
   ['C09-01', 65, 2, 365, 40000, 48000, 30000, 20, 3],
   ['C09-02', 50, 1, 365, 10000, 12000, 7500, 30, 3],
   ['C09-03', 90, 3, 365, 60000, 72000, 45000, 10, 3],
-  ['C10-01', 4, 1, 365, 20000, 22400, 15000, 30, 3],
-  ['C10-02', 10, 2, 365, 50000, 56000, 37500, 20, 3],
-  ['C10-03', 20, 4, 365, 95000, 106400, 71250, 10, 3],
+  ['C10-01', 4, 1, 365, 20000, 22400, 18800, 30, 3],
+  ['C10-02', 10, 2, 365, 50000, 56000, 47000, 20, 3],
+  ['C10-03', 20, 4, 365, 95000, 106400, 89300, 10, 3],
 ]
 const categoryIds = ['C01', 'C02', 'C03', 'C04', 'C05', 'C06', 'C07', 'C08', 'C09', 'C10']
 const regionIds = ['industrial', 'residential', 'central_market', 'new_urban', 'suburban']
@@ -108,6 +108,18 @@ describe('T250 C01–C10 standalone Beta content', () => {
       expect(offer, `ERROR T250 offer ${id}/${profile}`).toEqual({ skuId: id, unitCostVnd, moq: quantity, leadTimeDays })
       expect(Number.isSafeInteger(offer.unitCostVnd) && offer.unitCostVnd > 0 && offer.unitCostVnd < wholesale, `ERROR T250 safe cost ${id}/${profile}`).toBe(true)
       expect(Number.isSafeInteger(offer.moq) && offer.moq > 0 && offer.leadTimeDays < expiry, `ERROR T250 viable offer ${id}/${profile}`).toBe(true)
+    }
+  })
+
+  it('ERROR T262a: prices every C10 offer at 94% of reference wholesale with unchanged profile factors', () => {
+    const skus = data.skus.filter(sku => sku.categoryId === 'C10')
+    expect(skus, 'ERROR T262a C10 coverage').toHaveLength(3)
+    for (const sku of skus) {
+      const balanced = Math.round(sku.wholesalePriceVnd * 94 / 100)
+      for (const [profile, percent] of [['economy', 96], ['balanced', 100], ['fast', 104]] as const) {
+        const offer = data.suppliers.find(supplier => supplier.id === `sup_C10_${profile}`)!.offers.find(row => row.skuId === sku.id)!
+        expect(offer.unitCostVnd, `ERROR T262a cost ${sku.id}/${profile}`).toBe(Math.round(balanced * percent / 100))
+      }
     }
   })
 
