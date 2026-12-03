@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { AccountSchema, CompanySchema, ContentSchema, MatchConfigSchema, MatchStateSchema, mulDivFloor } from '@tc/contracts'
 import type { Company, Content, MatchConfig, MatchState } from '@tc/contracts'
-import { acceptsStorage, shelfPrice, TRIAL_PACKS } from './market/reorder.ts'
+import { acceptsStorage, openingGtTarget, shelfPrice, TRIAL_PACKS } from './market/reorder.ts'
 import { createTechState } from './tech/lifecycle.ts'
 import { createHrmsState } from './tech/hrms.ts'
 import { RiskMatchStateSchema, RiskSettingsSchema, type RiskSettings } from '@tc/contracts'
@@ -121,6 +121,9 @@ export function startMatch(state: MatchState, picks: SetupPick[], content: Conte
     return { ...company, regionId: pick.regionId, categoryId: pick.categoryId, partnerOutletIds, policies: { ...company.policies, prices: skus.map(sku => ({ skuId: sku.id, priceVnd: sku.wholesalePriceVnd })) } }
   })
   const gtOrders: MatchState['gtOrders'] = []
+  const acceptsOpening = (outlet: Content['outlets'][number], category: Content['categories'][number]) =>
+    data.openingGtCoverDays === undefined ? acceptsStorage(outlet, category)
+      : outlet.storageCapabilities?.[category.storage] ?? (category.storage === 'ambient' || outlet.storage === category.storage)
   const orderedCompanies = [...companies].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
   const openingStock = new Map(orderedCompanies.map(company => [company.id, new Map(data.skus
     .filter(sku => sku.categoryId === company.categoryId)
@@ -128,21 +131,22 @@ export function startMatch(state: MatchState, picks: SetupPick[], content: Conte
     .filter(([, qty]) => qty > 0))]))
   orderedCompanies.forEach((company, companyIndex) => {
     const skus = data.skus.filter(sku => openingStock.get(company.id)!.has(sku.id))
+    if (data.openingGtCoverDays !== undefined) skus.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
     skus.forEach((sku, skuIndex) => {
       const wholesalePriceVnd = Math.floor(mulDivFloor(sku.wholesalePriceVnd, company.policies.priceIndexBps, 10000) / 100) * 100
       const shelfPriceVnd = shelfPrice(wholesalePriceVnd, sku.categoryId, sku.outletMarkupBps
         ?? data.market?.categories.find(row => row.categoryId === sku.categoryId)?.outletMarkupBps)
-      const eligibleOutlets = company.partnerOutletIds.filter(outletId => acceptsStorage(data.outlets.find(outlet => outlet.id === outletId)!,
+      const eligibleOutlets = company.partnerOutletIds.filter(outletId => acceptsOpening(data.outlets.find(outlet => outlet.id === outletId)!,
         data.categories.find(category => category.id === company.categoryId)!))
       eligibleOutlets.forEach((outletId, outletIndex) => {
         const outlet = data.outlets.find(outlet => outlet.id === outletId)!
         const partners = orderedCompanies.filter(partner => partner.partnerOutletIds.includes(outletId) && openingStock.get(partner.id)!.size > 0
-          && acceptsStorage(outlet, data.categories.find(category => category.id === partner.categoryId)!))
+          && acceptsOpening(outlet, data.categories.find(category => category.id === partner.categoryId)!))
         const categoryCount = new Set(partners.map(partner => partner.categoryId)).size
         const supplierCount = partners.filter(partner => partner.categoryId === company.categoryId).length
         const share = Number(BigInt(outlet.shelfCapacityPacks) / BigInt(categoryCount) / BigInt(skus.length) / BigInt(supplierCount))
-        // With no sales history, use reorder's trial size: shelf-sized batches distort the first sales sample and subsequent replenishment.
-        const qty = Math.min(share, TRIAL_PACKS)
+        const qty = Math.min(share, data.openingGtCoverDays === undefined ? TRIAL_PACKS
+          : Math.ceil(openingGtTarget(data, outletId, sku.id) / supplierCount))
         if (qty === 0) return
         gtOrders.push({
           id: `opening_gt_${companyIndex}_${skuIndex}_${outletIndex}`, companyId: company.id, outletId, clusterId: outlet.clusterId, skuId: sku.id,
@@ -154,9 +158,9 @@ export function startMatch(state: MatchState, picks: SetupPick[], content: Conte
   for (const outlet of [...data.outlets].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) {
     const orders = gtOrders.filter(order => order.outletId === outlet.id)
       .sort((a, b) => a.companyId < b.companyId ? -1 : a.companyId > b.companyId ? 1 : a.skuId < b.skuId ? -1 : a.skuId > b.skuId ? 1 : 0)
-    for (const order of orders) order.qty = Math.min(order.qty, openingStock.get(order.companyId)!.get(order.skuId)!)
+    if (data.openingGtCoverDays === undefined) for (const order of orders) order.qty = Math.min(order.qty, openingStock.get(order.companyId)!.get(order.skuId)!)
     const partners = orderedCompanies.filter(company => company.partnerOutletIds.includes(outlet.id)
-      && acceptsStorage(outlet, data.categories.find(category => category.id === company.categoryId)!))
+      && acceptsOpening(outlet, data.categories.find(category => category.id === company.categoryId)!))
     if (!partners.length) continue
     // Divide VND equally; indivisible VND go to ascending company ids, independently of setup order.
     const budgets = new Map(partners.map((company, index) => [company.id,
@@ -178,7 +182,28 @@ export function startMatch(state: MatchState, picks: SetupPick[], content: Conte
       order.qty = order.remainingQty
       // Reserve scarce warehouse packs only after shelf and credit checks have accepted this destination.
       const stock = openingStock.get(order.companyId)!
-      stock.set(order.skuId, stock.get(order.skuId)! - order.qty)
+      if (data.openingGtCoverDays === undefined) stock.set(order.skuId, stock.get(order.skuId)! - order.qty)
+    }
+  }
+  if (data.openingGtCoverDays !== undefined) for (const company of orderedCompanies) {
+    for (const [skuId, stock] of openingStock.get(company.id)!) {
+      const orders = gtOrders.filter(order => order.companyId === company.id && order.skuId === skuId)
+        .sort((a, b) => a.outletId < b.outletId ? -1 : a.outletId > b.outletId ? 1 : 0)
+      const wanted = orders.map(order => order.qty)
+      orders.forEach(order => { order.qty = 0 })
+      let left = stock
+      // Equal whole-pack rounds; small/credit-blocked destinations release their share, ties go by outlet id.
+      while (left > 0) {
+        const active = orders.flatMap((order, index) => order.qty < wanted[index] ? [index] : [])
+        if (!active.length) break
+        const share = Math.floor(left / active.length), remainder = left % active.length
+        active.forEach((index, rank) => {
+          const qty = Math.min(wanted[index] - orders[index].qty, share + (rank < remainder ? 1 : 0))
+          orders[index].qty += qty
+          left -= qty
+        })
+      }
+      orders.forEach(order => { order.remainingQty = order.qty })
     }
   }
   if (initial.hrmsState) initial.hrmsState.companies = initial.hrmsState.companies.map(row => createHrmsState(companies.find(company => company.id === row.companyId)!))

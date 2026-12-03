@@ -239,6 +239,8 @@ const base = {
   categories, skus, suppliers, cohorts, roles: anPhuM1.roles.map(role => ({ ...role, baseWeeklyWageVnd: role.baseWeeklyWageVnd * 2 })),
   startingCashVnd: 500_000_000, startingWarehouseCapacityUnits: 24_000, startingOutletCount: regionData.startingOutletCount,
   startingWorkforce: { ...anPhuM1.startingWorkforce }, startingInventory, market,
+  // GDD §4.10: 14-day outlet cover avoids a one-pack cold start; to measure under real stock/credit caps.
+  openingGtCoverDays: 14,
   // Placeholders (GDD 8.3: calibrated at S0): 2x opening cash, 1x opening cash, a fair 1/8 share of eight companies.
   scoringTargets: { equityVnd: 1_000_000_000, cumulativeProfitVnd: 500_000_000, marketShareBps: 1250 },
   logisticsPerPackVnd: anPhuM1.logisticsPerPackVnd,
@@ -275,6 +277,7 @@ export const betaToMeasure: Record<string, 'to measure'> = {
   scoringTargets: 'to measure',
   loanOffersAndSupplierCreditTerms: 'to measure',
   openingInventoryTargetBalance: 'to measure',
+  openingGtCoverDays: 'to measure',
   logisticsPerPackAndRoleCapacity: 'to measure',
   useGroupSeasonCalendarIntegration: 'to measure',
   eventsOutsideFourSeedCategories: 'to measure',

@@ -22,6 +22,29 @@ export function shelfPrice(wholesalePriceVnd: number, categoryId: string, outlet
   return safe(Number((numerator + denominator / 2n) / denominator * BigInt(PRICE_STEP_VND)))
 }
 
+/** Baseline cluster demand, equally shared across compatible outlets and catalogue alternatives; no price/RNG look-ahead. */
+export function openingGtTarget(content: Content, outletId: string, skuId: string): number {
+  const days = content.openingGtCoverDays
+  if (days === undefined) return TRIAL_PACKS
+  const outlet = content.outlets.find(row => row.id === outletId)!
+  const sku = content.skus.find(row => row.id === skuId)!
+  const category = content.categories.find(row => row.id === sku.categoryId)!
+  const compatible = content.outlets.filter(row => row.clusterId === outlet.clusterId
+    && (row.storageCapabilities ? row.storageCapabilities[category.storage] : row.storage === category.storage || category.storage === 'ambient'))
+  if (!compatible.some(row => row.id === outletId)) return 0
+  const group = sku.choice?.comparisonGroupId ?? sku.categoryId
+  const categorySkus = content.skus.filter(row => row.categoryId === sku.categoryId)
+  const groupSkus = categorySkus.filter(row => (row.choice?.comparisonGroupId ?? row.categoryId) === group)
+  // Keep cohort-total milli-units distinct from legacy per-household category units.
+  const weeklyMilliUnits = content.cohorts.filter(row => row.clusterId === outlet.clusterId).reduce((total, cohort) => total
+    + (cohort.weeklyDemandByGroupMilliUnits
+      ? BigInt(cohort.weeklyDemandByGroupMilliUnits[group]) * BigInt(categorySkus.length)
+      : BigInt(cohort.count) * BigInt(cohort.weeklyDemandUnits[sku.categoryId]) * 1000n * BigInt(groupSkus.length)), 0n)
+  const numerator = weeklyMilliUnits * BigInt(Math.min(days, sku.expiryDays))
+  const denominator = 7000n * BigInt(sku.pack.standardUnits) * BigInt(compatible.length) * BigInt(categorySkus.length) * BigInt(groupSkus.length)
+  return safe(Number((numerator + denominator - 1n) / denominator))
+}
+
 export const makeOutletReorderDay = (options: { supplierBetaFromContent?: boolean }): OutletReorderDay => ({ day, content, shelves, recentSales, openOrders, offers, rng, priceMath }) => {
   safe(day)
   if (day === 0) throw new RangeError('Market day must be positive')
@@ -86,11 +109,14 @@ export const makeOutletReorderDay = (options: { supplierBetaFromContent?: boolea
     let credit = Math.max(0, outlet.creditLimitVnd - sum(pending.map(order => valueVnd(order.remainingQty, order.wholesalePriceVnd))))
     for (const skuId of [...index.offersBySku.keys()].sort(compare)) {
       const sku = skus.get(skuId)!
-      if (!acceptsStorage(outlet, categories.get(sku.categoryId)!)) continue
+      const category = categories.get(sku.categoryId)!
+      if (content.openingGtCoverDays !== undefined
+        ? !(outlet.storageCapabilities?.[category.storage] ?? (category.storage === 'ambient' || outlet.storage === category.storage))
+        : !acceptsStorage(outlet, category)) continue
       const suppliers = index.offersBySku.get(skuId)!
         .sort((a, b) => a.wholesalePriceVnd - b.wholesalePriceVnd || compare(a.companyId, b.companyId))
       const sold = sum(index.salesBySku.get(skuId) ?? [])
-      const target = sold === 0 ? TRIAL_PACKS : safe(Number((BigInt(sold) * BigInt(Math.min(TARGET_COVER_DAYS, sku.expiryDays))
+      const target = sold === 0 ? (day <= HISTORY_DAYS ? openingGtTarget(content, outlet.id, skuId) : TRIAL_PACKS) : safe(Number((BigInt(sold) * BigInt(Math.min(TARGET_COVER_DAYS, sku.expiryDays))
         + BigInt(historyDays - 1)) / BigInt(historyDays)))
       const onHand = sum(index.stockBySku.get(skuId) ?? [])
       const onOrder = sum(index.pendingBySku.get(skuId) ?? [])

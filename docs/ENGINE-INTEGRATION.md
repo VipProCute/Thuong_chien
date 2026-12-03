@@ -278,3 +278,5 @@ Rules for a result worth quoting:
 - Re-run the baseline in the same session — numbers from different code versions are not comparable (GDD §4.11 has an example).
 - Say whether events were on. Judge balance with events off.
 - State the limit: parameters are game assumptions until calibrated on real sell-out data (GDD §4.10). The tool supports "under this model, policy A beats B"; it does not support claims about a real market.
+
+**Opening GT batch (T302, contracts 0.11.6):** optional `content.openingGtCoverDays` (1–14; Beta sets 14, "to measure"). When present, `startMatch` sizes each opening GT order from `openingGtTarget` (baseline cohort demand for that cluster, shared equally across compatible outlets and comparison-group SKUs; no price or RNG look-ahead), then splits the company's real opening stock across outlets in equal whole-pack rounds by outlet id; zero-history reorders in days 1–7 use the same target instead of one trial pack. Absent field: one-pack trials and every historical hash unchanged. Any market model reusing the v2 reorder hook inherits this; a new model that replaces reorder must decide its own cold start.
