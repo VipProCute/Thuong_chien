@@ -13,7 +13,7 @@ export interface RiskTargetOptions {
 }
 export interface RiskCompanyLabel {
   name: string
-  kind: 'NPC' | 'người chơi'
+  kind?: 'NPC' | 'người chơi'
   overlap?: 'Thấp' | 'Vừa' | 'Cao'
   rank?: number
 }
@@ -26,6 +26,7 @@ export interface RiskIncidentDetail {
 export interface RiskScreenProps {
   owner: RiskOwnerProjection | null
   content: RiskContent
+  week?: number
   openingCashVnd: number
   draftCashVnd: number
   ownDefenseBand?: PublicTarget['defenseBand']
@@ -55,6 +56,7 @@ export interface RiskScreenProps {
   onRetry: () => void
   onRetryTargets: (cardId: CardId) => void
   onViewDraft: () => void
+  onOpenTech?: () => void
   onOpenChannels: () => void
   onBack: () => void
 }

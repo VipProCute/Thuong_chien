@@ -6,6 +6,9 @@ import { ackReport, ApiError, createMatch, getContent, getMyMatches, getReport, 
 import { useDraft } from './api/draft.ts'
 import { useMatch } from './api/useMatch.ts'
 import { useTechDraft } from './api/useTechDraft.ts'
+import { useRiskDraft } from './api/riskDraft.ts'
+import RiskMatch from './screens/risk/RiskMatch.tsx'
+import ResearchMatch from './screens/data-panels/ResearchMatch.tsx'
 import { techShopProps } from './api/techShop.tsx'
 import TechShop, { TechDraftCash, TechShopShortcut } from './screens/tech-shop/index.tsx'
 import './shell/tech-hud.css'
@@ -107,7 +110,10 @@ function MatchShell({ matchId }: { matchId: string }) {
   const [busy, setBusy] = useState(false)
   const [shopOpen, setShopOpen] = useState(false)
   const [channelsOpen, setChannelsOpen] = useState(false)
-  const techDraft = useTechDraft(state, draft, seatReady || busy)
+  const [extraPanel, setExtraPanel] = useState<'risk' | 'data' | null>(null)
+  const panelTrigger = useRef<HTMLElement | null>(null)
+  const techPreview = useTechDraft(state, draft, seatReady || busy)
+  const techDraft = useRiskDraft(state, draft, seatReady || busy, techPreview)
   const [acknowledgedRound, setAcknowledgedRound] = useState<number | null>(null)
   const ackPending = useRef(false)
   const [ackBusy, setAckBusy] = useState(false)
@@ -147,10 +153,19 @@ function MatchShell({ matchId }: { matchId: string }) {
     if (to === 'dms' || to === 'erp' || to === 'hrms') setTab(to)
     setShopOpen(false)
     setChannelsOpen(false)
+    setExtraPanel(null)
     setFocusClusterId(options?.clusterId ?? null)
   }, [])
-  const openShop = () => { setTab('erp'); setShopOpen(true); setChannelsOpen(false); setFocusClusterId(null) }
-  const changeTab = (next: Tab) => { setTab(next); setShopOpen(false); setChannelsOpen(false) }
+  const openShop = () => { setTab('erp'); setShopOpen(true); setChannelsOpen(false); setExtraPanel(null); setFocusClusterId(null) }
+  const changeTab = (next: Tab) => { setTab(next); setShopOpen(false); setChannelsOpen(false); setExtraPanel(null) }
+  const openPanel = (next: 'risk' | 'data') => {
+    panelTrigger.current = document.activeElement as HTMLElement | null
+    setExtraPanel(next); setShopOpen(false); setChannelsOpen(false); setFocusClusterId(null)
+  }
+  const closePanel = () => { setExtraPanel(null); panelTrigger.current?.focus() }
+  useEffect(() => {
+    if (extraPanel) document.getElementById('match-panel-heading')?.focus()
+  }, [extraPanel])
   const submit = async () => {
     if (!state || state.phase !== 'PREPARE' || busy || techDraft.pending || techDraft.error || (state.room ? seatReady : confirmed)) return
     setBusy(true)
@@ -238,11 +253,21 @@ function MatchShell({ matchId }: { matchId: string }) {
   const waiting = Boolean(state.room && ((state.phase === 'PREPARE' && seatReady) || resolving))
   const alertCount = report?.alerts.length ?? 0
   const phaseLabel = { SETUP: 'Chọn khu', PREPARE: 'Chuẩn bị', LOCKED: 'Đã chốt', RESOLVING: 'Đang chạy', REPORT: 'Báo cáo', FINISHED: 'Kết thúc' }[state.phase]
-  const showingChannels = Boolean(state.channels && channelsOpen && (route === 'dms' || route === 'erp'))
-  const screenLabel = showingChannels ? `${tab.toUpperCase()} · Kênh bán` : showingShop ? 'ERP · Cửa hàng công nghệ' : { setup: 'Chọn khu và ngành', dms: 'DMS · Điều hành kinh doanh', erp: 'ERP · Kho và tài chính', hrms: 'HRMS · Nhân sự', report: 'Báo cáo tuần' }[route]
+  const hasRiskPanel = route !== 'setup' && Boolean(content.risk || state.risk)
+  const hasDataPanel = route !== 'setup' && Boolean(content.research || state.research)
+  const showingExtraPanel = (extraPanel === 'risk' && hasRiskPanel) || (extraPanel === 'data' && hasDataPanel)
+  const showingChannels = Boolean(!showingExtraPanel && state.channels && channelsOpen && (route === 'dms' || route === 'erp'))
+  const screenLabel = showingExtraPanel ? extraPanel === 'risk' ? 'Rủi ro và bảo hiểm' : 'Dữ liệu và nghiên cứu' : showingChannels ? `${tab.toUpperCase()} · Kênh bán` : showingShop ? 'ERP · Cửa hàng công nghệ' : { setup: 'Chọn khu và ngành', dms: 'DMS · Điều hành kinh doanh', erp: 'ERP · Kho và tài chính', hrms: 'HRMS · Nhân sự', report: 'Báo cáo tuần' }[route]
   const advancedSync = { preview: techDraft.state, pending: techDraft.pending, error: techDraft.error, rejected: techDraft.rejected,
     lockedReason: draftLocked ? 'Đã chốt hoặc đã hết pha chuẩn bị.' : undefined, onRetry: () => { retry(); techDraft.retry() } }
-  const screen = showingChannels ? <ChannelsMatch key={`${state.matchId}:${state.company.id}:${state.round}`} state={state} preview={techDraft.state} content={content} draft={screenDraft}
+  // Sector-switch mount point: add the separately owned live screen beside these panels.
+  const screen = showingExtraPanel ? <section id="match-panel-heading" tabIndex={-1} aria-label={screenLabel}>
+    {extraPanel === 'risk' ? <RiskMatch state={state} content={content} draft={screenDraft} sync={techDraft}
+      lockedReason={draftLocked ? 'Đã chốt hoặc đã hết pha chuẩn bị.' : undefined}
+      onRetry={() => { retry(); techDraft.retry() }} onBack={closePanel}
+      onOpenChannels={() => { setTab('dms'); setExtraPanel(null); setChannelsOpen(true) }} onOpenTech={hasTech ? openShop : undefined} />
+      : <ResearchMatch key={state.matchId} {...props} onBack={closePanel} onOpenShop={hasTech ? openShop : undefined} />}
+  </section> : showingChannels ? <ChannelsMatch key={`${state.matchId}:${state.company.id}:${state.round}`} state={state} preview={techDraft.state} content={content} draft={screenDraft}
     rejected={techDraft.rejected} pending={techDraft.pending} error={techDraft.error} mode={route === 'erp' ? 'erp' : 'dms'}
     lockedReason={draftLocked ? 'Đã chốt hoặc đã hết pha chuẩn bị; không thể sửa kênh bán.' : undefined}
     onRetry={() => { retry(); techDraft.retry() }} onBack={() => setChannelsOpen(false)} onOpenTech={openShop} onViewChange={setTab} />
@@ -251,7 +276,7 @@ function MatchShell({ matchId }: { matchId: string }) {
     : route === 'dms' ? <DmsScreen {...props} onOpenChannels={state.channels ? () => setChannelsOpen(true) : undefined} dmsAdvancedSync={advancedSync} />
     : route === 'hrms' ? <HrmsScreen {...props} hrmsAdvancedSync={advancedSync} /> : <Screen {...props} />
   return <div className="tc-viewport"><div className={`tc-app${hasTech ? ' tc-app--tech' : ''}`}>
-    <style>{'@container tc (max-width: 767px) { :is(.tc-dms, .tc-hrms) .tc-stepper--sm .tc-stepper__btn { width: var(--tc-touch); min-width: var(--tc-touch); min-height: var(--tc-touch); } }'}</style>
+    <style>{'.tc-match-panels { display: flex; flex-wrap: wrap; gap: var(--tc-space-2); padding-bottom: 0; } .tc-match-panels .tc-btn { min-height: var(--tc-touch); max-width: 100%; white-space: normal; } #match-panel-heading:focus-visible { outline: 3px solid var(--tc-focus); outline-offset: -3px; } @container tc (max-width: 767px) { :is(.tc-dms, .tc-hrms) .tc-stepper--sm .tc-stepper__btn { width: var(--tc-touch); min-width: var(--tc-touch); min-height: var(--tc-touch); } }'}</style>
     <div className="tc-sr-only" role="status" aria-live="polite" aria-atomic="true">Tuần {Math.max(1, state.round)} · {phaseLabel} · {screenLabel}</div>
     <div className="tc-match-hud"><Hud week={Math.max(1, state.round)} totalWeeks={matchWeeks(state)} phase={phaseLabel} secondsLeft={secondsLeft} cash={hasTech ? state.company.cash : report?.kpi.cash ?? state.company.cash} profit={report?.kpi.profitLastWeek ?? 0} marketShare={(report?.kpi.marketShareBps ?? 0) / 100} stockDays={report?.kpi.stockDays ?? 0} alertCount={alertCount} onAlerts={() => navigate('dms')} />
       {hasTech && <div className="tc-tech-hud" aria-label="Công nghệ và tiền mặt dự thảo"><div aria-live="polite" aria-busy={techDraft.pending}><TechDraftCash cash={state.company.cash} draftCash={techDraft.state?.company.cash} />{techDraft.pending && <small> · Đang kiểm tra…</small>}{techDraft.error && <small> · Chưa xác thực bản nháp</small>}</div><TechShopShortcut onOpen={openShop} /></div>}
@@ -259,6 +284,10 @@ function MatchShell({ matchId }: { matchId: string }) {
     {state.room && <div hidden={state.phase !== 'PREPARE' || seatReady} className="tc-page" style={{ paddingTop: 'var(--tc-space-2)', paddingBottom: 0 }}><TakeoverNotice seconds={10} /></div>}
     {operationalPhase && <div className="tc-subbar"><AppTabs active={tab} onChange={changeTab} alerts={{ dms: alertCount > 0 }} /><div className="tc-subbar__end"><span className="tc-subbar__hint">Hết giờ: lệnh đã xác nhận tự chốt</span><ReadyButton state={readyState} onToggle={() => { void submit() }} /></div></div>}
     <main className={`tc-main${state.room ? ' tc-pvp-match' : ''}`} id="main">
+      {(hasRiskPanel || hasDataPanel) && <nav className="tc-page tc-row tc-row--wrap tc-match-panels" aria-label="Dữ liệu và rủi ro trận đấu">
+        {hasRiskPanel && <button type="button" className="tc-btn" aria-pressed={showingExtraPanel && extraPanel === 'risk'} onClick={() => openPanel('risk')}>Rủi ro và bảo hiểm</button>}
+        {hasDataPanel && <button type="button" className="tc-btn" aria-pressed={showingExtraPanel && extraPanel === 'data'} onClick={() => openPanel('data')}>Dữ liệu và nghiên cứu</button>}
+      </nav>}
       {(state.phase === 'PREPARE' || state.phase === 'LOCKED') && matchWeeks(state) > 12 && <details className="tc-page"><summary className="tc-btn">Lịch mùa vụ {matchWeeks(state)} tuần</summary><SeasonCalendar state={state} content={content} /></details>}
       {!state.room && Boolean(error) && <ErrorState title="Không thể cập nhật trận đấu" text={error instanceof Error ? error.message : 'Vui lòng thử lại.'} onRetry={() => { void refresh().catch(() => {}) }} />}
       {state.room && (errorCount >= 2 || waiting || (state.phase === 'SETUP' && ownSeat?.ready) || state.phase === 'REPORT') && <div className="tc-page" style={{ paddingBottom: 0 }}>
@@ -270,9 +299,9 @@ function MatchShell({ matchId }: { matchId: string }) {
       {resolving && !state.room && <div className="tc-page" role="status">Đang chạy 7 ngày…</div>}
       {/* The report screen is separately owned; suppress its PvE-only action at the shell boundary. */}
       {state.room && <style>{'.tc-pvp-match .tc-report-next { display: none; }'}</style>}
-      {route === 'report' && state.phase !== 'FINISHED' && (reportLoading || reportError) ? <div className="tc-page">{reportError ? <ErrorState title="Không tải được báo cáo" text={reportError instanceof Error ? reportError.message : 'Vui lòng thử lại.'} onRetry={() => { setReportError(null); setReportLoading(true); setReportAttempt(n => n + 1) }} /> : <LoadingState title="Đang tải báo cáo…" />}</div> : operationalPhase ? <fieldset disabled={draftLocked && !showingChannels} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-        <ScreenErrorBoundary key={showingShop ? 'tech' : route}>{screen}</ScreenErrorBoundary>
-      </fieldset> : <ScreenErrorBoundary key={showingShop ? 'tech' : route}>{screen}</ScreenErrorBoundary>}
+      {!showingExtraPanel && route === 'report' && state.phase !== 'FINISHED' && (reportLoading || reportError) ? <div className="tc-page">{reportError ? <ErrorState title="Không tải được báo cáo" text={reportError instanceof Error ? reportError.message : 'Vui lòng thử lại.'} onRetry={() => { setReportError(null); setReportLoading(true); setReportAttempt(n => n + 1) }} /> : <LoadingState title="Đang tải báo cáo…" />}</div> : operationalPhase ? <fieldset disabled={draftLocked && !showingChannels && !showingExtraPanel} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+        <ScreenErrorBoundary key={showingExtraPanel ? extraPanel : showingShop ? 'tech' : route}>{screen}</ScreenErrorBoundary>
+      </fieldset> : <ScreenErrorBoundary key={showingExtraPanel ? extraPanel : showingShop ? 'tech' : route}>{screen}</ScreenErrorBoundary>}
     </main>
     {operationalPhase && <div className="tc-bottom"><div className="tc-dock"><ReadyButton state={readyState} onToggle={() => { void submit() }} /></div><BottomTabBar active={tab} onChange={changeTab} alerts={{ dms: alertCount > 0 }} /></div>}
     <ToastRegion toasts={toasts.filter(toast => !isDraftToast(toast.title) || mayShowDraftToast(state.phase))} dismiss={dismiss} />
