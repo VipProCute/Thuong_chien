@@ -5,7 +5,7 @@ import { MatchConfigSchema, MatchStateSchema } from '@tc/contracts'
 import type { MatchState } from '@tc/contracts'
 import type { Db } from '../src/db.ts'
 
-const slices = ['techState', 'channelsState', 'financeState', 'marketMemory', 'researchState', 'dmsState', 'erpState', 'hrmsState'] as const
+const slices = ['techState', 'channelsState', 'riskState', 'sectorState', 'financeState', 'marketMemory', 'researchState', 'dmsState', 'erpState', 'hrmsState'] as const
 const sliceJson = (state: MatchState) => slices.map(key => JSON.stringify(state[key]))
 
 function midSeasonState(initial: MatchState): MatchState {
@@ -39,8 +39,9 @@ function midSeasonState(initial: MatchState): MatchState {
       ownedShelfLots: [{ id: 'saved-shelf-lot', skuId, owner: { kind: 'COMPANY', companyId },
         location: { kind: 'OWNED_SHELF', companyId, siteId: 'saved-site' }, supplierCompanyId: null,
         qty: 7, unitCostVnd: 11_111, costRemainderVnd: 3, receivedDay: 175, expiryDay: 240 }],
-      onlineChannels: [{ companyId, kind: 'MARKETPLACE', status: 'OPEN', openedWeek: 24,
-        activationWeek: 24, closedWeek: null }],
+      // Closed channel retains its unsettled order without an unresolved marketplace fixed fee.
+      onlineChannels: [{ companyId, kind: 'MARKETPLACE', status: 'CLOSED', openedWeek: 24,
+        activationWeek: 24, closedWeek: 26 }],
       channelMix: [{ skuId, gtBps: 5000, ownedStoreBps: 2500, marketplaceBps: 2500, d2cBps: 0 }],
       onlinePrices: [{ skuId, kind: 'MARKETPLACE', priceVnd: 20_000 }],
       onlineOrders: [{ id: 'saved-online-order', companyId, kind: 'MARKETPLACE', payment: 'PLATFORM',
@@ -53,6 +54,23 @@ function midSeasonState(initial: MatchState): MatchState {
           returnHandlingVnd: 0, marketingVnd: 500 },
         settlement: { dueDay: 188, amountVnd: 38_000, outstandingVnd: 38_000 } }],
     }] },
+    riskState: {
+      settings: { disruptionEnabled: true, cyberEnabled: true, hazardsEnabled: true, peace: false },
+      seasonWindows: content.riskSetup!.seasonWindows, cardResolutions: [],
+      hazardSchedule: [{ id: 'saved-flood', hazardId: 'warehouse_flood', startsDay: 181, durationDays: 1,
+        scope: { kind: 'WAREHOUSE', companyId, warehouseId: `warehouse_${companyId}`, regionId: 'industrial' } }],
+      companies: [{ companyId, lastCardRound: null, shieldThroughRound: 0, lastMajorIncidentRound: 26,
+        counterWindow: { resolveRound: 27, equipmentThroughRound: 26, counters: [] },
+        incidents: [{ id: 'saved-flood-incident', source: { kind: 'HAZARD', hazardId: 'warehouse_flood', eventId: 'saved-flood' },
+          scope: { kind: 'WAREHOUSE', companyId, warehouseId: `warehouse_${companyId}`, regionId: 'industrial' },
+          startedDay: 181, endsDayExclusive: 182, affectedWeeklyVolumePacks: 0, lostVolumePacks: 0,
+          lostStockPacks: 1, exposedStockCostVnd: 100_000, lostStockCostVnd: 10_000,
+          recoveryFeeVnd: 0, directLossCapVnd: 10_000 }],
+        insurance: { enabled: true, coveredRound: 26, averageInventoryCostVnd: 100_000, premiumVnd: 300,
+          claims: [{ id: 'saved-claim', eventId: 'saved-flood', peril: 'warehouse_flood', incurredDay: 181,
+            dueDay: 195, coveredLostCostVnd: 10_000, payoutVnd: 8000, paidDay: null }] },
+      }],
+    },
     financeState: { companies: [{ companyId,
       creditLimits: { receivableLimitVnd: 12_345_678, payableLimitVnd: 23_456_789 },
       loans: [{ id: 'saved-loan', companyId, lenderId: 'saved-lender', principalVnd: 10_000_000,
@@ -143,6 +161,7 @@ export async function expectBetaStateSaveReload(api: FastifyInstance, db: Db,
   seed = MatchConfigSchema.parse(JSON.parse(saved.config_json)).seed
   // Seed a completed week directly so this regression never runs the market simulation.
   const state = midSeasonState(MatchStateSchema.parse(JSON.parse(saved.state_json)))
+  for (const key of slices) expect(state[key]).toBeDefined()
   const expected = sliceJson(state)
   await db.run('UPDATE matches SET state_json=?,version=?,phase=?,round=?,deadline=? WHERE id=?',
     JSON.stringify(state), state.version, state.phase, state.round, state.phaseDeadline, id)
