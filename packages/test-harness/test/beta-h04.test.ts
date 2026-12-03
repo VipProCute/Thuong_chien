@@ -105,7 +105,7 @@ describe('H04 frozen arms and profile-slot diagnostics', () => {
     expect(before.manifest).not.toHaveProperty('diagnostics')
     expect(before.manifest.measurement).not.toHaveProperty('profileSlots')
     const frozen = runBetaExperiment(strengthExperiment({ seeds: 1, seats: 1, arms: ['p100-c14'], player: 'service' }), base, metadata, { testWeeks: 1 })
-    const stripped = frozen.rows.map(({ profileShift, setupSlot, assignedSeat, scoreBps, equityScoreBps, profitScoreBps, marketShareScoreBps, resilienceScoreBps, ...row }) => row)
+    const stripped = frozen.rows.map(({ profileShift, setupSlot, assignedSeat, chosenSeat, inSeatRank, bestSeatNpcScoreBps, seatScoreGapBps, scoreBps, equityScoreBps, profitScoreBps, marketShareScoreBps, resilienceScoreBps, ...row }) => row)
     expect(toBetaCsv(stripped)).toBe(toBetaCsv(before.rows.filter(row => row.arm === 'p100-c14')))
   })
 

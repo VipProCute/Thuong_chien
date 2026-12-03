@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { median } from '../experiment.ts'
-import { BetaPlayerSchema, defineBetaExperiment, maybeMedian, playerRuns, priceCoverArms, profileSeatSummary, selectedPriceCoverArms, type BetaOptions, type BetaPlayer, type BetaRow } from './beta-common.ts'
+import { BetaPlayerSchema, defineBetaExperiment, maybeMedian, playerRuns, priceCoverArms, profileSeatSummary, playerSeatSummary, selectedPriceCoverArms, type BetaOptions, type BetaPlayer, type BetaRow } from './beta-common.ts'
+
+import { PlayerSeatSchema, type PlayerSeat } from './beta-player-seat.ts'
 
 export function summary(rows: BetaRow[], expectedArms = priceCoverArms().map(arm => arm.id), expectedShifts?: number[]): string {
   const runs = playerRuns(rows, expectedArms, expectedShifts)
@@ -22,18 +24,20 @@ export function summary(rows: BetaRow[], expectedArms = priceCoverArms().map(arm
       const pass = fill !== null && fill >= 0.6 && fill <= 0.9 && maxMargin !== null && maxMargin <= 0.25 && weekly.every(profit => profit > 0)
       return `${seat} | ${maybeMedian(baseline.map(run => run.profit))} | ${fill?.toFixed(4) ?? 'n/a'} | ${maxMargin?.toFixed(4) ?? 'n/a'} | ${weekly.every(profit => profit > 0)} | ${bankruptcies ?? 'n/a'}/${baseline.length} | ${pass ? 'PASS' : 'FAIL'}`
     }), 'Restates fill/margin/profit windows only; capacity, optimum price, NPC dominance and full-matrix acceptance remain separate gates.',
-    ...profileSeatSummary(rows)].join('\n')
+    ...playerSeatSummary(rows), ...profileSeatSummary(rows)].join('\n')
 }
 
-export type BetaBalanceOptions = BetaOptions & { player?: BetaPlayer; arms?: string[]; rotateProfiles?: boolean }
+export type BetaBalanceOptions = BetaOptions & { player?: BetaPlayer; arms?: string[]; rotateProfiles?: boolean; playerSeat?: PlayerSeat }
 export const createExperiment = (options: BetaBalanceOptions = {}) => {
-  const { player: inputPlayer, arms: names, rotateProfiles: inputRotation, ...selection } = options
+  const { player: inputPlayer, arms: names, rotateProfiles: inputRotation, playerSeat: inputSeat, ...selection } = options
   const player = BetaPlayerSchema.default('baseline').parse(inputPlayer), rotateProfiles = z.boolean().optional().parse(inputRotation)
+  const playerSeat = PlayerSeatSchema.default('fixed').parse(inputSeat)
   const arms = selectedPriceCoverArms(names).map(arm => player === 'baseline' ? arm : { ...arm, player })
   const experiment = defineBetaExperiment('beta-balance', arms,
     // Default runs keep the plain summary function, so the experiment object stays identical to before H04.
     names === undefined && !rotateProfiles ? summary : rows => summary(rows, arms.map(arm => arm.id), rotateProfiles ? [0, 1, 2, 3, 4, 5, 6] : [0]), selection)
   return { ...experiment, ...(rotateProfiles ? { rotateProfiles: true } : {}),
-    ...(names !== undefined || rotateProfiles || player === 'service2' ? { diagnostics: true } : {}) }
+    ...(playerSeat === 'public-best' ? { playerSeat } : {}),
+    ...(names !== undefined || rotateProfiles || player === 'service2' || playerSeat === 'public-best' ? { diagnostics: true } : {}) }
 }
 export default createExperiment()

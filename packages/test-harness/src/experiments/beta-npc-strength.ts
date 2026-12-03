@@ -1,7 +1,9 @@
 import { z } from 'zod'
 import { IdSchema, SeedSchema } from '@tc/contracts'
 import { median } from '../experiment.ts'
-import { BetaPlayerSchema, defineBetaExperiment, playerRuns, priceCoverArms, profiles, profileSeatSummary, selectedPriceCoverArms, type BetaOptions, type BetaPlayer, type BetaRow } from './beta-common.ts'
+import { BetaPlayerSchema, defineBetaExperiment, playerRuns, priceCoverArms, profiles, profileSeatSummary, playerSeatSummary, selectedPriceCoverArms, type BetaOptions, type BetaPlayer, type BetaRow } from './beta-common.ts'
+
+import { PlayerSeatSchema, type PlayerSeat } from './beta-player-seat.ts'
 
 export function winnerShares(ranks: number[]): number[] {
   if (ranks.length !== 8 || ranks.some(rank => !Number.isInteger(rank) || rank < 1 || rank > 8) || Math.min(...ranks) !== 1) throw new Error('Invalid canonical final ranks')
@@ -58,22 +60,23 @@ export function summary(rows: BetaRow[], holdoutSeeds: number[] = [], expectedAr
       const bankrupt = selected.some(row => row.bankrupt === null) ? null : mean(selected.map(row => row.bankrupt!))
       return `${profile} | ${wins.toFixed(4)} | ${selected.length} | ${share.toFixed(4)} | ${gate(share, 0.05, 0.4)} | ${bankrupt?.toFixed(4) ?? 'n/a'} | ${gate(bankrupt, 0, 0.02)}`
     }), ...plans.map(plan => `${plan.seat} training best ${expectedArms.length === 12 ? 'grid' : 'frozen'}=${plan.best}`),
-    ...profileSeatSummary(rows),
+    ...playerSeatSummary(rows), ...profileSeatSummary(rows),
   ].join('\n')
 }
 
-export type BetaStrengthOptions = BetaOptions & { player?: BetaPlayer; npcModel?: string; holdoutFrom?: number; arms?: string[]; rotateProfiles?: boolean }
+export type BetaStrengthOptions = BetaOptions & { player?: BetaPlayer; npcModel?: string; holdoutFrom?: number; arms?: string[]; rotateProfiles?: boolean; playerSeat?: PlayerSeat }
 export const createExperiment = (options: BetaStrengthOptions = {}) => {
-  const { player: inputPlayer, npcModel: inputModel, holdoutFrom, arms: names, rotateProfiles: inputRotation, ...selection } = options
+  const { player: inputPlayer, npcModel: inputModel, holdoutFrom, arms: names, rotateProfiles: inputRotation, playerSeat: inputSeat, ...selection } = options
   const player = BetaPlayerSchema.default('baseline').parse(inputPlayer), npcModel = IdSchema.default('utility-v2').parse(inputModel)
-  const rotateProfiles = z.boolean().optional().parse(inputRotation)
+  const rotateProfiles = z.boolean().optional().parse(inputRotation), playerSeat = PlayerSeatSchema.default('fixed').parse(inputSeat)
   const arms = selectedPriceCoverArms(names).map(arm => player === 'baseline' ? arm : { ...arm, player })
   const experiment = defineBetaExperiment('beta-npc-strength', arms, summary, selection)
   const trainingSeeds = [...experiment.seeds]
   const holdoutSeeds = holdoutFrom === undefined ? [] : Array.from({ length: trainingSeeds.length }, (_, index) => SeedSchema.parse(SeedSchema.parse(holdoutFrom) + index))
   if (holdoutSeeds.some(seed => trainingSeeds.includes(seed))) throw new Error('Training and holdout seeds must be disjoint')
   return { ...experiment, npcModel, trainingSeeds, holdoutSeeds, seeds: [...trainingSeeds, ...holdoutSeeds],
-    ...(rotateProfiles ? { rotateProfiles: true } : {}), ...(names !== undefined || rotateProfiles || player === 'service2' ? { diagnostics: true } : {}),
+    ...(playerSeat === 'public-best' ? { playerSeat } : {}),
+    ...(rotateProfiles ? { rotateProfiles: true } : {}), ...(names !== undefined || rotateProfiles || player === 'service2' || playerSeat === 'public-best' ? { diagnostics: true } : {}),
     summary: (rows: BetaRow[]) => summary(rows, holdoutSeeds, arms.map(arm => arm.id), rotateProfiles ? profiles.map((_, index) => index) : [0]) }
 }
 export default createExperiment()

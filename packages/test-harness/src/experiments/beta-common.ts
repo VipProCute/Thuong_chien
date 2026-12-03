@@ -11,6 +11,7 @@ import { BETA_PRESET, betaContent, matchConfig, playerCommands } from '../match.
 import { median } from '../experiment.ts'
 import { servicePlayer } from '../service-player.ts'
 import { service2Player } from '../service2-player.ts'
+import { PlayerSeatSchema, publicBestSeat, type PlayerSeat } from './beta-player-seat.ts'
 
 export { channelPlayer } from '../channel-player.ts'
 
@@ -23,7 +24,7 @@ export type BetaExperiment = {
   name: string; contentName: 'an-phu-beta'; weeks: 52; seeds: number[]; seats: Seat[]; arms: BetaArm[]
   preset: typeof BETA_PRESET; events: 'off'; risks: 'off'; summary: (rows: BetaRow[]) => string
   npcModel?: string; trainingSeeds?: number[]; holdoutSeeds?: number[]
-  rotateProfiles?: boolean; diagnostics?: boolean
+  rotateProfiles?: boolean; diagnostics?: boolean; playerSeat?: PlayerSeat
 }
 export type BetaRow = {
   arm: string; seed: number; week: number; sampleSeat: string; companyId: string; profile: string
@@ -34,6 +35,7 @@ export type BetaRow = {
   marketplaceRevenueVnd: number | ''; d2cRevenueVnd: number | ''; ownedStoreRevenueVnd: ''
   finalRank: number | ''; stateHash: string
   profileShift?: number; setupSlot?: number; assignedSeat?: string
+  chosenSeat?: string; inSeatRank?: number | ''; bestSeatNpcScoreBps?: number | ''; seatScoreGapBps?: number | ''
   scoreBps?: number | ''; equityScoreBps?: number | ''; profitScoreBps?: number | ''; marketShareScoreBps?: number | ''; resilienceScoreBps?: number | ''
 }
 export type BetaMetadata = { gitCommit: string; contractsVersion: string; startedAt: string }
@@ -43,7 +45,7 @@ export type BetaManifest = BetaMetadata & {
   effectiveConfig: Omit<MatchConfig, 'seed' | 'matchId'>; profiles: typeof profiles; techProductId: string | null
   playerPolicies: Record<string, BetaPlayer>
   npcModel?: string; trainingSeeds?: number[]; holdoutSeeds?: number[]
-  rotateProfiles?: boolean; diagnostics?: boolean
+  rotateProfiles?: boolean; diagnostics?: boolean; playerSeat?: PlayerSeat
   measurement: Record<string, string>; limits: string[]
 }
 
@@ -122,6 +124,11 @@ export const safeSum = (values: number[]) => SignedMoneyVndSchema.parse(Number(v
 
 export function weeklyRows(arm: BetaArm, seat: Seat, seed: number, before: MatchState, resolved: RoundResult, profileShift?: number): BetaRow[] {
   const { state, report, ledger } = resolved, week = report.round
+  const player = state.companies.find(company => company.profile === 'PLAYER')!
+  const seatCompanies = state.companies.filter(company => company.regionId === player.regionId && company.categoryId === player.categoryId)
+  const seatRanks = report.finalResult?.rankings.filter(row => seatCompanies.some(company => company.id === row.companyId)) ?? []
+  const playerRank = seatRanks.find(row => row.companyId === player.id)
+  const bestNpc = seatRanks.filter(row => row.companyId !== player.id).sort((a, b) => a.rank - b.rank)[0]
   return state.companies.map((company, setupSlot) => {
     const lines = ledger.filter(entry => entry.companyId === company.id).flatMap(entry => entry.lines)
     const net = (accounts: Set<string>) => safeSum(lines.filter(line => accounts.has(line.account)).map(line => line.credit - line.debit))
@@ -155,6 +162,10 @@ export function weeklyRows(arm: BetaArm, seat: Seat, seed: number, before: Match
       marketplaceRevenueVnd: onlineRevenue('MARKETPLACE'), d2cRevenueVnd: onlineRevenue('D2C'), ownedStoreRevenueVnd: '',
       finalRank: ranked?.rank ?? '', stateHash: resolved.stateHash,
       ...(profileShift === undefined ? {} : { profileShift, setupSlot, assignedSeat: `${company.regionId}-${company.categoryId}`,
+        chosenSeat: `${player.regionId}-${player.categoryId}`,
+        inSeatRank: company.id === player.id && playerRank ? 1 + seatRanks.filter(row => row.rank < playerRank.rank).length : '',
+        bestSeatNpcScoreBps: company.id === player.id ? bestNpc?.scoreBps ?? '' : '',
+        seatScoreGapBps: company.id === player.id && playerRank && bestNpc ? playerRank.scoreBps - bestNpc.scoreBps : '',
         scoreBps: ranked?.scoreBps ?? '', equityScoreBps: ranked?.weightedPartsBps.equity ?? '', profitScoreBps: ranked?.weightedPartsBps.profit ?? '',
         marketShareScoreBps: ranked?.weightedPartsBps.marketShare ?? '', resilienceScoreBps: ranked?.weightedPartsBps.resilience ?? '' }),
     }
@@ -162,7 +173,7 @@ export function weeklyRows(arm: BetaArm, seat: Seat, seed: number, before: Match
 }
 
 type BetaJob = { seed: number; seat: Seat; arm: BetaArm; profileShift?: number }
-type BetaWork = { jobs: BetaJob[]; content: Content; npcModel: string; events: 'off'; weeks: number; diagnostics?: boolean }
+type BetaWork = { jobs: BetaJob[]; content: Content; npcModel: string; events: 'off'; weeks: number; diagnostics?: boolean; playerSeat?: PlayerSeat }
 type PoolData = BetaWork & { port: import('node:worker_threads').MessagePort; signal: Int32Array; count: number; url: string }
 type PoolMessage = { progress: string } | { results: BetaRow[][] } | { error: string }
 const jobLabel = ({ seed, seat, arm, profileShift }: BetaJob) => `seed=${seed} seat=${seat.id} arm=${arm.id}${profileShift === undefined ? '' : ` shift=${profileShift}`}`
@@ -203,7 +214,8 @@ function runBetaJob(job: BetaJob, work: Omit<BetaWork, 'jobs'>): BetaRow[] {
       BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52)
     let state = createInitialState(config, content, [{ id: 'player', name: 'Player', profile: 'PLAYER' },
       ...profiles.map((slot, index) => ({ id: slot.toLowerCase(), name: slot, profile: profiles[(index + (job.profileShift ?? 0)) % profiles.length] }))])
-    state = startMatch(state, setupPicks(state, config, content, { regionId: seat.regionId, categoryId: seat.categoryId }), content, 30_000)
+    const chosen = work.playerSeat === 'public-best' ? publicBestSeat(content) : seat
+    state = startMatch(state, setupPicks(state, config, content, { regionId: chosen.regionId, categoryId: chosen.categoryId }), content, 30_000)
     let previous: WeeklyReport | undefined
     for (week = 1; week <= weeks; week++) {
       state = { ...state, round: week, phase: 'PREPARE', phaseDeadline: week * 30_000 }
@@ -219,7 +231,7 @@ function runBetaJob(job: BetaJob, work: Omit<BetaWork, 'jobs'>): BetaRow[] {
 }
 
 function coordinateBetaJobs(data: PoolData) {
-  const { jobs, port, signal, count, url, content, npcModel, events, weeks, diagnostics } = data
+  const { jobs, port, signal, count, url, content, npcModel, events, weeks, diagnostics, playerSeat } = data
   const workers: Worker[] = [], results = new Array<BetaRow[]>(jobs.length)
   let cursor = 0, completed = 0, done = false
   const send = (message: PoolMessage) => {
@@ -237,7 +249,7 @@ function coordinateBetaJobs(data: PoolData) {
     let index = cursor++
     const fail = (error: unknown) => finish({ error: `ERROR beta-worker ${jobLabel(jobs[index])}: ${error instanceof Error ? error.message : String(error)}` })
     try {
-      const worker = new Worker(workerSource, { eval: true, workerData: { betaRole: 'job', url, content, npcModel, events, weeks, diagnostics } })
+      const worker = new Worker(workerSource, { eval: true, workerData: { betaRole: 'job', url, content, npcModel, events, weeks, diagnostics, playerSeat } })
       workers.push(worker)
       worker.on('error', fail)
       worker.on('exit', code => { if (!done) fail(`Worker exited ${code}`) })
@@ -304,11 +316,12 @@ export function runBetaExperiment(experiment: BetaExperiment, base: Content, met
   const weeks = z.number().int().min(1).max(52).parse(options.testWeeks ?? experiment.weeks)
   const started = performance.now(), content = experimentContent(base)
   const rotateProfiles = z.boolean().optional().parse(experiment.rotateProfiles)
-  const diagnostics = z.boolean().optional().parse(experiment.diagnostics) || rotateProfiles || experiment.arms.some(arm => arm.player === 'service2')
+  const playerSeat = PlayerSeatSchema.default('fixed').parse(experiment.playerSeat)
+  const diagnostics = z.boolean().optional().parse(experiment.diagnostics) || rotateProfiles || experiment.arms.some(arm => arm.player === 'service2') || playerSeat === 'public-best'
   const shifts = rotateProfiles ? profiles.map((_, index) => index) : [undefined]
   const jobs = experiment.seats.flatMap(seat => experiment.seeds.flatMap(seed => shifts.flatMap(profileShift =>
     experiment.arms.map(arm => ({ seed, seat, arm, ...(profileShift === undefined ? {} : { profileShift }) })))))
-  const work = { jobs, content, npcModel, events: experiment.events, weeks, diagnostics }
+  const work = { jobs, content, npcModel, events: experiment.events, weeks, diagnostics, playerSeat }
   const rows = requested > 1 && jobs.length > 1 ? parallelBetaRows(work, requested) : jobs.flatMap((job, index) => {
     const started = performance.now(), rows = runBetaJob(job, work)
     console.log(`job ${index + 1}/${jobs.length} ${jobLabel(job)} ${Math.round(performance.now() - started)}ms`)
@@ -326,8 +339,13 @@ export function runBetaExperiment(experiment: BetaExperiment, base: Content, met
     npcModel, ...(experiment.trainingSeeds ? { trainingSeeds: experiment.trainingSeeds } : {}),
     ...(experiment.holdoutSeeds ? { holdoutSeeds: experiment.holdoutSeeds } : {}),
     ...(rotateProfiles ? { rotateProfiles: true } : {}), ...(diagnostics ? { diagnostics: true } : {}),
+    ...(playerSeat === 'public-best' ? { playerSeat } : {}),
     measurement: {
+      ...(playerSeat === 'public-best' ? {
+        playerSeat: 'Player picks first from all open eligible region/category seats using the v3 public contribution proxy; ties by seat id. No occupancy/share yet and no hidden demand or RNG look-ahead. --seats/--seat-from select scheduled sample labels, not candidates; labels can repeat identical matches and are not independent observations.',
+      } : {}),
       ...(diagnostics ? {
+        playerSeatDiagnostics: 'chosenSeat is the player region/category on every row; sampleSeat retains the scheduled label. Player inSeatRank counts same-seat companies ahead in canonical final rank. Player scoreBps vs bestSeatNpcScoreBps (best canonical same-seat NPC); seatScoreGapBps = player minus NPC. Final-only; unavailable/no NPC = blank, solo rank = 1.',
         service2Player: 'Own SKU shelfSold plus outstanding own GT remainingQty; opening fallback after zero. Supplier timeliness checks pending ETAs before arrival; same constrained staffing/space/cash allocation as service.',
         profileSlots: 'Fixed company IDs/order and per-company RNG streams; profile at NPC slot i is profiles[(i + shift) % 7]. Player slot=0, NPC slots=1..7; shared setupPicks retains lonely-first. Shifts are counterbalanced observations, not independent seeds.',
         profileSeatSummary: 'Per arm/profile/assigned seat: split canonical wins, appearances, mean final weighted score components and mean per-match total revenue/profit and terminal cash. Blank score telemetry is unavailable, not zero.',
@@ -395,6 +413,33 @@ export function selectedPriceCoverArms(input?: string[]): BetaArm[] {
   const names = z.array(z.string().min(1)).nonempty().parse(input)
   if (new Set(names).size !== names.length || names.some(name => !grid.some(arm => arm.id === name))) throw new Error('Unknown or duplicate Beta arm name')
   return names.map(name => grid.find(arm => arm.id === name)!)
+}
+
+export function playerSeatSummary(rows: BetaRow[]): string[] {
+  if (!rows.some(row => row.chosenSeat !== undefined)) return []
+  const runs = playerRuns(rows)
+  const observations = runs.map(run => {
+    const final = run.weeks.find(row => row.week === 52)!
+    const finals = rows.filter(row => row.week === 52 && row.arm === run.arm && row.sampleSeat === run.seat
+      && row.seed === run.seed && (row.profileShift ?? 0) === run.profileShift)
+    const winners = finals.filter(row => row.finalRank === 1).length
+    if (!final.chosenSeat || finals.length !== 8 || !winners || finals.some(row => row.finalRank === '')) {
+      throw new Error(`ERROR beta-player-seat-ranks seed=${run.seed} week=52`)
+    }
+    return { arm: run.arm, seat: final.chosenSeat, win: final.finalRank === 1 ? 1 / winners : 0 }
+  })
+  const line = (arm: string, seat: string, selected: typeof observations) => {
+    const wins = selected.reduce((sum, row) => sum + row.win, 0)
+    return `${arm} | ${seat} | ${wins.toFixed(4)} | ${selected.length} | ${(wins / selected.length).toFixed(4)}`
+  }
+  return ['Player win share by chosen seat (split canonical ties; scheduled appearances, not independent trials):',
+    'With public-best, --seats/--seat-from retain sample labels; the player chooses from all public eligible seats. Repeated labels may duplicate identical matches.',
+    'Arm | chosen seat | wins | appearances | win share', line('ALL', 'ALL', observations),
+    ...[...new Set(observations.map(row => row.seat))].map(seat => line('ALL', seat, observations.filter(row => row.seat === seat))),
+    ...[...new Set(observations.map(row => row.arm))].flatMap(arm => {
+      const selected = observations.filter(row => row.arm === arm)
+      return [line(arm, 'ALL', selected), ...[...new Set(selected.map(row => row.seat))].map(seat => line(arm, seat, selected.filter(row => row.seat === seat)))]
+    })]
 }
 
 export function profileSeatSummary(rows: BetaRow[]): string[] {

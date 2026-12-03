@@ -6,6 +6,7 @@ export { advanceSectorSwitch, canPlaceSectorPurchaseOrder, getSectorOwnerView, l
   sectorTermsFromContent, type SectorAdvanceInput, type SectorLockInput, type SectorRoundTerms, type SectorSwitchInput } from './sector.ts'
 export { setupPicks, roundCommands } from './run-round.ts'
 export { decideNpcCommands, pickNpcSetup, npcModels, NPC_PARAMS, type NpcModel } from './npc/index.ts'
+export { publicSeatContribution } from './npc/utility-v3-setup.ts'
 export * from './market/index.ts'
 export { eventSchedule, seasonOf, modifiersFor, newsFor, demandDirection, type ScheduledEvent, type CohortModifiers, type SupplyModifiers, type EventModifiers } from './events/index.ts'
 export { scoreFinalMatch, SCORING_WEIGHTS_BPS, type FinalScoringInput } from './scoring.ts'
