@@ -9,6 +9,8 @@ import { useTechDraft } from './api/useTechDraft.ts'
 import { useRiskDraft } from './api/riskDraft.ts'
 import RiskMatch from './screens/risk/RiskMatch.tsx'
 import ResearchMatch from './screens/data-panels/ResearchMatch.tsx'
+import SectorSwitchScreen, { SectorSwitchStatus } from './screens/sector-switch/index.tsx'
+import { sectorSwitchProps } from './api/sector-switch.ts'
 import { techShopProps } from './api/techShop.tsx'
 import TechShop, { TechDraftCash, TechShopShortcut } from './screens/tech-shop/index.tsx'
 import './shell/tech-hud.css'
@@ -110,7 +112,7 @@ function MatchShell({ matchId }: { matchId: string }) {
   const [busy, setBusy] = useState(false)
   const [shopOpen, setShopOpen] = useState(false)
   const [channelsOpen, setChannelsOpen] = useState(false)
-  const [extraPanel, setExtraPanel] = useState<'risk' | 'data' | null>(null)
+  const [extraPanel, setExtraPanel] = useState<'risk' | 'data' | 'sector' | null>(null)
   const panelTrigger = useRef<HTMLElement | null>(null)
   const techPreview = useTechDraft(state, draft, seatReady || busy)
   const techDraft = useRiskDraft(state, draft, seatReady || busy, techPreview)
@@ -158,7 +160,7 @@ function MatchShell({ matchId }: { matchId: string }) {
   }, [])
   const openShop = () => { setTab('erp'); setShopOpen(true); setChannelsOpen(false); setExtraPanel(null); setFocusClusterId(null) }
   const changeTab = (next: Tab) => { setTab(next); setShopOpen(false); setChannelsOpen(false); setExtraPanel(null) }
-  const openPanel = (next: 'risk' | 'data') => {
+  const openPanel = (next: 'risk' | 'data' | 'sector') => {
     panelTrigger.current = document.activeElement as HTMLElement | null
     setExtraPanel(next); setShopOpen(false); setChannelsOpen(false); setFocusClusterId(null)
   }
@@ -255,14 +257,17 @@ function MatchShell({ matchId }: { matchId: string }) {
   const phaseLabel = { SETUP: 'Chọn khu', PREPARE: 'Chuẩn bị', LOCKED: 'Đã chốt', RESOLVING: 'Đang chạy', REPORT: 'Báo cáo', FINISHED: 'Kết thúc' }[state.phase]
   const hasRiskPanel = route !== 'setup' && Boolean(content.risk || state.risk)
   const hasDataPanel = route !== 'setup' && Boolean(content.research || state.research)
-  const showingExtraPanel = (extraPanel === 'risk' && hasRiskPanel) || (extraPanel === 'data' && hasDataPanel)
+  const hasSectorPanel = route !== 'setup' && Boolean(state.sector)
+  const showingExtraPanel = (extraPanel === 'risk' && hasRiskPanel) || (extraPanel === 'data' && hasDataPanel) || (extraPanel === 'sector' && hasSectorPanel)
   const showingChannels = Boolean(!showingExtraPanel && state.channels && channelsOpen && (route === 'dms' || route === 'erp'))
-  const screenLabel = showingExtraPanel ? extraPanel === 'risk' ? 'Rủi ro và bảo hiểm' : 'Dữ liệu và nghiên cứu' : showingChannels ? `${tab.toUpperCase()} · Kênh bán` : showingShop ? 'ERP · Cửa hàng công nghệ' : { setup: 'Chọn khu và ngành', dms: 'DMS · Điều hành kinh doanh', erp: 'ERP · Kho và tài chính', hrms: 'HRMS · Nhân sự', report: 'Báo cáo tuần' }[route]
+  const screenLabel = showingExtraPanel ? extraPanel === 'sector' ? 'Chuyển ngành giữa trận' : extraPanel === 'risk' ? 'Rủi ro và bảo hiểm' : 'Dữ liệu và nghiên cứu' : showingChannels ? `${tab.toUpperCase()} · Kênh bán` : showingShop ? 'ERP · Cửa hàng công nghệ' : { setup: 'Chọn khu và ngành', dms: 'DMS · Điều hành kinh doanh', erp: 'ERP · Kho và tài chính', hrms: 'HRMS · Nhân sự', report: 'Báo cáo tuần' }[route]
   const advancedSync = { preview: techDraft.state, pending: techDraft.pending, error: techDraft.error, rejected: techDraft.rejected,
     lockedReason: draftLocked ? 'Đã chốt hoặc đã hết pha chuẩn bị.' : undefined, onRetry: () => { retry(); techDraft.retry() } }
-  // Sector-switch mount point: add the separately owned live screen beside these panels.
+  const sectorProps = sectorSwitchProps({ state, content, draft: screenDraft, sync: advancedSync, report,
+    onStay: () => { closePanel(); navigate('dms') } })
   const screen = showingExtraPanel ? <section id="match-panel-heading" tabIndex={-1} aria-label={screenLabel}>
-    {extraPanel === 'risk' ? <RiskMatch state={state} content={content} draft={screenDraft} sync={techDraft}
+    {extraPanel === 'sector' ? <SectorSwitchScreen key={`${state.matchId}:${state.company.id}:${state.round}`} {...sectorProps} />
+      : extraPanel === 'risk' ? <RiskMatch state={state} content={content} draft={screenDraft} sync={techDraft}
       lockedReason={draftLocked ? 'Đã chốt hoặc đã hết pha chuẩn bị.' : undefined}
       onRetry={() => { retry(); techDraft.retry() }} onBack={closePanel}
       onOpenChannels={() => { setTab('dms'); setExtraPanel(null); setChannelsOpen(true) }} onOpenTech={hasTech ? openShop : undefined} />
@@ -284,10 +289,12 @@ function MatchShell({ matchId }: { matchId: string }) {
     {state.room && <div hidden={state.phase !== 'PREPARE' || seatReady} className="tc-page" style={{ paddingTop: 'var(--tc-space-2)', paddingBottom: 0 }}><TakeoverNotice seconds={10} /></div>}
     {operationalPhase && <div className="tc-subbar"><AppTabs active={tab} onChange={changeTab} alerts={{ dms: alertCount > 0 }} /><div className="tc-subbar__end"><span className="tc-subbar__hint">Hết giờ: lệnh đã xác nhận tự chốt</span><ReadyButton state={readyState} onToggle={() => { void submit() }} /></div></div>}
     <main className={`tc-main${state.room ? ' tc-pvp-match' : ''}`} id="main">
-      {(hasRiskPanel || hasDataPanel) && <nav className="tc-page tc-row tc-row--wrap tc-match-panels" aria-label="Dữ liệu và rủi ro trận đấu">
+      {(hasRiskPanel || hasDataPanel || hasSectorPanel) && <nav className="tc-page tc-row tc-row--wrap tc-match-panels" aria-label="Dữ liệu, rủi ro và chuyển ngành">
         {hasRiskPanel && <button type="button" className="tc-btn" aria-pressed={showingExtraPanel && extraPanel === 'risk'} onClick={() => openPanel('risk')}>Rủi ro và bảo hiểm</button>}
         {hasDataPanel && <button type="button" className="tc-btn" aria-pressed={showingExtraPanel && extraPanel === 'data'} onClick={() => openPanel('data')}>Dữ liệu và nghiên cứu</button>}
+        {hasSectorPanel && <button type="button" className="tc-btn" aria-pressed={showingExtraPanel && extraPanel === 'sector'} onClick={() => openPanel('sector')}>Chuyển ngành</button>}
       </nav>}
+      {hasSectorPanel && !(showingExtraPanel && extraPanel === 'sector') && (route === 'dms' || route === 'erp' || route === 'report') && <div className="tc-page"><SectorSwitchStatus {...sectorProps} /></div>}
       {(state.phase === 'PREPARE' || state.phase === 'LOCKED') && matchWeeks(state) > 12 && <details className="tc-page"><summary className="tc-btn">Lịch mùa vụ {matchWeeks(state)} tuần</summary><SeasonCalendar state={state} content={content} /></details>}
       {!state.room && Boolean(error) && <ErrorState title="Không thể cập nhật trận đấu" text={error instanceof Error ? error.message : 'Vui lòng thử lại.'} onRetry={() => { void refresh().catch(() => {}) }} />}
       {state.room && (errorCount >= 2 || waiting || (state.phase === 'SETUP' && ownSeat?.ready) || state.phase === 'REPORT') && <div className="tc-page" style={{ paddingBottom: 0 }}>

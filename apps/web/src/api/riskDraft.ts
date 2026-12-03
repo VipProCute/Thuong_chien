@@ -4,9 +4,9 @@ import { getDraftPreview } from './client.ts'
 import type { useDraft } from './draft.ts'
 import type { RiskDraftSync } from './risk.ts'
 
-// The existing shared preview covers tech/channels; only risk-only matches need this queue.
+// The shared preview covers tech/channels/sector; only risk-only matches need this queue.
 export function useRiskDraft(state: OwnerMatchState | null, draft: ReturnType<typeof useDraft>, locked: boolean, shared: RiskDraftSync & { retry(): void }) {
-  const enabled = !!(state?.risk && !state.tech && !state.channels && state.phase === 'PREPARE' && !locked)
+  const enabled = !!(state?.risk && !state.tech && !state.channels && !state.sector && state.phase === 'PREPARE' && !locked)
   const scope = `${state?.matchId}:${state?.company.id}:${state?.round}`
   const base = JSON.stringify([state?.risk, state?.company, state?.inventoryLots])
   const [attempt, setAttempt] = useState(0)
@@ -37,7 +37,7 @@ export function useRiskDraft(state: OwnerMatchState | null, draft: ReturnType<ty
     })
     return () => { active = false }
   }, [enabled, scope, base, commands, attempt])
-  if (state?.tech || state?.channels) {
+  if (state?.tech || state?.channels || state?.sector) {
     if (state.risk && shared.state && !shared.state.risk) return { ...shared, state: null, error: 'Bản xem trước thiếu dữ liệu rủi ro. Tải lại để thử lại.' }
     return shared
   }

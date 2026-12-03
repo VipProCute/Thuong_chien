@@ -68,7 +68,7 @@ beforeEach(() => {
 afterEach(({ task }) => { if (task.result?.state === 'fail') console.error(`ERROR ${task.name} week=1`); resetHooks(); vi.unstubAllGlobals() })
 it('mounts risk-off and research-absent Beta panels from keyboard-operable labeled shell buttons', async () => {
   const initial = await load()
-  expect(initial.some(node => node.type === 'nav' && node.props['aria-label'] === 'Dữ liệu và rủi ro trận đấu')).toBe(true)
+  expect(initial.some(node => node.type === 'nav' && node.props['aria-label'] === 'Dữ liệu, rủi ro và chuyển ngành')).toBe(true)
   click('Rủi ro và bảo hiểm'); render()
   expect(mocks.risk?.state).toBe(mocks.state); expect(mocks.risk?.draft.add).toBe(mocks.add)
   expect(mocks.focus).toHaveBeenCalled()
@@ -83,7 +83,7 @@ it('mounts risk-off and research-absent Beta panels from keyboard-operable label
 it('leaves the M1 shell unchanged when both Beta DTOs and content are absent', async () => {
   mocks.betaContent = false
   const tree = await load()
-  expect(tree.some(node => node.type === 'nav' && node.props['aria-label'] === 'Dữ liệu và rủi ro trận đấu')).toBe(false)
+  expect(tree.some(node => node.type === 'nav' && node.props['aria-label'] === 'Dữ liệu, rủi ro và chuyển ngành')).toBe(false)
   expect(tree.filter(node => node.type === 'h1').map(text)).toEqual(['DMS operational'])
   expect(mocks.risk).toBeNull(); expect(mocks.research).toBeNull()
 })

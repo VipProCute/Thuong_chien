@@ -15,14 +15,14 @@ type Preview = {
 }
 
 export function useTechDraft(state: OwnerMatchState | null, draft: Draft, locked: boolean) {
-  const enabled = Boolean((state?.tech || state?.channels) && state?.phase === 'PREPARE' && !locked)
+  const enabled = Boolean((state?.tech || state?.channels || state?.sector) && state?.phase === 'PREPARE' && !locked)
   const scope = `${state?.matchId}:${state?.company.id}:${state?.round}`
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<Preview | null>(null)
   const queue = useRef(Promise.resolve())
   const { commands, save } = draft
   // Other PvP seats saving drafts change the shared version, not this owner's cash or board.
-  const base = JSON.stringify([state?.tech, state?.channels, state?.dms, state?.erp, state?.hrms, state?.company, state?.inventoryLots])
+  const base = JSON.stringify([state?.tech, state?.channels, state?.sector, state?.dms, state?.erp, state?.hrms, state?.company, state?.inventoryLots])
   const fresh = result?.scope === scope && result.base === base && result.commands === commands && result.attempt === attempt
 
   useEffect(() => {
@@ -42,6 +42,7 @@ export function useTechDraft(state: OwnerMatchState | null, draft: Draft, locked
         if (preview.matchId !== state.matchId || preview.round !== state.round || preview.phase !== 'PREPARE'
           || preview.company.id !== state.company.id || preview.version !== saved.version
           || (state.tech && !preview.tech) || (state.channels && !preview.channels)
+          || (state.sector && !preview.sector)
           || (state.dms && !preview.dms) || (state.erp && !preview.erp) || (state.hrms && !preview.hrms)) {
           throw new Error('Trạng thái đã thay đổi. Tải lại để xem cửa hàng mới nhất.')
         }
