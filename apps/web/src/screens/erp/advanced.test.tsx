@@ -1,11 +1,12 @@
+import { Children, isValidElement, type FormEvent, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CommandSchema, GetStateResponseSchema, TechOwnerProjectionSchema, fixtureInventoryCase, type Command } from '@tc/contracts'
 import { ERP_ADVANCED_COMMANDS, erpAdvancedFormCommand, erpAdvancedProps, type ErpAdvancedCommand } from '../../api/erp-advanced.ts'
 import { reduceDraft } from '../../api/draft.ts'
-import ErpAdvanced from './advanced.tsx'
+import ErpAdvanced, { ErpAdvancedForm } from './advanced.tsx'
 import ErpScreen from './index.tsx'
-import { erpInput, erpOwnerFixture, erpOwnerSlice, erpScreenProps } from './advanced.fixture.ts'
+import { erpInput, erpOperationCommands, erpOwnerFixture, erpOwnerSlice, erpScreenProps } from './advanced.fixture.ts'
 
 const commands: ErpAdvancedCommand[] = [
   { type: 'BORROW_LOAN', offerId: 'bank_loan', principalVnd: 9_000_000 },
@@ -13,14 +14,19 @@ const commands: ErpAdvancedCommand[] = [
   { type: 'SET_CREDIT_LIMITS', receivableLimitVnd: 51_000_000, payableLimitVnd: 22_000_000 },
   { type: 'PLACE_CREDIT_PO', supplierId: 'noodle_supplier', skuId: 'noodle_cup', qty: 120, paymentTermDays: 14 },
   { type: 'SET_REPLENISHMENT', skuId: 'noodle_cup', minQty: 20, targetQty: 150, maxSpendVnd: 7_000_000 },
+  ...erpOperationCommands,
 ]
 const render = (input = erpInput()) => renderToStaticMarkup(<ErpAdvanced {...erpAdvancedProps(input)} />)
 function commandForm(command: ErpAdvancedCommand) {
   const form = new FormData()
-  for (const [key, value] of Object.entries(command)) if (key !== 'type') form.set(key, String(value))
+  for (const [key, value] of Object.entries(command)) {
+    if (Array.isArray(value)) for (const row of value) for (const [name, cell] of Object.entries(row)) form.append(name, String(cell))
+    else if (key !== 'type') form.set(key, String(value))
+  }
   return form
 }
 afterEach(({ task }) => {
+  vi.unstubAllGlobals()
   if (task.result?.state === 'fail') console.error(`ERROR ${task.name} seed=${fixtureInventoryCase.config.seed} week=10`)
 })
 
@@ -33,6 +39,31 @@ describe('ERP advanced contract commands', () => {
     expect(erpAdvancedProps(input).onCommand(payload)).toBe(true)
     expect(input.draft.add).toHaveBeenCalledExactlyOnceWith(command)
     expect(input.state).toEqual(before)
+  })
+  it.each(commands.filter(command => !['BUY_ERP_ASSET', 'SET_ERP_INVESTMENT_PLAN'].includes(command.type)))('submits the actual enabled control to the shared draft: $type', command => {
+    const input = erpInput({ state: GetStateResponseSchema.parse({ state: { ...erpOwnerFixture(), erp: erpOwnerSlice } }).state })
+    let submit: ((event: FormEvent<HTMLFormElement>) => void) | undefined
+    function visit(node: ReactNode) {
+      Children.forEach(node, child => {
+        if (!isValidElement<{ children?: ReactNode; onSubmit?: typeof submit }>(child)) return
+        if (child.type === 'form') submit = child.props.onSubmit
+        else visit(child.props.children)
+      })
+    }
+    function Capture() {
+      const tree = ErpAdvancedForm({ type: command.type, p: erpAdvancedProps(input) })
+      visit(tree)
+      return tree
+    }
+    const html = renderToStaticMarkup(<Capture />)
+    const data = commandForm(command)
+    for (const name of new Set(data.keys())) expect(html).toContain(`name="${name}"`)
+    vi.stubGlobal('FormData', function () { return data })
+    const preventDefault = vi.fn()
+    expect(submit).toBeTypeOf('function')
+    submit!({ preventDefault, currentTarget: {} } as unknown as FormEvent<HTMLFormElement>)
+    expect(preventDefault).toHaveBeenCalledOnce()
+    expect(input.draft.add).toHaveBeenCalledExactlyOnceWith(command)
   })
   it('rejects empty, fractional, overflow, negative and invalid bounds at the form boundary', () => {
     const invalid = [
@@ -54,14 +85,55 @@ describe('ERP advanced contract commands', () => {
     for (const command of [null, { type: 'HIRE', role: 'sales', count: 1 }, { ...commands[0], principalVnd: NaN }, { type: 'SET_ERP_BUDGET', limitVnd: 5 }]) expect(p.onCommand(command)).toBe(false)
     expect(input.draft.add).not.toHaveBeenCalled()
   })
-  it('does not invent commands or economics for unavailable ERP policies and assets', () => {
+  it('shows empty asset content without a submit button or invented offer economics', () => {
     const input = erpInput(); const html = render(input)
-    for (const label of ['Ngân sách phòng ban', 'Chính sách mua hàng tự động', 'Mua tài sản kho', 'Kế hoạch đầu tư', 'Sàn tiền mặt', 'Tự chia ngân sách']) expect(html).toContain(label)
-    expect(html.match(/Chưa có lệnh trong hợp đồng/g)).toHaveLength(6)
+    expect(html).not.toContain('Chưa có lệnh trong hợp đồng')
+    for (const type of ['BUY_ERP_ASSET', 'SET_ERP_INVESTMENT_PLAN']) {
+      const section = html.split(`data-erp-command="${type}"`)[1]!.split('</section>')[0]!
+      expect(section).toContain('Chưa có gói trong nội dung trận này')
+      expect(section).not.toContain('<button')
+      expect(section).not.toContain('name="offerId"')
+    }
     expect(html).toContain('Chờ đủ MOQ là quy tắc máy chủ')
     expect(html).toContain('không mua vượt mục tiêu để đủ MOQ')
     expect(html).toContain('Chưa có danh mục đề nghị tài sản công khai')
     expect(input.draft.add).not.toHaveBeenCalled()
+  })
+  it('validates ERP row shapes, duplicate ids and exact bps totals without deciding affordability', () => {
+    const invalid = [
+      { type: 'SET_ERP_BUDGET', limits: [{ departmentId: 'a', limitVnd: 1 }, { departmentId: 'a', limitVnd: 2 }] },
+      { type: 'SET_ERP_BUDGET', limits: [{ departmentId: 'a', limitVnd: -1 }] },
+      { type: 'SET_ERP_BUDGET', limits: [{ departmentId: 'a', limitVnd: Number.MAX_SAFE_INTEGER }, { departmentId: 'b', limitVnd: 1 }] },
+      { type: 'SIGN_ERP_CONTRACT', skuId: 'noodle_cup', supplierId: 'noodle_supplier', deliveries: [{ placedDay: 64.5, qty: 1, paymentTermDays: 0 }] },
+      { type: 'SET_ERP_SOURCE_MIX', skuId: 'noodle_cup', qty: 1, sources: [{ supplierId: 'a', shareBps: 9999, paymentTermDays: 0 }] },
+      { type: 'SET_ERP_SOURCE_MIX', skuId: 'noodle_cup', qty: 1, sources: [{ supplierId: 'a', shareBps: 5000, paymentTermDays: 0 }, { supplierId: 'a', shareBps: 5000, paymentTermDays: 0 }] },
+      { type: 'SET_ERP_INVESTMENT_PLAN', enabled: true, maxSpendVnd: 0, schedule: [{ offerId: 'a', day: 0 }] },
+      { type: 'REFINANCE_ERP_LOAN', loanId: 'loan-own', offerId: 'bank_loan', maxCashContributionVnd: -1 },
+      { type: 'SET_ERP_CASH_FLOOR', enabled: true, minimumVnd: 0.5 },
+      { type: 'SET_ERP_AUTO_BUDGET', enabled: true, shares: [{ departmentId: 'a', shareBps: 10001 }] },
+      { type: 'SET_ERP_AUTO_BUDGET', enabled: false, shares: [{ departmentId: 'a', shareBps: 5000 }, { departmentId: 'a', shareBps: 5000 }] },
+    ]
+    for (const command of invalid) expect(() => erpAdvancedFormCommand(command.type as ErpAdvancedCommand['type'], commandForm(command as ErpAdvancedCommand))).toThrow()
+    const form = commandForm(erpOperationCommands[0]!); form.delete('limitVnd')
+    expect(() => erpAdvancedFormCommand('SET_ERP_BUDGET', form)).toThrow()
+    const floor = commandForm(erpOperationCommands[6]!); floor.set('enabled', 'on')
+    expect(() => erpAdvancedFormCommand('SET_ERP_CASH_FLOOR', floor)).toThrow()
+    floor.set('enabled', 'false'); floor.set('minimumVnd', '0')
+    expect(erpAdvancedFormCommand('SET_ERP_CASH_FLOOR', floor)).toEqual({ type: 'SET_ERP_CASH_FLOOR', enabled: false, minimumVnd: 0 })
+    const input = erpInput(); input.state.company.cash = 0
+    const expensive = { type: 'SET_ERP_CASH_FLOOR', enabled: true, minimumVnd: Number.MAX_SAFE_INTEGER } as const
+    expect(erpAdvancedProps(input).onCommand(erpAdvancedFormCommand(expensive.type, commandForm(expensive)))).toBe(true)
+  })
+  it.each(erpOperationCommands)('appends repeated identical ERP actions and undoes only the last: $type', command => {
+    const before = [{ type: 'HIRE', role: 'sales', count: 1 }] as Command[]
+    let store = { commands: before, history: [] as Command[][], idempotencyKey: 'initial' }
+    store = reduceDraft(store, { type: 'add', command })
+    store = reduceDraft(store, { type: 'add', command })
+    expect(store.commands).toEqual([...before, command, command])
+    store = reduceDraft(store, { type: 'undo' })
+    expect(store.commands).toEqual([...before, command])
+    store = reduceDraft(store, { type: 'undo' })
+    expect(store.commands).toEqual(before)
   })
   it('preserves mixed draft order and undoes ERP edits using the same store', () => {
     const input = erpInput()
@@ -91,6 +163,14 @@ describe('ERP feature gates and owner values', () => {
     }
     for (const command of commands) expect(p.onCommand(command)).toBe(stars >= ERP_ADVANCED_COMMANDS.find(row => row.type === command.type)!.stars)
   })
+  it.each(ERP_ADVANCED_COMMANDS)('obeys the individual feature flag even with an equipped 3-star product: $feature', spec => {
+    const input = erpInput()
+    input.state.tech!.features.find(row => row.feature === spec.feature)!.enabled = false
+    const section = render(input).split(`data-erp-command="${spec.type}"`)[1]!.split('</section>')[0]!
+    expect(section).not.toContain('<form')
+    expect(section).toContain(`Cần ERP ${spec.stars}★`)
+    expect(erpAdvancedProps(input).onCommand(commands.find(command => command.type === spec.type)!)).toBe(false)
+  })
   it.each(['bench', 'suspended'] as const)('keeps owned 3-star ERP locked when %s', mode => {
     const state = erpOwnerFixture(); const product = state.tech!.company.products[0]!
     if (mode === 'bench') product.equipped = false
@@ -112,7 +192,7 @@ describe('ERP feature gates and owner values', () => {
     const input = erpInput(); Object.assign(input.state, { erp: erpOwnerSlice })
     const before = structuredClone(input.state); const html = render(input)
     expect(erpAdvancedProps(input).owner).toEqual(erpOwnerSlice)
-    for (const value of ['value="65000000"', 'value="12000000"', 'value="23"', 'value="177"', 'value="19000000"', 'value="31000000"', 'value="10000"', 'warehouse-0', '29 tr', '1.700', 'warehouse-offer', 'value="77"']) expect(html).toContain(value)
+    for (const value of ['value="65000000"', '12 tr', '<dd>23</dd>', '<dd>177</dd>', '19 tr', 'value="71000000"', 'value="31000000"', 'value="10000"', 'warehouse-0', '29 tr', '1.700', 'warehouse-offer', 'ngày 77']) expect(html).toContain(value)
     expect(html).not.toContain('Máy chủ chưa gửi trạng thái ERP')
     expect(input.state).toEqual(before)
   })
@@ -130,6 +210,41 @@ describe('ERP feature gates and owner values', () => {
     expect(erpAdvancedProps(input).state.company.cash).toBe(0)
     expect(render(input).match(/<input[^>]*name="receivableLimitVnd"[^>]*>/)?.[0]).toContain('value="0"')
     expect(input.state.finance!.creditLimits!.receivableLimitVnd).toBe(42_000_000)
+  })
+  it('reads policies from the matching preview, preserving zero and false and no local economic clamps', () => {
+    const input = erpInput(); input.state.erp = structuredClone(erpOwnerSlice)
+    const preview = structuredClone(input.state)
+    preview.erp!.budget!.departments[0]!.limitVnd = 0
+    preview.erp!.budget!.departments[0]!.reservedVnd = 0
+    preview.erp!.policies!.cashFloor = { enabled: false, minimumVnd: 0 }
+    preview.erp!.policies!.autoBudget = { enabled: false, shares: [{ departmentId: 'purchasing', shareBps: 10000 }] }
+    input.sync.preview = GetStateResponseSchema.parse({ state: preview }).state
+    const html = render(input)
+    expect(html.match(/<input[^>]*name="limitVnd"[^>]*>/)?.[0]).toContain('value="0"')
+    expect(html.match(/<input[^>]*name="minimumVnd"[^>]*>/)?.[0]).toContain('value="0"')
+    const floor = html.split('data-erp-command="SET_ERP_CASH_FLOOR"')[1]!.split('</section>')[0]!
+    expect(floor).toContain('<option value="false" selected="">Tắt</option>')
+    expect(input.state.erp).toEqual(erpOwnerSlice)
+  })
+  it('uses only public refinance offers and owner loans and omits the button for empty content', () => {
+    const input = erpInput()
+    let section = render(input).split('data-erp-command="REFINANCE_ERP_LOAN"')[1]!.split('</section>')[0]!
+    for (const value of ['bank_loan', 'loan-own', '1% / 28 ngày', 'kỳ hạn 84 ngày', '100 tr', '8 tr']) expect(section).toContain(value)
+    input.content = { ...input.content, finance: { loanOffers: [], supplierCreditTerms: [] } }
+    section = render(input).split('data-erp-command="REFINANCE_ERP_LOAN"')[1]!.split('</section>')[0]!
+    expect(section).toContain('Chưa có gói trong nội dung trận này')
+    expect(section).not.toContain('<button')
+    expect(section).not.toContain('bank_loan')
+  })
+  it('supports cash supply orders without inventing credit terms', () => {
+    const input = erpInput(); input.content = { ...input.content }; delete input.content.finance
+    const html = render(input)
+    for (const type of ['SIGN_ERP_CONTRACT', 'SET_ERP_SOURCE_MIX']) {
+      const section = html.split(`data-erp-command="${type}"`)[1]!.split('</section>')[0]!
+      expect(section).toContain('noodle_supplier')
+      expect(section).toContain('Hạn trả 0 = tiền mặt')
+      expect(section).toContain('type="submit"')
+    }
   })
   it('distinguishes unavailable offers, absent finance, paid loans, empty SKU and missing credit suppliers', () => {
     const input = erpInput(); input.content = { ...input.content, finance: { loanOffers: [], supplierCreditTerms: [] } }
@@ -179,8 +294,8 @@ describe('ERP draft states and screen integration', () => {
     input.sync.rejected = commands.map(command => ({ command, reason: `Từ chối ${command.type}` }))
     input.sync.rejected.push({ command: { type: 'HIRE', role: 'sales', count: 1 }, reason: 'OTHER SCREEN SENTINEL' })
     const p = erpAdvancedProps(input); const html = render(input)
-    expect(p.drafts).toHaveLength(5); expect(p.rejections).toHaveLength(5)
-    expect(html.match(/role="alert"/g)).toHaveLength(5)
+    expect(p.drafts).toHaveLength(commands.length); expect(p.rejections).toHaveLength(commands.length)
+    expect(html.match(/role="alert"/g)).toHaveLength(commands.length)
     for (const command of commands) expect(html).toContain(`Từ chối ${command.type}`)
     expect(html).not.toContain('OTHER SCREEN SENTINEL')
     expect(input.draft.commands).toEqual(commands)
