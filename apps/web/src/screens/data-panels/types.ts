@@ -6,7 +6,7 @@ export type ConfidenceLevel = 0 | 1 | 2 | 3
 export type DiagnosisTarget = 'channels' | 'delivery'
 export type PanelState = { status: 'ready' | 'loading' | 'error'; error?: string }
 
-// shortcut: contracts have no BI/forecast/ROI projections yet; replace these presentation types when T242 supplies the DTOs.
+// shortcut: owner DTOs carry no BI/forecast/ROI results; live panels stay unavailable until projections exist.
 export interface Diagnosis {
   id: string
   title: string
@@ -47,6 +47,13 @@ export interface DataPanelsProps {
   history: ResearchOwnerView | null
   previousWeek: ResearchHistoryRow | null
   historyState: PanelState
+  live?: {
+    windowWeeks: HistoryWindow
+    throughRound: number
+    diagnosisLevel: number
+    forecastReductionBps: number | null
+    vendorEffects: Array<{ name: string; reductionBps: number }>
+  }
   basic?: { demandPacks: number; activeCompetitors: number; priceRange: string }
   summary?: { averagePacks: number; averagePeriod: string; variationPercent: number; variationPeriod: string; stockouts: number; stockoutPeriod: string }
   forecast: ForecastView
@@ -54,9 +61,9 @@ export interface DataPanelsProps {
   roi: PanelState & { rows: RoiRow[]; note?: string }
   onWindowChange: (window: HistoryWindow) => void
   onRetry: (panel: DataPanel) => void
-  onOpenShop: () => void
+  onOpenShop?: () => void
   onDiagnosisAction: (action: { diagnosisId: string; target: DiagnosisTarget }) => void
   onAnalyze: () => void
-  onOpenEffects: () => void
+  onOpenEffects?: () => void
   onHistoryTableToggle: (open: boolean) => void
 }

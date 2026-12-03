@@ -94,7 +94,7 @@ export default function HistoryChart({ windowWeeks, throughRound, rows, forecast
     const nowLabelOnLeft = right - now < 66
     return <div className={`tc-chart-box tc-chart-box--${phone ? 'phone' : 'desktop'}`} key={phone ? 'phone' : 'desktop'}>
       <svg className="tc-chart" viewBox={`0 0 ${width} ${height}`} role="group"
-        aria-label="Lượng bán của bạn theo tuần và dự báo kèm khoảng dự báo. Số liệu chi tiết nằm ở bảng bên dưới."
+        aria-label={future.size ? 'Lượng bán của bạn theo tuần và dự báo kèm khoảng dự báo. Số liệu chi tiết nằm ở bảng bên dưới.' : 'Lượng bán của bạn theo các tuần đã đóng. Số liệu chi tiết nằm ở bảng bên dưới.'}
         onPointerMove={event => {
           const bounds = event.currentTarget.getBoundingClientRect()
           if (!bounds.width) return
@@ -125,7 +125,7 @@ export default function HistoryChart({ windowWeeks, throughRound, rows, forecast
                 [...band].reverse().map(round => `${x(round)},${y(projected.get(round)!.lowerPacks)}`),
               ).join(' ')} />)}
           <line className="tc-chart__now" x1={now} x2={now} y1={top} y2={bottom} />
-          <text x={now + (nowLabelOnLeft ? -4 : 4)} y={top + 12} textAnchor={nowLabelOnLeft ? 'end' : 'start'}>Hiện tại</text>
+          <text x={now + (nowLabelOnLeft ? -4 : 4)} y={top + 12} textAnchor={nowLabelOnLeft ? 'end' : 'start'}>{future.size ? 'Hiện tại' : 'Đã đóng'}</text>
           <path className="tc-chart__line" d={points(history)} />
           <path className="tc-chart__fc" d={points(projected)} />
           {[...history.values()].map(row => <circle className="tc-chart__dot" key={row.round} cx={x(row.round)} cy={y(row.packsSold)} r="4" />)}
