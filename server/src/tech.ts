@@ -107,15 +107,23 @@ export function riskOwnerProjection(state: MatchState, config: MatchConfig, cont
     ? riskOpening(state, config, content, operations).state.companies.find(row => row.companyId === companyId)!
     : stored
   const asOfDay = state.phase === 'SETUP' ? 0 : (state.phase === 'PREPARE' ? state.round - 1 : state.round) * 7
-  return RiskOwnerProjectionSchema.parse({ ...own,
+  const resolutions = state.riskState.cardResolutions.filter(row => row.round <= state.round)
+  const traced = resolutions.filter(row => row.traced)
+  const tracedIds = new Set(traced.map(row => row.id))
+  const incidents = own.incidents.map((incident, index) => {
+    if (incident.source.kind !== 'CARD' || tracedIds.has(incident.source.playId)) return incident
+    // Engine play ids encode the attacker; owner-local references must not identify untraced attempts.
+    const id = `incoming_${Math.floor(incident.startedDay / 7) + 1}_${index}`
+    return { ...incident, id, source: { ...incident.source, playId: id } }
+  })
+  return RiskOwnerProjectionSchema.parse({ ...own, incidents,
     matchWeeks: config.weeks, asOfRound: state.round, asOfDay, settings: state.riskState.settings,
     // shortcut: public targets and estimates require calibrated engine projection inputs, not invented defense/risk bands.
     targets: [], estimates: [],
-    outgoingCards: state.riskState.cardResolutions.filter(row => row.attackerCompanyId === companyId && row.round <= state.round),
+    outgoingCards: resolutions.filter(row => row.attackerCompanyId === companyId),
     warnings: (operations?.risk?.warnings ?? []).filter(row => row.issuedRound === state.round && row.forRound <= config.weeks),
     seasonWindows: state.riskState.seasonWindows,
-    traceNotices: state.riskState.cardResolutions.filter(row => row.traced && row.round <= state.round)
-      .map(row => ({ round: row.round, attackerCompanyId: row.attackerCompanyId, cardId: row.cardId })),
+    traceNotices: traced.map(row => ({ round: row.round, attackerCompanyId: row.attackerCompanyId, cardId: row.cardId })),
   })
 }
 
