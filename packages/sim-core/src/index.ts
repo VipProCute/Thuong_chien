@@ -1,8 +1,8 @@
 export { makeResolveWeek, resolveWeek } from './round.ts'
-export { validateCommands, type RoundOperations } from './validate.ts'
+export { availableCash, operationsFromContent, riskFixedReserve, riskOpening, riskPremium, validateCommands, type RoundOperations } from './validate.ts'
 export { createRng, seedFor } from './rng/index.ts'
 export { createInitialState, startMatch, riskSetupFromContent, type RiskSetup, type SectorSetup } from './setup.ts'
-export { advanceSectorSwitch, canPlaceSectorPurchaseOrder, getSectorOwnerView, lockSectorSwitch, validateSectorSwitch,
+export { advanceSectorSwitch, canPlaceSectorPurchaseOrder, getSectorOwnerView, lockSectorSwitch, sectorLockInput, validateSectorSwitch,
   sectorTermsFromContent, type SectorAdvanceInput, type SectorLockInput, type SectorRoundTerms, type SectorSwitchInput } from './sector.ts'
 export { setupPicks, roundCommands } from './run-round.ts'
 export { decideNpcCommands, pickNpcSetup, npcModels, NPC_PARAMS, type NpcModel } from './npc/index.ts'

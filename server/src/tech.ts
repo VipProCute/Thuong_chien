@@ -1,6 +1,6 @@
-import { ResearchOwnerViewSchema, TechCommandSchema, TechFeatureSchema, TechOwnerProjectionSchema } from '@tc/contracts'
-import type { Content, MatchConfig, MatchState, ResearchOwnerView, TechOwnerProjection, ValidatedCommand } from '@tc/contracts'
-import { applyTechCommand, techEffects, type TechContext } from '@tc/sim-core'
+import { ResearchOwnerViewSchema, RiskOwnerProjectionSchema, TechCommandSchema, TechFeatureSchema, TechOwnerProjectionSchema } from '@tc/contracts'
+import type { Content, MatchConfig, MatchState, ResearchOwnerView, RiskOwnerProjection, SectorOwnerView, TechOwnerProjection, ValidatedCommand } from '@tc/contracts'
+import { applyTechCommand, availableCash, getSectorOwnerView, lockSectorSwitch, operationsFromContent, riskFixedReserve, riskOpening, riskPremium, sectorLockInput, techEffects, type TechContext } from '@tc/sim-core'
 
 function techContext(state: MatchState, config: MatchConfig, content: Content, companyId: string): TechContext {
   const channels = state.channelsState?.companies.find(row => row.companyId === companyId)
@@ -82,6 +82,53 @@ export function researchOwnerProjection(state: MatchState, config: MatchConfig, 
     matchId: state.researchState.matchId, companyId, throughRound: state.researchState.throughRound, windowWeeks,
     history: research.history.filter(row => row.round > state.researchState!.throughRound - windowWeeks),
   })
+}
+
+/** Only the requesting company's stored transition and pinned content quotes cross this boundary. */
+export function sectorOwnerProjection(state: MatchState, config: MatchConfig, content: Content, companyId: string): SectorOwnerView | undefined {
+  const company = state.companies.find(row => row.id === companyId)
+  if (!company || !content.sector || !state.sectorState?.companies.some(row => row.companyId === companyId)) return undefined
+  let cash = availableCash(state, company, state.financeState?.companies.find(row => row.companyId === companyId))
+  if (state.riskState && content.risk && state.phase === 'PREPARE') {
+    cash -= riskFixedReserve(state, company, content)
+    cash -= BigInt(riskPremium(state, company, content, cash, operationsFromContent(content, state)).premiumVnd)
+  }
+  const reserved = BigInt(company.cash) - (cash > 0n ? cash : 0n)
+  // shortcut: non-tech draft reservations need an engine preview result; this covers stored obligations and previewed cash spending.
+  return getSectorOwnerView(state, companyId, content, config, undefined, Number(reserved))
+}
+
+/** Never expose the secret hazard schedule, untraced incoming cards or rival private state. */
+export function riskOwnerProjection(state: MatchState, config: MatchConfig, content: Content, companyId: string): RiskOwnerProjection | undefined {
+  const stored = state.riskState?.companies.find(row => row.companyId === companyId)
+  if (!stored || !state.riskState || !content.risk) return undefined
+  const operations = operationsFromContent(content, state)
+  const own = state.phase === 'PREPARE'
+    ? riskOpening(state, config, content, operations).state.companies.find(row => row.companyId === companyId)!
+    : stored
+  const asOfDay = state.phase === 'SETUP' ? 0 : (state.phase === 'PREPARE' ? state.round - 1 : state.round) * 7
+  return RiskOwnerProjectionSchema.parse({ ...own,
+    matchWeeks: config.weeks, asOfRound: state.round, asOfDay, settings: state.riskState.settings,
+    // shortcut: public targets and estimates require calibrated engine projection inputs, not invented defense/risk bands.
+    targets: [], estimates: [],
+    outgoingCards: state.riskState.cardResolutions.filter(row => row.attackerCompanyId === companyId && row.round <= state.round),
+    warnings: (operations?.risk?.warnings ?? []).filter(row => row.issuedRound === state.round && row.forRound <= config.weeks),
+    seasonWindows: state.riskState.seasonWindows,
+    traceNotices: state.riskState.cardResolutions.filter(row => row.traced && row.round <= state.round)
+      .map(row => ({ round: row.round, attackerCompanyId: row.attackerCompanyId, cardId: row.cardId })),
+  })
+}
+
+/** Preview a validated commitment, never preparation days, readiness, settlement or completion. */
+export function previewSectorDraft(state: MatchState, config: MatchConfig, content: Content, companyId: string,
+  commands: ValidatedCommand[]): MatchState {
+  const command = commands.find(row => row.companyId === companyId && row.command.type === 'SWITCH_SECTOR')?.command
+  if (command?.type !== 'SWITCH_SECTOR') return state
+  const company = state.companies.find(row => row.id === companyId)!
+  const step = lockSectorSwitch(sectorLockInput(state, company, command.targetCategoryId, content, config, BigInt(company.cash)))
+  return { ...state, companies: state.companies.map(row => row.id === companyId ? step.company : row),
+    sectorState: { ...state.sectorState!, day: Math.max(state.sectorState!.day, step.sector.activeProject!.committedDay),
+      companies: state.sectorState!.companies.map(row => row.companyId === companyId ? step.sector : row) } }
 }
 
 /** Replay only engine-accepted tech actions; reservations validate spending but are not cash payments. */
