@@ -7,6 +7,14 @@ export const ERP_ADVANCED_COMMANDS = [
   { type: 'SET_CREDIT_LIMITS', feature: 'erp.credit', stars: 1, label: 'Hạn mức tín dụng' },
   { type: 'PLACE_CREDIT_PO', feature: 'erp.credit', stars: 1, label: 'PO trả chậm' },
   { type: 'SET_REPLENISHMENT', feature: 'erp.auto_po', stars: 3, label: 'Bổ sung hàng theo SKU' },
+  { type: 'SET_ERP_BUDGET', feature: 'erp.budget', stars: 2, label: 'Ngân sách phòng ban' },
+  { type: 'BUY_ERP_ASSET', feature: 'erp.asset_buy', stars: 2, label: 'Mua tài sản kho' },
+  { type: 'SIGN_ERP_CONTRACT', feature: 'erp.long_contract', stars: 2, label: 'Hợp đồng cung ứng dài hạn' },
+  { type: 'SET_ERP_SOURCE_MIX', feature: 'erp.source_mix', stars: 2, label: 'Phối nguồn cung' },
+  { type: 'SET_ERP_INVESTMENT_PLAN', feature: 'erp.investment_plan', stars: 3, label: 'Kế hoạch đầu tư' },
+  { type: 'REFINANCE_ERP_LOAN', feature: 'erp.refinance', stars: 3, label: 'Tái cấp vốn khoản vay' },
+  { type: 'SET_ERP_CASH_FLOOR', feature: 'erp.cash_floor', stars: 3, label: 'Sàn tiền mặt' },
+  { type: 'SET_ERP_AUTO_BUDGET', feature: 'erp.auto_budget', stars: 3, label: 'Tự chia ngân sách' },
 ] as const
 export type ErpAdvancedType = typeof ERP_ADVANCED_COMMANDS[number]['type']
 export type ErpAdvancedCommand = Extract<Command, { type: ErpAdvancedType }>
@@ -31,6 +39,14 @@ export function erpAdvancedLabel(command: ErpAdvancedCommand, content: PublicCon
     case 'SET_CREDIT_LIMITS': return `${label} · phải thu ${money(command.receivableLimitVnd)} · phải trả ${money(command.payableLimitVnd)}`
     case 'PLACE_CREDIT_PO': return `${label} · ${sku} · ${content.suppliers.find(row => row.id === command.supplierId)?.name ?? command.supplierId} · ${command.qty} gói · ${command.paymentTermDays} ngày`
     case 'SET_REPLENISHMENT': return `${label} · ${sku} · tối thiểu ${command.minQty} · mục tiêu ${command.targetQty} · trần ${money(command.maxSpendVnd)}`
+    case 'SET_ERP_BUDGET': return `${label} · ${command.limits.map(row => `${row.departmentId}: ${money(row.limitVnd)}`).join(', ') || 'Xóa hạn mức'}`
+    case 'BUY_ERP_ASSET': return `${label} · ${command.offerId}`
+    case 'SIGN_ERP_CONTRACT': return `${label} · ${sku} · ${content.suppliers.find(row => row.id === command.supplierId)?.name ?? command.supplierId} · ${command.deliveries.map(row => `ngày ${row.placedDay}: ${row.qty} gói · hạn trả ${row.paymentTermDays} ngày`).join(', ')}`
+    case 'SET_ERP_SOURCE_MIX': return `${label} · ${sku} · ${command.qty} gói · ${command.sources.map(row => `${content.suppliers.find(supplier => supplier.id === row.supplierId)?.name ?? row.supplierId}: ${row.shareBps} bps · hạn trả ${row.paymentTermDays} ngày`).join(', ')}`
+    case 'SET_ERP_INVESTMENT_PLAN': return `${label} · ${command.enabled ? 'Bật' : 'Tắt'} · trần ${money(command.maxSpendVnd)} · ${command.schedule.map(row => `${row.offerId}: ngày ${row.day}`).join(', ') || 'Không có lịch'}`
+    case 'REFINANCE_ERP_LOAN': return `${label} · ${command.loanId} → ${command.offerId} · góp tiền mặt tối đa ${money(command.maxCashContributionVnd)}`
+    case 'SET_ERP_CASH_FLOOR': return `${label} · ${command.enabled ? 'Bật' : 'Tắt'} · ${money(command.minimumVnd)}`
+    case 'SET_ERP_AUTO_BUDGET': return `${label} · ${command.enabled ? 'Bật' : 'Tắt'} · ${command.shares.map(row => `${row.departmentId}: ${row.shareBps} bps`).join(', ')}`
   }
 }
 
@@ -76,11 +92,31 @@ export type ErpAdvancedProps = ReturnType<typeof erpAdvancedProps>
 export function erpAdvancedFormCommand(type: ErpAdvancedType, form: FormData): ErpAdvancedCommand {
   const text = (name: string) => String(form.get(name) ?? '').trim()
   const number = (name: string) => text(name) === '' ? NaN : Number(text(name))
+  const enabled = () => {
+    if (!['true', 'false'].includes(text('enabled'))) throw new TypeError('Invalid ERP switch')
+    return text('enabled') === 'true'
+  }
+  const rows = (names: string[], numeric: string[]) => {
+    const columns = names.map(name => form.getAll(name))
+    if (columns.some(column => column.length !== columns[0]!.length)) throw new TypeError('Invalid ERP rows')
+    return columns[0]!.map((_, index) => Object.fromEntries(names.map((name, column) => {
+      const value = String(columns[column]![index] ?? '').trim()
+      return [name, numeric.includes(name) ? value === '' ? NaN : Number(value) : value]
+    })))
+  }
   switch (type) {
     case 'BORROW_LOAN': return CommandSchema.parse({ type, offerId: text('offerId'), principalVnd: number('principalVnd') }) as ErpAdvancedCommand
     case 'REPAY_LOAN': return CommandSchema.parse({ type, loanId: text('loanId'), principalVnd: number('principalVnd'), interestVnd: number('interestVnd') }) as ErpAdvancedCommand
     case 'SET_CREDIT_LIMITS': return CommandSchema.parse({ type, receivableLimitVnd: number('receivableLimitVnd'), payableLimitVnd: number('payableLimitVnd') }) as ErpAdvancedCommand
     case 'PLACE_CREDIT_PO': return CommandSchema.parse({ type, supplierId: text('supplierId'), skuId: text('skuId'), qty: number('qty'), paymentTermDays: number('paymentTermDays') }) as ErpAdvancedCommand
     case 'SET_REPLENISHMENT': return CommandSchema.parse({ type, skuId: text('skuId'), minQty: number('minQty'), targetQty: number('targetQty'), maxSpendVnd: number('maxSpendVnd') }) as ErpAdvancedCommand
+    case 'SET_ERP_BUDGET': return CommandSchema.parse({ type, limits: rows(['departmentId', 'limitVnd'], ['limitVnd']) }) as ErpAdvancedCommand
+    case 'BUY_ERP_ASSET': return CommandSchema.parse({ type, offerId: text('offerId') }) as ErpAdvancedCommand
+    case 'SIGN_ERP_CONTRACT': return CommandSchema.parse({ type, supplierId: text('supplierId'), skuId: text('skuId'), deliveries: rows(['placedDay', 'qty', 'paymentTermDays'], ['placedDay', 'qty', 'paymentTermDays']) }) as ErpAdvancedCommand
+    case 'SET_ERP_SOURCE_MIX': return CommandSchema.parse({ type, skuId: text('skuId'), qty: number('qty'), sources: rows(['supplierId', 'shareBps', 'paymentTermDays'], ['shareBps', 'paymentTermDays']) }) as ErpAdvancedCommand
+    case 'SET_ERP_INVESTMENT_PLAN': return CommandSchema.parse({ type, enabled: enabled(), maxSpendVnd: number('maxSpendVnd'), schedule: rows(['offerId', 'day'], ['day']) }) as ErpAdvancedCommand
+    case 'REFINANCE_ERP_LOAN': return CommandSchema.parse({ type, loanId: text('loanId'), offerId: text('offerId'), maxCashContributionVnd: number('maxCashContributionVnd') }) as ErpAdvancedCommand
+    case 'SET_ERP_CASH_FLOOR': return CommandSchema.parse({ type, enabled: enabled(), minimumVnd: number('minimumVnd') }) as ErpAdvancedCommand
+    case 'SET_ERP_AUTO_BUDGET': return CommandSchema.parse({ type, enabled: enabled(), shares: rows(['departmentId', 'shareBps'], ['shareBps']) }) as ErpAdvancedCommand
   }
 }

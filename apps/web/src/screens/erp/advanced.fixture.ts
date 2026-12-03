@@ -1,6 +1,6 @@
 import { vi } from 'vitest'
-import { ErpStateSchema, GetStateResponseSchema, PublicContentSchema, TechFeatureSchema, fixtureBetaContent, fixtureBetaMatchState } from '@tc/contracts'
-import type { ErpAdvancedSync, erpAdvancedProps } from '../../api/erp-advanced.ts'
+import { CommandSchema, ErpStateSchema, GetStateResponseSchema, PublicContentSchema, TechFeatureSchema, fixtureBetaContent, fixtureBetaMatchState } from '@tc/contracts'
+import { isErpAdvancedCommand, type ErpAdvancedSync, type erpAdvancedProps } from '../../api/erp-advanced.ts'
 import type { ScreenProps } from '../types.ts'
 
 const { cohorts: _cohorts, market: _market, onlineReach: _reach, events: _events, eventRules: _eventRules, ...publicData } = fixtureBetaContent
@@ -18,6 +18,19 @@ export const erpOwnerSlice = ErpStateSchema.parse({
     cashFloor: { enabled: true, minimumVnd: 31_000_000 }, autoBudget: { enabled: true, shares: [{ departmentId: 'purchasing', shareBps: 10_000 }] } },
   assets: [{ id: 'warehouse-0', companyId: 'company_player', offerId: 'old-offer', purchasedDay: 7, costVnd: 29_000_000, warehouseCapacityUnits: 1700 }],
 })
+export const erpOperationCommands = [
+  { type: 'SET_ERP_BUDGET', limits: [{ departmentId: 'purchasing', limitVnd: 65_000_000 }, { departmentId: 'sales', limitVnd: 2_000_000 }] },
+  { type: 'BUY_ERP_ASSET', offerId: 'warehouse-offer' },
+  { type: 'SIGN_ERP_CONTRACT', supplierId: 'noodle_supplier', skuId: 'noodle_cup', deliveries: [
+    { placedDay: 64, qty: 100, paymentTermDays: 0 }, { placedDay: 71, qty: 200, paymentTermDays: 14 },
+  ] },
+  { type: 'SET_ERP_SOURCE_MIX', skuId: 'noodle_cup', qty: 150, sources: [{ supplierId: 'noodle_supplier', shareBps: 10_000, paymentTermDays: 14 }] },
+  { type: 'SET_ERP_INVESTMENT_PLAN', enabled: true, maxSpendVnd: 71_000_000, schedule: [{ offerId: 'warehouse-offer', day: 77 }] },
+  { type: 'REFINANCE_ERP_LOAN', loanId: 'loan-own', offerId: 'bank_loan', maxCashContributionVnd: 2_000_000 },
+  { type: 'SET_ERP_CASH_FLOOR', enabled: true, minimumVnd: 31_000_000 },
+  { type: 'SET_ERP_AUTO_BUDGET', enabled: true, shares: [{ departmentId: 'purchasing', shareBps: 8000 }, { departmentId: 'sales', shareBps: 2000 }] },
+].map(command => CommandSchema.parse(command)).filter(isErpAdvancedCommand)
+
 export function erpOwnerFixture(stars: 0 | 1 | 2 | 3 = 3) {
   const engine = fixtureBetaMatchState
   const erp = erpContent.tech!.families.find(row => row.id === 'erp')!

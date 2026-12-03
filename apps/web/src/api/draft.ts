@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChannelCommandSchemas, CommandSchema, DmsCommandSchemas, FinanceCommandSchemas, HrmsCommandSchemas, RiskCommandSchemas, TechCommandSchema } from '@tc/contracts'
+import { ChannelCommandSchemas, CommandSchema, DmsCommandSchemas, ErpCommandSchemas, FinanceCommandSchemas, HrmsCommandSchemas, RiskCommandSchemas, TechCommandSchema } from '@tc/contracts'
 import type { Command, PutDraftResponse } from '@tc/contracts'
 import { ApiError, putDraft } from './client.ts'
 
@@ -38,7 +38,7 @@ export function reduceDraft(state: DraftState, action: DraftAction): DraftState 
   const target = action.type === 'replace' && action.targetKey !== undefined ? action.targetKey : commandTargetKey(action.command)
   // Ordered actions must append: open/close/reopen and repeated prices depend on earlier commands.
   const ordered = TechCommandSchema.safeParse(action.command).success
-    || [...ChannelCommandSchemas, ...DmsCommandSchemas, ...HrmsCommandSchemas, ...FinanceCommandSchemas, ...RiskCommandSchemas].some(schema => schema.safeParse(action.command).success)
+    || [...ChannelCommandSchemas, ...DmsCommandSchemas, ...ErpCommandSchemas, ...HrmsCommandSchemas, ...FinanceCommandSchemas, ...RiskCommandSchemas].some(schema => schema.safeParse(action.command).success)
   const found = action.type === 'add' && ordered ? -1
     : state.commands.findIndex(command => command.type === action.command.type && commandTargetKey(command) === target)
   const next = [...state.commands]

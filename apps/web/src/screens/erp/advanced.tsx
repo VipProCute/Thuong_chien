@@ -17,6 +17,37 @@ function SelectField({ name, label, value, options, onChange }: {
   </select></label>
 }
 
+function EnabledField({ label, enabled }: { label: string; enabled: boolean }) {
+  return <label className="tc-field"><span className="tc-field__label">{label}</span><select key={String(enabled)} className="tc-select" name="enabled" aria-label={label} defaultValue={String(enabled)}><option value="false">Tắt</option><option value="true">Bật</option></select></label>
+}
+
+function Rows({ label, count, max, min = 0, children }: {
+  label: string; count: number; max: number; min?: number; children(index: number): ReactNode
+}) {
+  const [keys, setKeys] = useState(() => Array.from({ length: count }, (_, index) => index))
+  return <div className="tc-stack tc-erp-advanced__rows">
+    {keys.map((key, index) => <div key={key} className="tc-erp-advanced__row" role="group" aria-label={`${label} ${index + 1}`}>
+      <div className="tc-erp-advanced__fields">{children(key)}</div>
+      <Button variant="plain" disabled={keys.length <= min} onClick={() => setKeys(old => old.filter(item => item !== key))} aria-label={`Xóa ${label.toLowerCase()} ${index + 1}`}>Xóa dòng</Button>
+    </div>)}
+    <Button variant="plain" disabled={keys.length >= max} onClick={() => setKeys(old => [...old, Math.max(count - 1, ...old) + 1])}>Thêm {label.toLowerCase()}</Button>
+  </div>
+}
+
+function DepartmentFields({ p, shares = false }: { p: ErpAdvancedProps; shares?: boolean }) {
+  const rows = shares ? p.owner?.policies?.autoBudget?.shares : p.owner?.budget?.departments
+  const departments = p.owner?.budget?.departments ?? []
+  return <Rows label="Phòng ban" count={rows?.length || 1} max={10_000} min={shares ? 1 : 0}>{index => {
+    const row = rows?.[index]
+    const departmentId = row?.departmentId ?? ''
+    return <>
+      <label className="tc-field"><span className="tc-field__label">Mã phòng ban</span><input className="tc-input" name="departmentId" aria-label={`Mã phòng ban ${index + 1}`} required defaultValue={departmentId} /></label>
+      <NumberField name={shares ? 'shareBps' : 'limitVnd'} label={`${shares ? 'Tỷ lệ (bps)' : 'Hạn mức (VND)'} · phòng ban ${index + 1}`} value={row ? 'shareBps' in row ? row.shareBps : row.limitVnd : 0} max={shares ? 10_000 : Number.MAX_SAFE_INTEGER} />
+      {!shares && <p className="tc-card__sub">Đã giữ chỗ · {departmentId || 'phòng ban mới'}: <Money value={departments.find(item => item.departmentId === departmentId)?.reservedVnd ?? 0} /></p>}
+    </>
+  }}</Rows>
+}
+
 export function ErpAdvancedForm({ type, p }: { type: ErpAdvancedType; p: ErpAdvancedProps }) {
   const id = useId()
   const [selection, setSelection] = useState({ skuId: '', supplierId: '', offerId: '', loanId: '' })
@@ -26,9 +57,13 @@ export function ErpAdvancedForm({ type, p }: { type: ErpAdvancedType; p: ErpAdva
   const skus = content.skus.filter(row => row.categoryId === state.company.categoryId)
   const skuId = skus.some(row => row.id === selection.skuId) ? selection.skuId : skus[0]?.id ?? ''
   const suppliers = content.suppliers.filter(row => row.offers.some(offer => offer.skuId === skuId)
-    && content.finance?.supplierCreditTerms.some(term => term.supplierId === row.id))
+    && (type !== 'PLACE_CREDIT_PO' || content.finance?.supplierCreditTerms.some(term => term.supplierId === row.id)))
   const supplierId = suppliers.some(row => row.id === selection.supplierId) ? selection.supplierId : suppliers[0]?.id ?? ''
   const creditTerm = content.finance?.supplierCreditTerms.find(row => row.supplierId === supplierId)
+  const supplierOptions = suppliers.map(row => {
+    const terms = row.offers.find(offer => offer.skuId === skuId)!
+    return { id: row.id, name: `${row.name} · ${terms.unitCostVnd.toLocaleString('vi-VN')}đ · MOQ ${terms.moq} · về sau ${terms.leadTimeDays} ngày` }
+  })
   const offers = content.finance?.loanOffers ?? []
   const offer = offers.find(row => row.id === selection.offerId) ?? offers[0]
   const loans = state.finance?.loans.filter(row => row.outstandingPrincipalVnd > 0 || row.outstandingInterestVnd > 0) ?? []
@@ -39,7 +74,11 @@ export function ErpAdvancedForm({ type, p }: { type: ErpAdvancedType; p: ErpAdva
     : type === 'REPAY_LOAN' && !state.finance ? 'Máy chủ chưa gửi sổ vay của bạn; chưa thể chọn khoản để trả.'
       : type === 'REPAY_LOAN' && !loan ? 'Không có khoản vay còn dư nợ.'
         : type === 'PLACE_CREDIT_PO' && (!skuId || !supplierId) ? 'Chưa có nguồn cung trả chậm cho SKU trong ngành này.'
-          : type === 'SET_REPLENISHMENT' && !skuId ? 'Chưa có SKU trong ngành này.' : undefined
+          : type === 'SET_REPLENISHMENT' && !skuId ? 'Chưa có SKU trong ngành này.'
+            : type === 'BUY_ERP_ASSET' || type === 'SET_ERP_INVESTMENT_PLAN' || (type === 'REFINANCE_ERP_LOAN' && !offer) ? 'Chưa có gói trong nội dung trận này'
+              : type === 'REFINANCE_ERP_LOAN' && !state.finance ? 'Máy chủ chưa gửi sổ vay của bạn; chưa thể chọn khoản để tái cấp vốn.'
+                : type === 'REFINANCE_ERP_LOAN' && !loan ? 'Không có khoản vay còn dư nợ.'
+                  : (type === 'SIGN_ERP_CONTRACT' || type === 'SET_ERP_SOURCE_MIX') && (!skuId || !supplierId) ? 'Chưa có nguồn cung cho SKU trong ngành này.' : undefined
   const disabled = Boolean(p.disabledReason || emptyReason || p.commandCount >= 50)
   const reason = p.disabledReason ?? emptyReason ?? (p.commandCount >= 50 ? 'Bản nháp đã đủ 50 lệnh.' : undefined)
   const select = (name: keyof typeof selection, label: string, value: string, options: { id: string; name: string }[]) =>
@@ -73,6 +112,62 @@ export function ErpAdvancedForm({ type, p }: { type: ErpAdvancedType; p: ErpAdva
       hint = <>{rule ? 'Giá trị từ quy tắc SKU của bạn.' : 'Chưa có quy tắc SKU; các ô 0 là mặc định nhập lệnh.'} Tối thiểu ≤ mục tiêu. Chờ đủ MOQ, không mua vượt mục tiêu để đủ MOQ. Server chọn nguồn cung và xử lý tồn, hàng đang về, tiền mặt. Trần 0 không cho chi mua bổ sung theo quy tắc này.</>
       values = [skuId, rule]
       break
+    case 'SET_ERP_BUDGET':
+      fields = <DepartmentFields p={p} />
+      hint = 'Hạn mức và khoản giữ chỗ từ state.erp. Có thể thêm hoặc xóa phòng ban; server kiểm tra tiền và nghĩa vụ đã ký.'
+      values = p.owner?.budget
+      break
+    case 'BUY_ERP_ASSET':
+      fields = !p.owner?.assets?.length ? <EmptyState title={p.owner?.assets ? 'Chưa có tài sản kho' : 'Chưa có dữ liệu tài sản kho'} />
+        : <ul className="tc-stack">{p.owner.assets.map(asset => <li key={asset.id}>{asset.id} · <Money value={asset.costVnd} /> · {asset.warehouseCapacityUnits.toLocaleString('vi-VN')} đơn vị · ngày mua {asset.purchasedDay}</li>)}</ul>
+      hint = 'Tài sản đã mua từ state.erp. Chưa có danh mục đề nghị tài sản công khai; không tự đặt giá hoặc sức chứa.'
+      break
+    case 'SIGN_ERP_CONTRACT':
+      fields = <>{select('skuId', 'SKU hợp đồng', skuId, skus)}{select('supplierId', 'Nguồn cung hợp đồng', supplierId, supplierOptions)}
+        <Rows label="Đợt đặt hàng" count={1} max={52} min={1}>{index => <>
+          <NumberField name="placedDay" label={`Ngày đặt hàng · đợt ${index + 1}`} value={(state.round - 1) * 7 + 1} max={10_000} />
+          <NumberField name="qty" label={`Số lượng (gói) · đợt ${index + 1}`} value={0} min={1} max={MAX_COMMAND_QTY} />
+          <NumberField name="paymentTermDays" label={`Hạn trả (ngày) · đợt ${index + 1}`} value={0} max={364} />
+        </>}</Rows></>
+      hint = <>Ngày đặt hàng tính từ đầu trận, không phải ngày hàng về. Hạn trả 0 = tiền mặt{creditTerm ? `; nguồn cung có hạn trả công khai tối đa ${creditTerm.maxPaymentTermDays} ngày` : '; chưa có điều khoản trả chậm cho nguồn cung này'}. Giá, MOQ, thời gian vận chuyển và giữ chỗ do server quyết định.</>
+      values = [skuId, supplierId, state.round]
+      break
+    case 'SET_ERP_SOURCE_MIX':
+      fields = <>{select('skuId', 'SKU phối nguồn', skuId, skus)}<NumberField name="qty" label="Tổng số lượng phối nguồn (gói)" value={0} min={1} max={MAX_COMMAND_QTY} />
+        <Rows label="Nguồn cung" count={1} max={50} min={1}>{index => <>
+          <label className="tc-field"><span className="tc-field__label">Nguồn cung {index + 1}</span><select className="tc-select" name="supplierId" aria-label={`Nguồn cung ${index + 1}`} required defaultValue={supplierOptions[index]?.id ?? supplierId}>{supplierOptions.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
+          <NumberField name="shareBps" label={`Tỷ lệ (bps) · nguồn ${index + 1}`} value={0} max={10_000} />
+          <NumberField name="paymentTermDays" label={`Hạn trả (ngày) · nguồn ${index + 1}`} value={0} max={364} />
+        </>}</Rows></>
+      hint = <>Tổng tỷ lệ phải bằng 10000 bps (100%), không trùng nguồn cung. Hạn trả 0 = tiền mặt. Server chia số lượng, kiểm tra MOQ, giá và hạn mức.
+        {suppliers.map(supplier => { const term = content.finance?.supplierCreditTerms.find(row => row.supplierId === supplier.id); return <span className="tc-erp-advanced__term" key={supplier.id}>{supplier.name}: {term ? `hạn trả công khai tối đa ${term.maxPaymentTermDays} ngày` : 'chưa có điều khoản trả chậm'}.</span> })}</>
+      values = skuId
+      break
+    case 'SET_ERP_INVESTMENT_PLAN': {
+      const plan = p.owner?.policies?.investmentPlan
+      fields = <><EnabledField label="Tự đầu tư" enabled={plan?.enabled ?? false} /><NumberField name="maxSpendVnd" label="Trần đầu tư (VND)" value={plan?.maxSpendVnd ?? 0} max={Number.MAX_SAFE_INTEGER} />
+        {plan?.schedule.map(row => <p className="tc-card__sub" key={row.assetId}>{row.assetId} · {row.offerId} · ngày {row.day}</p>)}</>
+      hint = 'Chính sách đã lưu từ state.erp; chỉ xem khi nội dung chưa có đề nghị tài sản.'
+      values = plan
+      break
+    }
+    case 'REFINANCE_ERP_LOAN':
+      fields = <>{select('loanId', 'Khoản vay cần tái cấp vốn', loan?.id ?? '', loans.map(row => ({ id: row.id, name: row.id })))}{select('offerId', 'Gói tái cấp vốn', offer?.id ?? '', offers.map(row => ({ id: row.id, name: row.id })))}<NumberField name="maxCashContributionVnd" label="Góp tiền mặt tối đa (VND)" value={0} max={Number.MAX_SAFE_INTEGER} /></>
+      hint = <>{loan && <>Dư nợ gốc <Money value={loan.outstandingPrincipalVnd} /> · lãi <Money value={loan.outstandingInterestVnd} />. </>}{offer && <>Lãi suất {(offer.rateBpsPerPeriod / 100).toLocaleString('vi-VN')}% / {offer.periodDays} ngày · kỳ hạn {offer.termDays} ngày · tối đa <Money value={offer.maxPrincipalVnd} />. </>}Server quyết định khoản vay mới và tiền mặt cần góp; không tự tính điều khoản.</>
+      values = [loan, offer]
+      break
+    case 'SET_ERP_CASH_FLOOR': {
+      const floor = p.owner?.policies?.cashFloor
+      fields = <><EnabledField label="Giữ sàn tiền mặt" enabled={floor?.enabled ?? false} /><NumberField name="minimumVnd" label="Tiền mặt tối thiểu (VND)" value={floor?.minimumVnd ?? 0} max={Number.MAX_SAFE_INTEGER} /></>
+      hint = 'Giá trị từ chính sách ERP đã lưu. Server kiểm tra tiền và nghĩa vụ sau các lệnh đứng trước.'
+      values = floor
+      break
+    }
+    case 'SET_ERP_AUTO_BUDGET':
+      fields = <><EnabledField label="Tự chia ngân sách" enabled={p.owner?.policies?.autoBudget?.enabled ?? false} /><DepartmentFields p={p} shares /></>
+      hint = 'Tổng tỷ lệ phải bằng 10000 bps (100%), không trùng phòng ban. Server phân bổ tiền và bảo toàn các khoản đã giữ chỗ.'
+      values = p.owner?.policies?.autoBudget
+      break
   }
   return <section className="tc-erp-advanced__control" data-erp-command={type} aria-labelledby={`${id}-title`}>
     <h3 className="tc-card__title" id={`${id}-title`}>{spec.label}</h3>
@@ -86,41 +181,21 @@ export function ErpAdvancedForm({ type, p }: { type: ErpAdvancedType; p: ErpAdva
       }}>
         <fieldset key={JSON.stringify(values)} disabled={disabled} aria-describedby={`${id}-hint${reason ? ` ${id}-reason` : ''}`}>
           <legend className="tc-sr-only">{spec.label}</legend><div className="tc-erp-advanced__fields">{fields}</div>
-          <button type="submit" className="tc-btn tc-btn--primary" disabled={disabled}>Thêm vào nháp · {spec.label}</button>
+          {!emptyReason && <button type="submit" className="tc-btn tc-btn--primary" disabled={disabled}>Thêm vào nháp · {spec.label}</button>}
         </fieldset>
         <p className="tc-card__sub" id={`${id}-hint`}>{hint}</p>
         {reason && <p className="tc-card__sub" id={`${id}-reason`}>{reason}</p>}
-        {invalid && <p className="tc-erp-advanced__error" role="alert">Chưa thêm lệnh: kiểm tra số nguyên, số tiền, hạn trả và tồn tối thiểu ≤ mục tiêu. Khoản trả gốc và lãi không được đồng thời bằng 0.</p>}
+        {invalid && <p className="tc-erp-advanced__error" role="alert">Chưa thêm lệnh: kiểm tra mã, số nguyên không âm, hạn trả và tồn tối thiểu ≤ mục tiêu. Tổng tỷ lệ phải bằng 10000 bps, không trùng phòng ban hoặc nguồn cung. Số lượng và khoản trả phải dương.</p>}
       </form>
     </>}
     {p.rejections.filter(row => row.command.type === type).map((row, index) => <p className="tc-erp-advanced__error" role="alert" key={index}><strong>Server từ chối · {erpAdvancedLabel(row.command as Parameters<typeof erpAdvancedLabel>[0], content)}</strong><br />{row.reason}</p>)}
   </section>
 }
 
-function UnavailableControl({ p, feature, stars, label, fields, children }: {
-  p: ErpAdvancedProps; feature: Parameters<ErpAdvancedProps['enabled']>[0]; stars: number; label: string
-  fields: [string, string | number | boolean][]; children?: ReactNode
-}) {
-  const id = useId()
-  return <section className="tc-erp-advanced__control" aria-labelledby={`${id}-title`}>
-    <h3 className="tc-card__title" id={`${id}-title`}>{label}</h3>
-    {!p.enabled(feature) ? <Locked feature="ERP" stars={stars}><Button>{label}</Button></Locked> : <>
-      {children}
-      <fieldset disabled aria-describedby={`${id}-reason`}><legend className="tc-sr-only">{label}</legend><div className="tc-erp-advanced__fields">
-        {fields.map(([name, value], index) => <label className="tc-field" key={index}><span className="tc-field__label">{name}</span>
-          {typeof value === 'boolean' ? <select className="tc-select" aria-label={`${label} · ${name}`} value={String(value)} disabled><option value="false">Tắt</option><option value="true">Bật</option></select>
-            : <input className="tc-input" aria-label={`${label} · ${name}`} type={typeof value === 'number' ? 'number' : 'text'} value={value} disabled readOnly />}
-        </label>)}
-      </div><Button disabled>{label} · Chưa khả dụng</Button></fieldset>
-      <p className="tc-card__sub" id={`${id}-reason`}>Chưa có lệnh trong hợp đồng để thay đổi mục này. Chỉ xem; không lưu nháp giả.</p>
-    </>}
-  </section>
-}
 
 export default function ErpAdvanced(p: ErpAdvancedProps) {
   const { owner } = p
-  const policies = owner?.policies
-  const autoPo = policies?.autoPo
+  const autoPo = owner?.policies?.autoPo
   return <Card title="ERP nâng cao · 1–3★" subtitle="Tính năng theo công nghệ đang hoạt động · dùng chung bản nháp DMS, ERP và HRMS">
     <div className="tc-stack tc-erp-advanced" aria-busy={p.pending}>
       {p.pending && <LoadingState title="Đang kiểm tra bản nháp ERP…" />}
@@ -128,31 +203,20 @@ export default function ErpAdvanced(p: ErpAdvancedProps) {
       {p.lockedReason && <p className="tc-card__sub" role="status">{p.lockedReason}</p>}
       <p className="tc-card__sub">{owner ? 'Giá trị từ trạng thái ERP của bạn; mục chưa có chính sách dùng mặc định nhập lệnh.' : 'Máy chủ chưa gửi trạng thái ERP. Ngân sách và tài sản chưa biết; ô số 0, mã trống và tự động hóa tắt chỉ là mặc định hiển thị, không phải dữ liệu đã lưu.'}</p>
       {ERP_ADVANCED_COMMANDS.map(row => <ErpAdvancedForm key={row.type} type={row.type} p={p} />)}
-      <UnavailableControl p={p} feature="erp.budget" stars={2} label="Ngân sách phòng ban" fields={owner?.budget?.departments.length
-        ? owner.budget.departments.flatMap(row => [[`${row.departmentId} · hạn mức (VND)`, row.limitVnd], [`${row.departmentId} · đã giữ chỗ (VND)`, row.reservedVnd]] as [string, number][])
-        : [['Mã phòng ban', ''], ['Hạn mức (VND)', 0], ['Đã giữ chỗ (VND)', 0]]} />
-      <UnavailableControl p={p} feature="erp.auto_po" stars={3} label="Chính sách mua hàng tự động" fields={[
-        ['Tự đặt PO', autoPo?.enabled ?? false], ['Nguồn cung', p.content.suppliers.find(row => row.id === autoPo?.supplierId)?.name ?? autoPo?.supplierId ?? ''],
-        ['Hạn trả (ngày)', autoPo?.paymentTermDays ?? 0], ['Tồn tối thiểu (gói)', autoPo?.minQty ?? 0], ['Tồn mục tiêu (gói)', autoPo?.targetQty ?? 0], ['Trần mua (VND)', autoPo?.maxSpendVnd ?? 0],
-      ]}><p className="tc-card__sub">Chờ đủ MOQ là quy tắc máy chủ, không phải tùy chọn có thể tắt. Lệnh bổ sung theo SKU ở trên không đổi nguồn cung hoặc hạn trả trong chính sách này.</p></UnavailableControl>
-      <UnavailableControl p={p} feature="erp.asset_buy" stars={2} label="Mua tài sản kho" fields={[
-        ['Mã đề nghị tài sản', ''], ['Chi phí (VND)', 0], ['Sức chứa (đơn vị)', 0],
-      ]}>
-        <p className="tc-card__sub">Chưa có danh mục đề nghị tài sản công khai; không tự đặt giá hoặc sức chứa.</p>
-        {!owner?.assets?.length ? <EmptyState title={owner?.assets ? 'Chưa có tài sản kho' : 'Chưa có dữ liệu tài sản kho'} />
-          : <ul className="tc-stack">{owner.assets.map(asset => <li key={asset.id}>{asset.id} · <Money value={asset.costVnd} /> · {asset.warehouseCapacityUnits.toLocaleString('vi-VN')} đơn vị · ngày mua {asset.purchasedDay}</li>)}</ul>}
-      </UnavailableControl>
-      <UnavailableControl p={p} feature="erp.investment_plan" stars={3} label="Kế hoạch đầu tư" fields={[
-        ['Tự đầu tư', policies?.investmentPlan?.enabled ?? false], ['Trần đầu tư (VND)', policies?.investmentPlan?.maxSpendVnd ?? 0],
-        ...(policies?.investmentPlan?.schedule.flatMap(row => [[`Tài sản ${row.assetId} · đề nghị`, row.offerId], [`Tài sản ${row.assetId} · ngày`, row.day]] as [string, string | number][]) ?? []),
-      ]} />
-      <UnavailableControl p={p} feature="erp.cash_floor" stars={3} label="Sàn tiền mặt" fields={[
-        ['Giữ sàn tiền mặt', policies?.cashFloor?.enabled ?? false], ['Tiền mặt tối thiểu (VND)', policies?.cashFloor?.minimumVnd ?? 0],
-      ]} />
-      <UnavailableControl p={p} feature="erp.auto_budget" stars={3} label="Tự chia ngân sách" fields={[
-        ['Tự chia ngân sách', policies?.autoBudget?.enabled ?? false],
-        ...(policies?.autoBudget?.shares.length ? policies.autoBudget.shares.map(row => [`${row.departmentId} · tỷ lệ (bps)`, row.shareBps] as [string, number]) : [['Mã phòng ban', ''], ['Tỷ lệ (bps)', 0]] as [string, string | number][]),
-      ]} />
+      <section className="tc-erp-advanced__control" aria-label="Chính sách mua hàng tự động">
+        <h3 className="tc-card__title">Chính sách mua hàng tự động</h3>
+        {!p.enabled('erp.auto_po') ? <Locked feature="ERP" stars={3}><Button>Chính sách mua hàng tự động</Button></Locked> : <>
+          <p className="tc-card__sub">Chỉ xem chính sách đã lưu. Chờ đủ MOQ là quy tắc máy chủ, không phải tùy chọn có thể tắt. Lệnh bổ sung theo SKU ở trên không đổi nguồn cung hoặc hạn trả trong chính sách này.</p>
+          {!autoPo ? <EmptyState title="Chưa có chính sách mua hàng tự động" /> : <dl className="tc-kv">
+            <dt>Tự đặt PO</dt><dd>{autoPo.enabled ? 'Bật' : 'Tắt'}</dd>
+            <dt>Nguồn cung</dt><dd>{p.content.suppliers.find(row => row.id === autoPo.supplierId)?.name ?? autoPo.supplierId}</dd>
+            <dt>Hạn trả (ngày)</dt><dd>{autoPo.paymentTermDays}</dd>
+            <dt>Tồn tối thiểu (gói)</dt><dd>{autoPo.minQty}</dd>
+            <dt>Tồn mục tiêu (gói)</dt><dd>{autoPo.targetQty}</dd>
+            <dt>Trần mua (VND)</dt><dd><Money value={autoPo.maxSpendVnd} /></dd>
+          </dl>}
+        </>}
+      </section>
       <section className="tc-erp-advanced__control" aria-label="Bản nháp ERP">
         <div className="tc-row tc-row--between tc-row--wrap"><h3 className="tc-card__title">Bản nháp ERP</h3><Button variant="plain" disabled={!p.canUndo} onClick={p.onUndo}>Hoàn tác lệnh cuối trong nháp chung</Button></div>
         <p className="tc-card__sub">Các lệnh dưới đây giữ thứ tự trong nháp chung. Hoàn tác có thể khôi phục lệnh trên tab khác.</p>
