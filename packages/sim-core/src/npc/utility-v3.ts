@@ -30,6 +30,25 @@ export function visibleV3History(state: MatchState, company: Company, content: C
   return history.filter(row => row.round < state.round && rounds.has(row.round)).map(row => CompanyHistoryRowSchema.parse(row))
 }
 
+function forecastFreshStock(supply: { qty: number; arrivalDay: number; expiryDay: number }[], daily: number, startDay: number, days: number) {
+  const lots = supply.map(row => ({ ...row })).sort((a, b) => a.expiryDay - b.expiryDay)
+  const missing = [0]
+  let stockout = Infinity, served = 0
+  for (let offset = 0; offset < days; offset++) {
+    const day = startDay + offset
+    let needed = daily
+    for (const lot of lots) {
+      if (lot.arrivalDay > day || lot.expiryDay < day) continue
+      const sold = Math.min(needed, lot.qty)
+      lot.qty -= sold; needed -= sold
+    }
+    if (needed > 0 && stockout === Infinity) stockout = offset + (daily - needed) / daily
+    missing.push(missing[offset]! + needed)
+    if (offset < 7) served += daily - needed
+  }
+  return { missing, stockout, served }
+}
+
 function operationalCommands(state: MatchState, company: Company, profile: NpcProfile, content: Content, rng: Rng, config?: MatchConfig): Command[] {
   const params = npcParams(profile), policy = profilePolicy(profile)
   const news = newsBelief(state, company, content, params, config)
@@ -84,31 +103,47 @@ function operationalCommands(state: MatchState, company: Company, profile: NpcPr
       const offers = content.suppliers.flatMap(supplier => supplier.offers.filter(offer => offer.skuId === sku.id).map(offer => ({ supplier, offer })))
       // Replay the public arrival schedule until a gap, rather than treating every pending PO as today's stock.
       const horizon = Math.max(0, ...offers.map(row => row.offer.leadTimeDays)) + 7 + cover
-      let projected = stock, stockout = Infinity
-      for (let day = 0; day <= horizon; day++) {
+      const perishable = sku.expiryDays < horizon
+      // Receipt resets life in the resolver; the lead deduction is a conservative PO sizing cap, not transit ageing.
+      const supply = perishable ? [
+        ...lots.filter(row => row.skuId === sku.id).map(row => ({ qty: row.qty, arrivalDay: row.receivedDay, expiryDay: row.expiryDay })),
+        ...arrivals.map(row => ({ qty: row.qty, arrivalDay: Math.max(startDay, row.etaDay), expiryDay: row.etaDay + sku.expiryDays })),
+      ] : []
+      const fresh = perishable ? forecastFreshStock(supply, daily, startDay, horizon * 2) : undefined
+      let projected = stock, stockout = fresh?.stockout ?? Infinity
+      if (!perishable) for (let day = 0; day <= horizon; day++) {
         projected += arrivals.filter(row => Math.max(0, row.etaDay - startDay) === day).reduce((sum, row) => sum + row.qty, 0)
         if (projected < daily) { stockout = day + (daily ? projected / daily : 0); break }
         projected -= daily
       }
-      const feasible = offers.flatMap(({ supplier, offer }) => {
+      const withinLife = perishable ? offers.filter(row => row.offer.leadTimeDays < sku.expiryDays) : []
+      const feasible = (withinLife.length ? withinLife : offers).flatMap(({ supplier, offer }) => {
         const pending = arrivals.filter(row => row.etaDay <= startDay + offer.leadTimeDays + 7 + cover).reduce((sum, row) => sum + row.qty, 0)
         const targetDays = offer.leadTimeDays + 7 + cover
         let needed = Math.max(0, Math.ceil(daily * targetDays) - stock - pending)
-        // A large late PO cannot cancel the bridge stock needed before it arrives.
-        for (let day = offer.leadTimeDays; day <= targetDays; day++) {
-          const arrived = arrivals.filter(row => row.etaDay < startDay + day).reduce((sum, row) => sum + row.qty, 0)
-          needed = Math.max(needed, Math.ceil(daily * day) - stock - arrived)
+        if (fresh) {
+          const days = Math.min(targetDays, Math.max(1, sku.expiryDays - offer.leadTimeDays))
+          needed = Math.ceil(fresh.missing[offer.leadTimeDays + days]! - fresh.missing[offer.leadTimeDays]!)
+        } else {
+          // A large late PO cannot cancel the bridge stock needed before it arrives.
+          for (let day = offer.leadTimeDays; day <= targetDays; day++) {
+            const arrived = arrivals.filter(row => row.etaDay < startDay + day).reduce((sum, row) => sum + row.qty, 0)
+            needed = Math.max(needed, Math.ceil(daily * day) - stock - arrived)
+          }
         }
         const affordable = offer.unitCostVnd && remaining > 0n ? remaining / BigInt(offer.unitCostVnd) : offer.unitCostVnd ? 0n : BigInt(MAX_COMMAND_QTY)
         const fits = room > 0n ? room / BigInt(sku.pack.capacityUnits) : 0n
         const safeQty = offer.unitCostVnd ? BigInt(Number.MAX_SAFE_INTEGER) / BigInt(offer.unitCostVnd) : BigInt(MAX_COMMAND_QTY)
-        const capped = [BigInt(Math.ceil(needed / offer.moq) * offer.moq), affordable, fits, safeQty, BigInt(MAX_COMMAND_QTY)]
+        const capped = [BigInt(perishable ? needed : Math.ceil(needed / offer.moq) * offer.moq), affordable, fits, safeQty, BigInt(MAX_COMMAND_QTY)]
           .reduce((min, value) => value < min ? value : min)
         const qty = Number(capped / BigInt(offer.moq) * BigInt(offer.moq))
         return qty >= offer.moq ? [{ supplier, offer, qty }] : []
       })
       const timely = feasible.filter(row => row.offer.leadTimeDays <= stockout)
-      const chosen = (timely.length ? timely : feasible).sort((a, b) => timely.length
+      const lifeRescue = perishable && offers.some(({ offer }) => (offer.leadTimeDays >= sku.expiryDays
+        || offer.moq > Math.ceil(daily * Math.max(1, sku.expiryDays - offer.leadTimeDays)))
+        && feasible.every(row => row.offer.unitCostVnd > offer.unitCostVnd))
+      const chosen = (timely.length && !lifeRescue ? timely : feasible).sort((a, b) => timely.length && !lifeRescue
         ? a.offer.unitCostVnd - b.offer.unitCostVnd || a.offer.leadTimeDays - b.offer.leadTimeDays || (a.supplier.id < b.supplier.id ? -1 : a.supplier.id > b.supplier.id ? 1 : 0)
         : a.offer.leadTimeDays - b.offer.leadTimeDays || a.offer.unitCostVnd - b.offer.unitCostVnd || (a.supplier.id < b.supplier.id ? -1 : a.supplier.id > b.supplier.id ? 1 : 0))[0]
       if (chosen) {
@@ -117,7 +152,10 @@ function operationalCommands(state: MatchState, company: Company, profile: NpcPr
         room -= BigInt(chosen.qty) * BigInt(sku.pack.capacityUnits)
       }
       let available = stock, served = 0
-      for (let day = 0; day < 7; day++) {
+      if (perishable) {
+        served = forecastFreshStock(chosen ? [...supply, { qty: chosen.qty, arrivalDay: startDay + chosen.offer.leadTimeDays,
+          expiryDay: startDay + chosen.offer.leadTimeDays + sku.expiryDays }] : supply, daily, startDay, 7).served
+      } else for (let day = 0; day < 7; day++) {
         available += arrivals.filter(row => Math.max(0, row.etaDay - startDay) === day).reduce((sum, row) => sum + row.qty, 0)
           + (chosen?.offer.leadTimeDays === day ? chosen.qty : 0)
         const delivered = Math.min(daily, available)
