@@ -15,6 +15,9 @@ const amount = (value: number | null) => value === null ? 'Vượt giới hạn 
 export function SectorSwitchStatus(p: SectorSwitchProps) {
   if (!p.owner) return null
   const project = p.owner.sector.activeProject
+  const preparationDays = project ? project.readyDay - project.committedDay : 0
+  const elapsedDays = project ? Math.max(0, p.owner.day - project.committedDay) : 0
+  const progress = preparationDays > 0 ? Math.min(100, elapsedDays / preparationDays * 100) : 100
   const news = sectorReportNews(p.report)
   return <div className="tc-sector-switch tc-sector-status">
     {project && <section className="tcb-banner" aria-label="Đang chuyển ngành">
@@ -23,9 +26,9 @@ export function SectorSwitchStatus(p: SectorSwitchProps) {
         <div className="tcb-banner__text">Bắt đầu {simulationDate(project.committedDay)}. Sẵn sàng sớm nhất: {simulationDate(project.readyDay)}. Đã trả <Money value={project.chargedFeeVnd} />.</div>
         <p className="tcb-banner__text">{p.owner.day < project.readyDay ? `Còn ${project.readyDay - p.owner.day} ngày chuẩn bị. Không bán ngành mới trong thời gian này.` : 'Đã đến ngày dự kiến; đang chờ máy chủ xác nhận đủ hàng, bảo quản và điểm bán.'} Kệ cũ vẫn bán nốt. Không thể hủy hoặc hoàn phí sau khi chốt.</p>
         <div className="tc-sector-progress" tabIndex={0} role="meter" aria-label="Số ngày chuẩn bị đã qua"
-          aria-valuemin={0} aria-valuemax={project.readyDay - project.committedDay} aria-valuenow={Math.min(project.readyDay - project.committedDay, Math.max(0, p.owner.day - project.committedDay))}
-          aria-valuetext={`${Math.max(0, p.owner.day - project.committedDay)} ngày kể từ khi bắt đầu`}>
-          <div className="tc-bar"><span className="tc-bar__fill" style={{ width: `${Math.min(100, Math.max(0, (p.owner.day - project.committedDay) / (project.readyDay - project.committedDay) * 100))}%` }} /></div>
+          aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}
+          aria-valuetext={`${elapsedDays} ngày kể từ khi bắt đầu`}>
+          <div className="tc-bar"><span className="tc-bar__fill" style={{ width: `${progress}%` }} /></div>
           <span className="tc-sector-progress__tip">Ngày hiện tại: {p.owner.day} · bắt đầu: {project.committedDay} · sớm nhất: {project.readyDay}</span>
         </div>
       </div>
@@ -62,8 +65,22 @@ export function SectorSwitchDialog({ p, targetId, onClose }: { p: SectorSwitchPr
   const dialog = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null
-    dialog.current?.focus()
-    return () => { if (previous?.isConnected) previous.focus() }
+    const node = dialog.current
+    if (!node) return
+    const background: HTMLElement[] = []
+    for (let branch: HTMLElement = node; branch.parentElement; branch = branch.parentElement) {
+      for (const sibling of branch.parentElement.children) {
+        if (sibling !== branch && sibling instanceof HTMLElement && !sibling.inert) { sibling.inert = true; background.push(sibling) }
+      }
+    }
+    const keepFocus = (event: FocusEvent) => { if (!node.contains(event.target as Node)) node.focus() }
+    node.focus()
+    document.addEventListener('focusin', keepFocus)
+    return () => {
+      document.removeEventListener('focusin', keepFocus)
+      background.forEach(element => { element.inert = false })
+      if (previous?.isConnected) previous.focus()
+    }
   }, [])
   const target = p.targets.find(row => row.category.id === targetId)
   const quote = target?.quote
@@ -74,8 +91,19 @@ export function SectorSwitchDialog({ p, targetId, onClose }: { p: SectorSwitchPr
     ['Phí khảo sát, đào tạo, tái bố trí', quote.switchFeeVnd], ['Tái bố trí, thiết bị (dự toán)', quote.refitVnd],
     ['Bảo quản (dự toán)', quote.storageVnd], ['Tồn ngành mới mở bán (vốn lưu động)', quote.openingStockVnd], ['Vận hành 2 tuần (dự toán)', quote.twoWeekOperatingVnd],
   ] as const : []
-  return <div className="tcb-overlay tc-sector-overlay"><div className="tcb-dialog tc-sector-dialog" ref={dialog} role="dialog" aria-modal="false" aria-labelledby={`${id}-title`} tabIndex={-1}
-    onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose() } else if (event.key === 'Enter' && event.target === event.currentTarget) { event.preventDefault(); event.stopPropagation() } }}>
+  return <div className="tcb-overlay tc-sector-overlay"><div className="tcb-dialog tc-sector-dialog" ref={dialog} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} tabIndex={-1}
+    onKeyDownCapture={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose() } }}
+    onKeyDown={event => {
+      event.stopPropagation()
+      if (event.key === 'Enter' && event.target === event.currentTarget) event.preventDefault()
+      if (event.key !== 'Tab') return
+      const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex], [contenteditable="true"]'))
+        .filter(item => item.tabIndex >= 0 && !item.matches(':disabled') && item.getClientRects().length > 0)
+      const first = items[0], last = items[items.length - 1]
+      if (!items.includes(document.activeElement as HTMLElement)) { event.preventDefault(); (event.shiftKey ? last : first)?.focus() }
+      else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
+    }}>
     <header className="tcb-dialog__head"><div><h2 className="tcb-dialog__title" id={`${id}-title`}>{reasons.length ? 'Chưa thể chuyển ngành' : 'Chuyển ngành: dự toán'}</h2>
       <div className="tcb-dialog__route"><Badge>{p.owner ? sectorName(p.content, p.owner.sector.currentCategoryId) : 'Ngành hiện tại'}</Badge><Icon name="arrow" /><Badge tone="primary">{sectorName(p.content, targetId)}</Badge>
         {quote && <Badge tone={quote.kind === 'NEAR' ? 'ok' : 'warn'}><Icon name={quote.kind === 'NEAR' ? 'check' : 'alert'} />Chuyển {quote.kind === 'NEAR' ? 'gần' : 'xa'}</Badge>}</div>
@@ -116,7 +144,8 @@ export default function SectorSwitchScreen(p: SectorSwitchProps) {
   const [open, setOpen] = useState(false)
   const [host, setHost] = useState<Element | null>(null)
   useEffect(() => { setHost(root.current?.closest('.tc-app') ?? null) }, [])
-  const target = p.targets.find(row => row.category.id === selected) ?? p.targets.find(row => row.quote && !row.reason) ?? p.targets[0]
+  const target = selected ? p.targets.find(row => row.category.id === selected) : p.targets.find(row => row.quote && !row.reason) ?? p.targets[0]
+  useEffect(() => { if (open && !target) setOpen(false) }, [open, target?.category.id])
   if (!p.owner && !p.error) return null
   const dialog = open && target ? <SectorSwitchDialog p={p} targetId={target.category.id} onClose={() => setOpen(false)} /> : null
   const eligible = Boolean(target?.quote && !target.reason && !p.disabledReason)
@@ -129,7 +158,7 @@ export default function SectorSwitchScreen(p: SectorSwitchProps) {
     <Rejections p={p} />
     {p.owner && <>
       <div className="tcb-compare"><section className="tcb-opt"><h2 className="tcb-opt__title">Ở lại <Badge>Hiện tại</Badge></h2><span className="tcb-opt__big">{p.report ? `${formatVnd(p.report.kpi.profitLastWeek)}/tuần` : 'Chưa có báo cáo tuần trước'}</span><span className="tc-muted">{p.report ? 'Lợi nhuận tuần trước (không phải dự báo lãi đóng góp).' : 'Chưa có số liệu lợi nhuận.'} Đổi giá, vùng, kênh theo quyền hiện tại.</span><Button onClick={p.onStay}>Giữ ngành, chỉnh giá và vùng</Button></section>
-        <section className="tcb-opt tcb-opt--pick"><h2 className="tcb-opt__title">Chuyển ngành {target && <Badge tone="primary">Đã chọn: {target.category.name}</Badge>}</h2><span className="tcb-opt__big">{target?.quote ? `${formatVnd(target.quote.twoWeekCashRequiredVnd)} trong 2 tuần` : 'Chưa có dự toán'}</span><span className="tc-muted">ERP: tiền cần 2 tuần tới. Dự toán do máy chủ cấp; không tự suy đoán chi phí hoặc hoàn vốn.</span><Button variant="primary" disabled={!target || p.pending || Boolean(p.error)} onClick={() => setOpen(true)}><Icon name="swap" />Xem dự toán chi tiết</Button></section></div>
+        <section className="tcb-opt tcb-opt--pick"><h2 className="tcb-opt__title">Chuyển ngành {target && <Badge tone="primary">Đã chọn: {target.category.name}</Badge>}</h2><span className="tcb-opt__big">{target?.quote ? `${formatVnd(target.quote.twoWeekCashRequiredVnd)} trong 2 tuần` : 'Chưa có dự toán'}</span><span className="tc-muted">ERP: tiền cần 2 tuần tới. Dự toán do máy chủ cấp; không tự suy đoán chi phí hoặc hoàn vốn.</span><Button variant="primary" disabled={!target || p.pending || Boolean(p.error)} onClick={() => { if (target) { setSelected(target.category.id); setOpen(true) } }}><Icon name="swap" />Xem dự toán chi tiết</Button></section></div>
       <Card title="Chọn ngành đích" subtitle="Gợi ý theo vùng và mạng điểm bán">
         <p className="tcb-sec__sub">Vùng hiện tại: {p.content.regions.find(row => row.id === p.state.company.regionId)?.name ?? 'Chưa chọn vùng'}. Chuyển ngành không chuyển vùng; khả năng bảo quản bên dưới là thông tin công khai, không phải quyền mở vùng.</p>
         {p.targets.length ? <div className="tc-category-list" role="radiogroup" aria-label="Chọn ngành đích">{p.targets.map(row => <label className="tc-category" key={row.category.id}><input className="tc-category__input" type="radio" name={`${id}-target`} value={row.category.id} checked={row.category.id === target?.category.id}

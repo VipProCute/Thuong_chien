@@ -122,6 +122,18 @@ function MatchShell({ matchId }: { matchId: string }) {
   const [retrying, setRetrying] = useState(false)
   const lastRoute = useRef<Route>('setup')
   const { toasts, show, dismiss } = useToast()
+  const resolving = state?.phase === 'LOCKED' || state?.phase === 'RESOLVING'
+  const route = resolving ? (state.room && lastRoute.current === 'setup' ? 'dms' : lastRoute.current) : routeFor(state?.phase ?? 'SETUP', tab)
+  const hasRiskPanel = route !== 'setup' && Boolean(content?.risk || state?.risk)
+  const hasDataPanel = route !== 'setup' && Boolean(content?.research || state?.research)
+  const hasSectorPanel = route !== 'setup' && Boolean(state?.sector)
+  useEffect(() => {
+    const available = extraPanel === 'risk' ? hasRiskPanel : extraPanel === 'data' ? hasDataPanel : extraPanel === 'sector' ? hasSectorPanel : false
+    if (!available) {
+      setExtraPanel(null)
+      panelTrigger.current = null
+    }
+  }, [extraPanel, hasRiskPanel, hasDataPanel, hasSectorPanel])
 
   useEffect(() => {
     let active = true
@@ -164,7 +176,11 @@ function MatchShell({ matchId }: { matchId: string }) {
     panelTrigger.current = document.activeElement as HTMLElement | null
     setExtraPanel(next); setShopOpen(false); setChannelsOpen(false); setFocusClusterId(null)
   }
-  const closePanel = () => { setExtraPanel(null); panelTrigger.current?.focus() }
+  const closePanel = () => {
+    setExtraPanel(null)
+    if (panelTrigger.current?.isConnected) panelTrigger.current.focus()
+    panelTrigger.current = null
+  }
   useEffect(() => {
     if (extraPanel) document.getElementById('match-panel-heading')?.focus()
   }, [extraPanel])
@@ -236,9 +252,7 @@ function MatchShell({ matchId }: { matchId: string }) {
   if ((!state || !content) && (error || contentError)) return <div className="tc-viewport"><div className="tc-app"><main className="tc-main"><ErrorState title="Không thể tải trận đấu" text={(error || contentError) instanceof Error ? ((error || contentError) as Error).message : 'Vui lòng thử lại.'} onRetry={retry} /></main></div></div>
   if (!state || !content) return <div className="tc-viewport"><div className="tc-app"><main className="tc-main"><LoadingState title="Đang tải trận đấu…" /></main></div></div>
 
-  const resolving = state.phase === 'LOCKED' || state.phase === 'RESOLVING'
   const operationalPhase = hasOperationalChrome(state.phase)
-  const route = resolving ? (state.room && lastRoute.current === 'setup' ? 'dms' : lastRoute.current) : routeFor(state.phase, tab)
   if (!resolving) lastRoute.current = route
   const Screen = route === 'setup' && state.contentVersion === 'an-phu-beta' ? SetupBetaScreen : SCREENS[route]
   const draftLocked = state.phase !== 'SETUP' && (state.phase !== 'PREPARE' || seatReady || busy)
@@ -255,9 +269,6 @@ function MatchShell({ matchId }: { matchId: string }) {
   const waiting = Boolean(state.room && ((state.phase === 'PREPARE' && seatReady) || resolving))
   const alertCount = report?.alerts.length ?? 0
   const phaseLabel = { SETUP: 'Chọn khu', PREPARE: 'Chuẩn bị', LOCKED: 'Đã chốt', RESOLVING: 'Đang chạy', REPORT: 'Báo cáo', FINISHED: 'Kết thúc' }[state.phase]
-  const hasRiskPanel = route !== 'setup' && Boolean(content.risk || state.risk)
-  const hasDataPanel = route !== 'setup' && Boolean(content.research || state.research)
-  const hasSectorPanel = route !== 'setup' && Boolean(state.sector)
   const showingExtraPanel = (extraPanel === 'risk' && hasRiskPanel) || (extraPanel === 'data' && hasDataPanel) || (extraPanel === 'sector' && hasSectorPanel)
   const showingChannels = Boolean(!showingExtraPanel && state.channels && channelsOpen && (route === 'dms' || route === 'erp'))
   const screenLabel = showingExtraPanel ? extraPanel === 'sector' ? 'Chuyển ngành giữa trận' : extraPanel === 'risk' ? 'Rủi ro và bảo hiểm' : 'Dữ liệu và nghiên cứu' : showingChannels ? `${tab.toUpperCase()} · Kênh bán` : showingShop ? 'ERP · Cửa hàng công nghệ' : { setup: 'Chọn khu và ngành', dms: 'DMS · Điều hành kinh doanh', erp: 'ERP · Kho và tài chính', hrms: 'HRMS · Nhân sự', report: 'Báo cáo tuần' }[route]
@@ -270,7 +281,7 @@ function MatchShell({ matchId }: { matchId: string }) {
       : extraPanel === 'risk' ? <RiskMatch state={state} content={content} draft={screenDraft} sync={techDraft}
       lockedReason={draftLocked ? 'Đã chốt hoặc đã hết pha chuẩn bị.' : undefined}
       onRetry={() => { retry(); techDraft.retry() }} onBack={closePanel}
-      onOpenChannels={() => { setTab('dms'); setExtraPanel(null); setChannelsOpen(true) }} onOpenTech={hasTech ? openShop : undefined} />
+      onOpenChannels={state.channels ? () => { setTab('dms'); setExtraPanel(null); setChannelsOpen(true) } : undefined} onOpenTech={hasTech ? openShop : undefined} />
       : <ResearchMatch key={state.matchId} {...props} onBack={closePanel} onOpenShop={hasTech ? openShop : undefined} />}
   </section> : showingChannels ? <ChannelsMatch key={`${state.matchId}:${state.company.id}:${state.round}`} state={state} preview={techDraft.state} content={content} draft={screenDraft}
     rejected={techDraft.rejected} pending={techDraft.pending} error={techDraft.error} mode={route === 'erp' ? 'erp' : 'dms'}

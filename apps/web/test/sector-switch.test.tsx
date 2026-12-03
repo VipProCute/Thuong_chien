@@ -76,8 +76,8 @@ it('confirmation and Escape handlers use the shared draft and preserve cancel se
   let onKeyDown: ((event: KeyboardEvent<HTMLDivElement>) => void) | undefined
   function walk(node: ReactNode) {
     Children.forEach(node, child => {
-      if (!isValidElement<{ children?: ReactNode; onClick?: () => void; onKeyDown?: typeof onKeyDown; role?: string }>(child)) return
-      if (child.props.role === 'dialog') onKeyDown = child.props.onKeyDown
+      if (!isValidElement<{ children?: ReactNode; onClick?: () => void; onKeyDownCapture?: typeof onKeyDown; role?: string }>(child)) return
+      if (child.props.role === 'dialog') onKeyDown = child.props.onKeyDownCapture
       const text = Children.toArray(child.props.children).filter(value => typeof value === 'string').join('')
       if (text.includes('Đưa vào kế hoạch')) confirm = child.props.onClick
       walk(child.props.children)
@@ -272,10 +272,10 @@ it('does not invent a cooldown completion date when the server supplies only a b
   expect(dialogHtml(args)).toContain('Máy chủ đang chặn chuyển lại trong thời gian chờ 14 ngày')
   expect(dialogHtml(args)).not.toContain('Chuyển lại được từ ngày 14')
 })
-it('keeps the non-modal dialog in the app grid, with named native radios, focus return and narrow-screen sticky actions', () => {
+it('keeps the modal dialog in the app grid, with named native radios and narrow-screen sticky actions', () => {
   const args = input()
   const html = dialogHtml(args)
-  expect(html).toContain('role="dialog" aria-modal="false" aria-labelledby=')
+  expect(html).toContain('role="dialog" aria-modal="true" aria-labelledby=')
   expect(html).toContain('tabindex="-1"')
   expect(html).toContain('aria-describedby=')
   expect(html).toContain('Đóng hộp thoại')

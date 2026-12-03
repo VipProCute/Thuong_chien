@@ -63,7 +63,7 @@ beforeEach(() => {
   mocks.save.mockResolvedValue({ version: 2, rejected: [] }); mocks.ready.mockResolvedValue({ state: mocks.state, report: null }); mocks.refresh.mockResolvedValue(undefined)
   vi.stubGlobal('location', { href: `http://localhost/?match=${snapshot.matchId}` })
   vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() })
-  vi.stubGlobal('document', { activeElement: { focus: mocks.focus }, getElementById: () => ({ focus: mocks.focus }), addEventListener: vi.fn(), removeEventListener: vi.fn() })
+  vi.stubGlobal('document', { activeElement: { focus: mocks.focus, isConnected: true }, getElementById: () => ({ focus: mocks.focus }), addEventListener: vi.fn(), removeEventListener: vi.fn() })
 })
 afterEach(({ task }) => { if (task.result?.state === 'fail') console.error(`ERROR ${task.name} week=1`); resetHooks(); vi.unstubAllGlobals() })
 it('mounts risk-off and research-absent Beta panels from keyboard-operable labeled shell buttons', async () => {
@@ -71,6 +71,7 @@ it('mounts risk-off and research-absent Beta panels from keyboard-operable label
   expect(initial.some(node => node.type === 'nav' && node.props['aria-label'] === 'Dữ liệu, rủi ro và chuyển ngành')).toBe(true)
   click('Rủi ro và bảo hiểm'); render()
   expect(mocks.risk?.state).toBe(mocks.state); expect(mocks.risk?.draft.add).toBe(mocks.add)
+  expect(mocks.risk?.onOpenChannels).toBeUndefined()
   expect(mocks.focus).toHaveBeenCalled()
   expect(render().find(node => node.type === 'button' && text(node) === 'Rủi ro và bảo hiểm')?.props['aria-pressed']).toBe(true)
   mocks.risk!.onBack(); render()
@@ -79,6 +80,19 @@ it('mounts risk-off and research-absent Beta panels from keyboard-operable label
   expect(mocks.research?.view.state).toBe(mocks.state)
   expect(render().filter(node => node.type === 'h1').map(text)).toEqual(['Live research panel'])
   mocks.shortcuts['1']!(); expect(render().filter(node => node.type === 'h1').map(text)).toEqual(['DMS operational'])
+})
+it.each(['Rủi ro và bảo hiểm', 'Dữ liệu và nghiên cứu'])('does not reopen %s after availability is restored', async label => {
+  await load(); click(label); render()
+  const onBack = label === 'Rủi ro và bảo hiểm' ? mocks.risk!.onBack : mocks.research!.onBack!
+  const opener = document.activeElement as unknown as { isConnected: boolean }
+  opener.isConnected = false
+  mocks.state!.phase = 'SETUP'; mocks.state!.round = 0; mocks.state!.phaseDeadline = null
+  render()
+  mocks.state!.phase = 'PREPARE'; mocks.state!.round = 1; mocks.state!.phaseDeadline = 1_800_000_000_000
+  expect(render().filter(node => node.type === 'h1').map(text)).toEqual(['DMS operational'])
+  expect(render().find(node => node.type === 'button' && text(node) === label)?.props['aria-pressed']).toBe(false)
+  onBack()
+  expect(mocks.focus).toHaveBeenCalledOnce()
 })
 it('leaves the M1 shell unchanged when both Beta DTOs and content are absent', async () => {
   mocks.betaContent = false

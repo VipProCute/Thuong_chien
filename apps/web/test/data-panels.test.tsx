@@ -121,9 +121,9 @@ describe('W06 fixture states and screen sections', () => {
     const details = one(tree, node => node.type === 'details')
     details.props.onToggle({ currentTarget: { open: true } }); details.props.onToggle({ currentTarget: { open: false } })
     expect(p.onOpenShop).toHaveBeenCalledExactlyOnceWith()
-    expect(vi.mocked(p.onDiagnosisAction).mock.calls).toEqual([[{ diagnosisId: 'small-orders', target: 'channels' }], [{ diagnosisId: 'delivery-cap', target: 'delivery' }]])
+    expect(vi.mocked(p.onDiagnosisAction!).mock.calls).toEqual([[{ diagnosisId: 'small-orders', target: 'channels' }], [{ diagnosisId: 'delivery-cap', target: 'delivery' }]])
     expect(p.onOpenEffects).toHaveBeenCalledExactlyOnceWith()
-    expect(vi.mocked(p.onHistoryTableToggle).mock.calls).toEqual([[true], [false]])
+    expect(vi.mocked(p.onHistoryTableToggle!).mock.calls).toEqual([[true], [false]])
   })
   it('only enables deep analysis at BI 3 stars', () => {
     const p = props(dataPanelsStates()['bi-three']); const tree = draw(p)
@@ -131,11 +131,18 @@ describe('W06 fixture states and screen sections', () => {
     const low = props(); button(draw(low), 'Phân tích sâu nguyên nhân').props.onClick()
     expect(low.onAnalyze).not.toHaveBeenCalled()
   })
+  it('visibly disables diagnosis actions and deep analysis when callbacks are unavailable', () => {
+    const tree = draw(props({ ...dataPanelsStates()['bi-three'], onAnalyze: undefined, onDiagnosisAction: undefined, onHistoryTableToggle: undefined }))
+    locked(tree, 'Phân tích sâu nguyên nhân', 'Máy chủ chưa cung cấp phân tích sâu')
+    locked(tree, 'Sửa ở Kênh bán', 'Chưa có điều hướng cho chẩn đoán này')
+    locked(tree, 'Xem giới hạn giao', 'Chưa có điều hướng cho chẩn đoán này')
+    expect(one(tree, node => node.type === 'details').props.onToggle).toBeUndefined()
+  })
   it('renders honest BI absent and insufficient states', () => {
     locked(draw(props(dataPanelsStates()['bi-none'])), 'Xem chẩn đoán', 'Cần BI 1★')
     const tree = draw(props(dataPanelsStates()['bi-empty']))
-    for (const label of ['Chưa kết luận', 'Chưa đủ dữ liệu', 'Cần ít nhất 2 tuần', 'Dựa trên: 0 tuần']) expect(text(tree)).toContain(label)
-    expect(one(tree, node => node.props['aria-label'] === 'Chưa đủ dữ liệu, 0 trên 3')).toBeDefined()
+    for (const label of ['Chưa có kết luận BI', 'Chưa có kết luận hoặc bằng chứng chẩn đoán', 'Không suy đoán nguyên nhân']) expect(text(tree)).toContain(label)
+    expect(text(panel(tree, 'Chẩn đoán của BI'))).not.toContain('Dựa trên: 0 tuần')
   })
   it.each(['forecast', 'diagnoses', 'roi'] as DataPanel[])('renders %s loading and errors and retries only that panel', name => {
     const p = props(); const key = name as 'forecast' | 'diagnoses' | 'roi'
@@ -175,6 +182,14 @@ describe('forecast prerequisites and honest estimates', () => {
     expect(text(tree)).toContain('chưa đủ 4 tuần (1/4)')
     expect(text(panel(tree, 'Hoàn vốn công nghệ'))).not.toContain('3,9 tr')
     expect(text(panel(tree, 'Hoàn vốn công nghệ'))).not.toContain('≈ 15')
+  })
+  it('renders honest empty states for ready forecast and diagnoses without results', () => {
+    const p = props({ forecast: { status: 'ready', observedWeeks: 8, points: [] }, diagnoses: { status: 'ready', rows: [] } })
+    const tree = draw(p)
+    expect(text(panel(tree, 'Dự báo của AI Forecast'))).toContain('Chưa có dự báo')
+    expect(text(panel(tree, 'Chẩn đoán của BI'))).toContain('Chưa có kết luận BI')
+    expect(elements(panel(tree, 'Chẩn đoán của BI'), node => node.type === 'table')).toHaveLength(0)
+    expect(one(tree, node => node.type === HistoryChart).props.forecast).toEqual([])
   })
   it('does not invent forecast points when eligible but no projection is provided', () => {
     const tree = draw(props(dataPanelsStates()['forecast-empty']))

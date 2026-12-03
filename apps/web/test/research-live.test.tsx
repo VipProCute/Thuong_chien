@@ -206,6 +206,31 @@ describe('W09 live research owner data', () => {
     expect(text(tree)).toContain('Không tải được dữ liệu nghiên cứu')
     expect(p.draft.clear).not.toHaveBeenCalled()
   })
+  it('clears a failed retry when a later refresh supplies valid research', async () => {
+    const p = props(); p.view.state.research!.companyId = 'foreign'; vi.mocked(p.refresh).mockRejectedValue(new Error('offline'))
+    elements(draw(p), node => !!node.props.onClick && text(node) === 'Thử lại')[0]!.props.onClick()
+    await Promise.resolve()
+    expect(text(draw(p))).toContain('Không tải được dữ liệu nghiên cứu')
+    p.view.state = owner()
+    draw(p)
+    const tree = draw(p)
+    expect(text(tree)).not.toContain('Không tải được dữ liệu nghiên cứu')
+    expect(chart(tree)).toHaveLength(1)
+    expect(p.refresh).toHaveBeenCalledOnce()
+  })
+  it('uses native history disclosure and visibly disables unavailable live analysis', () => {
+    const tree = draw(props())
+    const details = elements(tree, node => node.type === 'details')[0]!
+    expect(details.props.onToggle).toBeUndefined()
+    expect(elements(details, node => node.type === 'summary')).toHaveLength(1)
+    expect(elements(details, node => node.type === 'tbody')[0]!.props.children[0]).toHaveLength(8)
+    const analyze = elements(tree, node => node.type === 'button' && text(node) === 'Phân tích sâu nguyên nhân')[0]!
+    expect(analyze.props.disabled).toBe(true)
+    expect(elements(tree, node => node.type === 'span' && node.props.id === analyze.props['aria-describedby'])).toHaveLength(1)
+    expect(text(tree)).toContain('Chưa có kết luận BI')
+    expect(text(tree)).toContain('Chưa có dự báo')
+    expect(elements(tree, node => node.type === 'button' && /Sửa ở Kênh bán|Xem giới hạn giao/.test(text(node)))).toHaveLength(0)
+  })
   it('keeps entitled history available without an owner tech slice', () => {
     const state = owner(1); delete state.tech
     const tree = draw(props(state))
