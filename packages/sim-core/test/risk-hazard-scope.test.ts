@@ -92,5 +92,6 @@ test('ERROR risk hazard all targets present preserves the existing hash seed=11 
   const state = ready(players.map(row => ({ companyId: row.id, regionId: 'industrial', categoryId: 'C07' })))
   const result = checkTargets(state, players.map(row => row.id))
   // Captured before the dispatch fix, with every scheduled warehouse present.
-  expect(result.stateHash, 'ERROR risk-hazard-hash seed=11 week=5').toBe('42ffa642')
+  // T306 adds research latestFreeRow to Beta state; T303's hazard filter itself kept 42ffa642 before that.
+  expect(result.stateHash, 'ERROR risk-hazard-hash seed=11 week=5').toBe('138646e7')
 })

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as engine from '@tc/sim-core'
 import { loadContent } from '@tc/content'
-import { ApiErrorSchema, GetReportResponseSchema, GetStateResponseSchema, MatchChannelStateSchema, MatchFinanceStateSchema, ResearchMatchStateSchema } from '@tc/contracts'
+import { ApiErrorSchema, GetReportResponseSchema, GetStateResponseSchema, MatchChannelStateSchema, MatchFinanceStateSchema, ReadyResponseSchema, ResearchMatchStateSchema } from '@tc/contracts'
 import type { Content, MatchState, TechOwnedProduct, WeeklyReport } from '@tc/contracts'
 import { buildServer, type ServerEngine } from '../src/app.ts'
 import { sqliteDb } from '../src/db.ts'
@@ -191,6 +191,41 @@ function dwhProduct(stars: TechOwnedProduct['stars']): TechOwnedProduct {
     lastUpkeepWeek: 52, suspendedFromWeek: null, arrears: [] }
 }
 
+it('retains only the latest free research row in a fresh no-DWH match through save/load', async () => {
+  onTestFailed(({ task }) => { console.error(`ERROR ${task.name} seed=${seed} week=2`) })
+  const h = harness()
+  try {
+    const { id, cookies } = await create(h, false)
+    const headers = { cookie: cookies[0]! }
+    const started = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/start`, headers, payload: pick })
+    expect(started.statusCode).toBe(200)
+    let owner = GetStateResponseSchema.parse(started.json()).state
+    expect(owner.research).toMatchObject({ throughRound: 0, windowWeeks: 1, history: [] })
+    for (let round = 1; round <= 2; round++) {
+      const ready = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/rounds/${round}/ready`, headers,
+        payload: { expectedVersion: owner.version, idempotencyKey: `free-research-${round}` } })
+      expect(ready.statusCode).toBe(200)
+      owner = ReadyResponseSchema.parse(ready.json()).state
+      expect(owner.research).toMatchObject({ throughRound: round, windowWeeks: 1, history: [{ companyId: 'player', round }] })
+      const stored: MatchState = JSON.parse((await h.db.get<{ state_json: string }>('SELECT state_json FROM matches WHERE id=?', id))!.state_json)
+      const own = stored.researchState!.companies.find(row => row.companyId === 'player')!
+      expect(own.history).toEqual([])
+      expect(owner.research!.history).toEqual([own.latestFreeRow])
+      const next = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/next?round=${round}`, headers })
+      expect(next.statusCode).toBe(200)
+      owner = GetStateResponseSchema.parse(next.json()).state
+      expect(owner.round).toBe(round + 1)
+      expect(owner.research!.history).toEqual([own.latestFreeRow])
+      const preview = await h.app.inject({ method: 'GET', url: `/api/matches/${id}/rounds/${round + 1}/draft/preview`, headers })
+      expect(preview.statusCode).toBe(200)
+      expect(GetStateResponseSchema.parse(preview.json()).state.research).toEqual(owner.research)
+    }
+    const reloaded = await h.app.inject({ method: 'GET', url: `/api/matches/${id}/state`, headers })
+    expect(reloaded.statusCode).toBe(200)
+    expect(GetStateResponseSchema.parse(reloaded.json()).state.research).toEqual(owner.research)
+  } finally { await h.app.close() }
+})
+
 it.each([0, 1, 2, 3, 'benched', 'suspended'] as const)('isolates research on eight seats at the contract DWH tier %s', async tier => {
   onTestFailed(({ task }) => { console.error(`ERROR ${task.name} seed=${seed} week=52`) })
   const h = harness()
@@ -200,6 +235,7 @@ it.each([0, 1, 2, 3, 'benched', 'suspended'] as const)('isolates research on eig
     const state: MatchState = JSON.parse((await h.db.get<{ state_json: string }>('SELECT state_json FROM matches WHERE id=?', id))!.state_json)
     state.round = 52; state.phase = 'REPORT'; state.phaseDeadline = null
     addResearch(state, 52)
+    for (const research of state.researchState!.companies) research.latestFreeRow = structuredClone(research.history.at(-1)!)
     for (const company of state.techState!.companies) {
       company.shop.week = 52
       company.products = tier === 0 ? [] : [dwhProduct(typeof tier === 'number' ? tier : 3)]

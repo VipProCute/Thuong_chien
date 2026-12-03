@@ -36,6 +36,7 @@ export function collectOwnResearchReport(
   return CompanyResearchStateSchema.parse({
     ...current,
     throughRound: own.round,
+    latestFreeRow: own,
     history: stars === null ? current.history : [...current.history, own],
   })
 }
@@ -53,10 +54,12 @@ export function getResearchOwnerView(
   const rules = ResearchContentSchema.parse(content)
   const owner = match.companies.find(company => company.companyId === ownerId)
   if (!owner) throw new Error('Unknown research owner')
-  const windowWeeks = stars === null ? 0 : rules.historyWeeksByStar[stars - 1]
+  // Absent snapshots retain the legacy engine view; collection opts the state into the free week.
+  const windowWeeks = stars === null ? (owner.latestFreeRow ? 1 : 0) : rules.historyWeeksByStar[stars - 1]
   return ResearchOwnerViewSchema.parse({
     matchId: match.matchId, companyId: ownerId, throughRound: match.throughRound, windowWeeks,
-    history: owner.history.filter(row => row.round > match.throughRound - windowWeeks),
+    history: stars === null && owner.latestFreeRow ? [owner.latestFreeRow]
+      : owner.history.filter(row => row.round > match.throughRound - windowWeeks),
   })
 }
 
@@ -150,7 +153,7 @@ export function checkForecastPrerequisites(view: ResearchOwnerView, content: Res
   const own = ResearchOwnerViewSchema.parse(view)
   const rules = ResearchContentSchema.parse(content)
   const blockers: ('DWH_INACTIVE' | 'INSUFFICIENT_HISTORY')[] = []
-  if (own.windowWeeks === 0) blockers.push('DWH_INACTIVE')
+  if (own.windowWeeks <= 1) blockers.push('DWH_INACTIVE')
   if (own.history.length < rules.forecastMinHistoryWeeks) blockers.push('INSUFFICIENT_HISTORY')
   return {
     eligible: blockers.length === 0, observedWeeks: own.history.length,
