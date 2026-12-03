@@ -7,7 +7,15 @@
 .tc-report-rival .tc-badge { min-width: 0; white-space: normal; overflow-wrap: anywhere; justify-self: start; }
 .tc-report-rival strong { grid-column: 1 / -1; overflow-wrap: anywhere; }
 
+.tc-report-opening dl, .tc-report-opening dd { margin: 0; }
+.tc-report-opening__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--tc-space-1) var(--tc-space-3); }
+.tc-report-opening__row dt, .tc-report-opening__row dd { min-width: 0; overflow-wrap: anywhere; }
+.tc-report-opening__row dd { text-align: right; font-weight: var(--tc-weight-semibold); font-variant-numeric: tabular-nums; }
+.tc-report-opening__lost { border-top: 1px solid var(--tc-border); padding-top: var(--tc-space-2); }
+
 @container (max-width: 767px) {
+  .tc-report-opening__row { grid-template-columns: minmax(0, 1fr); }
+  .tc-report-opening__row dd { text-align: left; }
   .tc-report-next { position: sticky; bottom: 0; z-index: var(--tc-z-sticky); padding: var(--tc-space-2) 0; background: var(--tc-bg); }
   .tc-report-next .tc-btn { width: 100%; min-height: 44px; }
 }
