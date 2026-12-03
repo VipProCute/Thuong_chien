@@ -254,7 +254,16 @@ const base = {
     cooldownDays: 14,
   },
   research: { historyWeeksByStar: [4, 12, 52], forecastMinHistoryWeeks: 4 },
-  finance: { loanOffers: [], supplierCreditTerms: [] },
+  // Game assumptions, to measure: no sourced lending/credit rates in research-anchors; see T262c rationale.
+  finance: {
+    loanOffers: [
+      { id: 'beta_bridge_28d', lenderId: 'an_tin', rateBpsPerPeriod: 1200, periodDays: 364, termDays: 28, maxPrincipalVnd: 50_000_000 },
+      { id: 'beta_working_84d', lenderId: 'an_tin', rateBpsPerPeriod: 1000, periodDays: 364, termDays: 84, maxPrincipalVnd: 100_000_000 },
+      { id: 'beta_extended_182d', lenderId: 'binh_minh', rateBpsPerPeriod: 800, periodDays: 364, termDays: 182, maxPrincipalVnd: 200_000_000 },
+    ],
+    // Nominal cash-price parity, not a discount; credit needs a company limit and is due within 15 days of receipt.
+    supplierCreditTerms: suppliers.map(supplier => ({ supplierId: supplier.id, maxPaymentTermDays: 15 })),
+  },
 } satisfies Record<string, unknown>
 
 const withoutChannels = ContentSchema.parse(base)
