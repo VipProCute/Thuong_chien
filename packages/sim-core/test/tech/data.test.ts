@@ -48,7 +48,7 @@ describe('own report collection', () => {
     const own = report(1)
     const before = structuredClone({ state, own })
     const next = collectOwnResearchReport(state, own, star)
-    expect(next).toEqual(company([1]))
+    expect(next).toEqual({ ...company([1]), latestFreeRow: report(1) })
     expect({ state, own }).toEqual(before)
     own.sectors[0].packsSold = 999
     next.history[0].sectors[1].packsSold = 999
@@ -58,16 +58,16 @@ describe('own report collection', () => {
     expect(CompanyResearchStateSchema.safeParse(next).success).toBe(true)
   })
 
-  it('ERROR research-unequip week=5: stops collection, preserves all stored rows, and never backfills gaps', () => {
+  it('ERROR research-unequip week=5: stops paid collection, preserves stored rows, and never backfills gaps', () => {
     const start = company([1, 2])
     const before = structuredClone(start)
     const off = collectOwnResearchReport(start, report(3), null)
     const stillOff = collectOwnResearchReport(off, report(4), null)
     const on = collectOwnResearchReport(stillOff, report(5), 3)
     expect(start).toEqual(before)
-    expect(off).toEqual(company([1, 2], 3))
-    expect(stillOff).toEqual(company([1, 2], 4))
-    expect(on).toEqual(company([1, 2, 5]))
+    expect(off).toEqual({ ...company([1, 2], 3), latestFreeRow: report(3) })
+    expect(stillOff).toEqual({ ...company([1, 2], 4), latestFreeRow: report(4) })
+    expect(on).toEqual({ ...company([1, 2, 5]), latestFreeRow: report(5) })
     off.history[0].sectors[0].packsSold = 999
     expect(start.history[0].sectors[0].packsSold).toBe(4)
   })
@@ -77,7 +77,7 @@ describe('own report collection', () => {
     for (let round = 1; round <= 52; round++) {
       state = collectOwnResearchReport(JSON.parse(JSON.stringify(state)), report(round), 1)
     }
-    expect(state).toEqual(company(Array.from({ length: 52 }, (_, index) => index + 1)))
+    expect(state).toEqual({ ...company(Array.from({ length: 52 }, (_, index) => index + 1)), latestFreeRow: report(52) })
     expect(getResearchOwnerView(match(state), 'owner', 1, content).history.map(row => row.round)).toEqual([49, 50, 51, 52])
   })
 
@@ -118,6 +118,30 @@ describe('own report collection', () => {
 })
 
 describe('DWH owner windows', () => {
+  it('ERROR research-free week=5: replaces the free row, never backfills DWH, and preserves paid history on downgrade', () => {
+    let owner = company([])
+    expect(getResearchOwnerView(match(owner), 'owner', null, content).history).toEqual([])
+    for (let round = 1; round <= 3; round++) {
+      owner = collectOwnResearchReport(owner, report(round), null)
+      const reloaded = JSON.parse(JSON.stringify(match(owner))) as ResearchMatchState
+      const free = getResearchOwnerView(reloaded, 'owner', null, content)
+      expect(free).toMatchObject({ windowWeeks: 1, history: [report(round)] })
+      expect(owner.history).toEqual([])
+      expect(getResearchOwnerView(reloaded, 'owner', 3, content).history).toEqual([])
+      expect(checkForecastPrerequisites(free, content).blockers).toEqual(['DWH_INACTIVE', 'INSUFFICIENT_HISTORY'])
+      free.history[0].cashVnd = 999
+      expect(owner.latestFreeRow).toEqual(report(round))
+    }
+    owner = collectOwnResearchReport(owner, report(4), 3)
+    expect(getResearchOwnerView(match(owner), 'owner', 3, content).history).toEqual([report(4)])
+    expect(getResearchOwnerView(match(owner), 'owner', null, content).history).toEqual([report(4)])
+    owner = collectOwnResearchReport(owner, report(5), null)
+    expect(getResearchOwnerView(match(owner), 'owner', null, content).history).toEqual([report(5)])
+    expect(getResearchOwnerView(match(owner), 'owner', 1, content).history).toEqual([report(4)])
+    expect(getResearchOwnerView(match(owner), 'owner', 3, content).history).toEqual([report(4)])
+    expect(owner.history).toEqual([report(4)])
+  })
+
   it.each(stars)('ERROR research-window stars=%i week=52: applies exact calendar age without deleting history', star => {
     const state = match(company(Array.from({ length: 52 }, (_, index) => index + 1)))
     const before = structuredClone(state)

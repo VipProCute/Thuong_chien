@@ -197,7 +197,11 @@ export const CompanyResearchStateSchema = z.strictObject({
   companyId: CompanyIdSchema,
   throughRound: CompletedRoundSchema,
   history: z.array(ResearchHistoryRowSchema).max(52),
+  latestFreeRow: ResearchHistoryRowSchema.optional(),
 }).superRefine((state, ctx) => {
+  if (state.latestFreeRow && (state.latestFreeRow.companyId !== state.companyId || state.latestFreeRow.round !== state.throughRound)) {
+    ctx.addIssue({ code: 'custom', message: 'Free row must be owned and from the latest resolved round', path: ['latestFreeRow'] })
+  }
   for (let i = 0; i < state.history.length; i++) {
     const row = state.history[i]
     if (row.companyId !== state.companyId || row.round > state.throughRound

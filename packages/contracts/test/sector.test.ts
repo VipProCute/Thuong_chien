@@ -221,6 +221,21 @@ it('ERROR research state bounds round 52 and rejects future, foreign, unordered 
   ]) expect(ResearchMatchStateSchema.safeParse({ ...researchMatch, ...patch }).success).toBe(false)
 })
 
+it('ERROR free research snapshot is optional, owned and latest seed=1 week=52', () => {
+  expect(CompanyResearchStateSchema.parse(researchState)).toEqual(researchState)
+  const latestFreeRow = { ...row, round: 52 }
+  expect(CompanyResearchStateSchema.parse({ ...researchState, latestFreeRow }).latestFreeRow).toEqual(latestFreeRow)
+  for (const invalid of [
+    { ...latestFreeRow, companyId: 'rival' }, { ...row, round: 51 }, { ...row, round: 53 },
+    { ...latestFreeRow, cashVnd: -1 }, { ...latestFreeRow, hiddenDemand: 1 }, null, [latestFreeRow],
+  ]) {
+    expect(CompanyResearchStateSchema.safeParse({ ...researchState, latestFreeRow: invalid }).success).toBe(false)
+  }
+  expect(CompanyResearchStateSchema.safeParse({ companyId: 'player', throughRound: 0, history: [], latestFreeRow: row }).success).toBe(false)
+  expect(ResearchOwnerViewSchema.parse({ ...researchOwner, windowWeeks: 1, history: [latestFreeRow] }).history).toEqual([latestFreeRow])
+  expect(ResearchOwnerViewSchema.safeParse({ ...researchOwner, windowWeeks: 1, history: [row] }).success).toBe(false)
+})
+
 for (const windowWeeks of [4, 12, 52]) {
   it(`ERROR DWH ${windowWeeks}-week view is owner-only and age-bounded seed=1 week=52`, () => {
     const visible = { ...researchOwner, windowWeeks, history: history(52).slice(-windowWeeks) }
