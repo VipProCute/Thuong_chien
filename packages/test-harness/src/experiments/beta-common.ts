@@ -10,18 +10,20 @@ import { applyTechCommand, createInitialState, resolveWeek, roundCommands, setup
 import { BETA_PRESET, betaContent, matchConfig, playerCommands } from '../match.ts'
 import { median } from '../experiment.ts'
 import { servicePlayer } from '../service-player.ts'
+import { service2Player } from '../service2-player.ts'
 
 export { channelPlayer } from '../channel-player.ts'
 
 export const profiles = CompanyProfileSchema.options.filter(profile => profile !== 'PLAYER')
 export type Seat = { id: string; regionId: string; categoryId: string }
-export const BetaPlayerSchema = z.enum(['service', 'baseline'])
+export const BetaPlayerSchema = z.enum(['service', 'service2', 'baseline'])
 export type BetaPlayer = z.infer<typeof BetaPlayerSchema>
 export type BetaArm = { id: string; priceIndexBps: number; coverDays: number; buyTech?: boolean; player?: BetaPlayer }
 export type BetaExperiment = {
   name: string; contentName: 'an-phu-beta'; weeks: 52; seeds: number[]; seats: Seat[]; arms: BetaArm[]
   preset: typeof BETA_PRESET; events: 'off'; risks: 'off'; summary: (rows: BetaRow[]) => string
   npcModel?: string; trainingSeeds?: number[]; holdoutSeeds?: number[]
+  rotateProfiles?: boolean; diagnostics?: boolean
 }
 export type BetaRow = {
   arm: string; seed: number; week: number; sampleSeat: string; companyId: string; profile: string
@@ -31,6 +33,8 @@ export type BetaRow = {
   techInvestmentVnd: number; techFeesVnd: number; ownedTech: number; equippedTech: number
   marketplaceRevenueVnd: number | ''; d2cRevenueVnd: number | ''; ownedStoreRevenueVnd: ''
   finalRank: number | ''; stateHash: string
+  profileShift?: number; setupSlot?: number; assignedSeat?: string
+  scoreBps?: number | ''; equityScoreBps?: number | ''; profitScoreBps?: number | ''; marketShareScoreBps?: number | ''; resilienceScoreBps?: number | ''
 }
 export type BetaMetadata = { gitCommit: string; contractsVersion: string; startedAt: string }
 export type BetaManifest = BetaMetadata & {
@@ -39,6 +43,7 @@ export type BetaManifest = BetaMetadata & {
   effectiveConfig: Omit<MatchConfig, 'seed' | 'matchId'>; profiles: typeof profiles; techProductId: string | null
   playerPolicies: Record<string, BetaPlayer>
   npcModel?: string; trainingSeeds?: number[]; holdoutSeeds?: number[]
+  rotateProfiles?: boolean; diagnostics?: boolean
   measurement: Record<string, string>; limits: string[]
 }
 
@@ -104,7 +109,7 @@ export function playerPolicy(arm: BetaArm, state: MatchState, content: Content, 
       { type: 'BUY_DIRECT_ACTIVE', productId: techProduct(content)!, equip: true }, player.cash)
     operationalState = { ...state, companies: state.companies.map(company => company.id === player.id ? { ...company, cash: bought.cashVnd } : company) }
   }
-  const policy = arm.player === 'service' ? servicePlayer : playerCommands
+  const policy = arm.player === 'service2' ? service2Player : arm.player === 'service' ? servicePlayer : playerCommands
   commands.push(...policy(operationalState, content, previous, arm.coverDays))
   const player = state.companies.find(company => company.profile === 'PLAYER')!
   const validated = validateCommands(state, player.id, commands, content, config)
@@ -115,9 +120,9 @@ export function playerPolicy(arm: BetaArm, state: MatchState, content: Content, 
 const profitAccounts = new Set(['revenue', 'cogs', 'wages', 'logistics', 'rent', 'spoilage', 'hiring', 'severance', 'interest', 'channel_fees', 'tech_fees', 'insurance'])
 export const safeSum = (values: number[]) => SignedMoneyVndSchema.parse(Number(values.reduce((total, value) => BigInt(SignedMoneyVndSchema.parse(value)) + total, 0n)))
 
-export function weeklyRows(arm: BetaArm, seat: Seat, seed: number, before: MatchState, resolved: RoundResult): BetaRow[] {
+export function weeklyRows(arm: BetaArm, seat: Seat, seed: number, before: MatchState, resolved: RoundResult, profileShift?: number): BetaRow[] {
   const { state, report, ledger } = resolved, week = report.round
-  return state.companies.map(company => {
+  return state.companies.map((company, setupSlot) => {
     const lines = ledger.filter(entry => entry.companyId === company.id).flatMap(entry => entry.lines)
     const net = (accounts: Set<string>) => safeSum(lines.filter(line => accounts.has(line.account)).map(line => line.credit - line.debit))
     const revenue = net(new Set(['revenue'])), profit = net(profitAccounts)
@@ -136,6 +141,7 @@ export function weeklyRows(arm: BetaArm, seat: Seat, seed: number, before: Match
       ])
     }
     const insolvent = state.scoring?.companies.find(row => row.companyId === company.id)?.insolvent
+    const ranked = report.finalResult?.rankings.find(row => row.companyId === company.id)
     return {
       arm: arm.id, seed, week, sampleSeat: seat.id, companyId: company.id, profile: company.profile,
       regionId: company.regionId!, categoryId: company.categoryId!, priceIndexBps: company.policies.priceIndexBps,
@@ -147,16 +153,19 @@ export function weeklyRows(arm: BetaArm, seat: Seat, seed: number, before: Match
       techInvestmentVnd: -net(new Set(['tech_asset'])), techFeesVnd: -net(new Set(['tech_fees'])),
       ownedTech: tech?.products.length ?? 0, equippedTech: tech?.products.filter(product => product.equipped).length ?? 0,
       marketplaceRevenueVnd: onlineRevenue('MARKETPLACE'), d2cRevenueVnd: onlineRevenue('D2C'), ownedStoreRevenueVnd: '',
-      finalRank: report.finalResult?.rankings.find(row => row.companyId === company.id)?.rank ?? '', stateHash: resolved.stateHash,
+      finalRank: ranked?.rank ?? '', stateHash: resolved.stateHash,
+      ...(profileShift === undefined ? {} : { profileShift, setupSlot, assignedSeat: `${company.regionId}-${company.categoryId}`,
+        scoreBps: ranked?.scoreBps ?? '', equityScoreBps: ranked?.weightedPartsBps.equity ?? '', profitScoreBps: ranked?.weightedPartsBps.profit ?? '',
+        marketShareScoreBps: ranked?.weightedPartsBps.marketShare ?? '', resilienceScoreBps: ranked?.weightedPartsBps.resilience ?? '' }),
     }
   })
 }
 
-type BetaJob = { seed: number; seat: Seat; arm: BetaArm }
-type BetaWork = { jobs: BetaJob[]; content: Content; npcModel: string; events: 'off'; weeks: number }
+type BetaJob = { seed: number; seat: Seat; arm: BetaArm; profileShift?: number }
+type BetaWork = { jobs: BetaJob[]; content: Content; npcModel: string; events: 'off'; weeks: number; diagnostics?: boolean }
 type PoolData = BetaWork & { port: import('node:worker_threads').MessagePort; signal: Int32Array; count: number; url: string }
 type PoolMessage = { progress: string } | { results: BetaRow[][] } | { error: string }
-const jobLabel = ({ seed, seat, arm }: BetaJob) => `seed=${seed} seat=${seat.id} arm=${arm.id}`
+const jobLabel = ({ seed, seat, arm, profileShift }: BetaJob) => `seed=${seed} seat=${seat.id} arm=${arm.id}${profileShift === undefined ? '' : ` shift=${profileShift}`}`
 
 // Like experiment.ts, a coordinator observes exits while the synchronous caller waits.
 const workerSource = `
@@ -185,7 +194,7 @@ try {
 } catch (error) { fail(error); }
 `
 
-function runBetaJob(job: BetaJob, work: Pick<BetaWork, 'content' | 'npcModel' | 'events' | 'weeks'>): BetaRow[] {
+function runBetaJob(job: BetaJob, work: Omit<BetaWork, 'jobs'>): BetaRow[] {
   const { seed, seat, arm } = job, { content, npcModel, events, weeks } = work
   const rows: BetaRow[] = []
   let week = 0
@@ -193,14 +202,14 @@ function runBetaJob(job: BetaJob, work: Pick<BetaWork, 'content' | 'npcModel' | 
     const config = matchConfig(seed, content, BETA_PRESET.model, npcModel, events,
       BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52)
     let state = createInitialState(config, content, [{ id: 'player', name: 'Player', profile: 'PLAYER' },
-      ...profiles.map(profile => ({ id: profile.toLowerCase(), name: profile, profile }))])
+      ...profiles.map((slot, index) => ({ id: slot.toLowerCase(), name: slot, profile: profiles[(index + (job.profileShift ?? 0)) % profiles.length] }))])
     state = startMatch(state, setupPicks(state, config, content, { regionId: seat.regionId, categoryId: seat.categoryId }), content, 30_000)
     let previous: WeeklyReport | undefined
     for (week = 1; week <= weeks; week++) {
       state = { ...state, round: week, phase: 'PREPARE', phaseDeadline: week * 30_000 }
       const commands = roundCommands(state, config, content, playerPolicy(arm, state, content, config, previous))
       const resolved = resolveWeek(state, commands, config, content)
-      rows.push(...weeklyRows(arm, seat, seed, state, resolved))
+      rows.push(...weeklyRows(arm, seat, seed, state, resolved, work.diagnostics ? job.profileShift ?? 0 : undefined))
       state = resolved.state; previous = resolved.report
     }
   } catch (cause) {
@@ -210,7 +219,7 @@ function runBetaJob(job: BetaJob, work: Pick<BetaWork, 'content' | 'npcModel' | 
 }
 
 function coordinateBetaJobs(data: PoolData) {
-  const { jobs, port, signal, count, url, content, npcModel, events, weeks } = data
+  const { jobs, port, signal, count, url, content, npcModel, events, weeks, diagnostics } = data
   const workers: Worker[] = [], results = new Array<BetaRow[]>(jobs.length)
   let cursor = 0, completed = 0, done = false
   const send = (message: PoolMessage) => {
@@ -228,7 +237,7 @@ function coordinateBetaJobs(data: PoolData) {
     let index = cursor++
     const fail = (error: unknown) => finish({ error: `ERROR beta-worker ${jobLabel(jobs[index])}: ${error instanceof Error ? error.message : String(error)}` })
     try {
-      const worker = new Worker(workerSource, { eval: true, workerData: { betaRole: 'job', url, content, npcModel, events, weeks } })
+      const worker = new Worker(workerSource, { eval: true, workerData: { betaRole: 'job', url, content, npcModel, events, weeks, diagnostics } })
       workers.push(worker)
       worker.on('error', fail)
       worker.on('exit', code => { if (!done) fail(`Worker exited ${code}`) })
@@ -294,8 +303,12 @@ export function runBetaExperiment(experiment: BetaExperiment, base: Content, met
   // Tests stop early but retain the production 52-week config and setup.
   const weeks = z.number().int().min(1).max(52).parse(options.testWeeks ?? experiment.weeks)
   const started = performance.now(), content = experimentContent(base)
-  const jobs = experiment.seats.flatMap(seat => experiment.seeds.flatMap(seed => experiment.arms.map(arm => ({ seed, seat, arm }))))
-  const work = { jobs, content, npcModel, events: experiment.events, weeks }
+  const rotateProfiles = z.boolean().optional().parse(experiment.rotateProfiles)
+  const diagnostics = z.boolean().optional().parse(experiment.diagnostics) || rotateProfiles || experiment.arms.some(arm => arm.player === 'service2')
+  const shifts = rotateProfiles ? profiles.map((_, index) => index) : [undefined]
+  const jobs = experiment.seats.flatMap(seat => experiment.seeds.flatMap(seed => shifts.flatMap(profileShift =>
+    experiment.arms.map(arm => ({ seed, seat, arm, ...(profileShift === undefined ? {} : { profileShift }) })))))
+  const work = { jobs, content, npcModel, events: experiment.events, weeks, diagnostics }
   const rows = requested > 1 && jobs.length > 1 ? parallelBetaRows(work, requested) : jobs.flatMap((job, index) => {
     const started = performance.now(), rows = runBetaJob(job, work)
     console.log(`job ${index + 1}/${jobs.length} ${jobLabel(job)} ${Math.round(performance.now() - started)}ms`)
@@ -312,7 +325,13 @@ export function runBetaExperiment(experiment: BetaExperiment, base: Content, met
     playerPolicies: Object.fromEntries(experiment.arms.map(arm => [arm.id, arm.player ?? 'baseline'])),
     npcModel, ...(experiment.trainingSeeds ? { trainingSeeds: experiment.trainingSeeds } : {}),
     ...(experiment.holdoutSeeds ? { holdoutSeeds: experiment.holdoutSeeds } : {}),
+    ...(rotateProfiles ? { rotateProfiles: true } : {}), ...(diagnostics ? { diagnostics: true } : {}),
     measurement: {
+      ...(diagnostics ? {
+        service2Player: 'Own SKU shelfSold plus outstanding own GT remainingQty; opening fallback after zero. Supplier timeliness checks pending ETAs before arrival; same constrained staffing/space/cash allocation as service.',
+        profileSlots: 'Fixed company IDs/order and per-company RNG streams; profile at NPC slot i is profiles[(i + shift) % 7]. Player slot=0, NPC slots=1..7; shared setupPicks retains lonely-first. Shifts are counterbalanced observations, not independent seeds.',
+        profileSeatSummary: 'Per arm/profile/assigned seat: split canonical wins, appearances, mean final weighted score components and mean per-match total revenue/profit and terminal cash. Blank score telemetry is unavailable, not zero.',
+      } : {}),
       servicePlayer: 'Own clusterSku.shelfSold extrapolated using stockoutDays (no own lost-pack count in reports); opening inventory floor and only one previous report, not retained multi-week history. Inventory-position target includes supplier lead + 7-day review + coverDays.',
       pairing: 'Every arm uses identical seeds and player setup seats; NPC setup uses shared setupPicks and independent seeded streams.',
       profit: 'Ledger credits minus debits of all P&L accounts, including interest, channel_fees, tech_fees and insurance; tech purchases are assets.',
@@ -337,19 +356,21 @@ export function toBetaCsv(rows: BetaRow[]): string {
   if (!rows.length) throw new Error('No Beta rows')
   const columns = Object.keys(rows[0]) as (keyof BetaRow)[]
   const cell = (value: string | number) => /[",\r\n]/.test(String(value)) ? `"${String(value).replaceAll('"', '""')}"` : String(value)
-  return [columns.join(','), ...rows.map(row => columns.map(column => cell(row[column])).join(','))].join('\n') + '\n'
+  return [columns.join(','), ...rows.map(row => columns.map(column => cell(row[column] ?? '')).join(','))].join('\n') + '\n'
 }
 
-export function playerRuns(rows: BetaRow[], expectedArms?: string[]) {
+export function playerRuns(rows: BetaRow[], expectedArms?: string[], expectedShifts?: number[]) {
   if (!rows.length) throw new Error('ERROR beta-empty seed=none week=1..52')
   const groups = new Map<string, BetaRow[]>()
   for (const row of rows.filter(row => row.profile === 'PLAYER')) {
-    const key = `${row.sampleSeat}|${row.arm}|${row.seed}`
+    const key = `${row.sampleSeat}|${row.arm}|${row.seed}|${row.profileShift ?? 0}`
     const group = groups.get(key) ?? []; group.push(row); groups.set(key, group)
   }
   const arms = expectedArms ?? [...new Set(rows.map(row => row.arm))]
   for (const seat of new Set(rows.map(row => row.sampleSeat))) for (const seed of new Set(rows.map(row => row.seed))) for (const arm of arms) {
-    if (!groups.has(`${seat}|${arm}|${seed}`)) throw new Error(`ERROR beta-missing-pair seat=${seat} arm=${arm} seed=${seed} week=1..52`)
+    for (const shift of expectedShifts ?? new Set(rows.map(row => row.profileShift ?? 0))) {
+      if (!groups.has(`${seat}|${arm}|${seed}|${shift}`)) throw new Error(`ERROR beta-missing-pair seat=${seat} arm=${arm} seed=${seed} shift=${shift} week=1..52`)
+    }
   }
   return [...groups.values()].map(group => {
     if (group.length !== 52 || new Set(group.map(row => row.week)).size !== 52 || group.some(row => row.week < 1 || row.week > 52)) {
@@ -357,7 +378,7 @@ export function playerRuns(rows: BetaRow[], expectedArms?: string[]) {
     }
     const profit = safeSum(group.map(row => row.profitVnd)), revenue = safeSum(group.map(row => row.revenueVnd))
     const fills = group.filter(row => row.week >= 4 && row.fillBps !== ''), weight = safeSum(fills.map(row => row.fillWeightPacks))
-    return { seat: group[0].sampleSeat, arm: group[0].arm, seed: group[0].seed, profit, revenue,
+    return { seat: group[0].sampleSeat, arm: group[0].arm, seed: group[0].seed, profileShift: group[0].profileShift ?? 0, profit, revenue,
       packs: safeSum(group.map(row => row.gtPacksSold)), margin: revenue > 0 ? profit / revenue : null,
       fill: weight ? fills.reduce((total, row) => total + Number(row.fillBps) * row.fillWeightPacks, 0) / weight / 10_000 : null,
       bankrupt: Math.max(...group.map(row => row.bankrupt === '' ? -1 : row.bankrupt)), weeks: group }
@@ -367,3 +388,50 @@ export function playerRuns(rows: BetaRow[], expectedArms?: string[]) {
 export const maybeMedian = (values: number[]) => values.length ? median(values).toFixed(4) : 'n/a'
 export const priceCoverArms = () => [95, 100, 105, 110].flatMap(price => [7, 14, 21].map(cover =>
   ({ id: `p${price}-c${cover}`, priceIndexBps: price * 100, coverDays: cover })))
+
+export function selectedPriceCoverArms(input?: string[]): BetaArm[] {
+  const grid = priceCoverArms()
+  if (input === undefined) return grid
+  const names = z.array(z.string().min(1)).nonempty().parse(input)
+  if (new Set(names).size !== names.length || names.some(name => !grid.some(arm => arm.id === name))) throw new Error('Unknown or duplicate Beta arm name')
+  return names.map(name => grid.find(arm => arm.id === name)!)
+}
+
+export function profileSeatSummary(rows: BetaRow[]): string[] {
+  if (!rows.some(row => row.assignedSeat !== undefined)) return []
+  const matches = new Map<string, BetaRow[]>()
+  for (const row of rows) {
+    const key = `${row.arm}|${row.sampleSeat}|${row.seed}|${row.profileShift ?? 0}`
+    const match = matches.get(key) ?? []; match.push(row); matches.set(key, match)
+  }
+  const groups = new Map<string, { final: BetaRow; win: number; revenue: number; profit: number }[]>()
+  for (const match of matches.values()) {
+    const finals = match.filter(row => row.week === 52), winners = finals.filter(row => row.finalRank === 1).length
+    if (finals.length !== 8 || new Set(finals.map(row => row.companyId)).size !== 8 || !winners
+      || finals.some(row => row.finalRank === '' || row.finalRank < 1 || row.finalRank > 8)) {
+      throw new Error(`ERROR beta-profile-seat-ranks seed=${match[0].seed} week=52`)
+    }
+    for (const final of finals) {
+      const weekly = match.filter(row => row.companyId === final.companyId)
+      if (weekly.length !== 52 || new Set(weekly.map(row => row.week)).size !== 52 || weekly.some(row => row.week < 1 || row.week > 52)) {
+        throw new Error(`ERROR beta-profile-seat-incomplete seed=${final.seed} week=1..52`)
+      }
+      const key = `${final.arm} | ${final.profile} | ${final.assignedSeat}`
+      const group = groups.get(key) ?? []
+      group.push({ final, win: final.finalRank === 1 ? 1 / winners : 0,
+        revenue: safeSum(weekly.map(row => row.revenueVnd)), profit: safeSum(weekly.map(row => row.profitVnd)) })
+      groups.set(key, group)
+    }
+  }
+  return ['Profile × assigned seat (all scheduled matches; means per appearance, weighted score parts in bps):',
+    'Arm | profile | assigned seat | wins | appearances | score | equity | profit score | share | resilience | revenue VND | profit VND | terminal cash VND',
+    ...[...groups].map(([key, group]) => {
+      const mean = (values: number[]) => (values.reduce((sum, value) => sum + value / values.length, 0)).toFixed(4)
+      const score = (field: 'scoreBps' | 'equityScoreBps' | 'profitScoreBps' | 'marketShareScoreBps' | 'resilienceScoreBps') =>
+        group.every(row => typeof row.final[field] === 'number') ? mean(group.map(row => Number(row.final[field]))) : 'n/a'
+      return `${key} | ${group.reduce((sum, row) => sum + row.win, 0).toFixed(4)} | ${group.length} | ${[
+        score('scoreBps'), score('equityScoreBps'), score('profitScoreBps'), score('marketShareScoreBps'), score('resilienceScoreBps'),
+        mean(group.map(row => row.revenue)), mean(group.map(row => row.profit)), mean(group.map(row => row.final.cashVnd)),
+      ].join(' | ')}`
+    })]
+}
