@@ -324,15 +324,12 @@ describe('T301 ERP round commands', () => {
     const draft = [limits, small, purchase, small]
     expect(check(state, draft).rejected).toEqual([])
     expect(check(state, [...draft, { ...small, limits: [{ departmentId: 'purchasing', limitVnd: 100_001 }] }]).rejected).toHaveLength(1)
-    if (kind !== 'future-cash') {
-      const result = play(state, draft)
-      expect(result.state.erpState!.companies[0].budget!.departments[0]).toEqual({
-        departmentId: 'purchasing', limitVnd: 100_000, reservedVnd: 70_000 })
-    } else {
-      const step = applyErpCommand({ state, company: state.companies[0],
-        erp: { companyId, budget: { companyId, departments: [{ departmentId: 'purchasing', limitVnd: 100_000, reservedVnd: 70_000 }] } },
-        command: small, content, activeErpStars: 2, week: 6, id: 'revision', cashVnd: 30_000n, purchaseCashReservedVnd: 70_000n })
-      expect(step.erp.budget!.departments[0].limitVnd).toBe(100_000)
+    const result = play(state, draft)
+    expect(result.state.erpState!.companies[0].budget!.departments[0]).toEqual({
+      departmentId: 'purchasing', limitVnd: 100_000, reservedVnd: 70_000 })
+    if (kind === 'future-cash') {
+      expect(result.state.purchaseOrders).toMatchObject([{ companyId, placedDay: 50, qty: 10, unitCostVnd: 7000 }])
+      expect(result.ledger.filter(row => row.cause === 'Nhận hàng nhà cung cấp')).toEqual([])
     }
   })
 
@@ -352,6 +349,8 @@ describe('T301 ERP round commands', () => {
       { departmentId: 'assets', limitVnd: 10_000, reservedVnd: 10_000 },
       { departmentId: 'purchasing', limitVnd: 90_000, reservedVnd: 90_000 },
     ])
+    expect(result.state.purchaseOrders).toEqual([])
+    expect(sumAccount(result.ledger.filter(row => row.cause === 'Trả nhà cung cấp'), 'cash')).toBe(-70_000)
     expect(check(state, [budget]).accepted).toEqual([])
     const tooHigh: Command = { ...revision, limits: [{ departmentId: 'assets', limitVnd: 10_000 }, { departmentId: 'purchasing', limitVnd: 90_001 }] }
     expect(check(state, [tooHigh]).accepted).toEqual([])
