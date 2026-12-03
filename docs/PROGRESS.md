@@ -1,7 +1,7 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-12-02 afternoon, session 7. Everything accepted is on `main` (11 local PRs merged today: C03 … D06). T297 is WIP in worktree `claude/project-modal-check-b8ddf2`.
+Last update: 2026-12-04 night, session 8 (coordinator Opus, workers gpt-6.1-sol). Everything accepted is on `main`.
 **Heavy runs go to Modal, not the user's machine** (user, 2026-12-01): `python -m modal run --detach scripts/modal/tune_npc.py --label <name> [--cmd "<npm command>"] --cores N --budget-usd X` ships `git archive $TC_REF` and caps cost by timeout. Modal Starter gives 30 USD credit per month (reset on the 1st); the user's cap is the 30 USD credit, max 25 USD per run. Logs and results: volume `tc-tune-npc` (`python -m modal volume get tc-tune-npc run-<sha>-<label>.log .`). Spend today ~0.1 USD before the big runs.
 Also read before any market, content-balance or engine work: `docs/PLAN-MARKET.md` (status table, gates G1–G4) and `docs/ENGINE-INTEGRATION.md` (how market models plug in). For NPCs: `docs/model/npc-utility-v1.md`.
 
@@ -67,6 +67,15 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
 - Worktree note: a fresh worktree has no `node_modules`; create junctions `node_modules/@tc/*` → the worktree packages before trusting cross-package tests (PowerShell `New-Item -ItemType Junction`).
 
 **Suites on the clean branch at the pause (2026-11-30 ~17:10):** contracts 246, content 11, web 153, server 193 (+4 Postgres skipped, run with `--no-file-parallelism`), sim-core 637 (+1 skipped, serial). Harness: see the merge commit message. Two sim-core cases and one stock-days case are skipped until T82 brings week-1 orders back (`shortcut:` comments).
+
+## Session 8 (2026-12-04 night) — merged on `main`, contracts **0.11.7**
+- **Merged:** W09 risk/data panels live; T257 sector-switch UI; W10 sector screen mounted (one shared draft queue); W11 six review fixes (Sonnet review); T301 ERP 2★/3★ commands (contracts 0.11.5); W12 ERP controls send them; T211 PvP 52-week/rejoin/privacy tests; T212 crash/restart/rollback tests (52-week restart hashes match; file takes ~5 min); T212b fixture fix; T303 warehouse hazards hit only owners (was a throw with free NPC picks); T304 owner view + draft preview carry `sector`/`risk` (sector UI was invisible before); R16 NPC v3 diagnosis; T302 Beta opening GT batch `openingGtCoverDays` 14 (contracts 0.11.6, Beta goldens regenerated); H04 `service2` player, `--rotate-profiles`, `--arms`; T305 owner `ownStockoutDays` + `openingGtDay1` + free research window (contracts 0.11.7).
+- **Local suites at 675f20f:** contracts 596, content 182, sim-core 2072 (perf timing test flaky under load; passes alone), harness 559 | 40 skipped, server 270 | 10 skipped (serial), web 951, root typecheck 0. `pg` was missing locally: reinstalled from the lockfile in the main checkout (worktrees junction it).
+- **NPC strength findings (Modal, utility-v3, 2 seeds × industrial-C01/residential-C02, p100-c14):** v2 player 4/4 (NPCs weak); v3 player 0/4, LEAN 3/4. R16: profile wins were setup order (enum-ordered profiles, lonely-first rule) — with `--rotate-profiles` every profile lands at 4–29 %. **Player still 0/28 with `service` and `service2`**: the harness pins the player to weak seats while NPCs choose the best public seats. H05 (running) lets the player choose its seat from public facts. NPC θ tuning (T261) waits for that measurement.
+- **Running:** T306 free previous-week research row (contracts/sim-core/server); H05 player seat choice (harness).
+- **Next:** (1) accept T306/H05, Modal `service2 --rotate-profiles --player-seat public-best` (~0.1 USD); (2) if the player still loses, a versioned v3 allocation-order change and v3-scoped θ (R16 §3); (3) browser check of risk/data/sector/ERP screens on a live Beta match (W09–W12 manual lists in their logs); (4) content: warehouse asset offers and ERP loan/supplier-credit terms (T301/W12 show "no package" until then; T262 owns it); (5) T254 full-map setup if not done; (6) T259 coverage, T213 long-run baseline (Modal, budget).
+- **Modal:** 22.25 USD of the 30 USD December credit used (session 8 ~0.3 USD). Keep runs small.
+- **Worktrees:** `server-lane`, `diag-lane` (session 8 spares, node_modules junctioned; detached; may hold copies of already-merged files), `r15-bottleneck` and `project-modal-check-b8ddf2` (old leftovers, already merged; safe to remove with the user's OK).
 
 ## In flight (session 7, 2026-12-02 ~12:30) — Beta build, Claude = CTO/PMO
 - **Read first:** `docs/PLAN-BETA.md`, `docs/tasks/BETA-COMMON.md`, `docs/content-beta/decisions.md` (R12/R13 rulings at the end), `docs/beta-gates.md`, reviews `docs/reviews/r12..r14-*.md`.
