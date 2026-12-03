@@ -23,10 +23,12 @@ export function publicSeatContribution(content: Content, regionId: string, categ
       content.startingWarehouseCapacityUnits / skus.length / sku.pack.capacityUnits,
       outlets.reduce((sum, row) => sum + row.shelfCapacityPacks, 0) / skus.length,
       cost ? content.startingCashVnd / skus.length / cost : Number.MAX_SAFE_INTEGER)
-    contribution += packs * (sku.wholesalePriceVnd - cost - (content.logisticsPerPackVnd ?? 300))
+    const gross = packs * (sku.wholesalePriceVnd - cost - (content.logisticsPerPackVnd ?? 300))
+    // Public shelf life discounts upside over the weekly cadence, never softens a loss.
+    contribution += gross > 0 ? gross * Math.min(1, sku.expiryDays / 7) : gross
   }
-  const wages = content.roles.reduce((sum, role) => sum + content.startingWorkforce[role.role]
-    * (region.baseWeeklyWageVndByRole?.[role.role] ?? role.baseWeeklyWageVnd), 0)
+  // Starter wages match createInitialState; regional rates apply only to new hires.
+  const wages = content.roles.reduce((sum, role) => sum + content.startingWorkforce[role.role] * role.baseWeeklyWageVnd, 0)
   return contribution - wages - region.weeklyRentVnd
 }
 
