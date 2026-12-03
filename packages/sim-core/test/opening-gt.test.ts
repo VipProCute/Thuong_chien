@@ -141,15 +141,21 @@ describe('T302 opt-in opening GT batch', () => {
   it('ERROR opening-gt Beta seat sells beyond one pack per outlet and replays seed=1 week=1', () => {
     const content = ContentSchema.parse({ ...anPhuBeta, riskSetup: undefined, sectorSetup: undefined })
     const { config, state } = opening(content)
-    let day1Shelf = 0
+    let day1Shelf = 0, day1Sold = 0
     const base = marketModels['logit-v3']
     const resolve = makeResolveWeek({ ...marketModels, 'logit-v3': { ...base, sellOutDay: input => {
-      if (input.day === 1) day1Shelf = packs(input.shelves.filter(row => row.supplierCompanyId === 'a'))
-      return base.sellOutDay(input)
+      const result = base.sellOutDay(input)
+      if (input.day === 1) {
+        day1Shelf = packs(input.shelves.filter(row => row.supplierCompanyId === 'a'))
+        day1Sold = packs(result.sales.filter(row => row.supplierCompanyId === 'a'))
+      }
+      return result
     } } }, content.operations)
     const lock = { ...state, phase: 'LOCKED' as const, phaseDeadline: null }
     const result = resolve(lock, [], config, content)
     expect(day1Shelf).toBeGreaterThan(content.startingOutletCount * 3)
+    expect(result.report.openingGtDay1).toMatchObject({ deliveredPacks: day1Shelf, shelfBeforeSalesPacks: day1Shelf,
+      shelfAfterSalesPacks: day1Shelf - day1Sold, demandFulfilledPacks: day1Sold })
     expect(result.report.clusterSku.reduce((sum, row) => sum + row.shelfSold, 0)).toBeGreaterThan(content.startingOutletCount * 3)
     expect(result.report.clusterSku.some(row => row.shelfSold > content.startingOutletCount)).toBe(true)
     expect(resolve(JSON.parse(JSON.stringify(lock)), [], config, content)).toEqual(result)

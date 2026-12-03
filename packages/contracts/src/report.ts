@@ -59,6 +59,14 @@ export const WeeklyReportSchema = z.strictObject({
   alerts: z.array(AlertSchema).max(3), clusterSku: z.array(ClusterSkuReportSchema),
   revenue: MoneyVndSchema, shelfValueSold: MoneyVndSchema,
   channelRevenue: z.array(z.strictObject({ channel: ChannelKindSchema, revenueVnd: MoneyVndSchema, packs: QtySchema })).optional(),
+  /** Owner-only union of days any offered own shelf exhausted; identical to companyHistory.stockoutDays, not market unmet days. */
+  ownStockoutDays: z.number().int().min(0).max(7).optional(),
+  /** Owner GT only, after day-1 deliveries and before/after day-1 sales; absent outside Beta week 1. */
+  openingGtDay1: z.strictObject({
+    deliveredPacks: QtySchema, shelfBeforeSalesPacks: QtySchema, shelfAfterSalesPacks: QtySchema, demandFulfilledPacks: QtySchema,
+    /** Market LOST totals in the owner's offered GT cluster/SKU scopes, never supplier-attributed lost sales. */
+    marketLostDemand: z.array(z.strictObject({ clusterId: ClusterIdSchema, skuId: SkuIdSchema, lostPacks: QtySchema })),
+  }).optional(),
   cashCollected: MoneyVndSchema, receivablesOpen: MoneyVndSchema, wages: MoneyVndSchema,
   competitors: z.array(PublicCompanySignalSchema).max(7),
   /** True when the week could not resolve with the player's commands and was re-run without them (server fallback E12). */
@@ -68,6 +76,11 @@ export const WeeklyReportSchema = z.strictObject({
   scoring: CompanyScoringMetricsSchema.extend({ totalMarketSellOutVnd: MoneyVndSchema }).optional(),
   finalResult: FinalRankedResultSchema.optional(),
 }).superRefine((report, ctx) => {
+  const opening = report.openingGtDay1
+  if (opening && (report.round !== 1 || opening.deliveredPacks > opening.shelfBeforeSalesPacks
+    || BigInt(opening.shelfBeforeSalesPacks) !== BigInt(opening.shelfAfterSalesPacks) + BigInt(opening.demandFulfilledPacks))) {
+    ctx.addIssue({ code: 'custom', message: 'Opening GT snapshot requires week 1 and conserved own shelf packs' })
+  }
   if (report.scoring && (report.scoring.netProfitVnd !== report.kpi.profitLastWeek || report.shelfValueSold > report.scoring.totalMarketSellOutVnd)) {
     ctx.addIssue({ code: 'custom', message: 'Scoring metrics must agree with report profit and sell-out' })
   }
