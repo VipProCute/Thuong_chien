@@ -1256,7 +1256,13 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     // Own shelves can exhaust even when rivals satisfy all demand; keep this separate from legacy report stockouts.
     if (ownStockouts) for (const shelf of dayShelves) {
       const days = ownStockouts.get(shelf.supplierCompanyId)
-      if (days && !(saleLots.get(shelfKey(shelf.outletId, shelf.skuId, shelf.supplierCompanyId)) ?? []).some(lot => lot.qty > 0)) days.add(day)
+      if (!days) continue
+      const stocked = ownedOutlets.some(outlet => outlet.id === shelf.outletId)
+        ? state.channelsState?.companies.find(row => row.companyId === shelf.supplierCompanyId)?.ownedShelfLots.some(lot =>
+          `owned_${lot.location.siteId}` === shelf.outletId && lot.skuId === shelf.skuId
+          && lot.qty > 0 && lot.receivedDay <= day && lot.expiryDay >= day)
+        : (saleLots.get(shelfKey(shelf.outletId, shelf.skuId, shelf.supplierCompanyId)) ?? []).some(lot => lot.qty > 0)
+      if (!stocked) days.add(day)
     }
     if (day === 1) for (const [companyId, opening] of openingGtDay1) {
       const ownShelves = gtShelves.filter(shelf => shelf.supplierCompanyId === companyId)
