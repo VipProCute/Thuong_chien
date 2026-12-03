@@ -493,11 +493,15 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
       const futureCash = state.purchaseOrders.filter(po => po.companyId === companyId && po.etaDay > state.round * 7
         && !input.purchaseOrders.some(old => old.id === po.id) && !finance?.supplierCredits.some(credit => credit.purchaseOrderId === po.id))
         .reduce((sum, po) => sum + BigInt(po.qty) * BigInt(po.unitCostVnd), 0n)
+      const dueCash = state.purchaseOrders.filter(po => po.companyId === companyId && po.etaDay
+        + (finance?.supplierCredits.find(credit => credit.purchaseOrderId === po.id)?.paymentTermDays ?? 0) <= state.round * 7)
+        .reduce((sum, po) => sum + BigInt(po.qty) * BigInt(po.unitCostVnd), 0n)
       const free = BigInt(company.cash) - BigInt(riskCash(company, true).mandatoryObligationsVnd) - futureCash
       const modifier = modifiers.supply.get(`${company.regionId}:${purchaseCategory(company)}`)
       const step = applyErpCommand({ state, company, erp: state.erpState?.companies.find(row => row.companyId === companyId), finance,
         command, content, activeErpStars: activeStars(companyId, 'erp'), purchaseCategoryId: purchaseCategory(company)!,
         week: state.round, id: `erp_${state.round}_${state.companies.indexOf(company)}_${commandIndex}`, cashVnd: free,
+        purchaseCashReservedVnd: dueCash + futureCash,
         supplierCostBps: modifier?.supplierCostBps, supplierLeadTimeBps: modifier?.leadTimeBps,
         enforceWarehouseCapacity: config.stateRules === 'v2' })
       Object.assign(company, step.company)
