@@ -332,8 +332,14 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
             return { family: row.family as 'Backup/DR' | 'Cloud', reductionBps: effect.reductionBps }
           }) }
       })
+      // Schedules predate seat picks; a warehouse may also have moved before the event starts.
+      const scopedEvents = events.filter(event => {
+        const scope = event.scope
+        return scope.kind !== 'WAREHOUSE' || hazardCompanies.some(company => company.companyId === scope.companyId
+          && company.warehouses.some(row => row.warehouseId === scope.warehouseId && row.regionId === scope.regionId))
+      })
       const impacts: HazardContext['impacts'] = []
-      for (const event of events) for (const company of hazardCompanies) {
+      for (const event of scopedEvents) for (const company of hazardCompanies) {
         const scope = event.scope
         const exposed = scope.kind === 'COMPANY' || scope.kind === 'WAREHOUSE' ? scope.companyId === company.companyId
           : scope.kind === 'REGION' ? company.regionIds.includes(scope.regionId) : company.routes.some(row => row.routeId === scope.routeId)
@@ -343,7 +349,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
         impacts.push({ ...impact, eventId: event.id, companyId: company.companyId, affectedWeeklyVolumePacks: riskVolume(company.companyId) })
       }
       const hazards = resolveHazards({ round: state.round, matchWeeks: config.weeks, tutorial: false, content: content.risk.hazards,
-        state: { ...state.riskState, hazardSchedule: events }, companies: hazardCompanies, impacts })
+        state: { ...state.riskState, hazardSchedule: scopedEvents }, companies: hazardCompanies, impacts })
       for (const effect of hazards.effects) {
         for (const loss of effect.stockLosses) {
           const consumed = consume(state.inventoryLots, lot => lot.id === loss.lotId, loss.lostPacks)
