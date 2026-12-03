@@ -9,7 +9,7 @@ import { runMatch } from '../../test-harness/src/match.ts'
 import { makeResolveWeek } from '../src/round.ts'
 import { marketModels } from '../src/market/index.ts'
 import { createInitialState, startMatch } from '../src/setup.ts'
-import { applyErpCommand, availableCash, validateCommands } from '../src/validate.ts'
+import { applyErpCommand, availableCash, validateCommands, type RoundOperations } from '../src/validate.ts'
 
 const companyId = 'player'
 const config = { ...fixtureMatchConfig, seed: 19, stateRules: 'v2' as const }
@@ -203,6 +203,194 @@ describe('T301 ERP round commands', () => {
     const future = { ...contract, deliveries: [{ placedDay: 50, qty: 10, paymentTermDays: 0 }] }
     expect(check(state, [future, mix]).accepted.map(row => row.command)).toEqual([future])
     play(funding(opening(), 1_000_000), [future, floor])
+  })
+
+  test.each([false, true])('ERROR R17-2 tech spending respects same-draft or stored floor=%s seed=19 week=6', stored => {
+    const lockedFloor: Command = { ...floor, minimumVnd: 90_000_000 }
+    const direct: Command = { type: 'BUY_DIRECT_ACTIVE', productId: 'viettel_dms', equip: true }
+    const state = funding(opening(), 100_000_000)
+    const tech = state.techState!.companies[0]
+    tech.shop.offers[0] = { offerId: 'dms_offer', slot: 1, generatedWeek: 6, refreshIndex: 0,
+      status: 'AVAILABLE', productId: 'viettel_dms', targetStars: 1, priceVnd: 15_000_000 }
+    const purchases: Command[] = [direct, { type: 'BUY_OFFER', offerId: 'dms_offer', equip: true }, { type: 'UPGRADE_IT_CAPACITY' }]
+    for (const purchase of purchases) expect(check(state, [purchase]).rejected).toEqual([])
+    if (stored) state.erpState!.companies[0].policies = { cashFloor: { enabled: true, minimumVnd: 90_000_000 } }
+    const prefix = stored ? [] : [lockedFloor]
+    for (const purchase of purchases) {
+      const result = check(state, [...prefix, purchase])
+      expect(result.accepted.map(row => row.command)).toEqual(prefix)
+      expect(result.rejected[0].reason).toContain('sàn tiền mặt')
+    }
+    const reroll: Command = { type: 'REROLL_SHOP' }
+    const result = check(state, [...prefix, reroll, reroll, reroll])
+    expect(result.accepted.map(row => row.command)).toEqual([...prefix, reroll, reroll])
+    expect(result.rejected[0].reason).toContain('sàn tiền mặt')
+    expect(check(state, [...prefix, direct, reroll, reroll]).rejected.map(row => row.command)).toEqual([direct])
+  })
+
+  test('ERROR R17-2 channel, site, DMS and HRMS spend share the floor seed=19 week=10', () => {
+    const data = ContentSchema.parse({ ...content, channels: fixtureBetaContent.channels })
+    data.channels!.retailSites[0].staffRequired = 0
+    const state = funding(opening(3, data), 100_000_000)
+    state.round = 10
+    const tech = state.techState!.companies[0]
+    tech.shop.week = 10
+    tech.capacityLevel = 3
+    tech.capacityUpgradeWeek = 10
+    for (const familyId of ['dms', 'tms', 'crm', 'hrms'] as const) {
+      if (familyId === 'dms' || familyId === 'hrms') tech.everOwnedActiveFamilies.push(familyId)
+      const vendorId = familyId === 'crm' ? 'vnpt' : 'viettel'
+      tech.products.push({ familyId, vendorId, productId: `${vendorId}_${familyId}`, stars: 3, equipped: true,
+        purchasePaymentsVnd: [1, 2, 3].map(star => star * data.tech!.families.find(row => row.id === familyId)!.basePriceVnd),
+        lastUpkeepWeek: 5, suspendedFromWeek: null, arrears: [] })
+    }
+    const operations: RoundOperations = {
+      dms: { expansionTerms: [], exclusiveTerms: [{ id: 'exclusive', txId: 'exclusive_tx', outletId: 'gt_factory_01',
+        skuId: 'noodle_cup', costVnd: 100_000, durationDays: 14 }] },
+      hrms: {
+        staffingRules: data.roles.map(({ role }) => ({ role, hireDelayDays: 7, hireCostPerHeadVnd: 100_000,
+          transferDelayDays: 2, transferCostPerHeadVnd: 20_000, severancePerHeadVnd: 300_000 })),
+        regionLimits: data.roles.map(({ role }) => ({ regionId: 'industrial', role, maxHeadcount: 10_000 })),
+        advancedContent: { expertProfiles: [], trainingPrograms: [], managerRules: [], kpiPlans: [], retentionPlans: [],
+          churnBpsByRole: { sales: 0, warehouse: 0, admin: 0 }, capacityBonusCapBps: 6000 },
+      },
+    }
+    const paid: Command[] = [
+      { type: 'OPEN_ONLINE_CHANNEL', kind: 'D2C' },
+      { type: 'OPEN_RETAIL_SITE', siteId: 'site_factory', maxWeeklyRentVnd: 1_000_000 },
+      { type: 'SIGN_DMS_EXCLUSIVE', exclusiveId: 'exclusive', budgetVnd: 100_000 },
+      { type: 'HIRE', role: 'sales', regionId: 'industrial', count: 1 },
+    ]
+    const lockedFloor: Command = { ...floor, minimumVnd: 99_999_999 }
+    for (const command of paid) {
+      expect(validateCommands(state, companyId, [command], data, config, operations).rejected).toEqual([])
+      const result = validateCommands(state, companyId, [lockedFloor, command], data, config, operations)
+      expect(result.accepted.map(row => row.command)).toEqual([lockedFloor])
+      expect(result.rejected[0].reason).toContain('sàn tiền mặt')
+    }
+    const exclusive = paid[2]
+    const po: Command = { type: 'PLACE_PO', supplierId: 'noodle_supplier', skuId: 'noodle_cup', qty: 10 }
+    const boundary: Command = { ...floor, minimumVnd: 99_830_000 }
+    expect(validateCommands(state, companyId, [boundary, exclusive, po, mix], data, config, operations)
+      .accepted.map(row => row.command)).toEqual([boundary, exclusive, po])
+  })
+
+  test('ERROR R17-2 floor does not block mandatory repayment or subtract arrears twice seed=19 week=6', () => {
+    const state = opening()
+    const tech = state.techState!.companies[0]
+    tech.everOwnedActiveFamilies.push('dms')
+    tech.products.push({ familyId: 'dms', vendorId: 'viettel', productId: 'viettel_dms', stars: 1, equipped: false,
+      purchasePaymentsVnd: [15_000_000], lastUpkeepWeek: 5, suspendedFromWeek: 6,
+      arrears: [{ week: 5, payableId: 'old_upkeep', outstandingVnd: 100_000 }] })
+    state.payables.push({ id: 'arrears', companyId, supplierId: 'tech_upkeep', purchaseOrderId: 'old_upkeep',
+      amountVnd: 100_000, outstandingVnd: 100_000, dueDay: 36 })
+    funding(state, 100_000)
+    const pay: Command = { type: 'PAY_TECH_ARREARS', productId: 'viettel_dms' }
+    expect(check(state, [floor, pay, mix]).accepted.map(row => row.command)).toEqual([floor, pay])
+    expect(check(state, [floor, pay, { ...floor, enabled: false }, mix]).rejected).toEqual([])
+    const loan = funding(withLoan(), 100_000)
+    const repay: Command = { type: 'REPAY_LOAN', loanId: 'old_loan', principalVnd: 70_000, interestVnd: 0 }
+    expect(check(loan, [floor, repay]).rejected).toEqual([])
+  })
+
+  test('ERROR R17-3 disabling auto-budget preserves absence and allows purchases across a boundary seed=19 week=6', () => {
+    const disable: Command = { ...autoBudget, enabled: false }
+    const po: Command = { type: 'PLACE_PO', supplierId: 'noodle_supplier', skuId: 'noodle_cup', qty: 10 }
+    const state = opening()
+    const step = applyErpCommand({ state, company: state.companies[0], erp: state.erpState!.companies[0], command: disable,
+      content, activeErpStars: 3, week: 6, id: 'disable', cashVnd: 1_000_000n })
+    expect(step.erp).not.toHaveProperty('budget')
+    const first = play(state, [disable, po])
+    expect(first.state.erpState!.companies[0]).not.toHaveProperty('budget')
+    const second = play(next(first.state), [po])
+    expect(second.state.erpState!.companies[0]).not.toHaveProperty('budget')
+    const limits: Command = { type: 'SET_CREDIT_LIMITS', receivableLimitVnd: 100_000, payableLimitVnd: 100_000 }
+    const credit: Command = { ...po, type: 'PLACE_CREDIT_PO', paymentTermDays: 14 }
+    expect(check(opening(), [disable, mix, limits, credit]).rejected).toEqual([])
+    const real = play(opening(), [budget, mix]).state
+    const before = structuredClone(real.erpState!.companies[0].budget)
+    const disabled = play(next(real), [disable])
+    expect(disabled.state.erpState!.companies[0].budget).toEqual(before)
+  })
+
+  test.each(['mix', 'po', 'credit', 'future-cash'] as const)('ERROR R17-4 unchanged budget after %s counts purchase cash once seed=19 week=6', kind => {
+    const state = funding(opening(2), 100_000)
+    const small: Command = { ...budget, limits: [{ departmentId: 'purchasing', limitVnd: 100_000 }] }
+    const po: Command = { type: 'PLACE_PO', supplierId: 'noodle_supplier', skuId: 'noodle_cup', qty: 10 }
+    const purchase: Command = kind === 'mix' ? mix : kind === 'po' ? po : kind === 'credit'
+      ? { ...po, type: 'PLACE_CREDIT_PO', paymentTermDays: 1 }
+      : { ...contract, deliveries: [{ placedDay: 50, qty: 10, paymentTermDays: 0 }] }
+    const limits: Command = { type: 'SET_CREDIT_LIMITS', receivableLimitVnd: 100_000, payableLimitVnd: 100_000 }
+    const draft = [limits, small, purchase, small]
+    expect(check(state, draft).rejected).toEqual([])
+    expect(check(state, [...draft, { ...small, limits: [{ departmentId: 'purchasing', limitVnd: 100_001 }] }]).rejected).toHaveLength(1)
+    if (kind !== 'future-cash') {
+      const result = play(state, draft)
+      expect(result.state.erpState!.companies[0].budget!.departments[0]).toEqual({
+        departmentId: 'purchasing', limitVnd: 100_000, reservedVnd: 70_000 })
+    } else {
+      const step = applyErpCommand({ state, company: state.companies[0],
+        erp: { companyId, budget: { companyId, departments: [{ departmentId: 'purchasing', limitVnd: 100_000, reservedVnd: 70_000 }] } },
+        command: small, content, activeErpStars: 2, week: 6, id: 'revision', cashVnd: 30_000n, purchaseCashReservedVnd: 70_000n })
+      expect(step.erp.budget!.departments[0].limitVnd).toBe(100_000)
+    }
+  })
+
+  test('ERROR R17-4 stored due PO overlap excludes historical reservations, future credit and other departments seed=19 week=6', () => {
+    const state = opening(2)
+    state.purchaseOrders.push({ id: 'stored', companyId, supplierId: 'noodle_supplier', skuId: 'noodle_cup', qty: 10,
+      unitCostVnd: 7000, placedDay: 34, etaDay: 36, payableId: null })
+    state.erpState!.companies[0].budget = { companyId, departments: [
+      { departmentId: 'assets', limitVnd: 10_000, reservedVnd: 10_000 },
+      { departmentId: 'purchasing', limitVnd: 90_000, reservedVnd: 90_000 },
+    ] }
+    funding(state, 30_000)
+    const revision: Command = { ...budget, limits: [{ departmentId: 'assets', limitVnd: 10_000 }, { departmentId: 'purchasing', limitVnd: 90_000 }] }
+    expect(check(state, [revision]).rejected).toEqual([])
+    const result = play(state, [revision])
+    expect(result.state.erpState!.companies[0].budget!.departments).toEqual([
+      { departmentId: 'assets', limitVnd: 10_000, reservedVnd: 10_000 },
+      { departmentId: 'purchasing', limitVnd: 90_000, reservedVnd: 90_000 },
+    ])
+    expect(check(state, [budget]).accepted).toEqual([])
+    const tooHigh: Command = { ...revision, limits: [{ departmentId: 'assets', limitVnd: 10_000 }, { departmentId: 'purchasing', limitVnd: 90_001 }] }
+    expect(check(state, [tooHigh]).accepted).toEqual([])
+    const future = structuredClone(state)
+    future.financeState!.companies[0].supplierCredits = [{ purchaseOrderId: 'stored', paymentTermDays: 14 }]
+    funding(future, 30_000)
+    expect(check(future, [revision]).accepted).toEqual([])
+    const historical = structuredClone(state)
+    historical.purchaseOrders = []
+    funding(historical, 30_000)
+    expect(check(historical, [revision]).accepted).toEqual([])
+  })
+
+  test('ERROR R17-4 floor is deducted once from budget funding after overlap seed=19 week=6', () => {
+    const state = funding(opening(), 140_000)
+    const small: Command = { ...budget, limits: [{ departmentId: 'purchasing', limitVnd: 100_000 }] }
+    const lockedFloor: Command = { ...floor, minimumVnd: 40_000 }
+    expect(check(state, [lockedFloor, small, mix, small]).rejected).toEqual([])
+    expect(check(state, [lockedFloor, small, mix, small, mix]).rejected.map(row => row.command)).toEqual([mix])
+  })
+
+  test('ERROR R17-6 only selected SKU offers get modified and selected overflow still rejects seed=19 week=6', () => {
+    const data = structuredClone(content)
+    data.skus.push({ ...data.skus[0], id: 'unrelated_sku' })
+    const unrelated = { skuId: 'unrelated_sku', unitCostVnd: Number.MAX_SAFE_INTEGER, moq: 1, leadTimeDays: 60 }
+    data.suppliers[0].offers.push(unrelated)
+    data.suppliers.push({ ...data.suppliers[0], id: 'unselected', offers: [unrelated] })
+    const state = opening(2, data)
+    const apply = (catalogue: Content) => applyErpCommand({ state, company: state.companies[0], erp: state.erpState!.companies[0], command: mix,
+      content: catalogue, activeErpStars: 2, week: 6, id: 'selected', cashVnd: 1_000_000n, supplierCostBps: 20_000, supplierLeadTimeBps: 20_000 })
+    const step = apply(data)
+    expect(step.purchaseOrders).toMatchObject([{ skuId: 'noodle_cup', unitCostVnd: 14_000, etaDay: 40 }])
+    expect(step.reservedPurchaseCashVnd).toBe(140_000)
+    const long = structuredClone(data)
+    long.suppliers[0].offers[0].leadTimeDays = 60
+    expect(() => apply(long)).toThrow()
+    const overflow = structuredClone(data)
+    overflow.suppliers[0].offers[0].unitCostVnd = Number.MAX_SAFE_INTEGER
+    expect(() => apply(overflow)).toThrow()
   })
 
   test('ERROR unknown ids, foreign rows, bad sums, MOQ and overflow reject without throwing seed=19 week=6', () => {

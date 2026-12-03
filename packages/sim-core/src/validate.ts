@@ -328,11 +328,18 @@ export function erpCommandCash(cashVnd: bigint, activeErpStars: 1 | 2 | 3 | null
     reservedCashVnd: 0, cashFloor: erp?.policies?.cashFloor })
 }
 
+function duePurchaseCash(purchaseOrders: PurchaseOrder[], companyId: string, week: number, finance?: CompanyFinanceState): bigint {
+  return purchaseOrders.filter(po => po.companyId === companyId && po.etaDay
+    + (finance?.supplierCredits.find(row => row.purchaseOrderId === po.id)?.paymentTermDays ?? 0) <= week * 7)
+    .reduce((sum, po) => sum + BigInt(po.qty) * BigInt(po.unitCostVnd), 0n)
+}
+
 /** Validator and lock share authoritative prices, generated ids and atomic family/finance transitions. */
 export function applyErpCommand(input: {
   state: Pick<MatchState, 'purchaseOrders' | 'payables'>; company: Company; erp?: ErpState; finance?: CompanyFinanceState;
   command: ErpCommand; content: Content; activeErpStars: 1 | 2 | 3 | null; week: number; id: string; cashVnd: bigint;
   purchaseCategoryId?: string; supplierCostBps?: number; supplierLeadTimeBps?: number; enforceWarehouseCapacity?: boolean
+  purchaseCashReservedVnd?: bigint
 }): { company: Company; erp: ErpState; finance?: CompanyFinanceState; purchaseOrders: PurchaseOrder[];
   entries: LedgerEntry[]; reservedPurchaseCashVnd: number } {
   const command = CommandSchema.parse(input.command)
@@ -350,9 +357,15 @@ export function applyErpCommand(input: {
   const available = erpCommandCash(input.cashVnd, input.activeErpStars, erp)
   const today = (input.week - 1) * 7 + 1
   const budget = erp.budget ?? { companyId: company.id, departments: [] }
+  // shortcut: lock infers only due POs; pass the draft total to revise budgets after future cash orders too.
+  const purchaseCash = input.purchaseCashReservedVnd ?? duePurchaseCash(purchaseOrders, company.id, input.week, finance)
+  const purchasing = BigInt(budget.departments.find(row => row.departmentId === 'purchasing')?.reservedVnd ?? 0)
+  // A budget cap includes purchases already deducted from the shared cash counter, but not future credit or historical spending.
+  const budgetCash = input.cashVnd + (purchaseCash < purchasing ? purchaseCash : purchasing)
   switch (command.type) {
     case 'SET_ERP_BUDGET':
-      erp.budget = setErpBudgets({ activeErpStars: input.activeErpStars, budget, limits: command.limits, availableVnd: available })
+      erp.budget = setErpBudgets({ activeErpStars: input.activeErpStars, budget, limits: command.limits,
+        availableVnd: erpCommandCash(budgetCash, input.activeErpStars, erp) })
       break
     case 'BUY_ERP_ASSET':
       throw new ErpCommandError('Chưa có chào bán tài sản kho trong nội dung')
@@ -373,8 +386,8 @@ export function applyErpCommand(input: {
       const policies = { ...erp.policies, autoBudget }
       // Check reserved departments/funding now; the existing round allocator funds the policy after lock.
       allocateErpAutoBudget({ activeErpStars: input.activeErpStars, policies, budget,
-        availableVnd: MoneyVndSchema.parse(Number(input.cashVnd > 0n ? input.cashVnd : 0n)), reservedCashVnd: 0 })
-      erp = { ...erp, budget, policies }
+        availableVnd: MoneyVndSchema.parse(Number(budgetCash > 0n ? budgetCash : 0n)), reservedCashVnd: 0 })
+      erp = { ...erp, ...(command.enabled ? { budget } : {}), policies }
       break
     }
     case 'REFINANCE_ERP_LOAN': {
@@ -402,7 +415,9 @@ export function applyErpCommand(input: {
           term.supplierId === row.supplierId && term.maxPaymentTermDays >= row.paymentTermDays))) throw new Error('Chưa có hạn mức hoặc điều khoản tín dụng nhà cung cấp')
       }
       if (command.type === 'SIGN_ERP_CONTRACT' && command.deliveries.some(row => row.placedDay < today)) throw new Error('Lịch giao hàng không được trước ngày ký')
-      const suppliers = input.content.suppliers.map(supplier => ({ ...supplier, offers: supplier.offers.map(offer => ({ ...offer,
+      const selected = new Set(rows.map(row => row.supplierId))
+      const suppliers = input.content.suppliers.filter(supplier => selected.has(supplier.id))
+        .map(supplier => ({ ...supplier, offers: supplier.offers.filter(offer => offer.skuId === sku.id).map(offer => ({ ...offer,
         unitCostVnd: MoneyVndSchema.parse(Number(BigInt(offer.unitCostVnd) * BigInt(input.supplierCostBps ?? 10_000) / 10_000n)),
         leadTimeDays: input.supplierLeadTimeBps === undefined || input.supplierLeadTimeBps === 10_000 ? offer.leadTimeDays
           : Math.max(1, Number((BigInt(offer.leadTimeDays) * BigInt(input.supplierLeadTimeBps) + 9999n) / 10_000n)),
@@ -479,6 +494,11 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
   let channels = activeChannels
   let erp = state.erpState?.companies.find(row => row.companyId === companyId)
   let budget = erp?.budget
+  let purchaseCashReserved = duePurchaseCash(purchaseOrders, companyId, state.round, finance)
+  const checkDiscretionarySpend = (amount: bigint) => {
+    if (activeErpStars === 3 && erp?.policies?.cashFloor?.enabled && amount > 0n
+      && amount > BigInt(erpCommandCash(cash, activeErpStars, erp))) throw new Error('Không đủ tiền sau khi giữ lại sàn tiền mặt')
+  }
   const activeCrmStars = effectiveProducts.find(row => row.familyId === 'crm')?.stars ?? null
   const activeHrmsStars = effectiveProducts.find(row => row.familyId === 'hrms')?.stars ?? null
   let dms = state.dmsState?.companies.find(row => row.companyId === companyId)
@@ -515,6 +535,7 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
         const draftState = { ...state, sectorState: { ...state.sectorState!, companies: [sector] },
           channelsState: channels ? { companies: [channels] } : undefined }
         const step = lockSectorSwitch(sectorLockInput(draftState, draftCompany!, command.targetCategoryId, content, config, cash, operations?.sector))
+        checkDiscretionarySpend(BigInt(step.chargedFeeVnd))
         cash -= BigInt(step.chargedFeeVnd); draftCompany = step.company; sector = step.sector
       } catch (error) {
         reason = `Lệnh chuyển ngành bị từ chối: ${error instanceof Error ? error.message : String(error)}`
@@ -531,7 +552,9 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
             cashVnd: draftCompany!.cash, mandatoryObligationsVnd: MoneyVndSchema.parse(Number(BigInt(draftCompany!.cash) - (cash > 0n ? cash : 0n))) } : row) }
           const code = getDisruptionCardRejection(context, { id: 'draft', attackerCompanyId: companyId, command })
           if (code) throw new Error(code)
-          cash -= BigInt(content.risk!.cards.find(row => row.id === command.cardId)!.costVnd)
+          const cost = BigInt(content.risk!.cards.find(row => row.id === command.cardId)!.costVnd)
+          checkDiscretionarySpend(cost)
+          cash -= cost
           playedCard = true
         }
       } catch (error) {
@@ -549,6 +572,7 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
           const start = MoneyVndSchema.parse(Number(released > 0n ? released : 0n))
           const step = applyTechCommand(techCtx, tech, command, start)
           const delta = step.cashVnd - start
+          if (command.type !== 'PAY_TECH_ARREARS') checkDiscretionarySpend(-BigInt(delta))
           const nextCompany = CompanySchema.parse({ ...draftCompany!, cash: draftCompany!.cash + delta })
           cash += reserved + BigInt(delta)
           draftCompany = nextCompany
@@ -562,11 +586,13 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
         const purchaseCategoryId = sector?.activeProject?.toCategoryId ?? company.categoryId!
         const modifier = supply?.get(`${company.regionId}:${purchaseCategoryId}`)
         const step = applyErpCommand({ state: { purchaseOrders, payables: state.payables }, company: draftCompany!,
-          erp: erp && { ...erp, budget }, finance, command, content, activeErpStars, purchaseCategoryId,
+          erp: erp && { ...erp, ...(budget ? { budget } : {}) }, finance, command, content, activeErpStars, purchaseCategoryId,
           week: state.round, id: `erp_${state.round}_${state.companies.indexOf(company)}_${accepted.length}`, cashVnd: cash,
+          purchaseCashReservedVnd: purchaseCashReserved,
           supplierCostBps: modifier?.supplierCostBps, supplierLeadTimeBps: modifier?.leadTimeBps,
           enforceWarehouseCapacity: config?.stateRules === 'v2' })
         cash += BigInt(step.company.cash) - BigInt(draftCompany!.cash) - BigInt(step.reservedPurchaseCashVnd)
+        purchaseCashReserved += BigInt(step.reservedPurchaseCashVnd)
         draftCompany = step.company; erp = step.erp; budget = erp.budget; finance = step.finance; purchaseOrders = step.purchaseOrders
       } catch (error) {
         reason = error instanceof ErpCommandError ? error.message : 'Lệnh ERP không hợp lệ: vượt hạn mức, tràn số hoặc sai dữ liệu tham chiếu'
@@ -587,6 +613,7 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
         const nextBudget = budget && purchase && purchase.qty * purchase.unitCostVnd > 0
           ? reserveErpBudget({ budget, departmentId: 'purchasing', amountVnd: purchase.qty * purchase.unitCostVnd }) : budget
         budget = nextBudget
+        purchaseCashReserved += BigInt(step.reservedPurchaseCashVnd)
         cash += BigInt(step.company.cash) - BigInt(draftCompany!.cash) - BigInt(step.reservedPurchaseCashVnd)
         draftCompany = step.company
         finance = step.finance
@@ -604,6 +631,7 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
           activeStars: { DMS: activeDmsStars, CRM: activeCrmStars, ERP: activeErpStars,
             TMS: effectiveProducts.find(row => row.familyId === 'tms')?.stars ?? null }, cashVnd: cash,
           sitesState: state.channelsState, seed: config?.seed })
+        checkDiscretionarySpend(-BigInt(step.cashDeltaVnd))
         const nextCompany = CompanySchema.parse({ ...draftCompany!, cash: draftCompany!.cash + step.cashDeltaVnd })
         channels = step.channels; cash += BigInt(step.cashDeltaVnd); draftCompany = nextCompany
       } catch (error) {
@@ -638,6 +666,7 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
         if (command.type === 'SET_SALES_ASSIGNMENT' && step.dms.salesAssignments.reduce((sum, row) => sum + row.headcount, 0)
           > draftCompany!.workforce.filter(row => row.role === 'sales' && row.effectiveDay <= (state.round - 1) * 7 + 1)
             .reduce((sum, row) => sum + row.headcount, 0) - committed) throw new Error('Sales staff are committed to stores')
+        checkDiscretionarySpend(BigInt(step.chargedCostVnd))
         cash -= BigInt(step.chargedCostVnd); draftCompany = step.company
         if (dms) dms = step.dms
       } catch (error) {
@@ -660,6 +689,7 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
         if (nextCompany.workforce.filter(row => row.role === 'sales' && row.effectiveDay <= (state.round - 1) * 7 + 1)
           .reduce((sum, row) => sum + row.headcount, 0) < committed) throw new Error('Sales staff are committed to stores')
         const nextPayroll = BigInt(step.payrollReservedVnd) + BigInt(step.policyReservedVnd ?? 0)
+        checkDiscretionarySpend(BigInt(step.chargedVnd) + nextPayroll - payrollReserved)
         cash += BigInt(step.cashVnd) - BigInt(draftCompany!.cash) + payrollReserved - nextPayroll
         hrmsSpentVnd = MoneyVndSchema.parse(hrmsSpentVnd + step.chargedVnd)
         payrollReserved = nextPayroll; draftCompany = nextCompany; hrms = step.state
@@ -708,6 +738,7 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
             try {
               if (budget && cost > 0n) budget = reserveErpBudget({ budget, departmentId: 'purchasing', amountVnd: Number(cost) })
               cash -= cost
+              purchaseCashReserved += cost
             } catch (error) {
               reason = `Lệnh ngân sách bị từ chối: ${error instanceof Error ? error.message : String(error)}`
             }
