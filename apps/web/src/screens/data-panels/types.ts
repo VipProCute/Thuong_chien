@@ -62,8 +62,8 @@ export interface DataPanelsProps {
   onWindowChange: (window: HistoryWindow) => void
   onRetry: (panel: DataPanel) => void
   onOpenShop?: () => void
-  onDiagnosisAction: (action: { diagnosisId: string; target: DiagnosisTarget }) => void
-  onAnalyze: () => void
+  onDiagnosisAction?: (action: { diagnosisId: string; target: DiagnosisTarget }) => void
+  onAnalyze?: () => void
   onOpenEffects?: () => void
-  onHistoryTableToggle: (open: boolean) => void
+  onHistoryTableToggle?: (open: boolean) => void
 }

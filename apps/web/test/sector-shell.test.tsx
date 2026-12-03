@@ -57,7 +57,7 @@ beforeEach(() => {
   mocks.save.mockResolvedValue({ version: 2, rejected: [] }); mocks.ready.mockResolvedValue({ state: mocks.state, report: null }); mocks.refresh.mockResolvedValue(undefined)
   vi.stubGlobal('location', { href: `http://localhost/?match=${mocks.state.matchId}` })
   vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() })
-  vi.stubGlobal('document', { activeElement: { focus: mocks.focus }, getElementById: () => ({ focus: mocks.focus }), addEventListener: vi.fn(), removeEventListener: vi.fn() })
+  vi.stubGlobal('document', { activeElement: { focus: mocks.focus, isConnected: true }, getElementById: () => ({ focus: mocks.focus }), addEventListener: vi.fn(), removeEventListener: vi.fn() })
 })
 afterEach(({ task }) => {
   if (task.result?.state === 'fail') console.error(`ERROR ${task.name} seed=1 week=${mocks.state!.round}`)
@@ -99,11 +99,22 @@ it.each(['content-only', 'M1', 'setup'] as const)('renders no sector button, scr
 })
 it('removes sector UI when the owner projection disappears, even with the panel selected', async () => {
   await load(); button('Chuyển ngành')!.props.onClick(); render()
+  const staleOnStay = mocks.sector!.onStay
+  const opener = document.activeElement as unknown as { isConnected: boolean }
+  opener.isConnected = false
   delete mocks.state!.sector
   const tree = render()
   expect(button('Chuyển ngành')).toBeUndefined()
   expect(tree.filter(node => node.type === 'h1').map(text)).toEqual(['DMS operational'])
   expect(tree.some(node => node.type === 'aside' && node.props['aria-label'] === 'Live sector status')).toBe(false)
+  mocks.state = sectorOwner()
+  expect(render().filter(node => node.type === 'h1').map(text)).toEqual(['DMS operational'])
+  expect(button('Chuyển ngành')?.props['aria-pressed']).toBe(false)
+  staleOnStay()
+  expect(mocks.focus).toHaveBeenCalledOnce()
+  opener.isConnected = true
+  button('Chuyển ngành')!.props.onClick()
+  expect(render().filter(node => node.type === 'h1').map(text)).toEqual(['Live sector screen'])
 })
 it.each(['Ready', 'REPORT', 'FINISHED'] as const)('preserves extra-panel browsing outside the disabled fieldset for %s', async mode => {
   if (mode === 'Ready') mocks.state!.room = { matchId: mocks.state!.matchId, status: 'ACTIVE', isHost: true, seats: [{ name: 'Bạn', ready: true, connected: true, you: true }] }

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { EmptyState, ErrorState, LoadingState } from '@tc/ui'
 import { researchPanelData } from '../../api/research.ts'
 import type { ScreenProps } from '../types.ts'
@@ -29,6 +29,9 @@ export default function ResearchMatch(props: ResearchMatchProps) {
       data = researchPanelData(state, props.content.tech, selectedWindow)
     } catch { invalid = true }
   }
+  useEffect(() => {
+    if (data) setRetry('idle')
+  }, [state.research, props.content.tech, props.companyId])
   return <div className="tc-page tc-data-screen tc-stack">
     {back}
     {retry === 'loading' ? <>{header}<LoadingState title="Đang tải dữ liệu nghiên cứu" /></>
@@ -38,7 +41,6 @@ export default function ResearchMatch(props: ResearchMatchProps) {
             : !data ? <>{header}<EmptyState title="Chưa có danh mục công nghệ" text="Chưa có cấu hình công khai để hiển thị hiệu ứng DWH, BI và Forecast." /></>
               : <DataPanels {...data} onWindowChange={window => {
                 if (window <= (state.research?.windowWeeks ?? 0)) setSelectedWindow(window)
-              }} onRetry={refresh} onOpenShop={props.onOpenShop} onOpenEffects={props.onOpenEffects}
-                onAnalyze={() => {}} onDiagnosisAction={() => {}} onHistoryTableToggle={() => {}} />}
+              }} onRetry={refresh} onOpenShop={props.onOpenShop} onOpenEffects={props.onOpenEffects} />}
   </div>
 }

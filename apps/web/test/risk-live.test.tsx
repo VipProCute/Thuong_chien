@@ -38,6 +38,12 @@ function input() {
 const html = (args: ReturnType<typeof input>) => renderHooks(() => renderToStaticMarkup(<RiskMatch {...args} />))
 afterEach(({ task }) => { if (task.result?.state === 'fail') console.error(`ERROR ${task.name} week=10`); resetHooks() })
 
+it('does not forward channel navigation without owner channel state, even if a caller supplies it', () => {
+  const args = input()
+  expect(args.state.channels).toBeUndefined()
+  expect(RiskMatch(args).props.children[0].props.onOpenChannels).toBeUndefined()
+  expect(RiskMatch({ ...args, onOpenChannels: undefined }).props.children[0].props.onOpenChannels).toBeUndefined()
+})
 it('mounts a contract-built DTO without fixture labels, private economics or fabricated opponent facts', () => {
   const args = input(); const before = structuredClone(args.state)
   const result = html(args)

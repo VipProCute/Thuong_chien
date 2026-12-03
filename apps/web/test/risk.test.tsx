@@ -45,6 +45,14 @@ function props(overrides: Partial<RiskScreenProps> = {}): RiskScreenProps {
 afterEach(({ task }) => { if (task.result?.state === 'fail') console.error(`ERROR ${task.name} week=10`); resetHooks(); vi.unstubAllGlobals() })
 
 describe('risk fixtures and every mockup state', () => {
+  it('omits the channel navigation link when its callback is unavailable', () => {
+    const p = props({ initialView: 'incidents', onOpenChannels: undefined })
+    expect(text(draw(p))).toContain('Sự kiện thị trường')
+    expect(text(draw(p))).not.toContain('Xem lại giá online · DMS Kênh bán')
+    p.onOpenChannels = vi.fn()
+    click(button(draw(p), 'Xem lại giá online · DMS Kênh bán'))
+    expect(p.onOpenChannels).toHaveBeenCalledOnce()
+  })
   it('renders every fixture, using schema-valid owner/content and fictional public names', () => {
     for (const [name, p] of Object.entries(riskFixtures())) {
       resetHooks()

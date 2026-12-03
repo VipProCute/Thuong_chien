@@ -57,6 +57,6 @@ export interface RiskScreenProps {
   onRetryTargets: (cardId: CardId) => void
   onViewDraft: () => void
   onOpenTech?: () => void
-  onOpenChannels: () => void
+  onOpenChannels?: () => void
   onBack: () => void
 }
