@@ -55,9 +55,29 @@ pg_restore --verbose --no-owner --no-acl --dbname="$DISPOSABLE_DATABASE_URL" tc-
 
 Protect the dump, record its timestamp and source, and verify restoration by starting the reviewed app against the restored copy and checking representative matches and login data. Never point the restore command at production for a rehearsal. Render's built-in restore may create a separate database; follow its current dashboard instructions, verify the target, and update `DATABASE_URL` only during an approved cutover. Ignore rules do not encrypt dumps or establish a retention policy.
 
+## Content-changing releases (T335 / R21 S2)
+
+Every new PvE/PvP match stores `matches.content_digest`: `sha256:` plus the SHA-256 of the complete loaded catalogue serialized with recursively sorted object keys (array order is preserved). Each server process caches the loaded catalogue and digest by content id; deploy/restart to load a changed catalogue. Match reads and actions check the pin before any gameplay, draft, barrier or presence writes. A mismatch returns **HTTP 409 `CONTENT_CHANGED`**, with the fixed message **“Nội dung trận đã thay đổi sau bản cập nhật; hãy tạo trận mới.”** The saved match is not reinterpreted or rewritten; the player must create a new match.
+
+A content-changing release must choose one of these policies explicitly:
+
+- **Preserve running matches:** ship a new content id for new matches and keep the complete old catalogue loadable under its old id, including imported data. Preserve referenced model implementations too. Resume representative old saves and resolve another round in staging.
+- **Disposable Beta matches:** accept that running matches pinned to edited content stop with `CONTENT_CHANGED`. Communicate this release impact; do not clear digests or silently repin saves to force them through. A digest is a guard, not a content snapshot or a database reset.
+
+Startup adds the nullable `content_digest TEXT` column on SQLite and PostgreSQL. A legacy `NULL` row cannot prove its original content: its first successful content load is allowed and backfills the current digest once. The server emits `Legacy match content digest backfilled` with only match id/content id, including when the production Fastify logger is error-only. This is a one-time compatibility concession, not evidence that historical economics matched. Review/back up legacy saves before a content-changing release.
+
+Inspect the column with the authorized database client (this query works on both databases):
+
+```sql
+SELECT id, content_digest FROM matches ORDER BY id;
+SELECT COUNT(*) AS legacy_unpinned FROM matches WHERE content_digest IS NULL;
+```
+
+New/loaded matches should have `sha256:` followed by 64 lowercase hex digits. Do not expose this internal column in API DTOs. In staging, confirm unchanged content survives resume plus another round, edited numbers under the same id yield 409 with unchanged stored rows, and a legacy NULL row backfills. `test/content-digest.test.ts` covers SQLite and conditionally PostgreSQL; skipped PostgreSQL cases are not integration evidence.
+
 ## Rollback
 
-**Owner:** stop or restrict writes as needed, preserve a fresh database backup, then use Render to redeploy the previously reviewed commit of the single web service (API and built SPA together). Confirm environment, same-origin routing, readiness and representative existing matches. Match configuration pins content version and model choices, but an identifier alone does not preserve the old catalogue (R21 S2). Keep the complete old content/model implementations available and version rule changes, or obtain explicit approval for a disposable Beta reset. Verify the specific previous build can read the current schema and saved states and resolve another round in staging first. Redeploy alone does not undo schema changes or restore data; coordinate any database restoration and its potential loss of newer writes separately.
+**Owner:** stop or restrict writes as needed, preserve a fresh database backup, then use Render to redeploy the previously reviewed commit of the single web service (API and built SPA together). Confirm environment, same-origin routing, readiness and representative existing matches. Follow the content policy above: configuration pins ids/model choices, while `content_digest` detects a changed catalogue but does not preserve one. Keep old content/model implementations available, or accept `CONTENT_CHANGED` for disposable Beta matches. Builds before T335 do not enforce content digests; do not roll back to one against changed content and assume saves are protected. Verify the specific previous build can read the current schema and saved states and resolve another round in staging first. Redeploy alone does not undo schema changes or restore data; coordinate any database restoration and its potential loss of newer writes separately.
 
 ## Monitoring and shutdown
 
@@ -100,9 +120,10 @@ Read and record both Vitest `Test Files` and `Tests` lines, including skips. Wit
 
 Preserve [R21](reviews/r21-deploy-readiness.md) as the original review, not a retroactive PASS. B1/B2 need the matching server implementation plus Blueprint/routing validation; B3 remains an evidence blocker until the authorized PostgreSQL and staging rehearsals are recorded. T330 runtime changes likewise need their own tests and deployment checks.
 
-The following findings are explicitly skipped, not fixed or waived by this task:
+**S2 follow-up:** T335 implements the content-digest guard and the disposable-Beta/new-id policy above; old-catalogue retention and deployed old-save/rollback rehearsal evidence still depend on the chosen release.
 
-- **S2:** immutable/versioned content and old-save compatibility need a separate owner decision and evidence.
+The following findings are explicitly skipped, not fixed or waived by T330/T335:
+
 - **S6:** login secrets in URLs/history/referrers and infrastructure logs need authentication/web-owner work.
 - **S8:** maintained Node runtime selection needs coordinator approval and deterministic replay evidence; the exact `25.0.0` pin remains an unsupported-runtime exception, not a recommended production security baseline.
 - **S10:** concurrent startup/schema initialization is not serialized; do not infer multi-instance safety from sequential starts.

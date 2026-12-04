@@ -11,6 +11,8 @@ import type { createLimiter } from '../limits.ts'
 
 export function registerMatches(app: FastifyInstance, ctx: {
   deps: ServerDeps
+  loadContent: ServerDeps['loadContent']
+  contentDigest: (id: string) => string
   db: Db
   creations: ReturnType<typeof createLimiter>
   MAX_MATCHES_PER_OWNER: number
@@ -33,7 +35,7 @@ export function registerMatches(app: FastifyInstance, ctx: {
   readPvp: (db: Db, row: any, companyId: string, now: number) => Promise<MatchState>
   lazyFinish: (db: Db, row: any) => Promise<MatchState>
 }) {
-  const { deps, db, creations, MAX_MATCHES_PER_OWNER, Rollback, bad, failed, parseOwner, newId, matchCount,
+  const { deps, loadContent, contentDigest, db, creations, MAX_MATCHES_PER_OWNER, Rollback, bad, failed, parseOwner, newId, matchCount,
     makeConfig, projection, setOwner, owned, get, parseState, companyFor, heartbeat, finalizeSetup,
     updateState, readPvp, lazyFinish } = ctx
 
@@ -67,7 +69,7 @@ export function registerMatches(app: FastifyInstance, ctx: {
       const owner = parseOwner(req.headers.cookie) ?? newId()
       const response = await db.tx(async t => {
         if (await matchCount(t, owner) >= MAX_MATCHES_PER_OWNER) throw new Rollback(() => bad(reply, 429, 'MATCH_LIMIT', 'Match limit reached'))
-        const content = deps.loadContent(parsed.data.contentVersion), id = newId()
+        const content = loadContent(parsed.data.contentVersion), id = newId()
         const config = makeConfig(id, parsed.data.contentVersion, parsed.data.mode, content, parsed.data.weeks)
         const state = deps.engine.createInitialState(config, content, [
           { id: 'player', name: 'Doanh nghiệp của bạn', profile: 'PLAYER' },
@@ -76,7 +78,7 @@ export function registerMatches(app: FastifyInstance, ctx: {
           { id: 'npc_digital', name: 'Nhà vận hành tối ưu', profile: 'DIGITAL_OPTIMIZER' },
         ])
         const response = CreateMatchResponseSchema.parse({ state: await projection(t, state, config), content: publicContent(content) })
-        await t.run('INSERT INTO matches(id,owner_id,config_json,state_json,version,phase,round,deadline,updated_at) VALUES(?,?,?,?,?,?,?,?,?)', id, owner, JSON.stringify(config), JSON.stringify(state), state.version, state.phase, state.round, state.phaseDeadline, deps.now())
+        await t.run('INSERT INTO matches(id,owner_id,config_json,state_json,version,phase,round,deadline,updated_at,content_digest) VALUES(?,?,?,?,?,?,?,?,?,?)', id, owner, JSON.stringify(config), JSON.stringify(state), state.version, state.phase, state.round, state.phaseDeadline, deps.now(), contentDigest(state.contentVersion))
         return response
       })
       setOwner(reply, owner)
@@ -94,7 +96,7 @@ export function registerMatches(app: FastifyInstance, ctx: {
           await heartbeat(t, p.data.id, companyId, now)
           let next = state
           if (state.phase === 'SETUP') {
-            const content = deps.loadContent(state.contentVersion)
+            const content = loadContent(state.contentVersion)
             if (!content.regions.some(region => region.id === body.data.regionId && region.open) || !content.categories.some(category => category.id === body.data.categoryId)) throw new Error('Invalid pick')
             validateStoragePick(content, body.data, reply)
             await t.run('UPDATE room_seats SET setup_pick_json=? WHERE match_id=? AND company_id=?', JSON.stringify(body.data), p.data.id, companyId)
@@ -108,7 +110,7 @@ export function registerMatches(app: FastifyInstance, ctx: {
       const next = await db.tx(async t => {
         const state = parseState(await get(t, p.data.id))
         if (state.phase !== 'SETUP') return state
-        const content = deps.loadContent(state.contentVersion)
+        const content = loadContent(state.contentVersion)
         const config: MatchConfig = JSON.parse(row.config_json)
         validateStoragePick(content, body.data, reply)
         const picks = deps.engine.setupPicks(state, config, content, body.data)
@@ -141,7 +143,7 @@ export function registerMatches(app: FastifyInstance, ctx: {
     try {
       const state = parseState(row)
       reply.header('Cache-Control', 'private, max-age=3600')
-      return publicContent(deps.loadContent(state.contentVersion))
+      return publicContent(loadContent(state.contentVersion))
     } catch (e) { return failed(app, reply, 500, 'CONTENT_FAILED', 'Could not load match content', e) }
   })
 }

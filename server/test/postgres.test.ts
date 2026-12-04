@@ -106,7 +106,8 @@ describe.skipIf(!process.env.TC_TEST_PG_URL)('PostgreSQL Db and API', () => {
     const api = server()
     await api.ready()
     await db.exec(`
-      INSERT INTO matches SELECT 'match-'||n, 'owner-'||n, '{}', '{}', 0, 'SETUP', 0, NULL, 0 FROM generate_series(1,1000) n;
+      INSERT INTO matches(id,owner_id,config_json,state_json,version,phase,round,deadline,updated_at)
+        SELECT 'match-'||n, 'owner-'||n, '{}', '{}', 0, 'SETUP', 0, NULL, 0 FROM generate_series(1,1000) n;
       INSERT INTO rooms(match_id,host_owner_id,invite_hash,host_invite,status,content_version,created_at)
         SELECT 'match-'||n, 'owner-'||n, 'hash-'||n, 'invite-'||n, 'OPEN', 'an-phu-m1', 0 FROM generate_series(1,1000) n;
       INSERT INTO room_seats(match_id,company_id,owner_id,display_name,last_seen_at)

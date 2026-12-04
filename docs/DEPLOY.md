@@ -36,6 +36,21 @@ npm test -w server -- --no-file-parallelism
 
 The test user needs permission to create/drop schemas; tests create isolated schemas and clean them up. Without `TC_TEST_PG_URL`, real PostgreSQL cases skip: a green suite with skips is **not** a PostgreSQL integration pass. Record both the `Test Files` and `Tests` summary lines. See the runbook for the remaining staging, restore and rollback gates.
 
+## Content and running matches (T335 / R21 S2)
+
+PvE/PvP saves pin the exact loaded catalogue in `matches.content_digest` (`sha256:` plus 64 lowercase hex digits, over stable JSON of the complete content). The server caches content and its digest by id until process restart. On an existing match, changed content returns **409 `CONTENT_CHANGED`** with **“Nội dung trận đã thay đổi sau bản cập nhật; hãy tạo trận mới.”** before state/draft/resolution/presence writes; the saved match remains unchanged. A digest detects changes, it does not archive old content or models.
+
+For a content-changing release, either **ship a new id for new matches and retain the complete old catalogue under the old id**, or **accept and communicate that running disposable Beta matches stop with `CONTENT_CHANGED`** and require a new match. Never clear/overwrite digests to bypass the guard. Retain referenced model implementations and verify a representative old save through resume and another round when promising compatibility. A pre-T335 rollback lacks this protection.
+
+Startup adds nullable `content_digest TEXT` on SQLite/PostgreSQL. Legacy NULL rows are allowed once and backfilled on their next successful content load, logging `Legacy match content digest backfilled` with match/content ids. This trusts the then-current catalogue; it cannot establish the historical rules of a legacy save. Before release, inspect the database using an authorized client:
+
+```sql
+SELECT id, content_digest FROM matches ORDER BY id;
+SELECT COUNT(*) AS legacy_unpinned FROM matches WHERE content_digest IS NULL;
+```
+
+See [RUNBOOK.md](RUNBOOK.md#content-changing-releases-t335--r21-s2) for release/rollback policy and staging checks. Run `npm test -w server -- test/content-digest.test.ts` for content-change, unchanged-resume and legacy-backfill regressions; its PostgreSQL cases run only with `TC_TEST_PG_URL` set to an approved disposable target.
+
 ## Email login
 
 Email magic-link login is optional for playing; PvE and PvP do not require an account. Production startup nevertheless requires a valid HTTPS `TC_PUBLIC_URL`, `RESEND_API_KEY` and `MAIL_FROM`. Create a Resend account, verify a sending domain, and configure the key and authorized sender only in the `tc-api` environment. Resend's test sender has recipient restrictions; it is not a general Beta sender.
