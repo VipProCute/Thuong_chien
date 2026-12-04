@@ -67,6 +67,7 @@ def main():
     p.add_argument("--cmd")
     p.add_argument("--ref", default=os.environ.get("TC_REF", "HEAD"))
     p.add_argument("--out", default=".")
+    p.add_argument("--node", default=NODE)  # runtime-upgrade evidence (R21 S8) without installing it locally
     a = p.parse_args()
     sha = subprocess.run(["git", "rev-parse", "--short", a.ref], capture_output=True, text=True, check=True).stdout.strip()
     owner = user()
@@ -83,7 +84,7 @@ def main():
         raise SystemExit(f"{sha} is not on GitHub yet: push it first")
     with tempfile.TemporaryDirectory() as tmp:
         kd = os.path.join(tmp, "kernel"); os.makedirs(kd)
-        open(os.path.join(kd, "run.py"), "w", encoding="utf-8").write(KERNEL.replace("__CMD__", repr(a.cmd)).replace("__SHA__", repr(full)).replace("__REPO__", repr(REPO)).replace("__NODE__", NODE))
+        open(os.path.join(kd, "run.py"), "w", encoding="utf-8").write(KERNEL.replace("__CMD__", repr(a.cmd)).replace("__SHA__", repr(full)).replace("__REPO__", repr(REPO)).replace("__NODE__", a.node))
         json.dump({"id": kernel, "title": f"tc-{a.label}-{sha}", "code_file": "run.py", "language": "python",
                    "kernel_type": "script", "is_private": True, "enable_gpu": False, "enable_internet": True,
                    "dataset_sources": [], "competition_sources": [], "kernel_sources": []},
