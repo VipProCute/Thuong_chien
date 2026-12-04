@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import { Fragment, type CSSProperties } from 'react'
 import { SetChannelMixCommandSchema, SetOnlinePriceCommandSchema, type ChannelKind, type OwnerOnlineOrder } from '@tc/contracts'
 import { Icon } from '@tc/ui'
 import type { ChannelsProps } from './types.ts'
@@ -216,7 +216,18 @@ export default function Channels(p: ChannelsProps) {
         ['Đang giao online', p.inventory.inTransitPacks == null ? unknown : `${count(p.inventory.inTransitPacks)} gói`], ['Hàng hoàn chờ xử lý', p.inventory.returnsPacks == null ? unknown : `${count(p.inventory.returnsPacks)} gói`], ['Giữ chỗ mở cửa hàng', money(p.inventory.reservedVnd)],
       ]} /><p className="tc-card__sub">Doanh thu chuỗi riêng ghi khi khách trả tiền: giá bán lẻ và giá vốn cùng lúc. Sell-out online tính vào thị phần đúng một lần.</p></Panel></div>
       <Panel title="Đơn online và đối soát">{orders.length ? <DataTable caption="Đơn online và đối soát" headers={['Đơn', 'Kênh', 'Trạng thái', 'Doanh thu ghi sổ', 'Phí và cước', 'Đã về', 'Chờ về', 'Ngày đối soát']} rows={orders.map(order => [order.id, channelNames[order.kind], orderStatuses[order.status], money(order.recognizedRevenueVnd), money(sumVnd(Object.values(order.fees))), order.status === 'DELIVERED' && order.settlement ? money(sumVnd([order.settlement.amountVnd, -order.settlement.outstandingVnd])) : '—', order.settlement ? money(order.settlement.outstandingVnd) : '—', order.settlement ? `Ngày ${order.settlement.dueDay}` : 'Chưa đối soát'])} /> : <p role="status">Chưa có đơn online hoặc khoản đối soát.</p>}</Panel>
-      {orders.filter(order => order.status === 'DELIVERED' && sumVnd(Object.values(order.fees)) > order.grossVnd).map(order => <Notice key={order.id} title={`Đơn ${order.id} lỗ trước giá vốn`} warn>Phí và cước {money(sumVnd(Object.values(order.fees)))} vượt giá trị đơn {money(order.grossVnd)}; riêng cước người bán chịu {money(order.fees.sellerShippingVnd)}.</Notice>)}
+      {orders.filter(order => order.status === 'DELIVERED').map(order => {
+        const title = `Đơn ${channelNames[order.kind]} · ngày ${order.placedDay}`
+        const fees = sumVnd(Object.values(order.fees))
+        const total = order.transitLots?.reduce((sum, lot) => sum + BigInt(lot.qty) * BigInt(lot.unitCostVnd) + BigInt(lot.costRemainderVnd), 0n)
+        // An unrepresentable cost is shown as unknown rather than crashing the screen.
+        const cogs = total !== undefined && total <= BigInt(Number.MAX_SAFE_INTEGER) ? total : undefined
+        return <Fragment key={order.id}>
+          {fees > order.recognizedRevenueVnd && <Notice title={`${title} lỗ trước giá vốn`} warn>Phí và cước {money(fees)} vượt doanh thu ghi sổ {money(order.recognizedRevenueVnd)}; riêng cước người bán chịu {money(order.fees.sellerShippingVnd)}.</Notice>}
+          {fees > order.recognizedRevenueVnd ? null : cogs === undefined ? <Notice title={`${title} chưa rõ giá vốn`} warn>Giá vốn chưa xác định: đơn cũ không có bản chụp giá vốn lô hàng. Phí và cước {money(fees)}; doanh thu ghi sổ {money(order.recognizedRevenueVnd)}. Chưa thể kết luận lãi/lỗ sau giá vốn.</Notice>
+            : BigInt(fees) + cogs > BigInt(order.recognizedRevenueVnd) && <Notice title={`${title} lỗ sau giá vốn`} warn>Phí và cước {money(fees)} + giá vốn {money(Number(cogs))} vượt doanh thu ghi sổ {money(order.recognizedRevenueVnd)}; riêng cước người bán chịu {money(order.fees.sellerShippingVnd)}.</Notice>}
+        </Fragment>
+      })}
       {draftPanel}
     </>}
   </div>

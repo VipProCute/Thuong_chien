@@ -63,6 +63,27 @@ describe('online dispatch', () => {
     expect(r.channels.onlineOrders.length).toBe(1)
   })
 
+  it.each([
+    ['MARKETPLACE', 'PLATFORM'], ['D2C', 'PREPAID'], ['D2C', 'COD'],
+  ] as const)('ERROR T333 new small %s %s order snapshots consumed lot costs seed=1 week=2', (kind, payment) => {
+    const original = [lot({ qty: 1, costRemainderVnd: 7 }), lot({ id: 'w2', qty: 10, unitCostVnd: 700, costRemainderVnd: 9 })]
+    const r = send({ inventoryLots: original, order: order({ kind, payment, lines: [{ skuId: 'ok', qty: 3 }] }) })
+    if (!r.ok) throw new Error(r.reason)
+    const saved = CompanyChannelStateSchema.parse(JSON.parse(JSON.stringify(r.channels))).onlineOrders[0]!
+    expect(saved.transitLots).toEqual([original[0], { ...original[1], qty: 2, costRemainderVnd: 0 }])
+    expect(saved.transitLots).toEqual(r.transitLots)
+    expect(r.inventoryLots).toEqual([{ ...original[1], qty: 8 }])
+    const value = (lots: readonly InventoryLot[]) => lots.reduce((sum, l) => sum + BigInt(l.qty) * BigInt(l.unitCostVnd) + BigInt(l.costRemainderVnd), 0n)
+    const cogs = value(saved.transitLots!)
+    expect(cogs).toBe(2007n)
+    expect(cogs).toBe(value(original) - value(r.inventoryLots))
+    const delivered = deliverOnlineOrder({ order: saved, channelContent: content(), day: 12, seed: 1 })
+    expect(delivered.order.status).toBe('DELIVERED')
+    expect(delivered.order.transitLots).toEqual(saved.transitLots)
+    expect(BigInt(net(delivered.entries, 'cogs'))).toBe(cogs)
+    expect(collectOnlineSettlement(delivered.order, 19).order.transitLots).toEqual(saved.transitLots)
+  })
+
   it('ERROR rejects closed channel, building D2C, ineligible SKU (C04), missing price, picking, stock, cash, duplicate demand', () => {
     const reason = (changes: Record<string, unknown>) => { const r = send(changes); return r.ok ? 'OK' : r.reason }
     expect(reason({ day: 5, order: order({ kind: 'D2C', payment: 'PREPAID' }) })).toBe('CHANNEL_CLOSED') // week 1 < D2C activation 2
