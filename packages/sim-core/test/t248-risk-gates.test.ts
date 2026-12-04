@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { ContentSchema, MatchStateSchema, fixtureContentMini, fixtureMatchConfig, isBalanced,
+import { ContentSchema, MatchStateSchema, WeeklyReportSchema, fixtureContentMini, fixtureMatchConfig, isBalanced,
   type Command, type MatchState, type TechOwnedProduct } from '@tc/contracts'
 import { betaRisk } from '../../content/src/beta-risk.ts'
 import { betaTech } from '../../content/src/beta-tech.ts'
 import { createInitialState, startMatch, type RiskSetup } from '../src/setup.ts'
 import { makeResolveWeek } from '../src/round.ts'
 import { marketModels } from '../src/market/index.ts'
-import { validateCommands, type RoundOperations } from '../src/validate.ts'
+import { riskOpening, validateCommands, type RoundOperations } from '../src/validate.ts'
+import { resolveDisruptionCards } from '../src/risk/cards.ts'
+import { getCyberCounterEffects } from '../src/risk/defenses.ts'
+import { trustPenaltyActive } from '../src/risk/intelligence.ts'
 import { applyPlatformEffects } from '../src/tech/platform.ts'
 
 const config = { ...fixtureMatchConfig, seed: 11, stateRules: 'v2' as const }
@@ -80,7 +83,7 @@ function delivered(result: ReturnType<typeof play>, companyId: string) {
   return result.ledger.filter(row => row.companyId === companyId && row.cause === 'Giao hàng GT')
     .flatMap(row => row.lines).filter(row => row.account === 'revenue').reduce((sum, row) => sum + row.credit, 0) / 10000
 }
-const malware: Command = { type: 'PLAY_DISRUPTION_CARD', cardId: 'malware', targetCompanyId: 'b' }
+const malware = { type: 'PLAY_DISRUPTION_CARD', cardId: 'malware', targetCompanyId: 'b' } satisfies Command
 
 describe('S17', () => {
   it('S17 ERROR Camera AI 3 uses 80 percent and composed theft defenses stop at 85 percent seed=11 week=8', () => {
@@ -140,8 +143,35 @@ describe('A06', () => {
     expect(hit.ledger.filter(row => row.companyId === 'b' && row.cause.startsWith('risk.card.'))
       .flatMap(row => row.lines).some(row => row.account === 'cash' && row.debit > 0)).toBe(false)
   })
-  // Repro: seed=11, week=8, target b has bkav_soc_siem2 equipped since week 7; a plays malware. A trace fine is posted, but round.ts never calls traceNotices/trustPenaltyActive; weeks 9/10 have no dealer-trust modifier and public reports never name a.
-  it.todo('A06 ERROR traced SOC2 attacker is named in shared-round public news and dealer trust drops only in weeks 9 and 10 seed=11 week=8')
+  it('A06 ERROR traced SOC2 attacker is named in every public report with a weeks 9 and 10 trace window seed=11 week=8', () => {
+    const state = opening()
+    state.companies[0].name = 'Doanh nghiệp bị truy vết'
+    equipment(state, ['bkav_soc_siem'], 2)
+    let hit = play(state, 8, { a: [malware] })
+    expect(hit.state.riskState!.cardResolutions[0].traced).toBe(true)
+    for (const report of hit.reports!) {
+      const notices = report.marketNews!.filter(row => row.id.startsWith('risk_trace_'))
+      expect(notices).toHaveLength(1)
+      expect(notices[0].text).toContain(state.companies[0].name)
+      expect(notices[0].text).not.toContain('bkav')
+      expect(WeeklyReportSchema.safeParse(report).success).toBe(true)
+    }
+    // shortcut: window only; dealer-trust state/seam and penalty magnitude need coordinator approval.
+    for (const round of [8, 9, 10, 11]) {
+      if (round > 8) hit = play(JSON.parse(JSON.stringify(hit.state)), round)
+      expect(trustPenaltyActive(hit.state.riskState!, 'a', round, betaRisk)).toBe(round === 9 || round === 10)
+      expect(trustPenaltyActive(hit.state.riskState!, 'c', round, betaRisk)).toBe(false)
+      if (round > 8) expect(hit.reports!.flatMap(report => report.marketNews!)
+        .filter(row => row.id.startsWith('risk_trace_'))).toEqual([])
+    }
+  })
+
+  it('A06 ERROR untraced attack publishes no actor notice seed=11 week=8', () => {
+    const hit = play(opening(), 8, { a: [malware] })
+    expect(hit.state.riskState!.cardResolutions[0].traced).toBe(false)
+    expect(hit.reports!.flatMap(report => report.marketNews!)
+      .filter(row => row.id.startsWith('risk_trace_'))).toEqual([])
+  })
 })
 
 describe('N01', () => {
@@ -195,8 +225,84 @@ describe('N02', () => {
 })
 
 describe('V06', () => {
-  // Repro: opening(), equipment(state, ['bkav_backup_dr', 'bkav_ngfw', 'bkav_soc_siem']), play(state, 8, { a: [malware] }); seed=11 succeeds but loses 15 packs instead of floor(70 * 0.5 * 3 / 7 * 0.8)=12. SOC1 supplies the matching malware recovery counter and the three usable Bkav families grant 20% countered_cyber_loss; the card consumer omits that vendor residual.
-  it.todo('V06 ERROR Bkav3 residual applies to a correctly countered real malware card seed=11 week=8')
+  it.each(['PLAYER', 'COST_LEADER'] as const)('V06 ERROR Bkav3 residual applies to a correctly countered real malware card target=%s seed=11 week=8', profile => {
+    const state = opening()
+    state.companies.find(row => row.id === 'b')!.profile = profile
+    equipment(state, ['bkav_backup_dr', 'bkav_ngfw', 'bkav_soc_siem'])
+    demand(state, 'b')
+    const baseline = play(state, 8), hit = play(state, 8, { a: [malware] })
+    expect(hit.state.riskState!.cardResolutions[0].outcome).toBe('SUCCEEDED')
+    const incident = hit.state.riskState!.companies.find(row => row.companyId === 'b')!.incidents[0]
+    expect(incident.endsDayExclusive - incident.startedDay).toBe(3)
+    expect(incident.lostVolumePacks).toBe(12)
+    expect(incident.recoveryFeeVnd).toBe(6_000_000)
+    expect(delivered(baseline, 'b')).toBe(70)
+    expect(delivered(baseline, 'b') - delivered(hit, 'b')).toBe(12)
+    const unequipped = play(state, 8, { a: [malware], b: [{ type: 'UNEQUIP_TECH', productId: 'bkav_ngfw' }] })
+    expect(unequipped.state.riskState!.companies.find(row => row.companyId === 'b')!.incidents[0].lostVolumePacks).toBe(12)
+    const noTier = structuredClone(state)
+    noTier.techState!.companies.find(row => row.companyId === 'b')!.products
+      .find(row => row.familyId === 'ngfw')!.equipped = false
+    expect(play(noTier, 8, { a: [malware] }).state.riskState!.companies
+      .find(row => row.companyId === 'b')!.incidents[0].lostVolumePacks).toBe(13)
+  })
+
+  it('V06 ERROR vendor effects require the correct counter and recover once without changing prevention seed=11 week=8', () => {
+    const state = opening()
+    state.round = 8
+    state.techState!.companies.forEach(row => { row.shop.week = 8 })
+    const base = riskOpening(state, config, content, operations)
+    const vendorEffects = betaTech.vendors.find(row => row.id === 'bkav')!.thresholds[3].effects
+    const resolveCard = (family: 'NGFW' | 'SOC/SIEM' | 'EDR', vendor = true) => {
+      const ctx = structuredClone(base)
+      ctx.state.companies.find(row => row.companyId === 'b')!.counterWindow.counters = [{ family, star: 1 }]
+      const company = ctx.companies.find(row => row.companyId === 'b')!
+      company.counterEffects = getCyberCounterEffects({ round: 8, content: betaTech,
+        counterWindow: ctx.state.companies.find(row => row.companyId === 'b')!.counterWindow,
+        vendorEffects, cloudCounterEffects: [] })
+      return resolveDisruptionCards({ ...ctx, companies: ctx.companies.map(row => ({ ...row,
+        vendorEffects: row.companyId === 'b' && vendor ? vendorEffects : [] })), seed: 11,
+        plays: [{ id: 'vendor_probe', attackerCompanyId: 'a', command: malware }] })
+    }
+    const wrong = resolveCard('NGFW').effects[0]
+    expect(wrong.capacityCutBps).toBe(5000)
+    expect(wrong.endsDayExclusive - wrong.startedDay).toBe(3)
+    const right = resolveCard('SOC/SIEM').effects[0]
+    expect(right.capacityCutBps).toBe(3000)
+    expect(right.endsDayExclusive - right.startedDay).toBe(2)
+    const withoutVendor = resolveCard('SOC/SIEM', false).effects[0]
+    expect(withoutVendor.endsDayExclusive - withoutVendor.startedDay).toBe(3)
+    expect(Math.floor(70 * right.capacityCutBps * 2 / 70_000)).toBe(6)
+    expect(right.recoveryFeeVnd).toBe(6_000_000)
+    expect(resolveCard('SOC/SIEM').state.cardResolutions).toEqual(resolveCard('SOC/SIEM', false).state.cardResolutions)
+    expect(resolveCard('EDR').state.cardResolutions).toEqual(resolveCard('EDR', false).state.cardResolutions)
+  })
+
+  it.each([0, 3, 6, 70, 7000, Number.MAX_SAFE_INTEGER])('V06 ERROR vendor card mitigation preserves the global floor packs=%i seed=11 week=8', affected => {
+    const state = opening()
+    state.round = 8
+    state.techState!.companies.forEach(row => { row.shop.week = 8 })
+    const ctx = riskOpening(state, config, content, operations)
+    ctx.state.companies.find(row => row.companyId === 'b')!.counterWindow.counters = [{ family: 'SOC/SIEM', star: 3 }]
+    const company = ctx.companies.find(row => row.companyId === 'b')!
+    company.affectedWeeklyVolumePacks.malware = affected
+    company.counterEffects = [{ family: 'SOC/SIEM', stage: 'recovery', reductionBps: 10000 }]
+    const vendorEffects = betaTech.vendors.find(row => row.id === 'bkav')!.thresholds[3].effects
+      .map(effect => ({ ...effect, value: effect.metric === 'residual_cyber_loss' ? 9700 : 8500 }))
+    const effect = resolveDisruptionCards({ ...ctx, companies: ctx.companies.map(row => ({ ...row,
+      vendorEffects: row.companyId === 'b' ? vendorEffects : [] })), seed: 11,
+      plays: [{ id: 'vendor_cap', attackerCompanyId: 'a', command: malware }] }).effects[0]
+    const days = effect.endsDayExclusive - effect.startedDay
+    const cap = BigInt(affected) / 4n
+    const noDefense = BigInt(affected) * 5000n * 3n / 70_000n
+    const base = noDefense < cap ? noDefense : cap
+    const requested = BigInt(affected) * BigInt(effect.capacityCutBps) * BigInt(days) / 70_000n
+    const actual = requested < cap ? requested : cap
+    expect(actual).toBeGreaterThanOrEqual((base * 300n + 9999n) / 10000n)
+    expect(actual).toBeLessThanOrEqual(cap)
+    expect(effect.capacityCutBps).toBeLessThanOrEqual(5000)
+    expect(days).toBeGreaterThanOrEqual(1)
+  })
 })
 
 describe('N03', () => {

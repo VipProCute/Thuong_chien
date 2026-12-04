@@ -1,6 +1,6 @@
 import { LedgerBalancesSchema, LedgerEntrySchema, RiskIncidentSchema, RiskMatchStateSchema, RiskWarningSchema, mulDivFloor } from '@tc/contracts'
 import { getDisruptionCardRejection, resolveDisruptionCards, type DisruptionCardPlay } from './risk/cards.ts'
-import { planCardRound } from './risk/intelligence.ts'
+import { planCardRound, traceNotices } from './risk/intelligence.ts'
 import { resolveCyberIncidents, type CyberIncidentInput } from './risk/cyber.ts'
 import { resolveHazards, type HazardContext } from './risk/hazards.ts'
 import { openInsuranceClaim, settleDueClaims } from './risk/insurance.ts'
@@ -381,6 +381,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     }
     if (resolveCards && cardPlays.length) {
       const context = { ...riskContext, state: state.riskState, companies: riskContext.companies.map(row => ({ ...row,
+        vendorEffects: effective.get(row.companyId)?.vendors.flatMap(vendor => vendor.effects) ?? [],
         ...riskCash(companies.get(row.companyId)!) })) }
       const plan = planCardRound(context, config.seed, cardPlays)
       for (const rejection of plan.rejected) {
@@ -1556,6 +1557,13 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     if (!content.regions.some(row => row.id === warning.regionId)) throw new Error('Unknown risk warning region')
     marketNews.push({ kind: 'WARNING', id: `risk_warning_${warning.regionId}_${warning.issuedRound}`,
       name: 'Cảnh báo thời tiết', text: `Rủi ro tuần tới: ${warning.band}.`, regionIds: [warning.regionId], categoryIds: [], weeksLeft: 1 })
+  }
+  if (state.riskState) for (const [index, notice] of traceNotices(state.riskState, state.round)
+    .filter(row => row.round === state.round).entries()) {
+    const attacker = companies.get(notice.attackerCompanyId)!
+    marketNews.push({ kind: 'EVENT', id: `risk_trace_w${state.round}_${index}`,
+      name: 'Truy vết thẻ đối kháng', text: `${attacker.name} bị truy vết sử dụng thẻ đối kháng và chịu phạt vào quỹ hệ thống.`,
+      regionIds: [], categoryIds: [], weeksLeft: 0 })
   }
   const reports = players.map(company => buildReport(company.id))
   return { state, report: reports[0], reports, ledger, stateHash: hash(state) }

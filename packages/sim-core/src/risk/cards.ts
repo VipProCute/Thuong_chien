@@ -2,7 +2,7 @@ import { z } from 'zod'
 import {
   BpsSchema, CompanyIdSchema, IdSchema, MoneyVndSchema, QtySchema,
   RiskCardIdSchema, RiskCommandSchemas, RiskContentSchema, RiskCounterSchema,
-  RiskMatchStateSchema, RiskPublicTargetSchema, mulDivFloor,
+  RiskMatchStateSchema, RiskPublicTargetSchema, TechEffectSchema, mulDivFloor,
   type RiskCompanyState, type RiskContent, type RiskMatchState,
 } from '@tc/contracts'
 import { createRng, seedFor } from '../rng/index.ts'
@@ -17,8 +17,9 @@ const CompanySchema = z.strictObject({
   mandatoryObligationsVnd: MoneyVndSchema, insolvent: z.boolean(),
   exposures: RiskPublicTargetSchema.shape.exposures,
   affectedWeeklyVolumePacks: z.record(RiskCardIdSchema, QtySchema),
-  // T282 supplies authoritative coefficients, already including applicable vendor effects.
+  // Vendor residuals are separate from family coefficients so they never change prevention.
   counterEffects: z.array(z.strictObject({ ...RiskCounterSchema.shape, reductionBps: BpsSchema })).max(14),
+  vendorEffects: z.array(TechEffectSchema).max(16).optional(),
 })
 const ContextSchema = z.strictObject({
   round: RoundSchema, content: RiskContentSchema, state: RiskMatchStateSchema,
@@ -132,7 +133,7 @@ export function capDisruptionCardVolumeLoss(affectedWeeklyVolumePacks: number, r
   return Math.min(requested, mulDivFloor(affected, 2500, 10000))
 }
 
-function remainingBps(effects: Company['counterEffects'], cap: number): number {
+function remainingBps(effects: { reductionBps: number }[], cap: number): number {
   let numerator = 10000n, denominator = 1n
   for (const effect of effects) {
     numerator *= BigInt(10000 - effect.reductionBps)
@@ -153,11 +154,17 @@ function modifiers(card: Card, company: Company, risk: RiskCompanyState) {
     || ('manualMode' in card && effect.family === 'Backup/DR' && effect.stage === 'impact'
       && !applicable.some(other => other.family === effect.family && other.stage === 'recovery')))
   // Backup protects data loss, not malware's admin/warehouse processing capacity.
-  const impact = applicable.filter(effect => effect.stage === 'impact' && effect.family !== 'Backup/DR')
+  const impact: { reductionBps: number }[] = applicable.filter(effect => effect.stage === 'impact' && effect.family !== 'Backup/DR')
+  const recovery: { reductionBps: number }[] = [...duration]
+  if (applicable.length) for (const effect of company.vendorEffects ?? []) {
+    const reductionBps = Math.min(effect.value, effect.cap)
+    if (effect.metric === 'residual_cyber_loss') impact.push({ reductionBps })
+    else if (effect.metric === 'cyber_recovery_time' && duration.length) recovery.push({ reductionBps })
+  }
   return {
     preventionBps: remainingBps(applicable.filter(effect => effect.stage === 'prevention'), 9500),
     impactBps: remainingBps(impact, 9700),
-    durationDays: Math.max(1, Math.ceil(card.days * remainingBps(duration, 8500) / 10000)),
+    durationDays: Math.max(1, Math.ceil(card.days * remainingBps(recovery, 8500) / 10000)),
   }
 }
 
