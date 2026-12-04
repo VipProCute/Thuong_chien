@@ -33,6 +33,8 @@ export type SellOutInput = {
   endDay?: number
   /** CohortId:categoryId → multipliers; missing entries mean 10,000 bps. */
   modifiers?: Map<string, { demandBps: number; budgetBps: number; sensitivityBps: number }>
+  /** Active, entitled campaigns; prospects are region-wide, never per outlet or channel. */
+  campaigns?: { companyId: CompanyId; regionId: string; skuId: SkuId; segment: 'BUDGET' | 'BALANCED' | 'PREMIUM' | null; dailyProspects: number }[]
   priceMath?: MatchConfig['priceMath']
   /** Typed memory (pantry, deferrals, loyalty) persisted as MatchState.marketMemory; models that return none leave it absent. */
   memory?: MarketMemory

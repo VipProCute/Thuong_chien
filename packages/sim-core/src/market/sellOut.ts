@@ -1,6 +1,7 @@
 import { mulDivFloor, type Sku } from '@tc/contracts'
 import { allocate, compare, integerPriceWeights, priceWeights, safe, shelvesSnapshot, valueVnd, WEIGHT_SCALE } from './allocation.ts'
 import type { MarketCarry, SellOutDay, ShelfSale, UnmetDemand } from './types.ts'
+import { applyCampaignDemand } from './campaigns.ts'
 
 const DAYS_PER_WEEK = 7 // GDD §4.3
 const BPS = 10_000 // GDD §4.2: β is supplied in fixed-point basis points.
@@ -15,7 +16,8 @@ type Demand = {
   cohortId: string; clusterId: string; beta: number; wallet: { remaining: number }
 }
 
-export const makeSellOutDay = (options: { anchored?: boolean; noBuy?: boolean }): SellOutDay => ({ day, content, shelves, carry, rng, modifiers, priceMath }) => {
+export const makeSellOutDay = (options: { anchored?: boolean; noBuy?: boolean }): SellOutDay => input => {
+  const { day, content, shelves, carry, rng, modifiers, priceMath } = applyCampaignDemand(input)
   safe(day)
   if (day === 0) throw new RangeError('Market day must be positive')
   for (const amount of Object.values(carry)) safe(amount)

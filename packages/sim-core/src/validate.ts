@@ -15,7 +15,7 @@ import { applyTechCommand, isTechCommand, techEffects } from './tech/lifecycle.t
 import { reducedTechCost } from './tech/equipment.ts'
 import { accrueErpLoanInterest, allocateErpAutoBudget, borrowErpLoan, buyErpWarehouseAsset, erpSpendableCash, planErpPurchases, planErpSourceMix, refinanceErpLoan, repayErpLoan, reserveErpBudget, setErpBudgets, setErpCreditLimits, signErpSupplyContract } from './tech/erp.ts'
 import { ErpStateSchema, type ErpCommandSchemas, type ErpState } from '../../contracts/src/operations.ts'
-import { applyDmsCommands, validateDmsCommands, type DmsInput } from './tech/dms.ts'
+import { applyDmsCommands, requireDmsMarketContent, validateDmsCommands, type DmsInput } from './tech/dms.ts'
 import { applyHrmsDraft, createHrmsState, type HrmsContext, type HrmsDraftResult } from './tech/hrms.ts'
 
 type ErpCommand = z.infer<(typeof ErpCommandSchemas)[number]>
@@ -666,14 +666,9 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
           rivalExclusives: state.dmsState?.companies.filter(row => row.companyId !== companyId).flatMap(row => row.exclusives ?? []) }
         const validation = validateDmsCommands(input)
         if (validation.rejected.length) throw new Error(validation.rejected[0]!.reason)
-        if (command.type === 'RUN_PROMOTION' || command.type === 'RUN_MARKETING') {
-          throw new Error('Campaign reach is not available yet: the market seam has no shared prospect bucket')
-        }
-        if (command.type === 'SET_SEGMENT_PRICE' || (command.type === 'SET_TARGET_SEGMENT' && command.segment !== null)) {
-          throw new Error('Segment pricing/targeting is not available yet: GT quotes have no authoritative buyer segment')
-        }
+        requireDmsMarketContent(command, content)
         const step = applyDmsCommands(input)
-        // Exclusive outlet-acquisition fees use the existing logistics expense until marketing is contracted.
+        // Use the same contracted expense adapter as lock for campaigns and acquisition fees.
         for (const item of step.entries ?? []) LedgerEntrySchema.parse({ ...item,
           lines: item.lines.map(line => ({ ...line, account: line.account === 'marketing' ? 'logistics' : line.account })) })
         const committed = channels?.retailSites.filter(row => row.status !== 'CLOSED').reduce((sum, row) =>

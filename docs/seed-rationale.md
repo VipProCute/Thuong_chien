@@ -2062,6 +2062,21 @@ The content audit test pins central-market C19's current nominal weekly S/L/wipe
 
 **To measure, not a new assumption value:** the first binding step in the actual PO → receipt → warehouse → GT order/delivery → shelf → sell-out path. Harness ownership must first expose weekly/SKU/cluster flow from the same simulation; exact unmet and daily binding constraints need a runner/model diagnostic rather than invention from annual pack totals or stockout-day counts. No export wiring, version bump, dependency, M1/golden edit or whole-matrix acceptance is implied.
 
+## Beta: T319 paid DMS campaigns and explicit audiences
+
+**2026-12-04 — game assumptions, to measure.** GDD §3.1 and `content-beta/tech-catalog.md` define targeting/promotion/marketing at DMS2 and segment pricing at DMS3, but supply no campaign conversion or cost numbers. Research anchors do not establish measured marketing ROI. The following provisional values are identified by `betaToMeasure.dmsCampaignCostsProspectsDurationsAndLiftCap` and `dmsCatchmentSegmentProxy`.
+
+| Content input | Value | One-line reason |
+|---|---|---|
+| `operations.dms.campaignTerms[*].costVnd` | 1000000 (PROMOTION), 3000000 (MARKETING) | Game assumption: small one-week trial versus longer awareness campaign; positive sunk cost, to measure. |
+| `operations.dms.campaignTerms[*].dailyProspects` | 250 (PROMOTION), 500 (MARKETING) | Game assumption: modest region-wide audience, not guaranteed conversions, to measure. |
+| `operations.dms.campaignTerms[*].durationDays` | 7 (PROMOTION), 14 (MARKETING) | Game assumption: one/two-week finite trials, not free perpetual demand, to measure. |
+| `market.dms.maxCampaignDemandLiftBps` | 2000 (20%) across all firms/campaigns per cohort/category | Saturating awareness avoids uncapped stacking while leaving stock and household wallets binding, to measure. |
+| Outlet/cohort segments | BUDGET: industrial catchments, old street, suburban junction/country market; PREMIUM: central residential avenue, urban apartments; BALANCED: remaining catchments | Explicit shared geography proxy keeps GT buyer quotes and household audience consistent, not a measured demographic classification; to measure. |
+| Offer catalogue | Each region × SKU × audience (all/three segments) × kind, one purchase per seat/id | Finite signed offers prevent repeated transaction charges and automatic renewal; a new campaign season would require new content. |
+
+Campaign lift = floor(daily prospects × 10000 / eligible household count), summed and capped, then multiplied into existing demand modifiers once. Eligibility requires owner/SKU positive physical stock in the household cluster. Campaign awareness is shared category demand, not guaranteed company conversions: rivals/local supply compete for it; budgets, wallets, inventory and the single choice/retry pass never grow. No stock/demand means no sales; campaign cash is still spent. Effects run committed day inclusive to end day exclusive, survive save/resume and suspend with lost DMS rights. GT targeting filters only new offers; signed invoices/lots retain their original prices. Segment prices are netted/marked up through the ordinary quote pipeline, never client economics. Cost posts to `logistics` because shared contracts have no `marketing` account. See [design note](design/dms2-campaigns.md). No measured profitability or production balance acceptance is claimed.
+
 ## Beta: T262g supplier switching — content candidate, not measured acceptance
 
 **2026-12-04.** R20 §§4–6 recommends firm substitution rather than a global consumer-β/no-buy increase. `supplierBetaAllCategories` marks **every value below as a game assumption, to measure**. Research anchors §§2/4/“Not found” contain no measured Vietnamese supplier-switching or category elasticity. There is no empirical basis for category-specific differentiation, so use one rule, including supply-censored C01/C03/C06/C07/C15. No-buy, consumer β, markup, local supply, prices, procurement, inventory and capacity are unchanged.

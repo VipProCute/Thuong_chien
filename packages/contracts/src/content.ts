@@ -6,7 +6,7 @@ import { OnlineReachSchema, PublicChannelContentSchema } from './channels.ts'
 import { RiskContentSchema, RiskSetupSchema } from './risk.ts'
 import { ResearchContentSchema, SectorContentSchema, SectorSetupSchema } from './sector.ts'
 import { FinanceContentSchema } from './finance.ts'
-import { ExpansionTermsSchema, ExclusiveTermsSchema, StaffingRuleSchema, RegionLimitSchema, HrmsAdvancedContentSchema } from './operations.ts'
+import { DmsCampaignTermsSchema, ExpansionTermsSchema, ExclusiveTermsSchema, StaffingRuleSchema, RegionLimitSchema, HrmsAdvancedContentSchema } from './operations.ts'
 
 export const ContentVersionSchema = z.string().min(1).max(80).regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)
 export const StorageSchema = z.enum(['ambient', 'chilled', 'frozen', 'fresh'])
@@ -100,6 +100,12 @@ export const PantryRulesSchema = z.strictObject({
 })
 /** Market model parameters; hidden like cohorts (they reveal demand). Missing rows = logit-v1 behaviour. */
 export const MarketParamsSchema = z.strictObject({
+  /** Paid category awareness and explicit GT/cohort audiences; absent keeps legacy DMS commands unavailable. */
+  dms: z.strictObject({
+    maxCampaignDemandLiftBps: BpsSchema.positive(),
+    outletSegments: z.array(z.strictObject({ outletId: OutletIdSchema, segment: z.enum(['BUDGET', 'BALANCED', 'PREMIUM']) })).max(10_000),
+    cohortSegments: z.array(z.strictObject({ cohortId: IdSchema, segment: z.enum(['BUDGET', 'BALANCED', 'PREMIUM']) })).max(10_000),
+  }).optional(),
   categories: z.array(z.strictObject({
     categoryId: CategoryIdSchema,
     outletMarkupBps: z.number().int().min(0).max(10_000).optional(),
@@ -198,7 +204,8 @@ export const ContentSchema = z.strictObject({
   sector: SectorContentSchema.optional(), research: ResearchContentSchema.optional(), finance: FinanceContentSchema.optional(),
   riskSetup: RiskSetupSchema.optional(), sectorSetup: SectorSetupSchema.optional(),
   operations: z.strictObject({
-    dms: z.strictObject({ expansionTerms: z.array(ExpansionTermsSchema), exclusiveTerms: z.array(ExclusiveTermsSchema) }).optional(),
+    dms: z.strictObject({ expansionTerms: z.array(ExpansionTermsSchema), exclusiveTerms: z.array(ExclusiveTermsSchema),
+      campaignTerms: z.array(DmsCampaignTermsSchema).max(10_000).optional() }).optional(),
     hrms: z.strictObject({ staffingRules: z.array(StaffingRuleSchema).length(3),
       regionLimits: z.array(RegionLimitSchema).max(15), advancedContent: HrmsAdvancedContentSchema }).optional(),
   }).optional(),
@@ -330,10 +337,16 @@ export const ContentSchema = z.strictObject({
   for (const term of content.finance?.supplierCreditTerms ?? []) if (!suppliers.has(term.supplierId)) fail('Unknown credit supplier')
   const dms = content.operations?.dms
   if (dms) {
+    if (dms.campaignTerms && !content.market?.dms) fail('Campaign terms require market.dms')
     unique(dms.expansionTerms.map(row => row.id), 'expansion terms')
     unique(dms.expansionTerms.map(row => row.regionId), 'expansion regions')
     unique(dms.exclusiveTerms.map(row => row.id), 'exclusive terms')
     unique(dms.exclusiveTerms.map(row => row.txId), 'exclusive transactions')
+    unique([...(dms.campaignTerms ?? []), ...dms.exclusiveTerms].map(row => row.id), 'DMS commitment ids')
+    unique([...(dms.campaignTerms ?? []), ...dms.exclusiveTerms].map(row => row.txId), 'DMS commitment transactions')
+    for (const term of dms.campaignTerms ?? []) {
+      if (!regions.has(term.regionId) || !skus.has(term.skuId)) fail('Unknown campaign region or SKU')
+    }
     const outlets = new Map(content.outlets.map(outlet => [outlet.id, outlet]))
     for (const term of dms.expansionTerms) {
       if (!regions.has(term.regionId)) fail('Unknown expansion region')
@@ -358,6 +371,13 @@ export const ContentSchema = z.strictObject({
     }
   }
   if (content.market) {
+    if (content.market.dms) {
+      const audiences = content.market.dms
+      unique(audiences.outletSegments.map(row => row.outletId), 'DMS outlet segments')
+      unique(audiences.cohortSegments.map(row => row.cohortId), 'DMS cohort segments')
+      for (const row of audiences.outletSegments) if (!content.outlets.some(outlet => outlet.id === row.outletId)) fail('Unknown DMS outlet segment')
+      for (const row of audiences.cohortSegments) if (!content.cohorts.some(cohort => cohort.id === row.cohortId)) fail('Unknown DMS cohort segment')
+    }
     unique(content.market.categories.map(row => row.categoryId), 'market categories')
     unique(content.market.localSupply.map(row => `${row.clusterId}|${row.categoryId}`), 'local supply rows')
     for (const row of content.market.categories) if (!categories.has(row.categoryId)) fail('Unknown market category')

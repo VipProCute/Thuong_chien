@@ -5,6 +5,7 @@ import { makeOutletReorderDay, shelfPrice } from '../reorder.ts'
 import { compare, safe, shelfKey, sum, valueVnd } from '../allocation.ts'
 import { chooseDay, choiceNeeds, key, splitSellers, type ChoiceNeed, type ChoiceResult } from './choice.ts'
 import { advancePantryDay, preparePantryStockpiling } from './pantry.ts'
+import { applyCampaignDemand } from '../campaigns.ts'
 
 const LotSchema = z.strictObject({ id: IdSchema, qty: QtySchema, receivedDay: SimulationDaySchema, expiryDay: SimulationDaySchema })
 
@@ -128,6 +129,7 @@ export const logitV3: MarketModel = {
   id: 'logit-v3',
   // Order per day: pantry consumes due reservations → choice on the reduced needs → extra pantry buys.
   sellOutDay: input => {
+    input = applyCampaignDemand(input)
     const daily = choiceNeeds(input)
     const pantry = advancePantryDay({ day: input.day, content: input.content, memory: input.memory, needs: daily.needs })
     const chosen = chooseDay({ ...input, memory: pantry.memory, needs: pantry.needs })

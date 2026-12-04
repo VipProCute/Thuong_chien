@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import type { Command } from '@tc/contracts'
+import { DmsCampaignTermsSchema } from '../../../contracts/src/operations.ts'
 import {
   BpsSchema, CommandSchema, CompanyIdSchema, CompanySchema, ContentSchema, CreditLimitsSchema, GtOrderSchema,
   ExpansionTermsSchema, ExclusiveTermsSchema,
@@ -37,11 +39,7 @@ const PublicPriceReportSchema = z.strictObject({
 }).refine(report => new Set(report.prices.map(row => `${row.companyId}:${row.regionId}:${row.skuId}`)).size === report.prices.length,
   'Duplicate public price observation')
 const CreditPolicySchema = z.strictObject({ outletId: OutletIdSchema, creditLimitVnd: MoneyVndSchema })
-const CampaignTermsSchema = z.strictObject({
-  id: IdSchema, txId: IdSchema, kind: z.enum(['PROMOTION', 'MARKETING']),
-  regionId: RegionIdSchema, skuId: SkuIdSchema, segment: SegmentSchema.nullable(),
-  costVnd: MoneyVndSchema.positive(), dailyProspects: QtySchema, durationDays: SimulationDaySchema.positive(),
-})
+const CampaignTermsSchema = DmsCampaignTermsSchema
 const CampaignSchema = CampaignTermsSchema.extend({ committedDay: SimulationDaySchema, endDay: SimulationDaySchema })
   .refine(row => row.endDay === row.committedDay + row.durationDays, 'Invalid campaign timing')
 
@@ -140,7 +138,7 @@ export type DmsValidation = {
   rejected: { command: unknown; reason: string }[]
   reservedCashVnd: number
 }
-// shortcut: shared ledger lacks marketing; coordinator must add this expense account before round wiring.
+// Standalone postings keep their historical label; the round adapts it to contracted logistics.
 export type DmsCampaignPosting = Omit<LedgerEntry, 'lines'> & {
   lines: { account: 'marketing' | 'cash'; debit: number; credit: number }[]
 }
@@ -498,6 +496,31 @@ export function advanceDmsExpansions(input: Pick<Context, 'company' | 'dms' | 'd
   }
 }
 
+/** The authoritative round opts in separately from the standalone family transitions. */
+export function requireDmsMarketContent(command: Command, content: Content): void {
+  if (!content.market?.dms && (command.type === 'RUN_PROMOTION' || command.type === 'RUN_MARKETING'
+    || command.type === 'SET_SEGMENT_PRICE' || (command.type === 'SET_TARGET_SEGMENT' && command.segment !== null))) {
+    throw new Error('DMS campaigns and segment pricing/targeting are not available yet without market.dms content')
+  }
+}
+
+/** One validated daily snapshot: targeting filters new offers, signed campaigns keep their original audience. */
+export function prepareDmsMarket(input: Context) {
+  const context = ContextSchema.parse(input)
+  checkContext(context)
+  const { content, company, dms, day, activeDmsStars } = context
+  const config = content.market?.dms
+  const enabled = config !== undefined && (activeDmsStars ?? 0) >= 2
+  const target = enabled ? dms.targetSegment ?? null : null
+  const outletSegments = new Map(config?.outletSegments.map(row => [row.outletId, row.segment]))
+  return {
+    allowsOutlet: (outletId: string) => target === null || outletSegments.get(outletId) === target,
+    campaigns: !enabled ? [] : (dms.campaigns ?? []).filter(row => row.committedDay <= day && day < row.endDay
+      && content.skus.some(sku => sku.id === row.skuId && sku.categoryId === company.categoryId))
+      .map(row => ({ companyId: company.id, regionId: row.regionId, skuId: row.skuId, segment: row.segment, dailyProspects: row.dailyProspects })),
+  }
+}
+
 const PriceContextSchema = ContextSchema.extend({ previousPublicReport: PublicPriceReportSchema.optional() })
 const PriceInputSchema = PriceContextSchema.extend({
   skuId: SkuIdSchema, outletId: OutletIdSchema, signedOrder: GtOrderSchema.nullable(),
@@ -515,7 +538,9 @@ function checkPriceContext(context: z.infer<typeof PriceContextSchema>): void {
 export function prepareDmsPrices(input: z.infer<typeof PriceContextSchema>) {
   const context = PriceContextSchema.parse(input)
   checkPriceContext(context)
-  return (skuId: string, outletId: string) => dmsPrice({ ...context, skuId, outletId, signedOrder: null })
+  const segments = new Map(context.content.market?.dms?.outletSegments.map(row => [row.outletId, row.segment]))
+  return (skuId: string, outletId: string) => dmsPrice({ ...context, skuId, outletId, signedOrder: null,
+    segment: segments.get(outletId) })
 }
 /** GT price only: discounts change the next net wholesale offer, not GT shelf prices or signed invoices. */
 export function resolveDmsPrice(input: z.infer<typeof PriceInputSchema>): {
