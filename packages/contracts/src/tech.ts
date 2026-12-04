@@ -299,7 +299,15 @@ export const TechFeatureFlagSchema = z.strictObject({ feature: TechFeatureSchema
 export const TechVendorStackDtoSchema = z.strictObject({
   vendorId: TechVendorIdSchema, count: z.number().int().min(0).max(15),
   activeThreshold: z.number().int().min(2).max(9).nullable(),
-  effects: z.array(TechEffectSchema).max(2),
+  effects: z.array(TechEffectSchema.safeExtend({
+    applies: z.boolean().optional(),
+    reason: z.enum(['FORECAST_INACTIVE', 'PREREQUISITES_NOT_MET', 'OUT_OF_SCOPE',
+      'NO_ELIGIBLE_RECEIVABLES', 'NO_MARKETING']).optional(),
+  }).superRefine((effect, ctx) => {
+    if (effect.applies === false ? effect.reason === undefined : effect.reason !== undefined) {
+      ctx.addIssue({ code: 'custom', message: 'Only an inactive projected effect must have a reason' })
+    }
+  })).max(2),
 }).refine(value => value.activeThreshold === null ? value.effects.length === 0 : value.activeThreshold <= value.count && value.effects.length > 0, 'Invalid active vendor threshold')
 export const TechOwnerProjectionSchema = z.strictObject({
   company: TechCompanyStateSchema,

@@ -1,6 +1,7 @@
 import { z } from 'zod'
-import { CompanyChannelStateSchema, CompanySchema, ContentSchema, MoneyVndSchema, TechCommandSchemas, TechMatchStateSchema } from '@tc/contracts'
-import type { Command, Company, CompanyChannelState, Content, LedgerEntry, ResearchContent, ResearchMatchState, TechCommand, TechCompanyState, TechContent, TechMatchState } from '@tc/contracts'
+import { CompanyChannelStateSchema, CompanySchema, ContentSchema, MoneyVndSchema, ReceivableSchema, TechCommandSchemas, TechMatchStateSchema } from '@tc/contracts'
+import type { Command, Company, CompanyChannelState, Content, LedgerEntry, MatchState, ResearchContent, ResearchMatchState, TechCommand, TechCompanyState, TechContent, TechMatchState } from '@tc/contracts'
+import { prepareDmsMarket } from './dms.ts'
 import { advanceTechShop, createTechShop, lockTechShop, quoteDirectActivePurchase, quoteTechShopOffer, reconcileTechShop, rerollTechShop, setTechShopFocus, settleTechShopOffer, type TechShopInput } from './shop.ts'
 import { purchaseTechInventory, sellTechInventory, unequipTechInventory, type TechInventoryUpdate } from './inventory.ts'
 import { equipTechInventory, reducedTechCost, resolveTechEquipment, type TechEquipmentResolution } from './equipment.ts'
@@ -214,7 +215,22 @@ export function lockTechCompany(ctx: TechContext, company: TechCompanyState, cas
 }
 
 /** Equipment and vendor stacks in force for the company's current shop week (locked one week earlier). T240 applies them. */
-export function techEffects(ctx: TechContext, company: TechCompanyState): TechEquipmentResolution {
-  return resolveTechEquipment({ company, content: ctx.content, durationWeeks: ctx.durationWeeks,
-    ...prerequisites(ctx, company) })
+export function techEffects(ctx: TechContext, company: TechCompanyState,
+  ownerRuntime?: Pick<MatchState, 'receivables' | 'dmsState'> & { content: Content }): TechEquipmentResolution {
+  const input = { company, content: ctx.content, durationWeeks: ctx.durationWeeks, ...prerequisites(ctx, company) }
+  const equipment = resolveTechEquipment(input)
+  if (!ownerRuntime || !equipment.vendors.some(vendor => vendor.count >= 2)) return equipment
+  if (!ctx.business) throw new Error('Vendor runtime projection requires owner business facts')
+  const business = ctx.business.company
+  const day = (company.shop.week - 1) * 7 + 1
+  const dms = ownerRuntime.dmsState?.companies.find(row => row.companyId === company.companyId)
+    ?? { companyId: company.companyId, salesAssignments: [], discounts: [], expansions: [] }
+  const marketing = prepareDmsMarket({ company: business, dms, content: ownerRuntime.content, day,
+    activeDmsStars: equipment.activeProducts.find(row => row.familyId === 'dms')?.stars ?? null })
+  const receivables = z.array(ReceivableSchema).parse(ownerRuntime.receivables)
+  return resolveTechEquipment({ ...input, vendorRuntime: {
+    hasEligibleReceivables: receivables.some(row => row.companyId === company.companyId && row.outstandingVnd > 0
+      && business.partnerOutletIds.includes(row.outletId)),
+    hasMarketing: marketing.campaigns.some(row => row.dailyProspects > 0),
+  } })
 }

@@ -154,7 +154,7 @@
 .tc-tech-screen .tc-step__n { display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid var(--tc-border-control); border-radius: 50%; font-size: var(--tc-text-sm); font-weight: var(--tc-weight-bold); }
 .tc-tech-screen .tc-step__n .tc-icon { width: 16px; height: 16px; stroke-width: 3; }
 .tc-tech-screen .tc-step__title { font-weight: var(--tc-weight-semibold); }
-.tc-tech-screen .tc-step__sub { font-size: var(--tc-text-sm); color: var(--tc-text-muted); }
+.tc-tech-screen .tc-step__sub { font-size: var(--tc-text-sm); color: var(--tc-text-muted); overflow-wrap: anywhere; }
 .tc-tech-screen .tc-step__bar { grid-column: 2 / -1; }
 .tc-tech-screen .tc-step--reached { background: var(--tc-profit-soft); border-color: var(--tc-primary-soft-border); }
 .tc-tech-screen .tc-step--reached .tc-step__n { background: var(--tc-profit); border-color: var(--tc-profit); color: var(--tc-surface); }
