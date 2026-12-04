@@ -19,15 +19,17 @@ type Vec = number[]
 // Regional multipliers in bps, order = REGIONS (docs/content-beta/values-C01-C10 §5, values-C11-C20 §5).
 const V: Record<string, Vec> = {
   all: [10000, 10000, 10000, 10000, 10000],
-  F01: [10000, 10000, 12500, 10000, 7500], F02: [10000, 10000, 12500, 11000, 7500], F03: [10000, 10000, 12500, 12500, 7500],
+  F01: [10000, 10000, 12500, 10000, 9000], F02: [10000, 10000, 12500, 11000, 7500], F03: [10000, 10000, 12500, 12500, 7500],
   F04: [7500, 10000, 12500, 11000, 10000], F05: [8000, 10000, 10000, 12000, 9000], F06: [7000, 10000, 10000, 12000, 8000],
   F07: [16000, 10000, 11000, 9000, 10000], F08: [8000, 10000, 10000, 10000, 12000],
   pantry: [12000, 10000, 11000, 9000, 9000], snack: [11000, 10000, 12000, 11000, 8000], gift: [7000, 10000, 12000, 14000, 8000],
   frozen: [9000, 10000, 10000, 11000, 9000], fresh: [8000, 10000, 9000, 12000, 7000], laundry: [7500, 10000, 9000, 11000, 10000],
   personal: [10000, 10000, 11000, 12000, 9000], paper: [7500, 10000, 9000, 11000, 9000],
-  freezer: [2500, 5000, 4000, 7500, 3500], babyS: [400, 600, 400, 800, 600], babyL: [600, 900, 600, 1200, 900], babyAny: [1000, 1500, 1000, 2000, 1500],
+  freezer: [2500, 5000, 4000, 7500, 3500], babyS: [400, 600, 800, 600, 750], babyL: [600, 900, 1200, 900, 1125], babyAny: [1000, 1500, 2000, 1500, 1875],
 }
-V.F09 = V.F10 = V.F08!
+// T262e: isolate oil from rice/condiments; regional assumptions to measure, not observed consumption.
+V.F09 = V.F08!
+V.F10 = [8000, 8000, 10000, 7000, 12000]
 V.cleaning = V.laundry!
 V.baby = V.all!
 
@@ -85,10 +87,10 @@ function groupDemandMilliUnits(r: number, count: number): Record<string, number>
 
 // C01-C10 envelopes are given vectors (V01 §5).
 const envelopes1: Record<string, Vec> = {
-  C01: [50000, 60000, 75000, 60000, 45000], C02: [40000, 40000, 50000, 44000, 30000], C03: [70000, 70000, 88000, 88000, 53000],
+  C01: [50000, 60000, 75000, 60000, 54000], C02: [40000, 40000, 50000, 44000, 30000], C03: [70000, 70000, 88000, 88000, 53000],
   C04: [23000, 30000, 38000, 33000, 30000], C05: [80000, 100000, 100000, 120000, 90000], C06: [35000, 50000, 50000, 60000, 40000],
   C07: [85000, 60000, 66000, 54000, 60000], C08: [104000, 130000, 130000, 130000, 156000], C09: [24000, 30000, 30000, 30000, 36000],
-  C10: [40000, 50000, 50000, 50000, 60000],
+  C10: [40000, 40000, 50000, 35000, 60000],
 }
 // C11-C20 (V02 §5): per use group ceil(1.2 x sum f x fit x shelf price) to 1000 VND, weighted by eligible share.
 function envelope(categoryId: string, r: number): number {
@@ -287,6 +289,7 @@ export const betaToMeasure: Record<string, 'to measure'> = {
   loanOffersAndSupplierCreditTerms: 'to measure',
   openingInventoryTargetBalance: 'to measure',
   seatProfitSpreadProcurementFrequencyAndRent: 'to measure',
+  seatProfitSpreadRegionalDemandEligibilityAndSachetCost: 'to measure',
   openingGtCoverDays: 'to measure',
   logisticsPerPackAndRoleCapacity: 'to measure',
   useGroupSeasonCalendarIntegration: 'to measure',

@@ -177,3 +177,101 @@ Public supplier costs and rents are the same source objects consumed by public p
 **Verification:** `npm test -w packages/content` passed: `Test Files 12 passed (12)`; `Tests 198 passed (198)`. `npm run typecheck -w packages/content` passed (`tsc -p . --noEmit`, exit 0). Regressions cover all 180 supplier offers against the band or exact documented exceptions, derived frequencies/public facts, exact C17 opening mix, and opening-stock quote/value/capacity tolerance for all 97 supported seats. Initial provenance failures while updating rationale were resolved before this final run. No local 52-week checks executed: the optional single-seat command required approval and was skipped; its temporary file was removed. No experiments, sweeps, Modal jobs or commits were performed.
 
 `docs/seed-rationale.md` and content regressions record changed cost/frequency/rent assumptions, exact spread exceptions, derived public facts and opening-value tolerances. **Requests to coordinator/other owners:** update public-seat score expectations in `packages/sim-core/test/public-seat-score.test.ts` for new costs/frequency/rent, and coordinate content version/legacy replay policy. Re-run `beta-coverage` on Modal against a pinned current snapshot and actual offered set, preserving policy/NPC configuration and recognized sink/SKU/stock telemetry. Report the measured median/band, every losing/out-of-band seat and any missing seat separately. Neither this 97-row fit nor the decision record grants measured acceptance.
+
+## T262e — Regional seat repair (2026-12-04)
+
+**Candidate only, to measure.** T262d's measured successor is [coverage-4536254.md](coverage-4536254.md): 97 offered seats, zero losing, median approximately 1,036M, 89 inside the band. The eight failures are the task inputs, not results of this candidate. No 52-week match, sweep or experiment was run locally. All numbers below are arithmetic on the rounded coverage rows, in **M VND**, not measured future profits.
+
+### A. Calibrate before choosing the next levers
+
+Compare §6's *unchanged historical* T262d predictions with commit 4536254's measured rows. Signed residual is **measured minus predicted**. The following calibration includes **all five regions of each touched category**, not just the eight failures. These are in-sample descriptive errors; the historical f08d08e fit was not a controlled experiment holding T262c/T313/policy paths constant.
+
+| Category | n | Mean residual M | Original MAE M | MAE after adding that category's mean residual M |
+|---|---:|---:|---:|---:|
+| C01 | 5 | +70.88 | 166.24 | 152.064 |
+| C10 | 5 | +1,469.48 | 1,469.48 | 738.864 |
+| C18 | 5 | −462.32 | 531.56 | 604.304 |
+| C19 | 5 | +299.10 | 771.18 | 950.640 |
+
+Across these 20 rows the old model's **MAE is 734.615M**, mean residual **+344.285M**, largest absolute error **2,689.3M** (new_urban-C10). A category-wide additive calibration actually *worsens* C18/C19's MAE. The new baseline therefore uses each seat's **measured T262d contribution**, equivalent to applying its own historical residual to §6. Baseline in-sample calibration error is then **0M by construction**; it is not an estimated out-of-sample error, and it does not identify the elasticity of any new lever. No precision or acceptance is claimed from that zero.
+
+Important model corrections:
+
+- `coverage` stock-out days are `ownStockoutDays`: a day counts if **any represented company shelf** is empty after selling (`round.ts` owner metric), not a day of total lost category demand or proved warehouse saturation. Drop the old `(364−S)/364` frequency attenuation. New_urban-C19 had 363 → 14 such days while its profit rose 60 → 3,094M, so freezing the old constraint state was particularly misleading. Central_market's 347 days also do not prove zero response to a larger eligible audience.
+- C19's actual source vectors had new_urban eligibility twice central_market's, and 24,800 versus 15,200 households: **3.263×** nominal group opportunity. Central's precise weekly pack-equivalent needs were S/L/wipes **152 / 159.6 / 380**, urban **496 / 520.8 / 1240**. Derived C19 envelopes were **8000 / 16000 VND per household/week**. Nevertheless the rounded-compatibility local-supply heuristic gave approximately **16 / 14 daily packs per SKU across their clusters**, at **80%** of reference shelf price. This disproportionately strong cheap local competition, pooled budgets, whole packs and sales-driven ordering can produce nonlinear regional differences. It is a plausible mechanism, not a measured causal attribution.
+- C10's 94% → 78.5% procurement change did not merely save the old basket's residual costs: it changed executable trading/solvency and sell-in. The old new_urban/residential predictions **660.7 / 950.7M** missed actual **3350 / 2809M**. Keep the viable shared procurement offers and reduce only the two excessive regional oil opportunities instead of reintroducing losses elsewhere.
+- C18 industrial/new_urban measured **874355 / 891919** consumer packs on only **2514 / 2073M** wholesale revenue. Those flows are consistent with many sachets, but consumer sell-through and distributor sell-in are not the same basket. Shampoo sachets and bottles share one use group; changing their source frequencies is not a direct control of SKU mix. Use the smallest direct contribution lever (one SKU, three supplier profiles), not more demand for already weak low-ticket throughput.
+
+### B. Small content candidate and complete value list
+
+All **18 changed economic scalars** below are explicitly **game assumptions, to measure**. Region order for vectors is industrial / residential / central_market / new_urban / suburban. No rent changes; no total household/mix/count edits, capabilities/storage grants, engine/schema/version/export/dependency edits. C01–C10 source frequencies, supplier costs, all reference prices and pack definitions stay fixed.
+
+| Lever / exact scope | Old → new | Why this scope rather than a wider change |
+|---|---|---|
+| `V.F01`, suburban only | 7500 → **9000** bps | +20% water opportunity for the one 361M water failure; preserve four other regional inputs. |
+| `envelopes1.C01`, suburban only | 45000 → **54000** VND/household/week | Fund that same +20% opportunity; demand without matching money could remain budget-limited. |
+| Independent `V.F10`, residential / new_urban | 10000 / 10000 → **8000 / 7000** bps | Oil-only ×0.8 / ×0.7; keep F08 rice/F09 condiment vectors unchanged (F10 previously aliased them). |
+| `envelopes1.C10`, residential / new_urban | 50000 / 50000 → **40000 / 35000** VND/household/week | Match reduced oil demand and money, instead of relying on one binding limit. |
+| `V.babyS`, central / urban / suburban | 400 / 800 / 600 → **800 / 600 / 750** bps | C19 audience ×2 / ×0.75 / ×1.25 in the three failing regions. |
+| `V.babyL`, central / urban / suburban | 600 / 1200 / 900 → **1200 / 900 / 1125** bps | Same multiplier; retain S:L:any-child mix, not a category-wide frequency edit. |
+| `V.babyAny`, central / urban / suburban | 1000 / 2000 / 1500 → **2000 / 1500 / 1875** bps | Same multiplier for wipes; industrial/residential C19 eligibility unchanged. |
+| C18-01 cheap / balanced / fast costs | 552 / 616 / 680 → **152 / 216 / 280 VND/pack** | Subtract **400 VND/sachet**; preserve bottle/body-wash procurement and every supplier MOQ/lead time. |
+
+The sachet change is category-wide because both weak C18 seats have high low-ticket throughput and **all three remaining C18 seats are well below the upper limit**; there is no existing region-specific supplier price contract. A uniform category-wide C19 cost/frequency change cannot fix its opposing failures; the C19 edits are strictly regional. This is the smallest direct supplier-cost scope (one SKU), not a claim of a globally minimal mathematical solution.
+
+**New exact C18-01 game exception:** cheap/balanced/fast reference procurement spreads **90.5% / 86.5% / 82.5%**, cost ratios **0.095 / 0.135 / 0.175**. This deliberately large subsidy is **not a researched shampoo margin**, not realized company net margin and not a passed margin gate. It supersedes only T262d's C18-01 exception; every other procurement-spread exception remains unchanged. Research anchors provide no SKU-specific supplier quote; rejecting this subsidy requires a measured alternative, not calling these figures realistic.
+
+### C. Calibrated incremental arithmetic and every affected category seat
+
+Use current measured `P`, revenue `R`, consumer packs `Q`, and **unchanged current** weekly rent `r` in M. Retain the prior 9M/week initial-payroll proxy only for the fixed/variable decomposition, not as a measured annual payroll ledger:
+
+```text
+F = 468 + 52*r
+C = P + F                          seat-calibrated pre-fixed-cost contribution
+P_new = C*g - F                    regional opportunity sensitivity (unit elasticity assumption)
+```
+
+`g`: C01 suburban **1.2**; C10 residential **0.8**, new_urban **0.7**; C19 central_market **2**, new_urban **0.75**, suburban **1.25**; every other seat **1**. Matching fit/eligibility and envelope changes are **one opportunity multiplier, not two multiplied effects**. All non-C18 procurement costs stay fixed. Do not reuse the old residual-as-COGS savings model for C10/C19. For C18 only:
+
+```text
+N = clamp((112000*Q - R*1000000)/110400, 0, Q)
+P_new = P + 400*N/1000000
+```
+
+This is the historical two-ticket **sensitivity surrogate**, not identified sachet sell-in: assumes high ticket 112000, low ticket 1600, collapses 84000 body wash to the high proxy, and holds volume/policy constant. The actual incremental COGS gain can differ. No stockout attenuation, cost multiplier on all residual sinks, or global mean-error multiplier is applied.
+
+| Seat | T262d old predicted M (§6) | T262d measured M (4536254) | T262e predicted M | Lever |
+|---|---:|---:|---:|---|
+| industrial-C01 | 642.6 | 721 | **721.0** | unchanged |
+| residential-C01 | 523.1 | 894 | **894.0** | unchanged |
+| central_market-C01 | 657.5 | 801 | **801.0** | unchanged |
+| new_urban-C01 | 741.1 | 589 | **589.0** | unchanged |
+| suburban-C01 | 447.3 | 361 | **530.4** | fit + envelope ×1.2 |
+| industrial-C10 | 969.5 | 2033 | **2033.0** | unchanged |
+| residential-C10 | 950.7 | 2809 | **2135.4** | fit + envelope ×0.8 |
+| central_market-C10 | 484.0 | 2192 | **2192.0** | unchanged |
+| new_urban-C10 | 660.7 | 3350 | **2136.0** | fit + envelope ×0.7 |
+| suburban-C10 | 1333.7 | 1362 | **1362.0** | unchanged |
+| industrial-C18 | 424.3 | 377 | **722.7** | sachet cost −400 |
+| residential-C18 | 1350.8 | 557 | **892.1** | sachet cost −400 |
+| central_market-C18 | 416.9 | 590 | **916.0** | sachet cost −400 |
+| new_urban-C18 | 1810.6 | 169 | **523.4** | sachet cost −400 |
+| suburban-C18 | 689.0 | 687 | **732.6** | sachet cost −400 |
+| industrial-C19 | 817.9 | 612 | **612.0** | unchanged |
+| residential-C19 | 1990.9 | 1910 | **1910.0** | unchanged |
+| central_market-C19 | 645.3 | 27 | **563.6** | all three child eligibility vectors ×2 |
+| new_urban-C19 | 418.3 | 3094 | **2146.3** | all three child eligibility vectors ×0.75 |
+| suburban-C19 | 604.1 | 329 | **532.8** | all three child eligibility vectors ×1.25 |
+
+Example substitutions: suburban-C01 `F=486.2`, `(361+486.2)*1.2−486.2=530.44`; central-C19 `F=509.6`, `(27+509.6)*2−509.6=563.6`; urban-C19 `F=696.8`, `(3094+696.8)*0.75−696.8=2146.3`; industrial-C18 `N=864255.0725`, `377+0.0004*N=722.7020`. Predict every other offered seat unchanged from its 4536254 measured row. Across **97 arithmetic rows**: median **1036M**, band **414.4–2590M**, **97/97 predicted inside**, including the original 89; minimum **419M** (unchanged suburban-C13), maximum **2573M** (unchanged industrial-C05). Actual source band used its unrounded median (summary 414–2589M); use the coordinator's new full-precision measured median for acceptance, not these rounded bounds. Regressions recompute the 20-seat calibration statistics and 97-seat candidate membership directly from the two historical markdown tables.
+
+### D. Derived consistency, uncertainty and handoff
+
+- C19 eligibility retains S:L:any ratios **2:3:5 everywhere**, hence the common opening mix **20:21:50** is invariant despite the changed aggregate eligible count. C01/C10 opening weights depend on frequency and eligibility, not fit/envelope, so are unchanged. C18 costs regenerate its packs and lot cost basis, but its weighted half-warehouse rational basket floors to **27,088,695 VND**, above C07's unchanged **17,280,000 VND** common target. Every category, including untouched ones, retains the target and whole-pack tolerance; opening cash stays 500M.
+- Current C19 envelope vector changes **8000/12000/8000/16000/12000 → 8000/12000/16000/12000/15000**. With the C01/C10 envelope changes, wallet deltas per household/week are **0/−10000/+8000/−19000/+12000 VND**. No flexible wallet headroom is introduced. Group-demand, rounded compatibility demand, local supply and public qualitative fits regenerate through existing code. Local supply also scales/rounds, so the contribution elasticity of eligibility cannot be asserted from the data. All capabilities/credit limits, household counts/mix, rents and wages are held fixed to avoid affecting every category directly.
+- **No empirical guarantee for the 89 retained seats:** unused category budgets, shared wallets, NPC seat selection, competitive attribution, logistics, shelf credit/capacity, stock paths and recognized SKU COGS are not held constant by content edits. Even the all-seat median can change. Unchanged suburban-C13 has only **4.6M** lower-band arithmetic headroom; industrial-C05 only **17M** upper headroom. Old model errors greatly exceed those margins. The candidate's fit is a hypothesis to measure, never a gate pass or confidence interval. A single seed cannot prove held-out robustness or margin compliance.
+- **Requests to coordinator:** pin this content snapshot and remeasure the same 97 offered seats on Modal under service2 p100-c14 / utility-v2 / logit-v3 with events/seasons/risks off; report full-precision median/band, every seat, original-89 regressions and unsupported seats separately. Capture per-SKU GT sell-in/COGS, consumer sell-through, local supply, shelf/order/credit/warehouse constraints and actual fixed sinks to replace the C18 surrogate and regional unit-elasticity guess. Recheck public-seat expectations and Beta version/hash/snapshot retention before merging; no export wiring is needed. Legacy M1 files/goldens are untouched; replay of an old Beta save requires its old frozen content, not replacing that content under the same identifier.
+
+### E. Verification performed
+
+`npm test -w packages/content`: **Test Files 13 passed (13); Tests 201 passed (201)**. `npm run typecheck -w packages/content`: **`tsc -p . --noEmit`, exit 0**. Two initial new-test failures (half-milli rounding expectation and a shadowed calibration-row lookup) were fixed before this passing run. The new arithmetic regression checks historical error statistics and all 97 candidate rows; it does not resolve weeks or claim a profit gate passed. Existing full-package tests include short 1–2-week checks only. No local 52-week match, heavy harness run, Modal job, dependency install, commit or version/export change was performed.

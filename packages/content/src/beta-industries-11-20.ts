@@ -184,17 +184,17 @@ export const betaIndustries11To20: Pick<Content, 'categories' | 'skus' | 'suppli
       { skuId: 'C17-03', leadTimeDays: 2, unitCostVnd: 32_000, moq: 6 },
     ] },
     { id: 'sup_beta_c18_cheap', name: 'Nguồn Chăm Sóc An Phú — Tiết kiệm', offers: [
-      { skuId: 'C18-01', leadTimeDays: 5, unitCostVnd: 552, moq: 200 },
+      { skuId: 'C18-01', leadTimeDays: 5, unitCostVnd: 152, moq: 200 },
       { skuId: 'C18-02', leadTimeDays: 5, unitCostVnd: 80_640, moq: 24 },
       { skuId: 'C18-03', leadTimeDays: 5, unitCostVnd: 60_480, moq: 24 },
     ] },
     { id: 'sup_beta_c18_balanced', name: 'Nguồn Chăm Sóc An Phú — Cân bằng', offers: [
-      { skuId: 'C18-01', leadTimeDays: 3, unitCostVnd: 616, moq: 100 },
+      { skuId: 'C18-01', leadTimeDays: 3, unitCostVnd: 216, moq: 100 },
       { skuId: 'C18-02', leadTimeDays: 3, unitCostVnd: 85_120, moq: 12 },
       { skuId: 'C18-03', leadTimeDays: 3, unitCostVnd: 63_840, moq: 12 },
     ] },
     { id: 'sup_beta_c18_fast', name: 'Nguồn Chăm Sóc An Phú — Giao nhanh', offers: [
-      { skuId: 'C18-01', leadTimeDays: 2, unitCostVnd: 680, moq: 50 },
+      { skuId: 'C18-01', leadTimeDays: 2, unitCostVnd: 280, moq: 50 },
       { skuId: 'C18-02', leadTimeDays: 2, unitCostVnd: 89_600, moq: 6 },
       { skuId: 'C18-03', leadTimeDays: 2, unitCostVnd: 67_200, moq: 6 },
     ] },

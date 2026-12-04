@@ -2011,3 +2011,35 @@ Credit has **nominal cash-price parity (0 premium, 0 discount)**: the existing c
 ### Replay and verification boundary
 
 No content version bump, legacy M1 data, fixture, package export, golden array, engine or UI is changed. Merely listing offers does not issue debt or change opening finance state. A focused two-week paired hash regression compares Beta with these offers versus the same Beta with empty finance lists under the non-borrowing default policy; full 52-week golden confirmation and balance experiments remain the coordinator's work. No experiments are part of T262c.
+
+## Beta: T262e regional seat repair and sachet contribution
+
+**2026-12-04; game assumptions, to measure, not measured acceptance.** This section supersedes only the following current values; T262d's tables above remain historical. Evidence: [coverage-4536254.md](content-beta/coverage-4536254.md), 97 offered seats, zero losses, 89 inside the measured 414.4M–2,590M band (median 1,036M using rounded rows). Full calibration, all 20 touched-category seat predictions and uncertainty are appended to [t262d-balance.md](content-beta/t262d-balance.md#t262e--regional-seat-repair-2026-12-04). The source summary's 414M–2,589M uses an unrounded source median; do not treat the rounded arithmetic as the acceptance boundary.
+
+| Field | Value | Source and one-line reason |
+|---|---|---|
+| `betaToMeasure.seatProfitSpreadRegionalDemandEligibilityAndSachetCost` | `to measure` | Game assumption register for every T262e input and derived demand, budget, wallet, local-supply, public-fit, stock/quote change. |
+| `V.F01[suburban]` | `9000` | Game assumption, to measure: 7500 → 9000 (+20%); suburban-C01 361M needs modest opportunity rather than a global water subsidy. |
+| `envelopes1.C01[suburban]` | `54000` | Game assumption, to measure: 45000 → 54000 VND/household/week; fund the same +20% water opportunity, not unfunded demand. |
+| `V.F10[residential]` | `8000` | Game assumption, to measure: 10000 → 8000; residential-C10 2809M is above band; isolate oil from rice/condiments. |
+| `V.F10[new_urban]` | `7000` | Game assumption, to measure: 10000 → 7000; new_urban-C10 3350M needs the larger oil-only reduction. |
+| `envelopes1.C10[residential]` | `40000` | Game assumption, to measure: 50000 → 40000 VND/household/week, matched to the 0.8 demand multiplier. |
+| `envelopes1.C10[new_urban]` | `35000` | Game assumption, to measure: 50000 → 35000 VND/household/week, matched to the 0.7 demand multiplier. |
+| `V.babyS[central_market]` | `800` | Game assumption, to measure: 400 → 800 eligible bps; central_market-C19 27M, double the modeled child audience, not total households. |
+| `V.babyL[central_market]` | `1200` | Game assumption, to measure: 600 → 1200 eligible bps; same double audience, preserving S:L:any ratios. |
+| `V.babyAny[central_market]` | `2000` | Game assumption, to measure: 1000 → 2000 eligible bps; same double audience for wipes. |
+| `V.babyS[new_urban]` | `600` | Game assumption, to measure: 800 → 600 eligible bps; new_urban-C19 3094M, multiply baby opportunity by 0.75. |
+| `V.babyL[new_urban]` | `900` | Game assumption, to measure: 1200 → 900 eligible bps; retain child-size mix under the 0.75 multiplier. |
+| `V.babyAny[new_urban]` | `1500` | Game assumption, to measure: 2000 → 1500 eligible bps; retain wipes relationship under the 0.75 multiplier. |
+| `V.babyS[suburban]` | `750` | Game assumption, to measure: 600 → 750 eligible bps; suburban-C19 329M, multiply baby opportunity by 1.25. |
+| `V.babyL[suburban]` | `1125` | Game assumption, to measure: 900 → 1125 eligible bps; preserve child-size mix under the 1.25 multiplier. |
+| `V.babyAny[suburban]` | `1875` | Game assumption, to measure: 1500 → 1875 eligible bps; preserve wipes relationship under the 1.25 multiplier. |
+| `sup_beta_c18_cheap.C18-01.unitCostVnd` | `152` | Game assumption, to measure: 552 → 152 VND/sachet; industrial/new_urban C18 377M/169M on 874355/891919 consumer packs motivates contribution-only relief, not more sachet demand. |
+| `sup_beta_c18_balanced.C18-01.unitCostVnd` | `216` | Game assumption, to measure: 616 → 216 VND/sachet; same 400 VND saving regardless of supplier profile. |
+| `sup_beta_c18_fast.C18-01.unitCostVnd` | `280` | Game assumption, to measure: 680 → 280 VND/sachet; same saving, unchanged MOQ/lead times and bottle costs. |
+
+There are **18 changed economic scalars** (15 regional fit/envelope/eligibility cells and three sachet costs). No rent, household, wage, outlet/capability, frequency, price, capacity, unit, expiry, schema or export change. `V.F10` is a separate vector, no longer the shared `F08` rice/`F09` condiment alias. Industrial/central/suburban oil inputs and all other water regions are unchanged. C19 regional envelopes regenerate 8000/12000/8000/16000/12000 → **8000/12000/16000/12000/15000** in industrial/residential/central/new_urban/suburban order. Wallet changes per household are respectively **0 / −10000 / +8000 / −19000 / +12000 VND/week**; wallets still equal the sum of envelopes, with no flexible headroom. Child eligibility changes category compatibility rounding and daily local supply as well as precise use-group demand. These are not independently adjustable causal estimates.
+
+**Explicit superseding `C18-01` spread exception:** cost ratios **0.095 / 0.135 / 0.175**, reference procurement spreads **90.5% / 86.5% / 82.5%**, cheap/balanced/fast. These exceed the old 65.5/61.5/57.5% exceptions and are intentionally large gameplay subsidies **to measure**, not research-supported shampoo margins. Research anchors §2 has no SKU-specific supplier quotes. Lower sachet cost is used instead of increasing all C18 demand because both weak seats already sell ~0.9M low-ticket packs, and one shared shampoo group does not prescribe actual sachet:bottle mix. Aggregate consumer packs and distributor revenue still do not identify recognized sachet COGS. A coordinator rejecting this exceptional spread must request a measured mix/throughput intervention; do not silently call the subsidy realistic.
+
+The equal cost-value opening target remains **17,280,000 VND**, set by unchanged C07. C18's new weighted 6000-capacity rational basket floors to **27,088,695 VND**, above the common target; its lots regenerate at current cheap costs. All C19 regional eligibility changes preserve the same 2:3:5 S:L:any proportions, so aggregate opening SKU ratios stay 20:21:50 and its opening lots do not change. All other category opening lots remain unchanged. Existing 97-seat value/quote/whole-pack/capacity regressions remain authoritative. No content version is bumped here; coordinator-owned version/hash handling and the pinned Modal measurement are required before acceptance. Legacy M1 data is untouched.
