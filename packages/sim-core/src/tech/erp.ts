@@ -395,24 +395,6 @@ export function buyErpWarehouseAsset(input: {
   }
 }
 
-/** Only a still-pending purchase in PREPARE can be undone at its recorded payment. */
-export function undoErpWarehouseAsset(input: {
-  company: Company; erp: ErpState; assetId: string; week: number; phase: 'PREPARE'; txId: string
-}) {
-  const company = CompanySchema.parse(input.company), erp = ErpStateSchema.parse(input.erp)
-  const context = PostingContextSchema.parse({ companyId: company.id, txId: input.txId, week: input.week, day: 1 })
-  const asset = erp.assets?.find(row => row.id === IdSchema.parse(input.assetId))
-  if (input.phase !== 'PREPARE' || erp.companyId !== company.id || !asset
-    || asset.purchasedDay !== (context.week - 1) * 7 + 1) throw new Error('Only a pending same-week ERP asset can be undone')
-  const budget = erp.budget && { ...erp.budget, departments: erp.budget.departments.map(row => row.departmentId === 'assets'
-    ? { ...row, reservedVnd: MoneyVndSchema.parse(row.reservedVnd - asset.costVnd) } : row) }
-  return {
-    company: CompanySchema.parse({ ...company, cash: sum([company.cash, asset.costVnd]) }),
-    erp: ErpStateSchema.parse({ ...erp, ...(budget ? { budget } : {}), assets: erp.assets!.filter(row => row.id !== asset.id) }),
-    entries: posting(context, 'erp.asset_undo', asset.costVnd, 'cash', 'fixed_asset'),
-  }
-}
-
 /** Disposal needs no current ERP license: an already paid asset keeps its carrying value after a downgrade. */
 export function resellErpWarehouseAsset(input: {
   company: Company; erp: ErpState; assetId: string; offers: z.infer<typeof ErpAssetOfferSchema>[];
@@ -443,7 +425,7 @@ export function resellErpWarehouseAsset(input: {
   return {
     company: CompanySchema.parse({ ...company, cash: sum([company.cash, refund]), warehouseCapacityUnits: capacity }),
     erp: ErpStateSchema.parse({ ...erp, assets: erp.assets!.filter(row => row.id !== asset.id) }),
-    // channel_fees is the existing Beta fixed-asset disposal expense account (no new ledger schema).
+    // shortcut: resale loss uses channel_fees, move to a fixed-asset disposal account when contracts adds one
     entries: [LedgerEntrySchema.parse({ ...context, cause: 'erp.asset_resale', lines: [
       ...(refund ? [{ account: 'cash', debit: refund, credit: 0 }] : []),
       { account: 'channel_fees', debit: loss, credit: 0 }, { account: 'fixed_asset', debit: 0, credit: asset.costVnd },

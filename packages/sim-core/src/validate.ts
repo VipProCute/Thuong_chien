@@ -13,7 +13,7 @@ import type { z } from 'zod'
 import { chargeWeeklyPremium, setInventoryInsurance } from './risk/insurance.ts'
 import { applyTechCommand, isTechCommand, techEffects } from './tech/lifecycle.ts'
 import { reducedTechCost } from './tech/equipment.ts'
-import { accrueErpLoanInterest, allocateErpAutoBudget, borrowErpLoan, buyErpWarehouseAsset, erpSpendableCash, planErpPurchases, planErpSourceMix, refinanceErpLoan, repayErpLoan, reserveErpBudget, setErpBudgets, setErpCreditLimits, signErpSupplyContract } from './tech/erp.ts'
+import { accrueErpLoanInterest, allocateErpAutoBudget, borrowErpLoan, buyErpWarehouseAsset, erpSpendableCash, planErpPurchases, planErpSourceMix, refinanceErpLoan, repayErpLoan, resellErpWarehouseAsset, reserveErpBudget, setErpBudgets, setErpCreditLimits, signErpSupplyContract } from './tech/erp.ts'
 import { ErpStateSchema, type ErpCommandSchemas, type ErpState } from '../../contracts/src/operations.ts'
 import { applyDmsCommands, requireDmsMarketContent, validateDmsCommands, type DmsInput } from './tech/dms.ts'
 import { applyHrmsDraft, createHrmsState, type HrmsContext, type HrmsDraftResult } from './tech/hrms.ts'
@@ -321,7 +321,7 @@ export function applyFinanceCommand(input: {
 class ErpCommandError extends Error {}
 
 export const isErpCommand = (command: Command): command is ErpCommand =>
-  ['SET_ERP_BUDGET', 'BUY_ERP_ASSET', 'SIGN_ERP_CONTRACT', 'SET_ERP_SOURCE_MIX', 'SET_ERP_INVESTMENT_PLAN',
+  ['SET_ERP_BUDGET', 'BUY_ERP_ASSET', 'SELL_ERP_ASSET', 'SIGN_ERP_CONTRACT', 'SET_ERP_SOURCE_MIX', 'SET_ERP_INVESTMENT_PLAN',
     'REFINANCE_ERP_LOAN', 'SET_ERP_CASH_FLOOR', 'SET_ERP_AUTO_BUDGET'].includes(command.type)
 
 export function erpCommandCash(cashVnd: bigint, activeErpStars: 1 | 2 | 3 | null, erp?: ErpState): number {
@@ -337,7 +337,7 @@ function duePurchaseCash(purchaseOrders: PurchaseOrder[], companyId: string, wee
 
 /** Validator and lock share authoritative prices, generated ids and atomic family/finance transitions. */
 export function applyErpCommand(input: {
-  state: Pick<MatchState, 'purchaseOrders' | 'payables'>; company: Company; erp?: ErpState; finance?: CompanyFinanceState;
+  state: Pick<MatchState, 'purchaseOrders' | 'payables'> & Partial<Pick<MatchState, 'inventoryLots'>>; company: Company; erp?: ErpState; finance?: CompanyFinanceState;
   command: ErpCommand; content: Content; activeErpStars: 1 | 2 | 3 | null; week: number; id: string; cashVnd: bigint;
   purchaseCategoryId?: string; supplierCostBps?: number; supplierLeadTimeBps?: number; enforceWarehouseCapacity?: boolean
   purchaseCashReservedVnd?: bigint; facilityEffects?: TechEffect[]
@@ -346,7 +346,7 @@ export function applyErpCommand(input: {
   const command = CommandSchema.parse(input.command)
   if (!isErpCommand(command)) throw new Error('Lệnh ERP không hợp lệ')
   const threeStars = ['SET_ERP_INVESTMENT_PLAN', 'REFINANCE_ERP_LOAN', 'SET_ERP_CASH_FLOOR', 'SET_ERP_AUTO_BUDGET'].includes(command.type)
-  if ((input.activeErpStars ?? 0) < (threeStars ? 3 : 2)) throw new ErpCommandError(threeStars ? 'Cần ERP 3★ để dùng tính năng này' : 'Cần ERP 2★ để dùng tính năng này')
+  if (command.type !== 'SELL_ERP_ASSET' && (input.activeErpStars ?? 0) < (threeStars ? 3 : 2)) throw new ErpCommandError(threeStars ? 'Cần ERP 3★ để dùng tính năng này' : 'Cần ERP 2★ để dùng tính năng này')
   if (!input.erp || input.erp.companyId !== input.company.id) throw new Error('Không có dữ liệu ERP của công ty')
   let erp = ErpStateSchema.parse(input.erp)
   let finance = input.finance && CompanyFinanceStateSchema.parse(input.finance)
@@ -381,6 +381,16 @@ export function applyErpCommand(input: {
         assetId: input.id, offer: { id: offer.offerId, purchasePriceVnd: costVnd, warehouseCapacityUnits: offer.warehouseCapacityUnits },
         capacityNextDay: true, txId: input.id, week: input.week, day: 1 })
       company = result.company; erp.assets = result.assets; entries = result.entries
+      break
+    }
+    case 'SELL_ERP_ASSET': {
+      const asset = erp.assets?.find(row => row.id === command.assetId)
+      if (!asset) throw new ErpCommandError('Không tìm thấy tài sản kho của công ty')
+      if (asset.purchasedDay >= today) throw new ErpCommandError('Chỉ được bán tài sản kho đã hoàn tất mua từ tuần trước')
+      if (!input.state.inventoryLots) throw new ErpCommandError('Thiếu dữ liệu tồn kho để bán tài sản kho')
+      const result = resellErpWarehouseAsset({ company, erp, assetId: command.assetId, offers: input.content.erpAssetOffers ?? [],
+        inventoryLots: input.state.inventoryLots, skus: input.content.skus, week: input.week, phase: 'PREPARE', txId: input.id })
+      company = result.company; erp = result.erp; entries = result.entries
       break
     }
     case 'SET_ERP_INVESTMENT_PLAN': {
@@ -600,7 +610,7 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
       try {
         const purchaseCategoryId = sector?.activeProject?.toCategoryId ?? company.categoryId!
         const modifier = supply?.get(`${company.regionId}:${purchaseCategoryId}`)
-        const step = applyErpCommand({ state: { purchaseOrders, payables: state.payables }, company: draftCompany!,
+        const step = applyErpCommand({ state: { purchaseOrders, payables: state.payables, inventoryLots: state.inventoryLots }, company: draftCompany!,
           erp: erp && { ...erp, ...(budget ? { budget } : {}) }, finance, command, content, activeErpStars, purchaseCategoryId,
           week: state.round, id: `erp_${state.round}_${state.companies.indexOf(company)}_${accepted.length}`, cashVnd: cash,
           purchaseCashReservedVnd: purchaseCashReserved, facilityEffects: equipment?.vendors.flatMap(row => row.effects),

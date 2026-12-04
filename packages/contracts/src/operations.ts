@@ -149,6 +149,7 @@ export const ErpCommandSchemas = [
     .refine(row => new Set(row.limits.map(item => item.departmentId)).size === row.limits.length, 'Duplicate ERP department')
     .refine(row => row.limits.reduce((total, item) => total + BigInt(item.limitVnd), 0n) <= BigInt(Number.MAX_SAFE_INTEGER), 'ERP budget total overflows'),
   z.strictObject({ type: z.literal('BUY_ERP_ASSET'), offerId: ErpWarehouseAssetSchema.shape.offerId }),
+  z.strictObject({ type: z.literal('SELL_ERP_ASSET'), assetId: IdSchema }),
   z.strictObject({
     type: z.literal('SIGN_ERP_CONTRACT'), supplierId: SupplierIdSchema, skuId: SkuIdSchema,
     deliveries: z.array(z.strictObject({ placedDay: DaySchema, qty: QtySchema.positive().max(1_000_000), paymentTermDays: PaymentTermSchema })).min(1).max(52),
