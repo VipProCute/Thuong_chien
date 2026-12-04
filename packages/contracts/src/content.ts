@@ -341,3 +341,18 @@ export type Region = z.infer<typeof RegionSchema>
 export type Outlet = z.infer<typeof OutletSchema>
 export type Cluster = z.infer<typeof ClusterSchema>
 export type Sku = z.infer<typeof SkuSchema>
+
+// Shared by engine, server, harness and web setup: a seat needs at least one outlet that accepts the category's storage.
+export const sectorOutletAccepts = (outlet: Content['outlets'][number], category: Pick<Content['categories'][number], 'storage'>) =>
+  outlet.storageCapabilities ? outlet.storageCapabilities[category.storage] : outlet.storage === category.storage
+
+export const SEAT_UNAVAILABLE_REASON = 'Khu này chưa có điểm bán nhận hàng cần bảo quản phù hợp.'
+
+/** Public outlet facts suffice for setup; existing signed sites are checked separately on a switch. */
+export function seatAvailable(content: Pick<Content, 'regions' | 'categories' | 'clusters' | 'outlets'>,
+  regionId: string, categoryId: string): boolean {
+  const category = content.categories.find(row => row.id === categoryId)
+  if (!category || !content.regions.some(row => row.id === regionId && row.open)) return false
+  const clusters = new Set(content.clusters.filter(row => row.regionId === regionId).map(row => row.id))
+  return content.outlets.some(row => clusters.has(row.clusterId) && sectorOutletAccepts(row, category))
+}

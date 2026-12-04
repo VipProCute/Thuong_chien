@@ -6,7 +6,7 @@ import { createTechState } from './tech/lifecycle.ts'
 import { createHrmsState } from './tech/hrms.ts'
 import { RiskMatchStateSchema, RiskSettingsSchema, type RiskSettings } from '@tc/contracts'
 import { scheduleHazards, type HazardScheduleInput } from './risk/hazards.ts'
-import { sectorStorageAvailable } from './sector.ts'
+import { seatAvailable, SEAT_UNAVAILABLE_REASON, sectorStorageAvailable } from './sector.ts'
 import { SectorSetupSchema as ContentSectorSetupSchema } from '../../contracts/src/sector.ts'
 
 export function riskSetupFromContent(content: Content, config: MatchConfig, players: SetupPlayer[]): RiskSetup | undefined {
@@ -37,6 +37,14 @@ export type SetupPick = { companyId: string; regionId: string; categoryId: strin
 
 const PlayersSchema = CompanySchema.pick({ id: true, name: true, profile: true }).array().min(1).max(8)
 const PicksSchema = CompanySchema.pick({ regionId: true, categoryId: true }).extend({ companyId: CompanySchema.shape.id, regionId: CompanySchema.shape.regionId.unwrap(), categoryId: CompanySchema.shape.categoryId.unwrap() }).array()
+
+export function validateSetupPick(content: Content, pick: Omit<SetupPick, 'companyId'>): void {
+  if (!content.regions.some(region => region.id === pick.regionId && region.open)
+    || !content.categories.some(category => category.id === pick.categoryId)) throw new Error('Invalid region or category')
+  // Legacy content without explicit capabilities or sector setup retains its original setup choices.
+  if ((content.sectorSetup || content.outlets.some(outlet => outlet.storageCapabilities !== undefined))
+    && !seatAvailable(content, pick.regionId, pick.categoryId)) throw new Error(SEAT_UNAVAILABLE_REASON)
+}
 
 export function createInitialState(config: MatchConfig, content: Content, players: SetupPlayer[], riskSetup?: RiskSetup): MatchState {
   const c = MatchConfigSchema.parse(config)
@@ -96,11 +104,11 @@ export function startMatch(state: MatchState, picks: SetupPick[], content: Conte
   if (initial.phase !== 'SETUP') throw new Error('Match is not in SETUP')
   if (initial.contentVersion !== data.contentVersion) throw new Error('Content version mismatch')
   if (choices.length !== initial.companies.length || new Set(choices.map(pick => pick.companyId)).size !== choices.length || choices.some(pick => !initial.companies.some(company => company.id === pick.companyId))) throw new Error('Exactly one pick per company is required')
+  choices.forEach(pick => validateSetupPick(data, pick))
   const inventoryLots: MatchState['inventoryLots'] = []
   const ledgerBalances = initial.ledgerBalances.map(ledger => ({ ...ledger, balances: { ...ledger.balances } }))
   const companies = initial.companies.map((company, companyIndex) => {
     const pick = choices.find(choice => choice.companyId === company.id)!
-    if (!data.regions.some(region => region.id === pick.regionId && region.open) || !data.categories.some(category => category.id === pick.categoryId)) throw new Error('Invalid region or category')
     const clusterIds = new Set(data.clusters.filter(cluster => cluster.regionId === pick.regionId).map(cluster => cluster.id))
     const partnerOutletIds = data.outlets.filter(outlet => clusterIds.has(outlet.clusterId)).map(outlet => outlet.id).sort().slice(0, data.startingOutletCount)
     const skus = data.skus.filter(sku => sku.categoryId === pick.categoryId)

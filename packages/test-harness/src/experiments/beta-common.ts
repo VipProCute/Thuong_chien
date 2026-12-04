@@ -7,6 +7,7 @@ import {
   type Command, type Content, type MatchConfig, type MatchState, type RoundResult, type WeeklyReport,
 } from '@tc/contracts'
 import { applyTechCommand, createInitialState, resolveWeek, roundCommands, setupPicks, startMatch, validateCommands } from '@tc/sim-core'
+import { seatAvailable } from '@tc/contracts'
 import { BETA_PRESET, betaContent, matchConfig, playerCommands } from '../match.ts'
 import { median } from '../experiment.ts'
 import { servicePlayer } from '../service-player.ts'
@@ -57,13 +58,9 @@ const optionsSchema = z.strictObject({
 export type BetaOptions = z.input<typeof optionsSchema>
 
 export function eligibleSeats(content: Content): Seat[] {
-  return content.regions.filter(region => region.open).flatMap(region => {
-    const clusters = new Set(content.clusters.filter(cluster => cluster.regionId === region.id).map(cluster => cluster.id))
-    const outlets = content.outlets.filter(outlet => clusters.has(outlet.clusterId)).sort((a, b) => a.id.localeCompare(b.id)).slice(0, content.startingOutletCount)
-    return content.categories.filter(category => outlets.some(outlet => outlet.storageCapabilities
-      ? outlet.storageCapabilities[category.storage] : category.storage === 'ambient' || outlet.storage === category.storage))
-      .map(category => ({ id: `${region.id}-${category.id}`, regionId: region.id, categoryId: category.id }))
-  })
+  return content.regions.filter(region => region.open).flatMap(region => content.categories
+    .filter(category => seatAvailable(content, region.id, category.id))
+    .map(category => ({ id: `${region.id}-${category.id}`, regionId: region.id, categoryId: category.id })))
 }
 
 export function defineBetaExperiment(name: string, arms: BetaArm[], summary: BetaExperiment['summary'], input: BetaOptions = {}): BetaExperiment {

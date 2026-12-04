@@ -1,25 +1,13 @@
 import type { FastifyInstance } from 'fastify'
 import {
   CreateMatchRequestSchema, CreateMatchResponseSchema, GetStateResponseSchema,
-  MatchParamsSchema, MyMatchesResponseSchema, StartMatchRequestSchema, StartMatchResponseSchema,
+  MatchParamsSchema, MyMatchesResponseSchema, StartMatchRequestSchema, StartMatchResponseSchema, seatAvailable, SEAT_UNAVAILABLE_REASON,
 } from '@tc/contracts'
 import type { Content, MatchConfig, MatchState, OwnerMatchState } from '@tc/contracts'
 import { publicContent } from '@tc/content'
 import type { ServerDeps } from '../app.ts'
 import type { Db } from '../db.ts'
 import type { createLimiter } from '../limits.ts'
-
-function validateStoragePick(content: Content, pick: { regionId: string; categoryId: string }): void {
-  // Legacy content without explicit outlet capabilities keeps its original setup rules.
-  if (!content.outlets.some(outlet => outlet.storageCapabilities !== undefined)) return
-  const category = content.categories.find(row => row.id === pick.categoryId)
-  if (!category) throw new Error('Invalid pick')
-  const clusters = new Set(content.clusters.filter(row => row.regionId === pick.regionId).map(row => row.id))
-  if (!content.outlets.some(outlet => clusters.has(outlet.clusterId) && (outlet.storageCapabilities
-    ? outlet.storageCapabilities[category.storage] : category.storage === 'ambient' || outlet.storage === category.storage))) {
-    throw new Error('Region outlets lack required storage')
-  }
-}
 
 export function registerMatches(app: FastifyInstance, ctx: {
   deps: ServerDeps
@@ -48,6 +36,13 @@ export function registerMatches(app: FastifyInstance, ctx: {
   const { deps, db, creations, MAX_MATCHES_PER_OWNER, Rollback, bad, failed, parseOwner, newId, matchCount,
     makeConfig, projection, setOwner, owned, get, parseState, companyFor, heartbeat, finalizeSetup,
     updateState, readPvp, lazyFinish } = ctx
+
+  function validateStoragePick(content: Content, pick: { regionId: string; categoryId: string }, reply: any): void {
+    // Legacy content without sector setup or explicit outlet capabilities keeps its original rules.
+    if ((content.sectorSetup || content.outlets.some(outlet => outlet.storageCapabilities !== undefined)) && !seatAvailable(content, pick.regionId, pick.categoryId)) {
+      throw new Rollback(() => bad(reply, 400, 'INVALID_START', SEAT_UNAVAILABLE_REASON))
+    }
+  }
 
   app.get('/api/my/matches', async req => {
     const owner = parseOwner(req.headers.cookie)
@@ -101,13 +96,13 @@ export function registerMatches(app: FastifyInstance, ctx: {
           if (state.phase === 'SETUP') {
             const content = deps.loadContent(state.contentVersion)
             if (!content.regions.some(region => region.id === body.data.regionId && region.open) || !content.categories.some(category => category.id === body.data.categoryId)) throw new Error('Invalid pick')
-            validateStoragePick(content, body.data)
+            validateStoragePick(content, body.data, reply)
             await t.run('UPDATE room_seats SET setup_pick_json=? WHERE match_id=? AND company_id=?', JSON.stringify(body.data), p.data.id, companyId)
             next = await finalizeSetup(t, current, state, now)
           }
           return StartMatchResponseSchema.parse({ state: await projection(t, next, cfg, companyId) })
         })
-      } catch (e) { return failed(app, reply, 400, 'INVALID_START', 'Could not start the match', e) }
+      } catch (e) { if (e instanceof Rollback) return e.respond(); return failed(app, reply, 400, 'INVALID_START', 'Could not start the match', e) }
     }
     try {
       const next = await db.tx(async t => {
@@ -115,14 +110,14 @@ export function registerMatches(app: FastifyInstance, ctx: {
         if (state.phase !== 'SETUP') return state
         const content = deps.loadContent(state.contentVersion)
         const config: MatchConfig = JSON.parse(row.config_json)
-        validateStoragePick(content, body.data)
+        validateStoragePick(content, body.data, reply)
         const picks = deps.engine.setupPicks(state, config, content, body.data)
         const next = deps.engine.startMatch(state, picks, content, deps.now() + 30_000)
         await updateState(t, next)
         return next
       })
       return StartMatchResponseSchema.parse({ state: await projection(db, next, JSON.parse(row.config_json)) })
-    } catch (e) { return failed(app, reply, 400, 'INVALID_START', 'Could not start the match', e) }
+    } catch (e) { if (e instanceof Rollback) return e.respond(); return failed(app, reply, 400, 'INVALID_START', 'Could not start the match', e) }
   })
   app.get('/api/matches/:id/state', async (req, reply) => {
     const p = MatchParamsSchema.safeParse(req.params); if (!p.success) return bad(reply, 400, 'BAD_REQUEST', 'Invalid params')

@@ -2,6 +2,10 @@ import { Children, isValidElement, type ReactElement, type ReactNode } from 'rea
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fixtureContentMini } from '@tc/contracts'
+import { anPhuBeta } from '../../../packages/content/src/an-phu-beta.ts'
+import { publicContent } from '../../../packages/content/src/public.ts'
+import { SEAT_UNAVAILABLE_REASON } from '@tc/contracts'
+import { setupBetaFacts } from '../src/screens/setup-beta/selectors.ts'
 import { renderHooks, resetHooks } from './hook-runtime.ts'
 import SetupBeta, { type SetupBetaProps } from '../src/screens/setup-beta/index.tsx'
 
@@ -66,7 +70,7 @@ function props(): SetupBetaProps {
     },
     industryDetails: Object.fromEntries(industryRows.map(([id, , group, storage]) => [id, { group, storage, ...(id === 'C07' ? { description: 'Gói để trữ, ly cho bữa nhanh, hợp cụm công nhân', risk: 'hết kệ giờ ca' } : {}) }])),
     regionDetails: { industrial: { weeklyPurchasingPowerVnd: 1800000000, storage: [{ label: 'Tủ lạnh', value: 'Ít', percent: 25, tone: 'warn' }, { label: 'Tủ đông', value: 'Chưa có', percent: 0, tone: 'warn' }], traitValueLabels: { shiftBuying: 'Cao', priceSensitivity: 'Vừa', outletDensity: 'Cao', localSupply: 'Thấp' }, marketNote: 'Khách mua theo ca nên hợp mì ly và nước đóng chai. Giờ đổi ca dễ làm hết hàng trên kệ.' } },
-    industryLocks: { industrial: { C14: 'Tạp hóa trong khu chưa có tủ đông. Mở lại khi khu có hạ tầng lạnh.' }, suburban: { C06: 'Tạp hóa trong khu chưa có tủ lạnh đủ lạnh.', C14: 'Tạp hóa trong khu chưa có tủ đông.' } },
+    industryLocks: { industrial: { C14: SEAT_UNAVAILABLE_REASON }, suburban: { C06: SEAT_UNAVAILABLE_REASON, C14: SEAT_UNAVAILABLE_REASON } },
     selectedRegionId: 'industrial', selectedIndustryId: 'C07', onSelectRegion: vi.fn(), onSelectIndustry: vi.fn(), onConfirm: vi.fn(), onRetry: vi.fn(),
   }
 }
@@ -232,12 +236,56 @@ describe('Beta setup states and locks', () => {
     expect(frozen.props.disabled).toBe(true)
     expect(frozen.props.checked).toBe(false)
     expect(frozen.props['aria-describedby']).toContain('setup-test-C14-reason')
-    expect(html(tree)).toContain('Tạp hóa trong khu chưa có tủ đông')
+    expect(html(tree)).toContain(SEAT_UNAVAILABLE_REASON)
     expect(html(tree)).toContain('Chưa chọn ngành')
     frozen.props.onChange()
     button(tree, 'Sẵn sàng').props.onClick()
     expect(p.onSelectIndustry).not.toHaveBeenCalled()
     expect(p.onConfirm).not.toHaveBeenCalled()
+  })
+
+  it('locks exactly the three unavailable Beta seats and keeps the other 97 selectable and keyboard-submittable', () => {
+    const content = publicContent(anPhuBeta)
+    const p = { ...props(), content, ...setupBetaFacts(content) }
+    const lockedSeats = ['industrial/C14', 'suburban/C06', 'suburban/C14']
+    const observedLocks: string[] = []
+    let availableSeats = 0
+    for (const region of content.regions) {
+      for (const category of content.categories) {
+        vi.mocked(p.onSelectIndustry).mockClear()
+        vi.mocked(p.onConfirm).mockClear()
+        p.selectedRegionId = region.id
+        p.selectedIndustryId = category.id
+        const tree = draw(p)
+        const input = radio(tree, category.id)
+        const locked = lockedSeats.includes(`${region.id}/${category.id}`)
+        expect(input.props.disabled).toBe(locked)
+        expect(input.props.checked).toBe(!locked)
+        expect(button(tree, 'Sẵn sàng').props.disabled).toBe(locked)
+        input.props.onChange()
+        tree.props.onKeyDown({ key: 'Enter', defaultPrevented: false, repeat: false, altKey: false, ctrlKey: false,
+          metaKey: false, shiftKey: false, target: null, nativeEvent: { isComposing: false }, preventDefault: vi.fn() })
+        if (locked) {
+          observedLocks.push(`${region.id}/${category.id}`)
+          expect(input.props['aria-disabled']).toBe(true)
+          const reasonId = `setup-test-${category.id}-reason`
+          expect(input.props['aria-describedby'].split(' ')).toContain(reasonId)
+          const reason = elements(tree, node => node.props.id === reasonId)
+          expect(reason).toHaveLength(1)
+          expect(text(reason[0])).toBe(SEAT_UNAVAILABLE_REASON)
+          expect(text(elements(tree, node => node.props.id === 'setup-test-confirm')[0])).toBe(SEAT_UNAVAILABLE_REASON)
+          button(tree, 'Sẵn sàng').props.onClick()
+          expect(p.onSelectIndustry).not.toHaveBeenCalled()
+          expect(p.onConfirm).not.toHaveBeenCalled()
+        } else {
+          availableSeats++
+          expect(p.onSelectIndustry).toHaveBeenCalledExactlyOnceWith(category.id)
+          expect(p.onConfirm).toHaveBeenCalledExactlyOnceWith({ regionId: region.id, categoryId: category.id })
+        }
+      }
+    }
+    expect(observedLocks).toEqual(lockedSeats)
+    expect(availableSeats).toBe(97)
   })
 
   it.each([

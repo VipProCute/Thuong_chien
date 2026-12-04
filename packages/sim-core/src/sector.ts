@@ -46,15 +46,14 @@ export function sectorTermsFromContent(content: Content, state: MatchState): Sec
     .map(({ regionId, ...quote }) => ({ ...quote, companyId: company.id, day }))) }
 }
 
-export const sectorOutletAccepts = (outlet: Content['outlets'][number], category: Content['categories'][number]) =>
-  outlet.storageCapabilities ? outlet.storageCapabilities[category.storage] : outlet.storage === category.storage
+// Seat/outlet storage rules live in contracts so the web can share them without importing the engine.
+export { sectorOutletAccepts, seatAvailable, SEAT_UNAVAILABLE_REASON } from '@tc/contracts'
+import { sectorOutletAccepts, seatAvailable } from '@tc/contracts'
 
 /** Region outlet capabilities are Beta's storage gate; signed sites must also support the target. */
 export function sectorStorageAvailable(state: MatchState, company: Company, content: Content, categoryId: string): boolean {
-  const category = content.categories.find(row => row.id === categoryId)
-  if (!category || !content.regions.some(row => row.id === company.regionId && row.open)) return false
-  const clusters = new Set(content.clusters.filter(row => row.regionId === company.regionId).map(row => row.id))
-  if (!content.outlets.some(row => clusters.has(row.clusterId) && sectorOutletAccepts(row, category))) return false
+  if (!company.regionId || !seatAvailable(content, company.regionId, categoryId)) return false
+  const category = content.categories.find(row => row.id === categoryId)!
   return (state.channelsState?.companies.find(row => row.companyId === company.id)?.retailSites ?? [])
     .filter(row => row.status !== 'CLOSED').every(row =>
       content.channels?.retailSites.find(site => site.id === row.siteId)?.permittedHandling.includes(category.storage) ?? false)

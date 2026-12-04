@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ContentSchema, MatchStateSchema, WeeklyReportSchema, fixtureContentMini, fixtureMatchConfig, isBalanced, type Content } from '@tc/contracts'
+import { ContentSchema, MatchStateSchema, WeeklyReportSchema, fixtureContentMini, fixtureMatchConfig, isBalanced, SEAT_UNAVAILABLE_REASON, type Content } from '@tc/contracts'
 import { anPhuBeta } from '../../content/src/an-phu-beta.ts'
 import { loadContent } from '@tc/content'
 import { runMatch } from '../../test-harness/src/match.ts'
@@ -97,7 +97,8 @@ describe('T302 opt-in opening GT batch', () => {
     const content = batch()
     content.categories[0].storage = 'frozen'
     content.outlets.forEach(row => { row.storageCapabilities = { ambient: true, chilled: false, fresh: false, frozen: false } })
-    expect(opening(content).state.gtOrders).toEqual([])
+    // T313: a seat with no outlet able to take the category is now refused at setup.
+    expect(() => opening(content)).toThrow(SEAT_UNAVAILABLE_REASON)
     content.outlets[1].storageCapabilities!.frozen = true
     expect(opening(content).state.gtOrders.map(row => row.outletId)).toEqual([content.outlets[1].id])
   })

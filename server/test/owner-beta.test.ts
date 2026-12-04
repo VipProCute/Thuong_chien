@@ -1,4 +1,4 @@
-import { afterEach, expect, it, onTestFailed } from 'vitest'
+import { afterEach, expect, it, onTestFailed, vi } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,6 +13,12 @@ const dirs: string[] = []
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
 const now = 1_800_000_000_000, seed = 242
 const pick = { regionId: 'industrial', categoryId: 'C07' }
+const unavailablePicks = [
+  { regionId: 'industrial', categoryId: 'C14' },
+  { regionId: 'suburban', categoryId: 'C06' },
+  { regionId: 'suburban', categoryId: 'C14' },
+]
+const unavailableMessage = 'Khu này chưa có điểm bán nhận hàng cần bảo quản phù hợp.'
 const cookieOf = (header: string | string[] | undefined) => String(header).split(';')[0]!
 
 function harness(contentLoader = loadContent, overrides: Partial<ServerEngine> = {}) {
@@ -129,7 +135,7 @@ it.each([false, true])('projects only own channels and finance across match/roun
   } finally { await h.app.close() }
 })
 
-it.each([false, true])('rejects direct setup without regional storage before saving the pick (PvP=%s)', async pvp => {
+it.each([[false, true], [true, true], [false, false], [true, false]])('rejects direct setup without regional storage before saving the pick (PvP=%s, capabilities=%s)', async (pvp, capabilities) => {
   onTestFailed(({ task }) => { console.error(`ERROR ${task.name} seed=${seed} week=0`) })
   const beta = structuredClone(loadContent('an-phu-beta'))
   const frozen = beta.categories.find(row => row.storage === 'frozen')!
@@ -139,6 +145,7 @@ it.each([false, true])('rejects direct setup without regional storage before sav
     outlet.storage = 'ambient'
     outlet.storageCapabilities = { ambient: true, chilled: false, frozen: false, fresh: false }
   }
+  if (!capabilities) for (const outlet of beta.outlets) delete outlet.storageCapabilities
   const h = harness(version => version === 'an-phu-beta' ? beta : loadContent(version))
   try {
     const { id, cookies } = await create(h, pvp, pvp ? 2 : 1)
@@ -147,7 +154,7 @@ it.each([false, true])('rejects direct setup without regional storage before sav
     const rejected = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/start`, headers,
       payload: { regionId: 'industrial', categoryId: frozen.id } })
     expect(rejected.statusCode).toBe(400)
-    expect(ApiErrorSchema.parse(rejected.json())).toEqual({ error: { code: 'INVALID_START', message: 'Could not start the match' } })
+    expect(ApiErrorSchema.parse(rejected.json())).toEqual({ error: { code: 'INVALID_START', message: unavailableMessage } })
     expect(await h.db.get('SELECT state_json FROM matches WHERE id=?', id)).toEqual(before)
     if (pvp) expect(await h.db.get('SELECT setup_pick_json FROM room_seats WHERE match_id=? AND company_id=?', id, 'player_1')).toEqual({ setup_pick_json: null })
     const allowed = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/start`, headers, payload: pick })
@@ -157,13 +164,87 @@ it.each([false, true])('rejects direct setup without regional storage before sav
   } finally { await h.app.close() }
 })
 
-it('keeps legacy setup without explicit storage capabilities unchanged and Beta slices absent', async () => {
+it.each([false, true])('rejects all three unavailable Beta picks atomically before engine setup (PvP=%s)', async pvp => {
+  onTestFailed(({ task }) => { console.error(`ERROR ${task.name} seed=${seed} week=0`) })
+  const setupPicks = vi.fn(engine.setupPicks), startMatch = vi.fn(engine.startMatch)
+  const h = harness(loadContent, { setupPicks, startMatch })
+  try {
+    const { id, cookies } = await create(h, pvp, pvp ? 2 : 1)
+    const headers = { cookie: cookies[0]! }
+    if (pvp) {
+      expect((await h.app.inject({ method: 'POST', url: `/api/matches/${id}/start`, headers, payload: pick })).statusCode).toBe(200)
+      await h.db.run('UPDATE room_seats SET last_seen_at=? WHERE match_id=?', now - 1000, id)
+    }
+    const before = await h.db.get('SELECT * FROM matches WHERE id=?', id)
+    const seatsBefore = await h.db.all('SELECT * FROM room_seats WHERE match_id=? ORDER BY company_id', id)
+    const roomBefore = await h.db.get('SELECT * FROM rooms WHERE match_id=?', id)
+    for (const payload of unavailablePicks) {
+      const response = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/start`, headers, payload })
+      expect(response.statusCode).toBe(400)
+      expect(response.json()).toEqual({ error: { code: 'INVALID_START', message: unavailableMessage } })
+      expect(await h.db.get('SELECT * FROM matches WHERE id=?', id)).toEqual(before)
+      expect(await h.db.all('SELECT * FROM room_seats WHERE match_id=? ORDER BY company_id', id)).toEqual(seatsBefore)
+      expect(await h.db.get('SELECT * FROM rooms WHERE match_id=?', id)).toEqual(roomBefore)
+    }
+    expect(setupPicks).not.toHaveBeenCalled()
+    expect(startMatch).not.toHaveBeenCalled()
+  } finally { await h.app.close() }
+})
+
+it.each([false, true])('accepts every other open Beta seat (PvP=%s)', async pvp => {
+  onTestFailed(({ task }) => { console.error(`ERROR ${task.name} seed=${seed} week=0`) })
+  const h = harness()
+  try {
+    const content = loadContent('an-phu-beta')
+    const { id, cookies } = await create(h, pvp, pvp ? 2 : 1)
+    const before = (await h.db.get<{ state_json: string }>('SELECT state_json FROM matches WHERE id=?', id))!
+    for (const region of content.regions.filter(row => row.open)) for (const category of content.categories) {
+      if (unavailablePicks.some(row => row.regionId === region.id && row.categoryId === category.id)) continue
+      const payload = { regionId: region.id, categoryId: category.id }
+      const response = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/start`, headers: { cookie: cookies[0]! }, payload })
+      expect(response.statusCode, `${region.id}-${category.id}`).toBe(200)
+      if (pvp) {
+        expect(response.json().state.phase).toBe('SETUP')
+        expect(await h.db.get('SELECT setup_pick_json FROM room_seats WHERE match_id=? AND company_id=?', id, 'player_1'))
+          .toEqual({ setup_pick_json: JSON.stringify(payload) })
+      } else {
+        expect(response.json().state).toMatchObject({ phase: 'PREPARE', company: payload })
+        await h.db.run("UPDATE matches SET state_json=?,version=0,phase='SETUP',round=0,deadline=NULL WHERE id=?", before.state_json, id)
+      }
+    }
+  } finally { await h.app.close() }
+}, 30_000)
+
+it.each([false, true])('ignores unavailable picks on already-started matches (PvP=%s)', async pvp => {
+  onTestFailed(({ task }) => { console.error(`ERROR ${task.name} seed=${seed} week=1`) })
+  const setupPicks = vi.fn(engine.setupPicks), startMatch = vi.fn(engine.startMatch)
+  const h = harness(loadContent, { setupPicks, startMatch })
+  try {
+    const { id, cookies } = await create(h, pvp)
+    const headers = { cookie: cookies[0]! }
+    const started = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/start`, headers, payload: pick })
+    expect(started.statusCode).toBe(200)
+    expect(started.json().state.phase).toBe('PREPARE')
+    setupPicks.mockClear(); startMatch.mockClear()
+    const before = await h.db.get('SELECT * FROM matches WHERE id=?', id)
+    for (const payload of unavailablePicks) {
+      const response = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/start`, headers, payload })
+      expect(response.statusCode).toBe(200)
+      expect(response.json()).toEqual(started.json())
+      expect(await h.db.get('SELECT * FROM matches WHERE id=?', id)).toEqual(before)
+    }
+    expect(setupPicks).not.toHaveBeenCalled()
+    expect(startMatch).not.toHaveBeenCalled()
+  } finally { await h.app.close() }
+})
+
+it.each([false, true])('keeps legacy setup without explicit storage capabilities unchanged and Beta slices absent (PvP=%s)', async pvp => {
   onTestFailed(({ task }) => { console.error(`ERROR ${task.name} seed=${seed} week=0`) })
   const h = harness()
   try {
     const content: Content = loadContent('an-phu-m1')
     expect(content.outlets.every(row => row.storageCapabilities === undefined)).toBe(true)
-    const { id, cookies } = await create(h, false, 1, 'an-phu-m1')
+    const { id, cookies } = await create(h, pvp, 1, 'an-phu-m1')
     const response = await h.app.inject({ method: 'POST', url: `/api/matches/${id}/start`, headers: { cookie: cookies[0]! }, payload: pick })
     expect(response.statusCode).toBe(200)
     expect(response.json().state).not.toHaveProperty('channels')
