@@ -42,7 +42,7 @@ describe('T316a scoring v2 contracts', () => {
       expect(JSON.stringify(schema.parse(fixture))).toBe(before)
       expect(JSON.stringify(fixture)).toBe(before)
     }
-    const state = { ...fixtureInventoryCase.state, scoring: fixtureBetaScoring }
+    const state = { ...fixtureInventoryCase.state, phase: 'REPORT' as const, phaseDeadline: null, scoring: fixtureBetaScoring }
     expect(MatchScoringSchema.parse(fixtureBetaScoring)).toEqual(fixtureBetaScoring)
     expect(MatchStateSchema.parse(state)).toEqual(state)
     expect(ContentSchema.parse(fixtureContentMini)).not.toHaveProperty('scoringV2')
@@ -125,7 +125,8 @@ describe('T316a scoring v2 contracts', () => {
     const companies = [{ ...metrics, regionId: 'industrial', categoryId: 'C07' }]
     const value = { ...week, companies }
     expect(ScoringWeekSchema.parse(value)).toEqual(value)
-    const state = { ...fixtureInventoryCase.state, scoring: { ...fixtureBetaScoring, weeks: [value] } }
+    const state = { ...fixtureInventoryCase.state, phase: 'REPORT' as const, phaseDeadline: null,
+      scoring: { ...fixtureBetaScoring, weeks: [value] } }
     expect(MatchStateSchema.parse(state)).toEqual(state)
     for (const patch of [{ regionId: 'industrial' }, { categoryId: 'C07' },
       { regionId: null, categoryId: 'C07' }, { regionId: '', categoryId: 'C07' },

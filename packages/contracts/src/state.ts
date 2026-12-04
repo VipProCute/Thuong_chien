@@ -247,7 +247,9 @@ export const MatchStateSchema = z.strictObject({
     if (companyIds.size !== state.companies.length || !complete(state.scoring.companies) || state.scoring.weeks.some(week => !complete(week.companies))) {
       ctx.addIssue({ code: 'custom', message: 'Scoring requires exactly one row per match company', path: ['scoring'] })
     }
-    if (state.scoring.weeks.length !== state.round || state.scoring.weeks.some((week, i) => week.round !== i + 1)) {
+    const completedWeeks = state.phase === 'SETUP' ? 0
+      : state.phase === 'REPORT' || state.phase === 'FINISHED' ? state.round : state.round - 1
+    if (state.scoring.weeks.length !== completedWeeks || state.scoring.weeks.some((week, i) => week.round !== i + 1)) {
       ctx.addIssue({ code: 'custom', message: 'Scoring requires every completed week in order', path: ['scoring', 'weeks'] })
     }
   }
