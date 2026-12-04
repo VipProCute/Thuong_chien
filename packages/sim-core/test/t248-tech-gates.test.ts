@@ -61,8 +61,33 @@ describe('S04', () => {
     expect(checked.rejected.every(row => row.reason.includes('DMS 3★'))).toBe(true)
   })
 
-  // Repro: opening([owned('viettel_dms', 2)]), SET_TARGET_SEGMENT BUDGET rejects "not available yet"; RUN_PROMOTION/RUN_MARKETING with valid RoundOperations.dms campaignTerms likewise reject after local validation (validate.ts). Expected: all DMS2 features usable in the shared round (§3.1).
-  it.todo('S04 ERROR enable DMS2 targeting and paid campaign reach in authoritative commands seed=248 week=10')
+  it('S04 ERROR enable DMS2 targeting and paid campaign reach in authoritative commands seed=248 week=10', () => {
+    const data = ContentSchema.parse({ ...content, market: { ...content.market, dms: {
+      maxCampaignDemandLiftBps: 2000,
+      outletSegments: content.outlets.map(row => ({ outletId: row.id, segment: 'BUDGET' })),
+      cohortSegments: content.cohorts.map(row => ({ cohortId: row.id, segment: 'BUDGET' })),
+    } }, operations: { dms: { expansionTerms: [], exclusiveTerms: [], campaignTerms: [
+      { id: 'promotion', txId: 'promotion_tx', kind: 'PROMOTION', regionId: 'industrial', skuId: 'noodle_cup',
+        segment: 'BUDGET', costVnd: 100_000, dailyProspects: 100, durationDays: 7 },
+      { id: 'marketing', txId: 'marketing_tx', kind: 'MARKETING', regionId: 'industrial', skuId: 'noodle_cup',
+        segment: 'BUDGET', costVnd: 200_000, dailyProspects: 200, durationDays: 14 },
+    ] } } })
+    const state = opening([owned('viettel_dms', 2)])
+    const commands: Command[] = [{ type: 'SET_TARGET_SEGMENT', segment: 'BUDGET' },
+      { type: 'RUN_PROMOTION', campaignId: 'promotion', budgetVnd: 100_000 },
+      { type: 'RUN_MARKETING', campaignId: 'marketing', budgetVnd: 200_000 }]
+    const checked = validateCommands(state, 'player', commands, data, config)
+    expect(checked.rejected).toEqual([])
+    const result = makeResolveWeek(marketModels)({ ...state, phase: 'LOCKED', phaseDeadline: null }, checked.accepted, config, data)
+    expect(result.state.dmsState!.companies[0].targetSegment).toBe('BUDGET')
+    expect(result.state.dmsState!.companies[0].campaigns).toHaveLength(2)
+    expect(result.ledger.filter(row => row.cause === 'dms.promotion' || row.cause === 'dms.marketing')
+      .flatMap(row => row.lines).filter(row => row.account === 'cash').reduce((sum, row) => sum + row.credit, 0)).toBe(300_000)
+    const segment: Command = { type: 'SET_SEGMENT_PRICE', regionId: 'industrial', skuId: 'noodle_cup', segment: 'BUDGET', priceVnd: 8000 }
+    expect(validateCommands(state, 'player', [segment], data, config).rejected[0].reason).toContain('DMS 3★')
+    const inactive = opening([owned('viettel_dms', 1)])
+    expect(validateCommands(inactive, 'player', commands, data, config).rejected.every(row => row.reason.includes('DMS 2★'))).toBe(true)
+  })
 })
 
 describe('S08', () => {

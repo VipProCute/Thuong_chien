@@ -60,11 +60,13 @@ const ExclusiveSchema = z.strictObject({
   committedDay: DaySchema, endDay: DaySchema,
 }).refine(row => row.endDay === row.committedDay + row.durationDays, 'Invalid exclusive timing')
 const CreditPolicySchema = z.strictObject({ outletId: OutletIdSchema, creditLimitVnd: MoneyVndSchema })
-const CampaignSchema = z.strictObject({
+export const DmsCampaignTermsSchema = z.strictObject({
   id: IdSchema, txId: IdSchema, kind: z.enum(['PROMOTION', 'MARKETING']), regionId: RegionIdSchema,
   skuId: SkuIdSchema, segment: SegmentSchema.nullable(), costVnd: MoneyVndSchema.positive(),
-  dailyProspects: QtySchema, durationDays: DaySchema.positive(), committedDay: DaySchema, endDay: DaySchema,
-}).refine(row => row.endDay === row.committedDay + row.durationDays, 'Invalid campaign timing')
+  dailyProspects: QtySchema, durationDays: DaySchema.positive(),
+})
+const CampaignSchema = DmsCampaignTermsSchema.extend({ committedDay: DaySchema, endDay: DaySchema })
+  .refine(row => row.endDay === row.committedDay + row.durationDays, 'Invalid campaign timing')
 
 export const DmsStateSchema = z.strictObject({
   companyId: CompanyIdSchema,

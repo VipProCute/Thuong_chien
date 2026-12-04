@@ -277,9 +277,29 @@ const base = {
   },
 } satisfies Record<string, unknown>
 
-const withoutChannels = ContentSchema.parse(base)
+// Game-assumption catchment segments, to measure: explicit geography proxy, never inferred from hidden prices.
+const clusterSegments: Record<string, 'BUDGET' | 'BALANCED' | 'PREMIUM'> = {
+  ind_factory_gate: 'BUDGET', ind_worker_dorm: 'BUDGET', res_market_square: 'BALANCED', res_central_avenue: 'PREMIUM',
+  ct_market_gate: 'BALANCED', ct_old_street: 'BUDGET', urban_apartments: 'PREMIUM', urban_services: 'BALANCED',
+  sub_junction: 'BUDGET', sub_country_market: 'BUDGET', sub_bus_stop: 'BALANCED', sub_highway: 'BALANCED',
+}
+const withoutChannels = ContentSchema.parse({ ...base, market: { ...market, dms: {
+  maxCampaignDemandLiftBps: 2000,
+  outletSegments: regionData.outlets.map(outlet => ({ outletId: outlet.id, segment: clusterSegments[outlet.clusterId]! })),
+  cohortSegments: cohorts.map(cohort => ({ cohortId: cohort.id, segment: clusterSegments[cohort.clusterId]! })),
+} } })
+const operations = createBetaOperations(withoutChannels)
+// Positive fixed costs and bounded region-wide attention are to measure, not guaranteed conversions/ROI.
+operations.dms!.campaignTerms = REGIONS.flatMap(regionId => skus.flatMap(sku =>
+  ([null, 'BUDGET', 'BALANCED', 'PREMIUM'] as const).flatMap(segment =>
+    (['PROMOTION', 'MARKETING'] as const).map(kind => {
+      const id = `dms_${kind.toLowerCase()}_${regionId}_${sku.id.replace('-', '_')}_${segment ?? 'ALL'}`
+      return { id, txId: `${id}_tx`, kind, regionId, skuId: sku.id, segment,
+        costVnd: kind === 'PROMOTION' ? 1_000_000 : 3_000_000,
+        dailyProspects: kind === 'PROMOTION' ? 250 : 500, durationDays: kind === 'PROMOTION' ? 7 : 14 }
+    }))))
 export const anPhuBeta: Content = ContentSchema.parse({
-  ...withoutChannels, ...createBetaChannels(withoutChannels), operations: createBetaOperations(withoutChannels),
+  ...withoutChannels, ...createBetaChannels(withoutChannels), operations,
   riskSetup: betaRiskSetup, sectorSetup: createBetaSectorSetup(withoutChannels),
 })
 
@@ -302,6 +322,8 @@ export const betaToMeasure: Record<string, 'to measure'> = {
   seatProfitSpreadProcurementFrequencyAndRent: 'to measure',
   seatProfitSpreadRegionalDemandEligibilityAndSachetCost: 'to measure',
   openingGtCoverDays: 'to measure',
+  dmsCampaignCostsProspectsDurationsAndLiftCap: 'to measure',
+  dmsCatchmentSegmentProxy: 'to measure',
   logisticsPerPackAndRoleCapacity: 'to measure',
   useGroupSeasonCalendarIntegration: 'to measure',
   eventsOutsideFourSeedCategories: 'to measure',

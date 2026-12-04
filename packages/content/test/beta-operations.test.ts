@@ -9,6 +9,9 @@ import { publicContent } from '../src/public.ts'
 const operations = beta.operations!
 const dms = operations.dms!
 const hrms = operations.hrms!
+// T319: campaign offers are added to the generated terms after assembly; the generator itself stays campaign-free.
+const { campaignTerms: _campaigns, ...generatedDms } = dms
+const generated = { ...operations, dms: generatedDms }
 const regionOf = new Map(beta.clusters.map(cluster => [cluster.id, cluster.regionId]))
 const rationale = readFileSync(new URL('../../../docs/seed-rationale.md', import.meta.url), 'utf8')
   .split('## Beta: T297')[1]!
@@ -16,13 +19,14 @@ const rationale = readFileSync(new URL('../../../docs/seed-rationale.md', import
 describe('T297 Beta content-owned operation terms', () => {
   it('ERROR T297 parses the assembled public terms without opting legacy content in', () => {
     expect(ContentSchema.parse(beta).operations).toEqual(operations)
-    expect(createBetaOperations(beta)).toEqual(operations)
+    expect(createBetaOperations(beta)).toEqual(generated)
     expect(publicContent(beta).operations).toEqual(operations)
     expect(anPhuM1).not.toHaveProperty('operations')
     expect(ContentSchema.parse(anPhuM1)).not.toHaveProperty('operations')
     const { operations: _removed, ...withoutOperations } = beta
     expect(ContentSchema.parse(withoutOperations)).not.toHaveProperty('operations')
-    expect(dms).not.toHaveProperty('campaignTerms')
+    expect(dms.campaignTerms!.length).toBeGreaterThan(0)
+    expect(dms.campaignTerms!.every(term => term.costVnd > 0 && term.durationDays > 0)).toBe(true)
   })
 
   it('ERROR T297 gives every home region feasible unpartnered cross-region targets, not already-owned home outlets', () => {
@@ -127,7 +131,7 @@ describe('T297 Beta content-owned operation terms', () => {
     ['negative fee', content => { content.operations!.dms!.expansionTerms[0]!.costVnd = -1 }],
     ['fractional wage', content => { content.operations!.hrms!.advancedContent.expertProfiles[0]!.weeklyWageVnd = 0.5 }],
     ['unsafe money', content => { content.operations!.dms!.exclusiveTerms[0]!.costVnd = Number.MAX_SAFE_INTEGER + 1 }],
-    ['campaign injection', content => { Object.assign(content.operations!.dms!, { campaignTerms: [] }) }],
+    ['free campaign', content => { content.operations!.dms!.campaignTerms![0]!.costVnd = 0 }],
   ]
   it.each(invalid)('ERROR T297 rejects invalid content: %s', (_name, mutate) => {
     const bad = structuredClone(beta)
@@ -139,11 +143,11 @@ describe('T297 Beta content-owned operation terms', () => {
     const before = JSON.stringify(beta)
     const reordered = { ...beta, regions: [...beta.regions].reverse(), roles: [...beta.roles].reverse(),
       outlets: [...beta.outlets].reverse(), clusters: [...beta.clusters].reverse(), skus: [...beta.skus].reverse(), categories: [...beta.categories].reverse() }
-    expect(createBetaOperations(reordered)).toEqual(operations)
+    expect(createBetaOperations(reordered)).toEqual(generated)
     const copy = createBetaOperations(beta)
     copy.dms!.expansionTerms[0]!.outletIds.pop()
     copy.hrms!.advancedContent.expertProfiles[0]!.weeklyWageVnd = 1
-    expect(createBetaOperations(beta)).toEqual(operations)
+    expect(createBetaOperations(beta)).toEqual(generated)
     expect(JSON.stringify(beta)).toBe(before)
   })
 

@@ -25,7 +25,7 @@ import { activateOnlineChannels, collectOnlineSettlement, deliverOnlineOrder, di
 import { sellOwnedShelf, transferOwnedStock } from './channels/retail.ts'
 import { accrueErpLoanInterest, allocateErpAutoBudget, planErpAutoPurchase, repayErpLoan, reserveErpBudget, suspendErpAutomation } from './tech/erp.ts'
 import { applyChannelCommand, applyErpCommand, applyFinanceCommand, availableCash, hrmsCompany, hrmsContext, hrmsLockEntries, isChannelCommand, isDmsCommand, isErpCommand, isFinanceCommand, isHrmsCommand, operationsFromContent, siteOpeningGate, type RoundOperations } from './validate.ts'
-import { advanceDmsExpansions, applyDmsAutoExpansion, applyDmsCommands, createDmsCreditBook, getDmsSalesCapacity, prepareDmsPrices, prepareDmsRoundContent, reconcileDmsEntitlements, resolveDmsExclusiveSupplier } from './tech/dms.ts'
+import { advanceDmsExpansions, applyDmsAutoExpansion, applyDmsCommands, createDmsCreditBook, getDmsSalesCapacity, prepareDmsMarket, prepareDmsPrices, prepareDmsRoundContent, reconcileDmsEntitlements, requireDmsMarketContent, resolveDmsExclusiveSupplier } from './tech/dms.ts'
 import { applyHrmsAutomation, applyHrmsDraft, createHrmsState, getHrmsProductivity, settleHrmsWeek } from './tech/hrms.ts'
 
 const checked = (n: number) => {
@@ -549,10 +549,11 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
       continue
     }
     if (isDmsCommand(command) && state.dmsState) {
+      requireDmsMarketContent(command, content)
       const step = applyDmsCommands({ ...dmsContext(company, firstDay), phase: 'PREPARE', commands: [command],
         reservedCashVnd: 0, expansionTerms: [], ...operations?.dms,
         rivalExclusives: state.dmsState.companies.filter(row => row.companyId !== company.id).flatMap(row => row.exclusives ?? []) })
-      // Exclusive outlet-acquisition fees use the existing logistics expense until marketing is contracted.
+      // Campaign and acquisition fees use logistics because the shared ledger has no marketing account.
       const entries = (step.entries ?? []).map(item => LedgerEntrySchema.parse({ ...item,
         lines: item.lines.map(line => ({ ...line, account: line.account === 'marketing' ? 'logistics' : line.account })) }))
       Object.assign(company, step.company); saveDms(company.id, step.dms)
@@ -795,6 +796,8 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
   // Quotes and validated DMS readers live only until the day or DMS state moves on.
   const memo = new Map<string, unknown>()
   const once = <T,>(key: string, make: () => T) => (memo.has(key) ? memo.get(key) : memo.set(key, make()).get(key)) as T
+  const dmsMarket = (company: Company, day: number) => once(`dms-market|${company.id}|${day}`,
+    () => prepareDmsMarket(dmsContext(company, day)))
   const quote = (company: Company, sku: Content['skus'][number], outletId = company.partnerOutletIds[0], day = firstDay) => {
     if (!content.tech || !outletId) return wholesalePrice(company, sku)
     const pricingCompany = state.sectorState && sellingCategory(company, sku.categoryId) ? { ...company, categoryId: sku.categoryId } : company
@@ -1219,6 +1222,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
       return true
     } } : undefined
     const result = model.sellOutDay({ day, endDay: config.weeks * 7, content: marketContent, shelves: dayShelves, carry, memory, rng, priceMath: config.priceMath, modifiers: modifiers.cohort,
+      ...(content.market?.dms ? { campaigns: state.companies.flatMap(company => dmsMarket(company, day).campaigns) } : {}),
       ...(online ? { online } : {}) })
     carry = result.carry; memory = result.memory ?? memory
     const missedToday = new Set<string>() // unmet is split by branch; count each cluster x SKU once per day
@@ -1300,7 +1304,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     const exclusives = state.dmsState?.companies.flatMap(row => row.exclusives ?? []) ?? []
     const offers = state.companies.flatMap(c => {
       const available = content.skus.filter(sku => sellingCategory(c, sku.categoryId) && supply.has(`${c.id}|${sku.id}`))
-      return c.partnerOutletIds.flatMap(outletId => available.flatMap(sku => {
+      return c.partnerOutletIds.filter(outletId => !content.market?.dms || dmsMarket(c, day).allowsOutlet(outletId)).flatMap(outletId => available.flatMap(sku => {
         if (state.sectorState && !sectorOutletAccepts(outletsById.get(outletId)!, content.categories.find(row => row.id === sku.categoryId)!)) return []
         const exclusive = exclusives.length ? resolveDmsExclusiveSupplier({ content, day, outletId, skuId: sku.id, contracts: exclusives }) : null
         return exclusive && exclusive !== c.id ? [] : [{ companyId: c.id, outletId, skuId: sku.id, wholesalePriceVnd: quote(c, sku, outletId, day) }]

@@ -528,7 +528,7 @@ describe('T240c3 R14 regressions', () => {
       segment: null, costVnd: 100_000, dailyProspects: 100, durationDays: 7 }] } }
     const checked = validateCommands(state, companyId, [{ type, campaignId: 'campaign', budgetVnd: 100_000 }], content, config, rules)
     expect(checked.accepted).toEqual([])
-    expect(checked.rejected[0].reason).toContain('Campaign reach is not available yet')
+    expect(checked.rejected[0].reason).toContain('not available yet without market.dms')
     const result = play(state, [], content, rules)
     expect(result.ledger.some(row => row.cause.includes('campaign'))).toBe(false)
     expect(result.state.dmsState!.companies[0].campaigns ?? []).toEqual([])
@@ -549,6 +549,158 @@ describe('T240c3 R14 regressions', () => {
     const result = play(state, commands.slice(0, 2))
     expect(result.state.publicSignals[0].observedPrices[0].priceVnd).toBe(9000)
     expect(result.state.dmsState!.companies[0].segmentPrices ?? []).toEqual([])
+  })
+
+  function dmsMarketContent() {
+    return ContentSchema.parse({ ...content, market: { ...content.market, dms: {
+      maxCampaignDemandLiftBps: 2000,
+      outletSegments: content.outlets.map((row, i) => ({ outletId: row.id, segment: i === 0 ? 'BUDGET' : 'PREMIUM' })),
+      cohortSegments: content.cohorts.map(row => ({ cohortId: row.id, segment: 'BUDGET' })),
+    } }, operations: { dms: { expansionTerms: [], exclusiveTerms: [], campaignTerms: [
+      { id: 'promotion', txId: 'promotion_tx', kind: 'PROMOTION', regionId: 'industrial', skuId: 'noodle_cup',
+        segment: 'BUDGET', costVnd: 100_000, dailyProspects: 100, durationDays: 10 },
+      { id: 'marketing', txId: 'marketing_tx', kind: 'MARKETING', regionId: 'industrial', skuId: 'noodle_cup',
+        segment: 'BUDGET', costVnd: 200_000, dailyProspects: 200, durationDays: 14 },
+    ] } } })
+  }
+
+  test.each(['RUN_PROMOTION', 'RUN_MARKETING'] as const)('ERROR R14-8 enabled $type pays once and survives JSON resume seed=19 week=6', type => {
+    const data = dmsMarketContent()
+    const term = data.operations!.dms!.campaignTerms!.find(row => row.kind === (type === 'RUN_PROMOTION' ? 'PROMOTION' : 'MARKETING'))!
+    const rules = { ...operations, dms: data.operations!.dms }
+    const state = opening(data)
+    const command: Command = { type, campaignId: term.id, budgetVnd: term.costVnd }
+    const commands: Command[] = [{ type: 'SET_TARGET_SEGMENT', segment: 'BUDGET' }, command, command]
+    const before = structuredClone(state)
+    const checked = validateCommands(state, companyId, commands, data, config, rules)
+    expect(checked.accepted.map(row => row.command)).toEqual(commands.slice(0, 2))
+    expect(checked.rejected[0].reason).toContain('already committed')
+    expect(state).toEqual(before)
+    const first = play(state, commands.slice(0, 2), data, rules)
+    const payments = first.ledger.filter(row => row.cause === `dms.${term.kind.toLowerCase()}`)
+    expect(payments).toHaveLength(1)
+    expect(payments[0].lines).toEqual([{ account: 'logistics', debit: term.costVnd, credit: 0 }, { account: 'cash', debit: 0, credit: term.costVnd }])
+    expect(first.state.dmsState!.companies[0].campaigns).toEqual([{ ...term, committedDay: 36, endDay: 36 + term.durationDays }])
+    const resumed = next(MatchStateSchema.parse(JSON.parse(JSON.stringify(first.state))))
+    expect(validateCommands(resumed, companyId, [command], data, config, rules).rejected[0].reason).toContain('already committed')
+    const second = play(resumed, [], data, rules)
+    expect(second.ledger.some(row => row.cause === `dms.${term.kind.toLowerCase()}`)).toBe(false)
+    expect(second.state.dmsState!.companies[0].campaigns).toEqual(first.state.dmsState!.companies[0].campaigns)
+  })
+
+  test('ERROR R14-9 enabled segment quotes target new outlets only and preserve signed invoices seed=19 week=6', () => {
+    const data = dmsMarketContent(), state = opening(data)
+    const rules = { ...operations, dms: data.operations!.dms }
+    const seen: { day: number; offers: import('../src/market/types.ts').ReorderInput['offers'] }[] = []
+    const engine = makeResolveWeek({ 'logit-v1': { ...marketModels['logit-v1'], outletReorderDay: input => {
+      seen.push({ day: input.day, offers: structuredClone(input.offers) })
+      return marketModels['logit-v1'].outletReorderDay(input)
+    } } }, rules)
+    state.gtOrders = [{ id: 'signed', companyId, outletId: data.outlets[1].id, clusterId: data.outlets[1].clusterId,
+      skuId: 'noodle_cup', qty: 1, remainingQty: 1, wholesalePriceVnd: 10_000, shelfPriceVnd: 12_000,
+      orderedDay: 35, deliveryDay: 36, receivableDays: 14 }]
+    const result = play(state, [
+      { type: 'SET_REGION_PRICE', regionId: 'industrial', skuId: 'noodle_cup', priceVnd: 9000 },
+      { type: 'SET_SEGMENT_PRICE', regionId: 'industrial', skuId: 'noodle_cup', segment: 'BUDGET', priceVnd: 8000 },
+      { type: 'SET_TARGET_SEGMENT', segment: 'BUDGET' },
+    ], data, rules, engine)
+    const offers = seen[0].offers.filter(row => row.skuId === 'noodle_cup')
+    expect(offers).toEqual([{ companyId, outletId: data.outlets[0].id, skuId: 'noodle_cup', wholesalePriceVnd: 8000 }])
+    expect(result.ledger.some(row => row.cause === 'Giao hàng GT' && row.lines.some(line => line.account === 'revenue' && line.credit === 10_000))).toBe(true)
+    const newOrders = result.state.gtOrders.filter(row => row.outletId === data.outlets[0].id && row.skuId === 'noodle_cup')
+    expect(newOrders.length).toBeGreaterThan(0)
+    expect(newOrders.every(row => row.wholesalePriceVnd === 8000 && row.shelfPriceVnd === 8700)).toBe(true)
+    const downgraded = next(result.state)
+    downgraded.techState!.companies[0].products.find(row => row.familyId === 'dms')!.stars = 2
+    downgraded.techState!.companies[0].products.find(row => row.familyId === 'dms')!.purchasePaymentsVnd.pop()
+    seen.length = 0
+    play(downgraded, [{ type: 'SET_TARGET_SEGMENT', segment: null }], data, rules, engine)
+    expect(seen[0].offers.filter(row => row.skuId === 'noodle_cup').every(row => row.wholesalePriceVnd === 9000)).toBe(true)
+    expect(seen[0].offers.some(row => row.outletId === data.outlets[1].id)).toBe(true)
+  })
+
+  test('ERROR DMS campaigns use content terms, reserve draft cash and reject DMS1 seed=19 week=6', () => {
+    const data = dmsMarketContent(), rules = { ...operations, dms: data.operations!.dms }
+    const commands: Command[] = [{ type: 'SET_TARGET_SEGMENT', segment: 'BUDGET' },
+      { type: 'RUN_PROMOTION', campaignId: 'promotion', budgetVnd: 100_000 }]
+    const low = validateCommands(opening(data, 1), companyId, commands, data, config, rules)
+    expect(low.accepted).toEqual([])
+    expect(low.rejected.every(row => row.reason.includes('DMS 2★'))).toBe(true)
+    const state = opening(data)
+    const reserved = validateCommands(state, companyId, [commands[0], { ...commands[1], budgetVnd: 99_999 } as Command], data, config, rules)
+    expect(reserved.accepted).toHaveLength(1)
+    expect(reserved.rejected[0].reason).toContain('budget')
+    const noAudience = validateCommands(state, companyId, [commands[1]], data, config, rules)
+    expect(noAudience.rejected[0].reason).toContain('audience')
+    const tight = opening(data)
+    const payroll = tight.companies[0].workforce.reduce((sum, row) => sum + row.headcount * row.weeklyWageVnd, 0)
+    setCash(tight, payroll + 250_000)
+    const cashDraft = validateCommands(tight, companyId, [...commands,
+      { type: 'RUN_MARKETING', campaignId: 'marketing', budgetVnd: 200_000 }], data, config, rules)
+    expect(cashDraft.accepted.map(row => row.command)).toEqual(commands)
+    expect(cashDraft.rejected[0].reason).toContain('cash')
+    const duplicate = structuredClone(data)
+    duplicate.operations!.dms!.campaignTerms!.push(duplicate.operations!.dms!.campaignTerms![0])
+    expect(ContentSchema.safeParse(duplicate).success).toBe(false)
+    const zeroCost = structuredClone(data)
+    zeroCost.operations!.dms!.campaignTerms![0].costVnd = 0
+    expect(ContentSchema.safeParse(zeroCost).success).toBe(false)
+    const unmapped = structuredClone(data)
+    unmapped.market!.dms!.cohortSegments[0].cohortId = 'unknown'
+    expect(ContentSchema.safeParse(unmapped).success).toBe(false)
+  })
+
+  test.each(['logit-v1', 'logit-v2', 'logit-v3'])('ERROR paid awareness changes authoritative sell-out with shared stock and wallets model=%s seed=19 week=6', marketModel => {
+    const data = dmsMarketContent()
+    data.cohorts[0].count = 1
+    data.regions[0].households = 1
+    data.cohorts[0].weeklyDemandUnits = { C07: 70 }
+    data.cohorts[0].weeklyEnvelopeVnd = { C07: 10_000_000 }
+    data.market!.categories = [{ categoryId: 'C07', noBuyWeightBps: 0, supplierBetaBps: 10_000 }]
+    const state = opening(data), rules = { ...operations, dms: data.operations!.dms }
+    state.inventoryLots = [{ id: 'campaign_shelf', skuId: 'noodle_cup', owner: { kind: 'OUTLET', outletId: data.outlets[0].id },
+      location: { kind: 'SHELF', outletId: data.outlets[0].id }, supplierCompanyId: companyId,
+      qty: 1000, unitCostVnd: 7000, costRemainderVnd: 0, shelfPriceVnd: 12_000, receivedDay: 1, expiryDay: 100 }]
+    state.ledgerBalances[0].balances.equity += state.ledgerBalances[0].balances.inventory
+    state.ledgerBalances[0].balances.inventory = 0
+    const engine = makeResolveWeek({ 'logit-v1': { ...marketModels[marketModel], outletReorderDay: () => [] } }, rules)
+    const baseline = play(state, [], data, rules, engine)
+    const promoted = play(state, [{ type: 'SET_TARGET_SEGMENT', segment: 'BUDGET' },
+      { type: 'RUN_PROMOTION', campaignId: 'promotion', budgetVnd: 100_000 }], data, rules, engine)
+    const sold = (result: ReturnType<typeof play>) => result.state.recentSales.reduce((sum, row) => sum + row.qty, 0)
+    expect(sold(baseline)).toBe(70)
+    expect(sold(promoted)).toBe(84)
+    expect(promoted.ledger.flatMap(row => row.lines).filter(row => row.account === 'revenue')).toEqual([])
+    expect(promoted.state.companies[0].cash).toBe(baseline.state.companies[0].cash - 100_000)
+  })
+
+  test('ERROR campaign timing is bounded, suspended on downgrade and cannot earn from no stock seed=19 week=6', () => {
+    const data = dmsMarketContent(), state = opening(data), rules = { ...operations, dms: data.operations!.dms }
+    const rows: { day: number; campaigns: import('../src/market/types.ts').SellOutInput['campaigns'] }[] = []
+    const engine = makeResolveWeek({ 'logit-v1': { ...marketModels['logit-v1'], sellOutDay: input => {
+      rows.push({ day: input.day, campaigns: structuredClone(input.campaigns) })
+      return marketModels['logit-v1'].sellOutDay(input)
+    } } }, rules)
+    const first = play(state, [{ type: 'SET_TARGET_SEGMENT', segment: 'BUDGET' },
+      { type: 'RUN_PROMOTION', campaignId: 'promotion', budgetVnd: 100_000 }], data, rules, engine)
+    expect(rows.find(row => row.day === 36)!.campaigns).toHaveLength(1)
+    rows.length = 0
+    play(next(first.state), [{ type: 'SET_TARGET_SEGMENT', segment: null }], data, rules, engine)
+    expect(rows.filter(row => row.day < 46).every(row => row.campaigns!.length === 1 && row.campaigns![0].segment === 'BUDGET')).toBe(true)
+    expect(rows.filter(row => row.day >= 46).every(row => row.campaigns!.length === 0)).toBe(true)
+    const inactive = next(first.state)
+    inactive.techState!.companies[0].products.find(row => row.familyId === 'dms')!.equipped = false
+    rows.length = 0
+    play(inactive, [], data, rules, engine)
+    expect(rows.every(row => row.campaigns!.length === 0)).toBe(true)
+    const empty = opening(data)
+    empty.inventoryLots = []; empty.gtOrders = []; empty.purchaseOrders = []
+    empty.ledgerBalances[0].balances.equity += empty.ledgerBalances[0].balances.inventory
+    empty.ledgerBalances[0].balances.inventory = 0
+    const result = play(empty, [{ type: 'SET_TARGET_SEGMENT', segment: 'BUDGET' },
+      { type: 'RUN_PROMOTION', campaignId: 'promotion', budgetVnd: 100_000 }], data, rules)
+    expect(result.ledger.flatMap(row => row.lines).filter(row => row.account === 'revenue')).toEqual([])
+    expect(result.state.companies[0].cash).toBeLessThan(empty.companies[0].cash - 100_000)
   })
 
   test.each([false, true])('ERROR R14-10 productive sales exceed the base DMS ceiling assignments=%s seed=19 week=6', assigned => {
