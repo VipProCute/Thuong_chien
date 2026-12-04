@@ -40,7 +40,7 @@ export function techOwnerProjection(state: MatchState, config: MatchConfig, cont
     },
   }
   const ctx = techContext(state, config, content, companyId)
-  const resolved = techEffects(ctx, company)
+  const resolved = techEffects(ctx, company, { receivables: state.receivables, dmsState: state.dmsState, content })
   company.shop.offers = company.shop.offers.map(offer => {
     if (offer.status !== 'AVAILABLE') return offer
     try {
@@ -62,6 +62,7 @@ export function techOwnerProjection(state: MatchState, config: MatchConfig, cont
     vendors: resolved.vendors.map(vendor => ({ vendorId: vendor.vendorId, count: vendor.count, activeThreshold: vendor.activeThreshold,
       effects: vendor.effects.map(effect => ({
         metric: effect.metric, scope: effect.scope, operation: effect.operation, value: effect.value, cap: effect.cap, source: effect.source,
+        applies: effect.applies, ...(effect.reason ? { reason: effect.reason } : {}),
         requires: { equippedFamilyIds: effect.requires.equippedFamilyIds.map(family => family),
           minHistoryWeeks: effect.requires.minHistoryWeeks, minPaidActiveApps: effect.requires.minPaidActiveApps },
       })),

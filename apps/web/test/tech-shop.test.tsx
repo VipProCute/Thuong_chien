@@ -108,13 +108,36 @@ describe('vendor gate render evidence', () => {
     expect(text(tier5)).toContain('Cần thêm 2 SKU đủ điều kiện')
     expect(tier5.props.className).not.toContain('tc-step--reached')
   })
-  it('V03 renders missing Forecast, credit and marketing scope as conditional vendor effects', () => {
+  it('V03 legacy projections fall back to Forecast, credit and marketing conditions', () => {
     const owner = resolved(['fpt_dms', 'fpt_erp', 'misa_hrms', 'misa_rpa', 'misa_bi', 'vng_crm', 'vng_dwh', 'vng_cloud'], ['controllable_collection_delay', 'marketing_prospects'])
     const synergy = text(panel(draw(props({ owner, week: 40, initialView: 'bench' })), 'Hiệp lực nhà cung cấp'))
     expect(synergy).toContain('Cần Forecast đang hoạt động và đủ lịch sử')
     expect(synergy).toContain('bán tiền mặt không có tác dụng')
     expect(synergy).toContain('khi có chi tiêu tiếp thị và khách hàng tiềm năng')
     expect(synergy).toContain('Chưa đủ điều kiện theo máy chủ')
+  })
+  it('V03 renders server-authoritative inactive Forecast, cash-only credit and zero-marketing reasons', () => {
+    const owner = projection(['fpt_dms', 'fpt_erp', 'misa_hrms', 'misa_rpa', 'misa_bi', 'vng_crm', 'vng_dwh', 'vng_cloud']
+      .map(id => owned(id, true)), 40, { capacityLevel: 6, capacityUpgradeWeek: 36 })
+    const reasons = { forecast_error: 'FORECAST_INACTIVE', receivable_collection_time: 'NO_ELIGIBLE_RECEIVABLES', marketing_efficiency: 'NO_MARKETING' } as const
+    for (const vendor of owner.vendors) for (const effect of vendor.effects) {
+      const reason = reasons[effect.metric as keyof typeof reasons]
+      if (reason) Object.assign(effect, { applies: false, reason })
+    }
+    const valid = TechOwnerProjectionSchema.parse(owner)
+    const synergy = panel(draw(props({ owner: valid, week: 40, initialView: 'bench' })), 'Hiệp lực nhà cung cấp')
+    expect(text(synergy)).toContain('Chưa có tác dụng: Forecast chưa hoạt động')
+    expect(text(synergy)).toContain('Chưa có tác dụng: Không có công nợ phải thu đủ điều kiện')
+    expect(text(synergy)).toContain('Chưa có tác dụng: Không có chiến dịch tiếp thị đang hoạt động')
+    expect(html(synergy)).not.toMatch(/FPT|MISA|VNG/)
+  })
+  it('V03 renders applying marketing from the server without inferring it from client conditions', () => {
+    const owner = projection(['vng_dms', 'vng_crm', 'vng_dwh'].map(id => owned(id, true)))
+    owner.vendors[0]!.effects.forEach(effect => { effect.applies = true })
+    const synergy = text(panel(draw(props({ owner: TechOwnerProjectionSchema.parse(owner), initialView: 'bench' })), 'Hiệp lực nhà cung cấp'))
+    expect(synergy).toContain('Hiệu quả tiếp thị +5%: Đang có tác dụng')
+    expect(synergy).not.toContain('Chưa có tác dụng')
+    expect(synergy).not.toContain('Chỉ có tác dụng khi có chi tiêu tiếp thị')
   })
 })
 

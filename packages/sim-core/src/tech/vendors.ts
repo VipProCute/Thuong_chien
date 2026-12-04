@@ -5,13 +5,26 @@ export function vendorEffectEligible(content: TechContent, effect: TechEffect, k
   return content.profile === 'S3' || keys.includes(effect.scope)
 }
 
-/** Highest eligible threshold replaces lower ones; ineligible effects drop out, an empty threshold is inactive. */
+/** Highest eligible threshold replaces lower ones; owner projections retain inert effects with the same eligibility decision. */
 export function resolveVendorStacks(content: TechContent, activeProducts: TechOwnedProduct[],
-  meets: (requires: TechEffect['requires']) => boolean, keys: readonly string[]): TechOwnerProjection['vendors'] {
+  meets: (requires: TechEffect['requires']) => boolean, keys: readonly string[],
+  runtime?: { hasEligibleReceivables: boolean; hasMarketing: boolean }): TechOwnerProjection['vendors'] {
   return content.vendors.filter(vendor => vendor.enabled).map(vendor => {
     const count = activeProducts.filter(product => product.vendorId === vendor.id).length
     const threshold = vendor.thresholds.findLast(threshold => threshold.enabled && threshold.count <= count)
-    const effects = threshold?.effects.filter(effect => meets(effect.requires) && vendorEffectEligible(content, effect, keys)) ?? []
+    const effects = threshold?.effects.flatMap(effect => {
+      const prerequisitesMet = meets(effect.requires)
+      const inScope = vendorEffectEligible(content, effect, keys)
+      if (!runtime || !['forecast_error', 'receivable_collection_time', 'marketing_efficiency'].includes(effect.metric)) {
+        return prerequisitesMet && inScope ? [effect] : []
+      }
+      const reason = effect.metric === 'forecast_error' && !activeProducts.some(product => product.familyId === 'ai_forecast')
+        ? 'FORECAST_INACTIVE' as const : !prerequisitesMet ? 'PREREQUISITES_NOT_MET' as const
+          : !inScope ? 'OUT_OF_SCOPE' as const
+            : effect.metric === 'receivable_collection_time' && !runtime.hasEligibleReceivables ? 'NO_ELIGIBLE_RECEIVABLES' as const
+              : effect.metric === 'marketing_efficiency' && !runtime.hasMarketing ? 'NO_MARKETING' as const : undefined
+      return [{ ...effect, applies: reason === undefined, ...(reason ? { reason } : {}) }]
+    }) ?? []
     return { vendorId: vendor.id, count, activeThreshold: effects.length ? threshold!.count : null, effects }
   })
 }

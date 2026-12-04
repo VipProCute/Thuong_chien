@@ -15,6 +15,8 @@ type EquipmentInput = {
 export type TechEquipmentInput = EquipmentInput & {
   applicabilityKeys: string[]
   historyWeeks: number
+  /** Owner projection only; never feed retained inert effects into economy consumers. */
+  vendorRuntime?: { hasEligibleReceivables: boolean; hasMarketing: boolean }
 }
 export type TechEquipmentResolution = {
   slotsUsed: number
@@ -92,7 +94,8 @@ export function resolveTechEquipment(input: TechEquipmentInput): TechEquipmentRe
     }
   }
   const activeProducts = candidates.filter(product => active.has(product.familyId))
-  const vendors = resolveVendorStacks(content, activeProducts, meets, keys)
+  const runtime = z.strictObject({ hasEligibleReceivables: z.boolean(), hasMarketing: z.boolean() }).optional().parse(input.vendorRuntime)
+  const vendors = resolveVendorStacks(content, activeProducts, meets, keys, runtime)
   return {
     slotsUsed: company.products.filter(product => product.equipped).length,
     slotsTotal: content.rules.capacitySlots[company.capacityLevel - 1]!, activeProducts, vendors,
