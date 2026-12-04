@@ -28,11 +28,11 @@ it('ERROR scoring-v2 hand-computed shared and solo seats, every component and we
   expect(Object.values(SCORING_V2_WEIGHTS_BPS).reduce((sum, weight) => sum + weight, 0)).toBe(10000)
   const expected = [
     { tier: 'S', parProfitVnd: 1000, profitVsParBps: 11000, seatShareBps: 6000, evaVnd: 990,
-      componentsBps: { profitVsPar: 11000, seatShare: 6000, capital: 11647, resilience: 10000 },
-      weightedPartsBps: { profitVsPar: 5500, seatShare: 1200, capital: 1747, resilience: 1500 } },
+      componentsBps: { profitVsPar: 11000, seatShare: 6000, capital: 11400, resilience: 10000 },
+      weightedPartsBps: { profitVsPar: 5500, seatShare: 1200, capital: 1710, resilience: 1500 } },
     { tier: 'C', parProfitVnd: 1000, profitVsParBps: 9000, seatShareBps: 14000, evaVnd: 810,
-      componentsBps: { profitVsPar: 9000, seatShare: 14000, capital: 9529, resilience: 5833 },
-      weightedPartsBps: { profitVsPar: 4500, seatShare: 2800, capital: 1429, resilience: 874 } },
+      componentsBps: { profitVsPar: 9000, seatShare: 14000, capital: 9600, resilience: 5833 },
+      weightedPartsBps: { profitVsPar: 4500, seatShare: 2800, capital: 1440, resilience: 874 } },
     { tier: 'S', parProfitVnd: 2000, profitVsParBps: 11000, seatShareBps: 10000, evaVnd: 2080,
       componentsBps: { profitVsPar: 11000, seatShare: 10000, capital: 11555, resilience: 15833 },
       weightedPartsBps: { profitVsPar: 5500, seatShare: 2000, capital: 1733, resilience: 2374 } },
@@ -40,7 +40,7 @@ it('ERROR scoring-v2 hand-computed shared and solo seats, every component and we
   for (const [i, id] of ['a', 'b', 'c'].entries()) {
     const row = result.find(row => row.companyId === id)!
     expect(row.v2).toEqual(expected[i])
-    expect(row.scoreBps).toBe([9947, 9603, 11607][i])
+    expect(row.scoreBps).toBe([9910, 9614, 11607][i])
     const { scoringV2: _v2, startingCashVnd: _cash, ...legacy } = input
     const v1 = own(legacy, id)
     expect(row.componentsBps).toEqual(v1.componentsBps)
@@ -81,21 +81,56 @@ it('ERROR scoring-v2 negative profit and equity clamp ratios but preserve signed
   expect(row.v2).toMatchObject({ profitVsParBps: 0, evaVnd: -150, tier: 'D', componentsBps: { capital: 0 } })
 })
 
-it.each([[-1, 0], [50, 0], [51, 20000]] as const)('ERROR scoring-v2 nonpositive parEVA profit=%i capital=%i week=52', (profit, capital) => {
+it.each([
+  [-600_000_000, 0, 20000, 'S'],
+  [-600_000_000, -600_000_000, 10000, 'B'],
+  [-600_000_000, -570_000_000, 10500, 'A'],
+  [-600_000_000, -630_000_000, 9500, 'C'],
+  [-600_000_000, -1_200_000_000, 0, 'D'],
+  [100_000_000, 150_000_000, 11000, 'S'],
+  [100_000_000, 99_999_999, 9999, 'B'],
+  [2_000_000_000, 2_200_000_000, 11000, 'S'],
+  [0, 0, 10000, 'B'],
+  [0, 50_000_000, 11000, 'S'],
+] as const)('ERROR scoring-v2 differential par=%i profit=%i bps=%i tier=%s week=52', (par, profit, bps, tier) => {
   const input = fixture()
-  input.scoringV2.seatPar.forEach(row => { row.profitVnd = 100 })
-  input.state.companies[0].cash = 0
+  input.startingCashVnd = 500_000_000
+  input.scoringV2.costOfCapitalBps = 0
+  input.scoringV2.seatPar.forEach(row => { row.profitVnd = par })
   input.weeks[0].companies[0].netProfitVnd = profit
-  expect(own(input).v2!.componentsBps.capital).toBe(capital)
+  expect(own(input).v2).toMatchObject({ parProfitVnd: par, profitVsParBps: bps, tier,
+    evaVnd: profit, componentsBps: { profitVsPar: bps, capital: bps } })
 })
 
-it('ERROR scoring-v2 zero parEVA uses the positive-EVA fallback week=52', () => {
+it.each([[-1, 9540], [45, 10000], [50, 10050], [51, 10060]] as const)(
+  'ERROR scoring-v2 negative parEVA uses a continuous differential profit=%i capital=%i week=52', (profit, capital) => {
+    const input = fixture()
+    input.scoringV2.seatPar.forEach(row => { row.profitVnd = 100 })
+    input.state.companies[0].cash = 0
+    input.weeks[0].companies[0].netProfitVnd = profit
+    // parEVA = 100 - (1000 + 50)*.1 = -5; EVA = profit - 50; scale = 1000.
+    expect(own(input).v2!.componentsBps.capital).toBe(capital)
+  },
+)
+
+it('ERROR scoring-v2 zero parEVA scales the differential by starting cash week=52', () => {
   const input = fixture()
   input.scoringV2.costOfCapitalBps = 4000
   input.scoringV2.seatPar.forEach(row => { row.profitVnd = 500 })
   input.weeks[0].companies[0].netProfitVnd = 500
-  expect(own(input).v2!.componentsBps.capital).toBe(20000)
+  expect(own(input).v2!.componentsBps.capital).toBe(10600)
 })
+
+it.each([[-1, 0], [0, 10000], [1, 20000]] as const)(
+  'ERROR scoring-v2 zero par and starting cash stay defined profit=%i bps=%i week=52', (profit, bps) => {
+    const input = fixture()
+    input.startingCashVnd = 0
+    input.scoringV2.costOfCapitalBps = 0
+    input.scoringV2.seatPar.forEach(row => { row.profitVnd = 0 })
+    input.weeks[0].companies[0].netProfitVnd = profit
+    expect(own(input).v2).toMatchObject({ profitVsParBps: bps, componentsBps: { capital: bps } })
+  },
+)
 
 it('ERROR scoring-v2 weekly seat shares skip empty seats, average fractions exactly, then clamp week=3', () => {
   const input = fixture(3)

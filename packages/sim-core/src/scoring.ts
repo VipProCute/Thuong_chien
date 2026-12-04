@@ -41,6 +41,14 @@ function ratioBps(value: number | bigint, target: number | bigint): number {
   return Number(ratio < 0n ? 0n : ratio > 20000n ? 20000n : ratio)
 }
 
+function differentialBps(value: bigint, par: bigint, startingCash: bigint): number {
+  const absolutePar = par < 0n ? -par : par
+  const scale = absolutePar > startingCash ? absolutePar : startingCash
+  // With neither par nor starting capital, use the zero-scale limit (equality stays neutral).
+  if (scale === 0n) return value === par ? 10000 : value > par ? 20000 : 0
+  return ratioBps(scale + value - par, scale)
+}
+
 function requireCompanyRows(rows: { companyId: string }[], companyIds: Set<string>): void {
   if (rows.length !== companyIds.size || new Set(rows.map(row => row.companyId)).size !== companyIds.size
     || rows.some(row => !companyIds.has(row.companyId))) {
@@ -64,16 +72,16 @@ function v2Components(row: RankedCompany, weeks: ScoringWeek[], config: ScoringV
     shareDenominator *= sold
     tradingWeeks++
   }
-  const profitVsParBps = ratioBps(BigInt(row.cumulativeProfitVnd) * 52n, parAnnualSum)
-  const seatShareBps = tradingWeeks === 0n ? 0 : ratioBps(shareNumerator, shareDenominator * tradingWeeks)
   const start = BigInt(startingCashVnd), costWeeks = BigInt(config.costOfCapitalBps) * BigInt(weeks.length)
+  const profitVsParBps = differentialBps(BigInt(row.cumulativeProfitVnd) * 52n, parAnnualSum, start * 52n)
+  const seatShareBps = tradingWeeks === 0n ? 0 : ratioBps(shareNumerator, shareDenominator * tradingWeeks)
   // Keep fractional par and average capital exact; truncate only displayed VND and final bps.
   const evaDenominator = 2n * 10000n * 52n
   const evaNumerator = BigInt(row.cumulativeProfitVnd) * evaDenominator - (start + BigInt(Math.max(0, row.equityVnd))) * costWeeks
   const parEvaNumerator = parAnnualSum * evaDenominator - (start * 104n + parAnnualSum) * costWeeks
   const componentsBps: ScoreV2Parts = {
     profitVsPar: profitVsParBps, seatShare: seatShareBps,
-    capital: parEvaNumerator <= 0n ? (evaNumerator > 0n ? 20000 : 0) : ratioBps(evaNumerator * 52n, parEvaNumerator),
+    capital: differentialBps(evaNumerator * 52n, parEvaNumerator, start * evaDenominator * 52n),
     resilience: row.componentsBps.resilience,
   }
   const weightedPartsBps = { ...componentsBps }

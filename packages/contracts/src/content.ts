@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { CategoryIdSchema, ClusterIdSchema, IdSchema, OutletIdSchema, RegionIdSchema, RoleSchema, SkuIdSchema, SupplierIdSchema } from './ids.ts'
-import { BpsSchema, MoneyVndSchema, QtySchema } from './money.ts'
+import { BpsSchema, MoneyVndSchema, QtySchema, SignedMoneyVndSchema } from './money.ts'
 import { TechContentSchema } from './tech.ts'
 import { OnlineReachSchema, PublicChannelContentSchema } from './channels.ts'
 import { RiskContentSchema, RiskSetupSchema } from './risk.ts'
@@ -19,7 +19,7 @@ export const ScoringV2Schema = z.strictObject({
   costOfCapitalBps: z.number().int().min(0).max(5000),
   seatPar: z.array(z.strictObject({
     regionId: RegionIdSchema, categoryId: CategoryIdSchema, occupancy: z.union([z.literal(1), z.literal(2), z.literal(3)]),
-    profitVnd: MoneyVndSchema.positive(),
+    profitVnd: SignedMoneyVndSchema,
   })),
 }).refine(scoring => new Set(scoring.seatPar.map(row => `${row.regionId}|${row.categoryId}|${row.occupancy}`)).size === scoring.seatPar.length,
   { message: 'Duplicate scoring v2 seat par' })
