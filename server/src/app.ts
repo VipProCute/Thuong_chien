@@ -100,8 +100,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   const db = deps.db ?? sqliteDb(deps.dbPath)
   const purgeExpiredOpportunistically = createHourlyPurger(db)
   app.addHook('onReady', async () => {
+    if (db.dialect === 'sqlite') await db.exec('PRAGMA journal_mode=WAL;')
+    const initialize = async (db: Db) => {
     const postgres = db.dialect === 'postgres', integer = postgres ? 'BIGINT' : 'INTEGER'
-    await db.exec(`${postgres ? '' : 'PRAGMA journal_mode=WAL;'}
+    await db.exec(`
       CREATE TABLE IF NOT EXISTS matches(id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, config_json TEXT NOT NULL, state_json TEXT NOT NULL, version ${integer} NOT NULL, phase TEXT NOT NULL, round ${integer} NOT NULL, deadline ${integer});
       CREATE TABLE IF NOT EXISTS rooms(match_id TEXT PRIMARY KEY, host_owner_id TEXT NOT NULL, invite_hash TEXT NOT NULL UNIQUE, host_invite TEXT NOT NULL, status TEXT NOT NULL, content_version TEXT NOT NULL, created_at ${integer} NOT NULL);
       CREATE TABLE IF NOT EXISTS room_seats(match_id TEXT NOT NULL, company_id TEXT NOT NULL, owner_id TEXT NOT NULL, display_name TEXT NOT NULL, last_seen_at ${integer} NOT NULL, UNIQUE(match_id,owner_id), UNIQUE(match_id,company_id));
@@ -131,6 +133,8 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     await addColumns('round_results', ['commands_json TEXT', 'prepare_state_json TEXT', 'state_digest TEXT', 'resolved_state_json TEXT'])
     await ensureAuthTables(db)
     await purgeExpired(db, deps.now())
+    }
+    await (db.dialect === 'postgres' ? db.tx(initialize) : initialize(db))
   })
   const get = (db: Db, id: string) => db.get<any>('SELECT * FROM matches WHERE id=?', id)
   const result = (db: Db, id: string, round: number) => db.get<any>('SELECT * FROM round_results WHERE match_id=? AND round=?', id, round)

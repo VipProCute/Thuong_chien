@@ -37,7 +37,9 @@ async function requestLink(h: Harness, email = 'player@example.com', headers: Re
   expect(h.mailer.sent).toHaveLength(count + 1)
   const link = new URL(h.mailer.sent[count]!.text.match(/https?:\/\/[^\s]+/)![0])
   expect(link.pathname).toBe('/')
-  const token = link.searchParams.get('confirm')!
+  expect(link.searchParams.get('signin')).toBe('1')
+  expect(link.searchParams.has('confirm')).toBe(false)
+  const token = new URLSearchParams(link.hash.slice(1)).get('confirm')!
   expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/)
   const prefix = process.env.NODE_ENV === 'production' ? '__Host-' : ''
   const nonce = cookiePair(response.headers['set-cookie'], `${prefix}login_nonce`)
@@ -51,7 +53,7 @@ function confirm(h: Harness, token: string, cookie: string) {
   return h.app.inject({ method: 'POST', url: '/api/auth/confirm', payload: { token }, headers: { cookie } })
 }
 function preview(h: Harness, token: string, cookie = '') {
-  return h.app.inject({ method: 'GET', url: `/api/auth/confirm?token=${encodeURIComponent(token)}`, headers: { cookie } })
+  return h.app.inject({ method: 'POST', url: '/api/auth/inspect', payload: { token }, headers: { cookie } })
 }
 
 describe('magic-link auth routes', () => {
@@ -63,7 +65,9 @@ describe('magic-link auth routes', () => {
     expect(h.mailer.sent[0]).toMatchObject({ to: 'player@example.com', subject: 'Đăng nhập Thương Chiến Online' })
     const legacy = await h.app.inject({ method: 'GET', url: `/api/auth/verify?token=${token}`, headers: { cookie: owner } })
     expect(legacy.statusCode).toBe(302)
-    expect(legacy.headers.location).toBe(link.pathname + link.search)
+    expect(legacy.headers.location).toBe(link.pathname + link.search + link.hash)
+    expect(legacy.headers['referrer-policy']).toBe('no-referrer')
+    expect((await h.app.inject({ method: 'GET', url: '/api/auth/confirm' })).statusCode).toBe(404)
     expect(legacy.headers['set-cookie']).toBeUndefined()
     expect((await preview(h, token, owner)).statusCode).toBe(403)
     expect((await confirm(h, token, owner)).statusCode).toBe(403)
@@ -83,6 +87,29 @@ describe('magic-link auth routes', () => {
     expect(MeResponseSchema.parse(me.json())).toEqual({ account: { email: 'player@example.com' } })
     expect((await preview(h, token, nonce)).statusCode).toBe(400)
     expect((await confirm(h, token, nonce)).statusCode).toBe(400)
+  })
+
+  it('sets no-referrer and no-store on successful and rejected auth responses', async () => {
+    const h = harness()
+    const responses = [
+      await h.app.inject({ method: 'POST', url: '/api/auth/request', payload: { email: 'p@example.com' } }),
+      await h.app.inject({ method: 'POST', url: '/api/auth/request', payload: { email: 'bad' } }),
+      await h.app.inject({ method: 'POST', url: '/api/auth/inspect', payload: { token: 'bad' } }),
+      await h.app.inject({ method: 'POST', url: '/api/auth/inspect', headers: { 'content-type': 'application/json' }, payload: '{' }),
+      await h.app.inject({ method: 'POST', url: '/api/auth/confirm', payload: { token: 'bad' } }),
+      await h.app.inject({ method: 'POST', url: '/api/auth/confirm', headers: { origin: 'https://evil.example' }, payload: { token: 'bad' } }),
+      await h.app.inject({ method: 'GET', url: '/api/auth/me' }),
+      await h.app.inject({ method: 'GET', url: '/api/auth/verify?token=bad' }),
+      await h.app.inject({ method: 'POST', url: '/api/auth/logout' }),
+      await h.app.inject({ method: 'POST', url: '/api/auth/logout-all' }),
+    ]
+    for (const response of responses) {
+      expect(response.headers['referrer-policy']).toBe('no-referrer')
+      expect(response.headers['cache-control']).toBe('no-store')
+    }
+    expect(responses[3]!.statusCode).toBe(400)
+    expect(responses[5]!.statusCode).toBe(403)
+    expect(responses[7]!.headers.location).toBe('/?signin=1#confirm=invalid')
   })
 
   it('preserves owner access after logout but revokes the session; logout-all revokes every session', async () => {
@@ -228,7 +255,7 @@ describe('magic-link auth routes', () => {
   it('checks full trusted origins on all mutating auth endpoints', async () => {
     const h = harness({ publicUrl: 'https://game.example', allowedOrigins: ['https://game.example', 'https://game.example:8443'] })
     for (const origin of ['http://game.example', 'https://game.example:444', 'https://evil.example']) {
-      for (const url of ['/api/auth/request', '/api/auth/confirm', '/api/auth/logout', '/api/auth/logout-all']) {
+      for (const url of ['/api/auth/request', '/api/auth/inspect', '/api/auth/confirm', '/api/auth/logout', '/api/auth/logout-all']) {
         const response = await h.app.inject({ method: 'POST', url, headers: { origin, host: 'game.example' }, payload: { email: 'p@example.com', token: 'bogus' } })
         expect(response.statusCode).toBe(403)
         expect(response.json().error.code).toBe('BAD_ORIGIN')

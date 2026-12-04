@@ -22,6 +22,10 @@ export function registerAuth(app: FastifyInstance, ctx: {
   setOwner: (reply: any, owner: string) => any
 }) {
   const { deps, db, bad, purgeExpiredOpportunistically, parseNonce, parseSession, parseOwner, nonceCookieName, sessionCookieName, production, publicUrl, newId, setOwner } = ctx
+  app.addHook('onSend', async (req, reply, payload) => {
+    if (req.url.startsWith('/api/auth/')) reply.header('referrer-policy', 'no-referrer').header('cache-control', 'no-store')
+    return payload
+  })
   app.post('/api/auth/request', async (req, reply) => {
     const body = AuthRequestSchema.safeParse(req.body)
     if (!body.success) return bad(reply, 400, 'BAD_EMAIL', 'Invalid email')
@@ -44,13 +48,12 @@ export function registerAuth(app: FastifyInstance, ctx: {
   app.get('/api/auth/verify', async (req, reply) => {
     reply.header('cache-control', 'no-store')
     const query = AuthConfirmRequestSchema.safeParse(req.query)
-    return reply.redirect(query.success ? `/?confirm=${encodeURIComponent(query.data.token)}` : '/?confirm=invalid')
+    return reply.redirect(loginLink('', query.success ? query.data.token : 'invalid'))
   })
-  app.get('/api/auth/confirm', async (req, reply) => {
-    reply.header('cache-control', 'no-store')
-    const query = AuthConfirmRequestSchema.safeParse(req.query)
-    if (!query.success) return bad(reply, 400, 'INVALID', 'Invalid or expired link')
-    const login = await inspectLoginToken(db, query.data.token, parseNonce(req.headers.cookie) ?? '', deps.now())
+  app.post('/api/auth/inspect', async (req, reply) => {
+    const body = AuthConfirmRequestSchema.safeParse(req.body)
+    if (!body.success) return bad(reply, 400, 'INVALID', 'Invalid or expired link')
+    const login = await inspectLoginToken(db, body.data.token, parseNonce(req.headers.cookie) ?? '', deps.now())
     if (login.result === 'WRONG_BROWSER') return bad(reply, 403, 'WRONG_BROWSER', 'Open this link in the requesting browser')
     if (login.result !== 'OK') return bad(reply, 400, login.result, 'Invalid or expired link')
     const [local, domain] = login.email!.split('@')

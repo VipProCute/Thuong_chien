@@ -1,20 +1,33 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import { ApiError, confirmLogin, getMe, inspectLogin, readLoginResult, requestLogin } from '../../api/client.ts'
 import LoginScreen, { type LoginScreenProps } from './LoginScreen.tsx'
 
 const initialResult = () => readLoginResult(location.search)
 
 export default function LoginGate() {
-  const result = initialResult()
+  const [result] = useState(initialResult)
   const [stage, setStage] = useState<LoginScreenProps['stage']>(result === 'expired' || result === 'used' ? 'expired' : result === 'ok' ? 'verifying' : 'start')
   const [email, setEmail] = useState<string>()
   const [resendIn, setResendIn] = useState(0)
   const [busy, setBusy] = useState(result === 'ok')
   const [error, setError] = useState<{ code: string } | undefined>(result === 'invalid' ? { code: 'INVALID_LINK' } : undefined)
   const [signedInEmail, setSignedInEmail] = useState<string>()
-  const [token] = useState(() => new URLSearchParams(location.search).get('confirm'))
+  const [token] = useState(() => new URLSearchParams(location.hash.slice(1)).get('confirm') ?? new URLSearchParams(location.search).get('confirm'))
   const [confirmStage, setConfirmStage] = useState<'loading' | 'confirm' | 'confirming' | 'wrong-browser' | 'expired' | 'error' | null>(token !== null ? 'loading' : null)
   const [maskedEmail, setMaskedEmail] = useState('')
+  const [inspection, setInspection] = useState(0)
+
+  useLayoutEffect(() => {
+    const url = new URL(location.href)
+    const fragment = new URLSearchParams(url.hash.slice(1))
+    if (!url.searchParams.has('confirm') && !fragment.has('confirm')) return
+    url.searchParams.delete('confirm')
+    if (fragment.has('confirm')) {
+      fragment.delete('confirm')
+      url.hash = fragment.toString()
+    }
+    history.replaceState(history.state, '', url.pathname + url.search + url.hash)
+  }, [])
 
   const confirmError = (cause: unknown) => {
     setConfirmStage(cause instanceof ApiError && cause.status === 403 ? 'wrong-browser' : cause instanceof ApiError && cause.status === 400 ? 'expired' : 'error')
@@ -27,7 +40,7 @@ export default function LoginGate() {
       if (active) { setMaskedEmail(result.email); setConfirmStage('confirm') }
     }).catch(cause => { if (active) confirmError(cause) })
     return () => { active = false }
-  }, [token])
+  }, [token, inspection])
 
   useEffect(() => {
     if (result !== 'ok') return
@@ -87,7 +100,7 @@ export default function LoginGate() {
       {confirmStage === 'confirm' && <><h1 className="tc-card__title">Đăng nhập Thương Chiến Online với {maskedEmail}?</h1><button type="button" className="tc-btn tc-btn--primary tc-btn--block" style={{ minHeight: 'var(--tc-touch)' }} onClick={() => { void confirm() }}>Xác nhận đăng nhập</button></>}
       {confirmStage === 'wrong-browser' && <><h1 className="tc-card__title">Không thể đăng nhập</h1><p>Mở liên kết trên đúng trình duyệt đã yêu cầu đăng nhập</p></>}
       {confirmStage === 'expired' && <><h1 className="tc-card__title">Liên kết không còn hiệu lực</h1><p>Liên kết không hợp lệ, đã hết hạn hoặc đã được sử dụng.</p></>}
-      {confirmStage === 'error' && <><h1 className="tc-card__title">Không thể kiểm tra liên kết</h1><p>Không thể kết nối. Vui lòng thử lại.</p><button type="button" className="tc-btn tc-btn--secondary tc-btn--block" onClick={() => location.reload()}>Thử lại</button></>}
+      {confirmStage === 'error' && <><h1 className="tc-card__title">Không thể kiểm tra liên kết</h1><p>Không thể kết nối. Vui lòng thử lại.</p><button type="button" className="tc-btn tc-btn--secondary tc-btn--block" onClick={() => { setConfirmStage('loading'); setInspection(value => value + 1) }}>Thử lại</button></>}
       {(confirmStage === 'wrong-browser' || confirmStage === 'expired') && <button type="button" className="tc-btn tc-btn--primary tc-btn--block" style={{ minHeight: 'var(--tc-touch)' }} onClick={() => { setConfirmStage(null); setStage('start'); setError(undefined) }}>Gửi liên kết mới</button>}
       <a className="tc-btn tc-btn--ghost" href="/">Về trang chủ</a>
     </div></section>

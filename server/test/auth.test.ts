@@ -31,7 +31,8 @@ describe('magic-link auth helpers', () => {
 
   it('encodes links and gives the user a short Vietnamese email', () => {
     const link = loginLink('https://example.test/', 'a b&c')
-    expect(link).toBe('https://example.test/?confirm=a%20b%26c')
+    expect(link).toBe('https://example.test/?signin=1#confirm=a%20b%26c')
+    expect(new URL(link).searchParams.has('confirm')).toBe(false)
     const email = emailText(link)
     expect(email.subject).toBe('Đăng nhập Thương Chiến Online')
     expect(email.text).toContain(link)

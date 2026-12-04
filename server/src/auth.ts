@@ -28,7 +28,7 @@ export function newLoginToken(): { token: string; hash: string } {
 export const TOKEN_TTL_MS = 15 * 60_000
 
 export function loginLink(baseUrl: string, token: string): string {
-  return `${baseUrl.replace(/\/$/, '')}/?confirm=${encodeURIComponent(token)}`
+  return `${baseUrl.replace(/\/$/, '')}/?signin=1#confirm=${encodeURIComponent(token)}`
 }
 
 export function emailText(link: string): { subject: string; text: string } {

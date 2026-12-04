@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getMe, logout, readLoginResult, requestLogin } from '../src/api/client.ts'
+import { confirmLogin, getMe, inspectLogin, logout, readLoginResult, requestLogin } from '../src/api/client.ts'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -15,6 +15,21 @@ describe('magic-link auth API', () => {
     await requestLogin(' USER@Example.COM ')
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/auth/request', expect.objectContaining({
       method: 'POST', credentials: 'include', body: JSON.stringify({ email: 'user@example.com' }),
+    }))
+  })
+
+  it('sends inspection and confirmation tokens only in POST bodies', async () => {
+    const token = 's'.repeat(43)
+    const fetchMock = vi.fn().mockResolvedValueOnce(response({ email: 's***@example.com' }, 200)).mockResolvedValueOnce(response())
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(inspectLogin(token)).resolves.toEqual({ email: 's***@example.com' })
+    await confirmLogin(token)
+    for (const [path] of fetchMock.mock.calls) expect(path).not.toContain(token)
+    expect(fetchMock).toHaveBeenNthCalledWith(1, '/api/auth/inspect', expect.objectContaining({
+      method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }),
+    }))
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/auth/confirm', expect.objectContaining({
+      method: 'POST', credentials: 'include', body: JSON.stringify({ token }),
     }))
   })
 
