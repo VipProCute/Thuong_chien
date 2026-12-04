@@ -2,6 +2,7 @@ import { useId, useState, type KeyboardEvent } from 'react'
 import type { CreateMatchResponse, StartMatchRequest } from '@tc/contracts'
 import { ErrorState, Icon, formatVnd, type IconName } from '@tc/ui'
 import { getRegionPoints, isReadyShortcut } from '../setup/selectors.ts'
+import { setupSeatPar } from './selectors.ts'
 import './styles.css'
 
 type PublicContent = CreateMatchResponse['content']
@@ -10,7 +11,7 @@ type Group = 'drink' | 'food' | 'snack' | 'cold' | 'home'
 type Traits = NonNullable<PublicContent['regions'][number]['publicProfile']>['traits']
 type FactMeter = { label: string; value: string; percent?: number; tone?: 'warn' | 'muted' }
 export type SetupBetaProps = {
-  content: Pick<PublicContent, 'map' | 'regions' | 'categories' | 'startingCashVnd' | 'startingOutletCount' | 'startingWarehouseCapacityUnits'> & Partial<Pick<PublicContent, 'clusters' | 'outlets'>>
+  content: Pick<PublicContent, 'map' | 'regions' | 'categories' | 'startingCashVnd' | 'startingOutletCount' | 'startingWarehouseCapacityUnits'> & Partial<Pick<PublicContent, 'clusters' | 'outlets' | 'scoringV2'>>
   industryDetails: Record<string, { group: Group; storage: Storage; description?: string; risk?: string }>
   regionDetails?: Record<string, {
     weeklyPurchasingPowerVnd?: number
@@ -156,7 +157,12 @@ export default function SetupBeta({ content, industryDetails, regionDetails = {}
             const lock = selectedRegionId ? industryLocks[selectedRegionId]?.[category.id] : undefined
             const fit = selectedRegionId ? category.publicProfile?.regionFit[selectedRegionId] : undefined
             const store = detail?.storage ?? category.storage
-            return <label className="tc-category tcb-ind" key={category.id}><input className="tc-category__input" type="radio" name={`${id}-industry`} value={category.id} checked={selectedIndustry?.id === category.id} disabled={!!lock || pending} aria-disabled={lock || pending ? true : undefined} aria-labelledby={`${id}-${category.id}-name`} aria-describedby={`${id}-${category.id}-meta${lock ? ` ${id}-${category.id}-reason` : ''}`} onChange={() => { if (!lock && !pending) onSelectIndustry(category.id) }} /><span className="tc-category__body"><span className="tcb-ind__top"><span className="tcb-code">{category.id}</span><span className="tc-category__name" id={`${id}-${category.id}-name`}>{category.name}</span></span><span className="tc-category__meta" id={`${id}-${category.id}-meta`}>{detail?.description ?? category.publicProfile?.buyingPattern ?? 'Chưa có dữ liệu'}</span><span className="tc-category__tags"><span className={`tc-badge tcb-store tcb-store--${store}`}><SetupIcon name={storageIcons[store]} />{storageLabels[store]}</span>{lock ? <span className="tc-badge tcb-fit tcb-fit--no"><Icon name="lock" />Chưa hỗ trợ</span> : fit && <span className={`tc-badge tcb-fit tcb-fit--${fit === 'HIGH' ? 'good' : fit === 'MID' ? 'ok' : 'poor'}`}><Icon name={fit === 'HIGH' ? 'check' : fit === 'MID' ? 'minus' : 'alert'} />{fit === 'HIGH' ? 'Hợp khu này' : fit === 'MID' ? 'Vừa' : 'Ít hợp'}</span>}{detail?.risk && <span className="tc-badge tc-badge--warn">Rủi ro: {detail.risk}</span>}</span>{lock && <span className="tcb-ind__reason" id={`${id}-${category.id}-reason`}><Icon name="lock" />{lock}</span>}</span></label>
+            const par = setupSeatPar(content, selectedRegion?.id ?? null, category.id)
+            return <label className="tc-category tcb-ind" key={category.id}><input className="tc-category__input" type="radio" name={`${id}-industry`} value={category.id} checked={selectedIndustry?.id === category.id} disabled={!!lock || pending} aria-disabled={lock || pending ? true : undefined} aria-labelledby={`${id}-${category.id}-name`} aria-describedby={`${id}-${category.id}-meta${par ? ` ${id}-${category.id}-par` : ''}${lock ? ` ${id}-${category.id}-reason` : ''}`} onChange={() => { if (!lock && !pending) onSelectIndustry(category.id) }} /><span className="tc-category__body"><span className="tcb-ind__top"><span className="tcb-code">{category.id}</span><span className="tc-category__name" id={`${id}-${category.id}-name`}>{category.name}</span></span><span className="tc-category__meta" id={`${id}-${category.id}-meta`}>{detail?.description ?? category.publicProfile?.buyingPattern ?? 'Chưa có dữ liệu'}</span><span className="tc-category__tags"><span className={`tc-badge tcb-store tcb-store--${store}`}><SetupIcon name={storageIcons[store]} />{storageLabels[store]}</span>{lock ? <span className="tc-badge tcb-fit tcb-fit--no"><Icon name="lock" />Chưa hỗ trợ</span> : fit && <span className={`tc-badge tcb-fit tcb-fit--${fit === 'HIGH' ? 'good' : fit === 'MID' ? 'ok' : 'poor'}`}><Icon name={fit === 'HIGH' ? 'check' : fit === 'MID' ? 'minus' : 'alert'} />{fit === 'HIGH' ? 'Hợp khu này' : fit === 'MID' ? 'Vừa' : 'Ít hợp'}</span>}{detail?.risk && <span className="tc-badge tc-badge--warn">Rủi ro: {detail.risk}</span>}</span>{par && <span className="tcb-seat-par" id={`${id}-${category.id}-par`}>
+              <b>Điểm chuẩn ghế</b>
+              {par.map(row => <span className="tcb-seat-par__row" key={row.occupancy}><span>{row.occupancy} công ty</span>{' '}<span>{row.profitVnd === undefined ? 'Chưa có dữ liệu' : formatVnd(row.profitVnd)}</span></span>)}
+              <span className="tc-category__meta">Hạng cuối trận so lợi nhuận của bạn với điểm chuẩn của đúng ghế này, không so tuyệt đối giữa các ngành</span>
+            </span>}{lock && <span className="tcb-ind__reason" id={`${id}-${category.id}-reason`}><Icon name="lock" />{lock}</span>}</span></label>
           })}</div>}</div>
           <footer className="tc-card__foot"><span className="tc-card__sub"><Icon name="lock" size="sm" /> Ngành bị khóa luôn ghi lý do; chuyển ngành sau đó vẫn được.</span></footer>
         </section>

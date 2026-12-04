@@ -102,6 +102,21 @@ describe('Beta setup public-content adapter', () => {
     }
   })
 
+  it('passes optional public scoring v2 through the match adapter without changing legacy content', () => {
+    const p = props()
+    p.content = { ...betaContent, scoringV2: { costOfCapitalBps: 1000, seatPar: [
+      { regionId: 'industrial', categoryId: 'C07', occupancy: 3, profitVnd: 300_000_000 },
+      { regionId: 'industrial', categoryId: 'C07', occupancy: 1, profitVnd: 900_000_000 },
+      { regionId: 'industrial', categoryId: 'C07', occupancy: 2, profitVnd: 450_000_000 },
+    ] } }
+    const html = renderHooks(() => renderToStaticMarkup(createElement(SetupBetaScreen, p)))
+    expect(mocks.beta!.content.scoringV2).toEqual(p.content.scoringV2)
+    expect(html).toContain('Điểm chuẩn ghế')
+    for (const value of ['900 tr', '450 tr', '300 tr']) expect(html).toContain(value)
+    p.content = { ...betaContent, scoringV2: undefined }
+    expect(renderHooks(() => renderToStaticMarkup(createElement(SetupBetaScreen, p)))).not.toContain('Điểm chuẩn ghế')
+  })
+
   it('derives fit, storage facts and locks from content, including explicit false flags and missing capabilities', () => {
     const facts = setupBetaFacts(betaContent)
     expect(SEAT_UNAVAILABLE_REASON).toBe('Khu này chưa có điểm bán nhận hàng cần bảo quản phù hợp.')

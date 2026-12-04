@@ -94,6 +94,11 @@
 .s52-key { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; vertical-align: -1px; }
 .s52-rank__head > :nth-child(n+3) { text-align: right; }
 .s52-rank__parts { display: contents; }
+.s52-rank__ratio { flex-basis: 100%; font-size: var(--tc-text-xs); font-weight: var(--tc-weight-regular); color: var(--tc-text-muted); }
+.s52-rank__row--v2 .s52-rank__total { display: flex; align-items: center; justify-content: flex-end; gap: var(--tc-space-2); white-space: nowrap; }
+.s52-tier { flex: none; }
+.s52-rank--mixed .s52-rank__head { display: none; }
+.s52-rank--mixed .s52-rank__lab { display: inline; }
 .s52-chartwrap { display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); gap: var(--tc-space-4); align-items: center; }
 .s52-chart { display: block; width: 100%; height: auto; }
 .s52-chart text { font: 600 12px var(--tc-font-sans); fill: var(--tc-text); }
@@ -220,6 +225,8 @@
   .s52-rank__bar { grid-area: bar; }
   .s52-rank__part { flex-direction: row; justify-content: space-between; align-items: baseline; gap: var(--tc-space-2); font-size: var(--tc-text-sm); }
   .s52-rank__lab { display: inline; }
+  .s52-rank__row--v2 .s52-rank__parts { grid-template-columns: minmax(0, 1fr); }
+  .s52-rank__row--v2 .s52-rank__part { text-align: left; }
   .s52-win { grid-template-columns: minmax(0, 1fr); }
   .s52-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .s52-moment { grid-template-columns: 28px minmax(0, 1fr); }
