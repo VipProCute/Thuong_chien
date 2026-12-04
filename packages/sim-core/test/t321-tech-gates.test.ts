@@ -184,8 +184,7 @@ describe('T321 Beta shared-round shop acceptance', () => {
     expect(slice(retained.state).shop).toMatchObject({ week: 2, rerollsUsed: 0 })
   })
 
-  // Repro: PUT draft [REROLL_SHOP], then replace with [] at the returned version; server preview replays the replaceable draft on unchanged cash/shop (server/test/tech.test.ts), so no irreversible fee/generation survives.
-  it.todo('S10 ERROR persist reroll generation and fee outside replaceable purchase draft seed=321 week=1')
+  // S10 draft-replacement exploit is closed in the server: server/test/reroll-commit.test.ts (T323).
 
   it('S11 ERROR one-week lock preserves unsold IDs refills SOLD and expires before following shop seed=321 week=1', () => {
     const state = opening()

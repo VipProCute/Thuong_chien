@@ -129,10 +129,12 @@ it('buys, rerolls and sells in a preview without mutating cash/board; saves and 
   try {
     const { id, cookie, state } = await createStart(h)
     const before = await saved(h, id)
-    const offer = state.tech!.company.shop.offers.find(offer => offer.status === 'AVAILABLE')!
+    const rerolled = previewTechDraft(before.state, before.config, loadContent('an-phu-beta'), 'player',
+      [{ companyId: 'player', command: { type: 'REROLL_SHOP' } }])
+    const offer = rerolled.techState!.companies[0]!.shop.offers.find(offer => offer.status === 'AVAILABLE' && !offer.productId.endsWith('_dms'))!
     expect(offer.status).toBe('AVAILABLE')
     if (offer.status !== 'AVAILABLE') throw new Error('Expected an available offer')
-    const commands: Command[] = [{ type: 'BUY_OFFER', offerId: offer.offerId, equip: false }, { type: 'REROLL_SHOP' },
+    const commands: Command[] = [{ type: 'REROLL_SHOP' }, { type: 'BUY_OFFER', offerId: offer.offerId, equip: false },
       { type: 'SELL_TECH', productId: offer.productId }, { type: 'BUY_DIRECT_ACTIVE', productId: 'misa_dms', equip: false }]
     const payload = { round: 1, expectedVersion: state.version, idempotencyKey: 'tech-draft', commands }
     const url = `/api/matches/${id}/rounds/1/draft`
@@ -183,8 +185,8 @@ it('rejects unavailable offers and overspending before projecting accepted comma
   const h = harness()
   try {
     const { id, cookie, state } = await createStart(h)
-    const commands: Command[] = [{ type: 'BUY_OFFER', offerId: 'forged-offer', equip: false },
-      ...Array.from({ length: 5 }, (): Command => ({ type: 'REROLL_SHOP' }))]
+    const commands: Command[] = [...Array.from({ length: 5 }, (): Command => ({ type: 'REROLL_SHOP' })),
+      { type: 'BUY_OFFER', offerId: 'forged-offer', equip: false }]
     const draft = await h.app.inject({ method: 'PUT', url: `/api/matches/${id}/rounds/1/draft`, headers: { cookie }, payload: {
       round: 1, expectedVersion: state.version, idempotencyKey: 'illegal', commands,
     } })
@@ -195,19 +197,25 @@ it('rejects unavailable offers and overspending before projecting accepted comma
     expect(preview.statusCode).toBe(200)
     expect(preview.json().state.tech.company.shop.rerollsUsed).toBe(3)
     expect(preview.json().state.company.cash).toBe(state.company.cash - 15_000_000)
-    const { state: poor, config } = await saved(h, id)
+    const normalized = await h.app.inject({ method: 'PUT', url: `/api/matches/${id}/rounds/1/draft`, headers: { cookie }, payload: {
+      round: 1, expectedVersion: draft.json().version, idempotencyKey: 'keep-accepted-rerolls', commands: draft.json().accepted,
+    } })
+    expect(normalized.statusCode).toBe(200)
+    expect(normalized.json().accepted).toHaveLength(3)
+    const second = await createStart(h)
+    const { state: poor, config } = await saved(h, second.id)
     poor.companies[0]!.cash = 5_000_000
     const spending: Command[] = [{ type: 'REROLL_SHOP' }, { type: 'REROLL_SHOP' }]
     const checked = engine.validateCommands(poor, 'player', spending, loadContent('an-phu-beta'), config)
     expect(checked.rejected.length).toBeGreaterThan(0)
-    await h.db.run('UPDATE matches SET state_json=? WHERE id=?', JSON.stringify(poor), id)
-    const overspent = await h.app.inject({ method: 'PUT', url: `/api/matches/${id}/rounds/1/draft`, headers: { cookie }, payload: {
+    await h.db.run('UPDATE matches SET state_json=? WHERE id=?', JSON.stringify(poor), second.id)
+    const overspent = await h.app.inject({ method: 'PUT', url: `/api/matches/${second.id}/rounds/1/draft`, headers: { cookie: second.cookie }, payload: {
       round: 1, expectedVersion: poor.version, idempotencyKey: 'overspend', commands: spending,
     } })
     expect(overspent.statusCode).toBe(200)
     expect(overspent.json().accepted).toEqual(checked.accepted.map(row => row.command))
     expect(overspent.json().rejected).toEqual(checked.rejected)
-    const poorPreview = await h.app.inject({ method: 'GET', url: `/api/matches/${id}/rounds/1/draft/preview`, headers: { cookie } })
+    const poorPreview = await h.app.inject({ method: 'GET', url: `/api/matches/${second.id}/rounds/1/draft/preview`, headers: { cookie: second.cookie } })
     expect(poorPreview.statusCode).toBe(200)
     expect(poorPreview.json().state.company.cash).toBe(5_000_000 - checked.accepted.length * 5_000_000)
   } finally { await h.app.close() }
