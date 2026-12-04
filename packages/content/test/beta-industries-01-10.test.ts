@@ -3,38 +3,38 @@ import { describe, expect, it } from 'vitest'
 import { CategorySchema, CohortSchema, MarketParamsSchema, SeasonSchema, SkuSchema, SupplierSchema } from '@tc/contracts'
 import { betaIndustries01To10 as data } from '../src/beta-industries-01-10.ts'
 
-// V01 §§3–4: standard units, footprint, days, W, S, balanced cost, MOQ, lead days.
+// V01 physical/reference values, with T262d balanced costs: units, footprint, days, W, S, cost, MOQ, lead.
 const expectedGoods: [string, number, number, number, number, number, number, number, number][] = [
   ['C01-01', 1, 1, 365, 4000, 4600, 2800, 50, 2],
   ['C01-02', 3, 2, 365, 8000, 9200, 5600, 30, 2],
   ['C01-03', 6, 4, 365, 22000, 25300, 15400, 20, 3],
-  ['C02-01', 25, 1, 180, 8000, 9600, 6000, 50, 3],
-  ['C02-02', 16, 1, 180, 8000, 9600, 6000, 50, 3],
-  ['C02-03', 9, 1, 180, 5000, 6000, 3750, 50, 3],
-  ['C03-01', 1, 1, 365, 2800, 3500, 2100, 100, 3],
+  ['C02-01', 25, 1, 180, 8000, 9600, 5800, 50, 3],
+  ['C02-02', 16, 1, 180, 8000, 9600, 5800, 50, 3],
+  ['C02-03', 9, 1, 180, 5000, 6000, 3625, 50, 3],
+  ['C03-01', 1, 1, 365, 2800, 3500, 1400, 100, 3],
   ['C03-02', 20, 2, 180, 60000, 75000, 45000, 10, 3],
   ['C03-03', 1, 1, 180, 8000, 10000, 6000, 40, 3],
-  ['C04-01', 50, 1, 365, 32000, 40000, 24000, 20, 3],
-  ['C04-02', 25, 1, 365, 30000, 37500, 22500, 20, 3],
-  ['C04-03', 100, 4, 365, 120000, 150000, 90000, 5, 3],
-  ['C05-01', 9, 1, 180, 5000, 5800, 3750, 50, 3],
-  ['C05-02', 50, 2, 180, 26000, 29900, 19500, 20, 3],
-  ['C05-03', 54, 4, 180, 48000, 55200, 36000, 10, 3],
+  ['C04-01', 50, 1, 365, 32000, 40000, 26400, 20, 3],
+  ['C04-02', 25, 1, 365, 30000, 37500, 24750, 20, 3],
+  ['C04-03', 100, 4, 365, 120000, 150000, 99000, 5, 3],
+  ['C05-01', 9, 1, 180, 5000, 5800, 3500, 50, 3],
+  ['C05-02', 50, 2, 180, 26000, 29900, 18200, 20, 3],
+  ['C05-03', 54, 4, 180, 48000, 55200, 33600, 10, 3],
   ['C06-01', 1, 1, 30, 6000, 6900, 4200, 50, 2],
   ['C06-02', 4, 3, 30, 22000, 25300, 15400, 25, 2],
   ['C06-03', 1, 1, 35, 7000, 8100, 4900, 40, 3],
-  ['C07-01', 1, 1, 180, 3600, 3900, 2700, 100, 3],
-  ['C07-02', 1, 1, 180, 10000, 10900, 7200, 60, 3],
-  ['C07-03', 1, 2, 180, 6000, 6500, 4500, 80, 4],
+  ['C07-01', 1, 1, 180, 3600, 3900, 2250, 100, 3],
+  ['C07-02', 1, 1, 180, 10000, 10900, 6000, 60, 3],
+  ['C07-03', 1, 2, 180, 6000, 6500, 3750, 80, 4],
   ['C08-01', 50, 10, 365, 84000, 92400, 63000, 5, 3],
   ['C08-02', 20, 4, 365, 38000, 41800, 28500, 10, 3],
   ['C08-03', 10, 2, 180, 26000, 28600, 19500, 10, 3],
-  ['C09-01', 65, 2, 365, 40000, 48000, 30000, 20, 3],
-  ['C09-02', 50, 1, 365, 10000, 12000, 7500, 30, 3],
-  ['C09-03', 90, 3, 365, 60000, 72000, 45000, 10, 3],
-  ['C10-01', 4, 1, 365, 20000, 22400, 18800, 30, 3],
-  ['C10-02', 10, 2, 365, 50000, 56000, 47000, 20, 3],
-  ['C10-03', 20, 4, 365, 95000, 106400, 89300, 10, 3],
+  ['C09-01', 65, 2, 365, 40000, 48000, 32800, 20, 3],
+  ['C09-02', 50, 1, 365, 10000, 12000, 8200, 30, 3],
+  ['C09-03', 90, 3, 365, 60000, 72000, 49200, 10, 3],
+  ['C10-01', 4, 1, 365, 20000, 22400, 15700, 30, 3],
+  ['C10-02', 10, 2, 365, 50000, 56000, 39250, 20, 3],
+  ['C10-03', 20, 4, 365, 95000, 106400, 74575, 10, 3],
 ]
 const categoryIds = ['C01', 'C02', 'C03', 'C04', 'C05', 'C06', 'C07', 'C08', 'C09', 'C10']
 const regionIds = ['industrial', 'residential', 'central_market', 'new_urban', 'suburban']
@@ -111,14 +111,14 @@ describe('T250 C01–C10 standalone Beta content', () => {
     }
   })
 
-  it('ERROR T262a: prices every C10 offer at 94% of reference wholesale with unchanged profile factors', () => {
+  it('ERROR T262d: prices every C10 offer at 78.5% of reference wholesale with unchanged profile factors', () => {
     const skus = data.skus.filter(sku => sku.categoryId === 'C10')
-    expect(skus, 'ERROR T262a C10 coverage').toHaveLength(3)
+    expect(skus, 'ERROR T262d C10 coverage').toHaveLength(3)
     for (const sku of skus) {
-      const balanced = Math.round(sku.wholesalePriceVnd * 94 / 100)
+      const balanced = Math.round(sku.wholesalePriceVnd * 785 / 1000)
       for (const [profile, percent] of [['economy', 96], ['balanced', 100], ['fast', 104]] as const) {
         const offer = data.suppliers.find(supplier => supplier.id === `sup_C10_${profile}`)!.offers.find(row => row.skuId === sku.id)!
-        expect(offer.unitCostVnd, `ERROR T262a cost ${sku.id}/${profile}`).toBe(Math.round(balanced * percent / 100))
+        expect(offer.unitCostVnd, `ERROR T262d cost ${sku.id}/${profile}`).toBe(Math.round(balanced * percent / 100))
       }
     }
   })

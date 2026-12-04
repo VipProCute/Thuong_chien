@@ -14,7 +14,7 @@ const regions: Region[] = [
   })),
   {
     id: 'central_market', name: 'Chợ Trung Tâm', open: true,
-    households: 15_200, outletCount: 12, weeklyRentVnd: 5_800_000,
+    households: 15_200, outletCount: 12, weeklyRentVnd: 800_000,
     baseWeeklyWageVndByRole: { sales: 2_600_000, warehouse: 2_500_000, admin: 2_400_000 },
     publicProfile: {
       purchasingPower: 'MID', warehouseName: 'Kho Trung Tâm-1',
@@ -29,7 +29,7 @@ const regions: Region[] = [
   },
   {
     id: 'new_urban', name: 'Đô Thị Mới', open: true,
-    households: 24_800, outletCount: 12, weeklyRentVnd: 2_800_000,
+    households: 24_800, outletCount: 12, weeklyRentVnd: 4_400_000,
     baseWeeklyWageVndByRole: { sales: 2_500_000, warehouse: 2_400_000, admin: 2_300_000 },
     publicProfile: {
       purchasingPower: 'HIGH', warehouseName: 'Kho Đô Thị-1',
@@ -44,7 +44,7 @@ const regions: Region[] = [
   },
   {
     id: 'suburban', name: 'Ven Đô', open: true,
-    households: 12_300, outletCount: 12, weeklyRentVnd: 1_050_000,
+    households: 12_300, outletCount: 12, weeklyRentVnd: 350_000,
     baseWeeklyWageVndByRole: { sales: 2_000_000, warehouse: 1_800_000, admin: 1_800_000 },
     publicProfile: {
       purchasingPower: 'LOW', warehouseName: 'Kho Ven Đô-1',

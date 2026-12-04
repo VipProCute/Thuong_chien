@@ -101,7 +101,8 @@ describe('Beta industries C11–C20', () => {
     }
   })
 
-  it('ERROR beta-offers: preserves all V02 costs, MOQs and storage-specific lead times', () => {
+  it('ERROR beta-offers: applies T262d costs while preserving V02 MOQs and storage-specific lead times', () => {
+    const ratios: Record<string, number[]> = { C12: [0.735, 0.775, 0.815], C14: [0.78, 0.82, 0.86], C19: [0.55, 0.59, 0.63] }
     expect(supplierRows).toHaveLength(30)
     expect(supplierRows.map(row => row[0])).toEqual(skus.map(sku => sku.id))
     for (const [id, ...cells] of supplierRows) {
@@ -112,7 +113,8 @@ describe('Beta industries C11–C20', () => {
         .offers.find(offer => offer.skuId === id)!)
       for (const [index, offer] of offers.entries()) {
         const [cost, moq] = cells[index]!.split(' / ').map(Number)
-        expect(offer, `${id} ${profiles[index]}`).toEqual({ skuId: id, leadTimeDays: leads[index], unitCostVnd: cost, moq })
+        const unitCostVnd = ratios[sku.categoryId] ? Math.round(sku.wholesalePriceVnd * ratios[sku.categoryId]![index]!) : id === 'C18-01' ? cost! - 600 : cost
+        expect(offer, `ERROR T262d ${id} ${profiles[index]}`).toEqual({ skuId: id, leadTimeDays: leads[index], unitCostVnd, moq })
         expect(offer.unitCostVnd, id).toBeLessThan(sku.wholesalePriceVnd)
       }
       expect(offers[0]!.unitCostVnd, id).toBeLessThan(offers[1]!.unitCostVnd)

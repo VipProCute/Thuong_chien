@@ -138,9 +138,9 @@ describe('Beta region content', () => {
     expect(beta.regions.map(({ households, weeklyRentVnd, baseWeeklyWageVndByRole }) => [households, weeklyRentVnd, baseWeeklyWageVndByRole])).toEqual([
       [18_400, 2_100_000, { sales: 2_000_000, warehouse: 1_600_000, admin: 1_800_000 }],
       [20_000, 1_750_000, { sales: 2_000_000, warehouse: 1_600_000, admin: 1_800_000 }],
-      [15_200, 5_800_000, { sales: 2_600_000, warehouse: 2_500_000, admin: 2_400_000 }],
-      [24_800, 2_800_000, { sales: 2_500_000, warehouse: 2_400_000, admin: 2_300_000 }],
-      [12_300, 1_050_000, { sales: 2_000_000, warehouse: 1_800_000, admin: 1_800_000 }],
+      [15_200, 800_000, { sales: 2_600_000, warehouse: 2_500_000, admin: 2_400_000 }],
+      [24_800, 4_400_000, { sales: 2_500_000, warehouse: 2_400_000, admin: 2_300_000 }],
+      [12_300, 350_000, { sales: 2_000_000, warehouse: 1_800_000, admin: 1_800_000 }],
     ])
   })
 
