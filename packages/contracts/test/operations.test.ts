@@ -220,7 +220,7 @@ it('ERROR advanced command validations reject invalid policies and quantities se
   ]) expect(CommandSchema.parse(command)).toEqual(command)
 })
 
-it('ERROR contracts release is 0.12.0', () => {
+it('ERROR contracts release is 0.12.1', () => {
   const manifest: unknown = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-  expect(z.object({ version: z.literal('0.12.0') }).parse(manifest).version).toBe('0.12.0')
+  expect(z.object({ version: z.literal('0.12.1') }).parse(manifest).version).toBe('0.12.1')
 })

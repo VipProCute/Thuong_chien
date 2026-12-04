@@ -57,8 +57,10 @@ describe('T316a scoring v2 contracts', () => {
       expect(ScoringV2Schema.parse(value)).toEqual(value)
       expect(ContentSchema.parse({ ...content, scoringV2: value }).scoringV2).toEqual(value)
     }
-    for (const profitVnd of [1, Number.MAX_SAFE_INTEGER]) {
-      expect(ScoringV2Schema.safeParse({ ...scoringV2, seatPar: [{ ...seatPar[0], profitVnd }] }).success).toBe(true)
+    for (const profitVnd of [Number.MIN_SAFE_INTEGER, -600_000_000, -1, 0, 1, Number.MAX_SAFE_INTEGER]) {
+      const value = { ...scoringV2, seatPar: seatPar.map(row => ({ ...row, profitVnd })) }
+      expect(ScoringV2Schema.parse(value)).toEqual(value)
+      expect(ContentSchema.parse({ ...content, scoringV2: value }).scoringV2).toEqual(value)
     }
   })
 
@@ -68,7 +70,7 @@ describe('T316a scoring v2 contracts', () => {
     }
     for (const patch of [
       { occupancy: 0 }, { occupancy: 4 }, { occupancy: 1.5 }, { occupancy: '1' },
-      ...[0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, Infinity, NaN, '1'].map(profitVnd => ({ profitVnd })),
+      ...[1.5, -1.5, Number.MIN_SAFE_INTEGER - 1, Number.MAX_SAFE_INTEGER + 1, Infinity, -Infinity, NaN, '1'].map(profitVnd => ({ profitVnd })),
       { regionId: '../invalid' }, { categoryId: '' }, { extra: true },
     ]) expect(ScoringV2Schema.safeParse({ ...scoringV2, seatPar: [{ ...seatPar[0], ...patch }] }).success).toBe(false)
     for (const value of [{ ...scoringV2, extra: true }, { seatPar }, { ...scoringV2, seatPar: null },
@@ -148,12 +150,12 @@ describe('T316a scoring v2 contracts', () => {
 
   it('ERROR v2 rank accepts tiers, zero displayed par and signed safe EVA; rejects overflow seed=1 week=52', () => {
     for (const tier of ['S', 'A', 'B', 'C', 'D']) expect(RankedCompanyV2Schema.safeParse({ ...v2, tier }).success).toBe(true)
-    for (const parProfitVnd of [0, 1, Number.MAX_SAFE_INTEGER]) {
+    for (const parProfitVnd of [-600_000_000, 0, 1, Number.MAX_SAFE_INTEGER]) {
       for (const evaVnd of [Number.MIN_SAFE_INTEGER, -1, 0, Number.MAX_SAFE_INTEGER]) {
         expect(RankedCompanyV2Schema.safeParse({ ...v2, parProfitVnd, evaVnd }).success).toBe(true)
       }
     }
-    for (const patch of [{ tier: 'E' }, { tier: null }, { parProfitVnd: -1 }, { parProfitVnd: 0.5 },
+    for (const patch of [{ tier: 'E' }, { tier: null }, { parProfitVnd: 0.5 },
       { parProfitVnd: Number.MAX_SAFE_INTEGER + 1 }, { evaVnd: Number.MIN_SAFE_INTEGER - 1 },
       { evaVnd: Number.MAX_SAFE_INTEGER + 1 }, { evaVnd: 0.5 }, { evaVnd: Infinity },
       { profitVsParBps: -1 }, { profitVsParBps: 20_001 }, { seatShareBps: -1 }, { seatShareBps: 20_001 },

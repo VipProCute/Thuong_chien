@@ -32,7 +32,7 @@ export const ScoreV2PartsSchema = z.strictObject({
   profitVsPar: ScoreBpsSchema, seatShare: ScoreBpsSchema, capital: ScoreBpsSchema, resilience: ScoreBpsSchema,
 })
 export const RankedCompanyV2Schema = z.strictObject({
-  tier: z.enum(['S', 'A', 'B', 'C', 'D']), parProfitVnd: MoneyVndSchema,
+  tier: z.enum(['S', 'A', 'B', 'C', 'D']), parProfitVnd: SignedMoneyVndSchema,
   profitVsParBps: ScoreBpsSchema, seatShareBps: ScoreBpsSchema, evaVnd: SignedMoneyVndSchema,
   componentsBps: ScoreV2PartsSchema, weightedPartsBps: ScoreV2PartsSchema,
 })
