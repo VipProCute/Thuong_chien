@@ -2,7 +2,7 @@ import { Children, isValidElement, type ReactElement, type ReactNode } from 'rea
 import { renderToStaticMarkup } from 'react-dom/server'
 import { readFileSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ChannelCommandSchemas, OwnerChannelStateSchema, PublicChannelContentSchema } from '@tc/contracts'
+import { ChannelCommandSchemas, OwnerChannelStateSchema, PublicChannelContentSchema, type OwnerOnlineOrder } from '@tc/contracts'
 import Channels, { type ChannelsProps } from '../src/screens/channels/index.tsx'
 import { channelsFixture, channelFixtureStates } from '../src/screens/channels/fixtures.ts'
 import { Action, NumberControl, pct, sumVnd } from '../src/screens/channels/presentation.tsx'
@@ -33,6 +33,15 @@ const panel = (tree: ReactNode, title: string) => one(tree, n => n.type === 'sec
 const caseId = 'preview-noodle-case'
 function props(state = 'ready', extra: Partial<ChannelsProps> = {}): ChannelsProps {
   return { ...channelsFixture(state), onCommand: vi.fn(), onViewChange: vi.fn(), onSelectSite: vi.fn(), onRentChange: vi.fn(), onSelectSku: vi.fn(), onPriceKindChange: vi.fn(), onProductOnlineChange: vi.fn(), onOverflowChange: vi.fn(), onUndoDraft: vi.fn(), onRetry: vi.fn(), onRetrySites: vi.fn(), onOpenRegions: vi.fn(), onOpenTechShop: vi.fn(), ...extra }
+}
+function transitLot(order: OwnerOnlineOrder, unitCostVnd: number, costRemainderVnd = 0): NonNullable<OwnerOnlineOrder['transitLots']>[number] {
+  const allocation = order.allocations[0]!
+  return {
+    id: allocation.lotId, skuId: allocation.skuId, qty: allocation.qty,
+    owner: { kind: 'COMPANY', companyId: order.companyId },
+    location: { kind: 'WAREHOUSE', companyId: order.companyId, regionId: 'industrial' },
+    supplierCompanyId: null, unitCostVnd, costRemainderVnd, receivedDay: 1, expiryDay: 300,
+  }
 }
 function click(button: ReactElement<Props>) {
   expect(button.props.disabled).not.toBe(true)
@@ -176,14 +185,80 @@ describe('channels fixtures and complete screen states', () => {
     order.lines[0]!.qty = 1; order.lines[0]!.unitPriceVnd = 7000
     order.grossVnd = 7000; order.recognizedRevenueVnd = 7000
     order.fees.platformVnd = 0; order.fees.sellerShippingVnd = 12000
+    order.transitLots = [transitLot(order, 4000)]
     order.settlement = { dueDay: 58, amountVnd: 0, outstandingVnd: 0 }
     expect(OwnerChannelStateSchema.safeParse(p.owner).success).toBe(true)
     const html = renderToStaticMarkup(draw(p))
-    expect(html).toContain(`Đơn ${order.id} lỗ trước giá vốn`)
+    expect(html).toContain('Đơn Sàn · Chợ Mạng Sen · ngày 49 lỗ trước giá vốn')
+    expect(html).not.toContain('lỗ sau giá vốn') // the fees-only warning already covers it
+    expect(html).not.toContain('chưa rõ giá vốn')
     expect(html).toContain('12.000đ')
     expect(html).toContain('7.000đ')
     const dms = renderToStaticMarkup(draw({ ...p, view: 'dms' }))
     for (const label of ['Hàng mát (C06)', 'Hàng đông lạnh (C14)', 'Hàng tươi (C15)', 'bảo quản lạnh hoặc tươi', 'Mua dùng ngay (nước uống tại chỗ, mì ly giữa ca)', 'độ phủ 0']) expect(dms).toContain(label)
+  })
+  it.each(['MARKETPLACE', 'D2C'] as const)('O03 T333 renders loss after COGS from multiple lot snapshots for %s', kind => {
+    const p = props('order-delivered', { view: 'erp' })
+    const order = p.owner!.onlineOrders[0]!
+    order.kind = kind
+    if (kind === 'D2C') {
+      order.payment = 'PREPAID'
+      order.fees.paymentVnd = order.fees.platformVnd; order.fees.platformVnd = 0
+      p.owner!.onlineChannels.push({ companyId: order.companyId, kind, status: 'OPEN', openedWeek: 1, activationWeek: 2, closedWeek: null })
+    }
+    order.lines[0]!.qty = 3; order.lines[0]!.unitPriceVnd = 40_000
+    order.allocations.push({ ...order.allocations[0]!, lotId: 'second-lot', qty: 2 })
+    order.transitLots = [transitLot(order, 36_400, 7), { ...transitLot(order, 25_000), id: 'second-lot', qty: 2 }]
+    expect(OwnerChannelStateSchema.safeParse(p.owner).success).toBe(true)
+    const html = renderToStaticMarkup(draw(p))
+    const channel = kind === 'MARKETPLACE' ? 'Sàn · Chợ Mạng Sen' : 'Web riêng'
+    expect(html).toContain(`Đơn ${channel} · ngày 49 lỗ sau giá vốn`)
+    expect(html).toContain('Phí và cước 33.600đ + giá vốn 86.407đ vượt doanh thu ghi sổ 120.000đ')
+    expect(html).not.toContain('lỗ trước giá vốn')
+    expect(html).not.toContain('chưa rõ giá vốn')
+    expect(html).not.toContain(`Đơn ${order.id} lỗ`)
+    expect(html).toContain(`<td>${order.id}</td>`)
+  })
+  it.each([false, true])('O03 T333 renders unknown legacy COGS and preserves fees-only warning feesExceedRevenue=%s', feesExceedRevenue => {
+    const p = props('order-delivered', { view: 'erp' })
+    const order = p.owner!.onlineOrders[0]!
+    if (feesExceedRevenue) order.fees.sellerShippingVnd = 130_000
+    expect(order.transitLots).toBeUndefined()
+    const parsed = OwnerChannelStateSchema.parse(p.owner)
+    expect(parsed.onlineOrders[0]).not.toHaveProperty('transitLots')
+    const html = renderToStaticMarkup(draw({ ...p, owner: parsed }))
+    expect(html.includes('Đơn Sàn · Chợ Mạng Sen · ngày 49 chưa rõ giá vốn')).toBe(!feesExceedRevenue)
+    if (!feesExceedRevenue) expect(html).toContain('Giá vốn chưa xác định: đơn cũ không có bản chụp giá vốn lô hàng. Phí và cước 33.600đ; doanh thu ghi sổ 120.000đ')
+    expect(html.includes('lỗ trước giá vốn')).toBe(feesExceedRevenue)
+    expect(html).not.toContain('ngày 49 lỗ sau giá vốn')
+  })
+  it.each([86_399, 86_400])('O03 T333 does not warn for profitable or break-even delivered cost=%i', unitCostVnd => {
+    const p = props('order-delivered', { view: 'erp' })
+    const order = p.owner!.onlineOrders[0]!
+    order.transitLots = [transitLot(order, unitCostVnd)]
+    expect(OwnerChannelStateSchema.safeParse(p.owner).success).toBe(true)
+    const html = renderToStaticMarkup(draw(p))
+    expect(html).not.toContain('lỗ sau giá vốn')
+    expect(html).not.toContain('lỗ trước giá vốn')
+    expect(html).not.toContain('chưa rõ giá vốn')
+  })
+  it.each(['order-in-transit', 'order-returned', 'order-refused', 'order-cancelled'])('O03 T333 only evaluates delivered orders, not %s', state => {
+    const html = renderToStaticMarkup(draw(props(state, { view: 'erp' })))
+    expect(html).not.toContain('lỗ sau giá vốn')
+    expect(html).not.toContain('lỗ trước giá vốn')
+    expect(html).not.toContain('chưa rõ giá vốn')
+  })
+  it('O03 T333 compares fees plus COGS beyond the safe integer limit and shows overflowing COGS as unknown', () => {
+    const p = props('order-delivered', { view: 'erp' })
+    const order = p.owner!.onlineOrders[0]!
+    order.transitLots = [transitLot(order, Number.MAX_SAFE_INTEGER)]
+    expect(OwnerChannelStateSchema.safeParse(p.owner).success).toBe(true)
+    expect(renderToStaticMarkup(draw(p))).toContain('ngày 49 lỗ sau giá vốn')
+    order.lines[0]!.qty = 2; order.lines[0]!.unitPriceVnd = 60_000
+    order.allocations.push({ ...order.allocations[0]!, lotId: 'second-lot' })
+    order.transitLots.push({ ...transitLot(order, 1), id: 'second-lot' })
+    expect(OwnerChannelStateSchema.safeParse(p.owner).success).toBe(true)
+    expect(renderToStaticMarkup(draw(p))).toContain('ngày 49 chưa rõ giá vốn')
   })
   it('no-orders is explicitly empty rather than inventing a settlement', () => {
     expect(text(draw(props('no-orders', { view: 'erp' })))).toContain('Chưa có đơn online hoặc khoản đối soát.')
