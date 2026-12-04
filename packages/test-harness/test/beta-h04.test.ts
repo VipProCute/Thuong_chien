@@ -6,7 +6,7 @@ import type { RankedCompany } from '@tc/contracts'
 import * as core from '@tc/sim-core'
 import { createExperiment as balanceExperiment } from '../src/experiments/beta-balance.ts'
 import { createExperiment as strengthExperiment } from '../src/experiments/beta-npc-strength.ts'
-import { playerPolicy, playerRuns, profiles, profileSeatSummary, runBetaExperiment, toBetaCsv, type BetaRow } from '../src/experiments/beta-common.ts'
+import { playerPolicy, playerRuns, profiles, profileSeatSummary, runBetaExperiment, toBetaCsv, weeklyRows, type BetaRow } from '../src/experiments/beta-common.ts'
 import { servicePlayer } from '../src/service-player.ts'
 import { service2Player } from '../src/service2-player.ts'
 
@@ -105,7 +105,8 @@ describe('H04 frozen arms and profile-slot diagnostics', () => {
     expect(before.manifest).not.toHaveProperty('diagnostics')
     expect(before.manifest.measurement).not.toHaveProperty('profileSlots')
     const frozen = runBetaExperiment(strengthExperiment({ seeds: 1, seats: 1, arms: ['p100-c14'], player: 'service' }), base, metadata, { testWeeks: 1 })
-    const stripped = frozen.rows.map(({ profileShift, setupSlot, assignedSeat, chosenSeat, inSeatRank, bestSeatNpcScoreBps, seatScoreGapBps, scoreBps, equityScoreBps, profitScoreBps, marketShareScoreBps, resilienceScoreBps, ...row }) => row)
+    const stripped = frozen.rows.map(({ profileShift, setupSlot, assignedSeat, chosenSeat, inSeatRank, bestSeatNpcScoreBps, seatScoreGapBps, scoreBps, equityScoreBps, profitScoreBps, marketShareScoreBps, resilienceScoreBps,
+      tier, parProfitVnd, profitVsParBps, seatShareBps, evaVnd, v2ProfitScoreBps, v2SeatShareScoreBps, v2CapitalScoreBps, v2ResilienceScoreBps, ...row }) => row)
     expect(toBetaCsv(stripped)).toBe(toBetaCsv(before.rows.filter(row => row.arm === 'p100-c14')))
   })
 
@@ -133,6 +134,36 @@ describe('H04 frozen arms and profile-slot diagnostics', () => {
     expect(playerRuns(year, ['p110-c21'])).toHaveLength(7)
     expect(() => experiment.summary(year.filter(row => row.profileShift !== 6))).toThrow(/beta-missing-pair/)
     expect(() => experiment.summary(year.filter(row => row.profile !== 'BALANCED'))).toThrow()
+  })
+
+  it('ERROR beta-v2-parts seed=1 week=52: exports v2 scores and summarizes tiers, with blanks for v1 or missing ranks', () => {
+    expect(base.scoringV2).toBeDefined()
+    const resolve = stubWeek()
+    const experiment = strengthExperiment({ seeds: 1, seats: 1, arms: ['p100-c14'], rotateProfiles: true })
+    const legacy = runBetaExperiment(experiment, base, metadata, { testWeeks: 1 }).rows
+    const fields = ['tier', 'parProfitVnd', 'profitVsParBps', 'seatShareBps', 'evaVnd', 'v2ProfitScoreBps', 'v2SeatShareScoreBps', 'v2CapitalScoreBps', 'v2ResilienceScoreBps'] as const
+    expect(legacy.every(row => fields.every(field => row[field] === ''))).toBe(true)
+    const state = resolve.mock.calls[0][0], resolved = resolve.mock.results[0].value!
+    const parts = { profitVsPar: 50, seatShare: 20, capital: 15, resilience: 15 }
+    const rankings = resolved.report.finalResult!.rankings.map((row: RankedCompany) => ({ ...row, v2: {
+      tier: 'S' as const, parProfitVnd: -10, profitVsParBps: 11000, seatShareBps: 10000, evaVnd: -5,
+      componentsBps: parts, weightedPartsBps: parts,
+    } }))
+    const report = { ...resolved.report, finalResult: { round: 1, rankings } }
+    const rows = weeklyRows(experiment.arms[0], experiment.seats[0], 1, state, { ...resolved, report }, 0)
+    expect(toBetaCsv(rows).split('\n')[0]).toContain(`resilienceScoreBps,${fields.join(',')}`)
+    for (const row of rows) {
+      expect(row).toMatchObject({ tier: 'S', parProfitVnd: -10, profitVsParBps: 11000, seatShareBps: 10000, evaVnd: -5 })
+      expect(Number(row.v2ProfitScoreBps) + Number(row.v2SeatShareScoreBps) + Number(row.v2CapitalScoreBps) + Number(row.v2ResilienceScoreBps)).toBe(row.scoreBps)
+    }
+    const interim = weeklyRows(experiment.arms[0], experiment.seats[0], 1, state, { ...resolved, report: { ...report, finalResult: undefined } }, 0)
+    expect(interim.every(row => fields.every(field => row[field] === ''))).toBe(true)
+    const year = savedYear(rows)
+    const summary = profileSeatSummary(year).join('\n')
+    expect(summary).toContain('score | v2 profit vs par | v2 seat share | v2 capital | v2 resilience | tiers')
+    expect(summary).toContain('100.0000 | 50.0000 | 20.0000 | 15.0000 | 15.0000 | S1 A0 B0 C0 D0')
+    const mixed = [...year, ...savedYear(legacy.filter(row => row.profileShift === 1))]
+    expect(profileSeatSummary(mixed).join('\n')).toContain('(v1 parts)')
   })
 
   it('ERROR beta-profile-seat-ties seed=1 week=52: splits wins by match and keeps distinct seats separate', () => {
