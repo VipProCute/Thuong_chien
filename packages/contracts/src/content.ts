@@ -201,6 +201,8 @@ export const ContentSchema = z.strictObject({
   eventRules: EventRulesSchema.optional(),
   /** Beta sections; absent = the system is off. Map geometry stays in regions/clusters/outlets (routes: to measure). */
   tech: TechContentSchema.optional(), channels: PublicChannelContentSchema.optional(), risk: RiskContentSchema.optional(),
+  /** Dealer reorder reduction after a successful traced card; absent preserves historical replay. */
+  traceTrustPenaltyBps: BpsSchema.optional(),
   sector: SectorContentSchema.optional(), research: ResearchContentSchema.optional(), finance: FinanceContentSchema.optional(),
   riskSetup: RiskSetupSchema.optional(), sectorSetup: SectorSetupSchema.optional(),
   operations: z.strictObject({

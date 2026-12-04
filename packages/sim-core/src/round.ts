@@ -1,6 +1,6 @@
 import { LedgerBalancesSchema, LedgerEntrySchema, RiskIncidentSchema, RiskMatchStateSchema, RiskWarningSchema, mulDivFloor } from '@tc/contracts'
 import { getDisruptionCardRejection, resolveDisruptionCards, type DisruptionCardPlay } from './risk/cards.ts'
-import { planCardRound, traceNotices } from './risk/intelligence.ts'
+import { planCardRound, traceNotices, traceReorderMultipliers } from './risk/intelligence.ts'
 import { resolveCyberIncidents, type CyberIncidentInput } from './risk/cyber.ts'
 import { resolveHazards, type HazardContext } from './risk/hazards.ts'
 import { openInsuranceClaim, settleDueClaims } from './risk/insurance.ts'
@@ -1313,7 +1313,10 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     // shortcut: persisted sales carry no shelf value; the reorder seam only validates it.
     const recentSales: ShelfSale[] = history.filter(s => s.day > day - 7 && !ownedOutlets.some(outlet => outlet.id === s.outletId)).map(s => ({ ...s, clusterId: outletsById.get(s.outletId)!.clusterId, shelfValueVnd: 0 }))
     const reorderContent = { ...content, outlets: content.outlets.map(outlet => ({ ...outlet, creditLimitVnd: Math.max(0, outlet.creditLimitVnd - (creditUsed.get(outlet.id) ?? 0)) })) }
-    const requests = model.outletReorderDay({ day, content: reorderContent, shelves: shelves().filter(s => s.supplierCompanyId !== 'local'), recentSales, openOrders: state.gtOrders, offers, rng, priceMath: config.priceMath })
+    const reorderMultiplierBps = traceReorderMultipliers(state.riskState, state.round, content)
+    const requests = model.outletReorderDay({ day, content: reorderContent, shelves: shelves().filter(s => s.supplierCompanyId !== 'local'), recentSales, openOrders: state.gtOrders, offers, rng, priceMath: config.priceMath,
+      ...(reorderMultiplierBps ? { reorderMultiplierBps } : {}),
+    })
     const credit = state.dmsState && requests.length ? createDmsCreditBook({
       contexts: state.companies.filter(company => requests.some(request => request.companyId === company.id)).map(company => ({
         ...dmsContext(company, day), creditLimits: state.financeState?.companies.find(row => row.companyId === company.id)?.creditLimits ?? null,

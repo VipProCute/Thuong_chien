@@ -58,6 +58,8 @@ export type ReorderInput = {
   openOrders: GtOrder[]
   /** Who supplies which outlet at what wholesale price. */
   offers: { companyId: CompanyId; outletId: OutletId; skuId: SkuId; wholesalePriceVnd: number }[]
+  /** Per-company allocated order multiplier, floored to packs without reallocation; absent entries = 10,000 bps. */
+  reorderMultiplierBps?: Record<CompanyId, number>
   rng: Rng
   priceMath?: MatchConfig['priceMath']
 }

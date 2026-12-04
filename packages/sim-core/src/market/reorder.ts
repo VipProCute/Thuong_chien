@@ -1,4 +1,4 @@
-import { GtOrderSchema, MoneyVndSchema, type Content } from '@tc/contracts'
+import { BpsSchema, CompanyIdSchema, GtOrderSchema, MoneyVndSchema, mulDivFloor, type Content } from '@tc/contracts'
 import { allocate, compare, integerPriceWeights, priceWeights, safe, shelvesSnapshot, sum, valueVnd } from './allocation.ts'
 import type { GtOrderRequest, OutletReorderDay } from './types.ts'
 
@@ -45,7 +45,8 @@ export function openingGtTarget(content: Content, outletId: string, skuId: strin
   return safe(Number((numerator + denominator - 1n) / denominator))
 }
 
-export const makeOutletReorderDay = (options: { supplierBetaFromContent?: boolean }): OutletReorderDay => ({ day, content, shelves, recentSales, openOrders, offers, rng, priceMath }) => {
+export const makeOutletReorderDay = (options: { supplierBetaFromContent?: boolean }): OutletReorderDay => ({ day, content, shelves, recentSales, openOrders, offers, reorderMultiplierBps, rng, priceMath }) => {
+  const multipliers = new Map(Object.entries(reorderMultiplierBps ?? {}).map(([companyId, bps]) => [CompanyIdSchema.parse(companyId), BpsSchema.parse(bps)]))
   safe(day)
   if (day === 0) throw new RangeError('Market day must be positive')
   const stock = shelvesSnapshot(content, shelves)
@@ -136,11 +137,16 @@ export const makeOutletReorderDay = (options: { supplierBetaFromContent?: boolea
       }
       for (let i = 0; i < suppliers.length; i++) reserve(i, shares[i])
       for (let i = 0; i < suppliers.length && needed; i++) reserve(i, needed)
-      for (let i = 0; i < suppliers.length; i++) if (quantities[i]) result.push({
-        companyId: suppliers[i].companyId, outletId: outlet.id, clusterId: outlet.clusterId, skuId,
-        qty: quantities[i], wholesalePriceVnd: suppliers[i].wholesalePriceVnd,
-        shelfPriceVnd: shelfPrice(suppliers[i].wholesalePriceVnd, sku.categoryId, marketCategories.get(sku.categoryId)?.outletMarkupBps),
-      })
+      for (let i = 0; i < suppliers.length; i++) {
+        // Apply after allocation/caps so withheld packs cannot be reassigned to the supplier or its rivals.
+        const bps = multipliers.get(suppliers[i].companyId)
+        const qty = bps === undefined ? quantities[i] : mulDivFloor(quantities[i], bps, BPS)
+        if (qty) result.push({
+          companyId: suppliers[i].companyId, outletId: outlet.id, clusterId: outlet.clusterId, skuId,
+          qty, wholesalePriceVnd: suppliers[i].wholesalePriceVnd,
+          shelfPriceVnd: shelfPrice(suppliers[i].wholesalePriceVnd, sku.categoryId, marketCategories.get(sku.categoryId)?.outletMarkupBps),
+        })
+      }
     }
   }
   return result
