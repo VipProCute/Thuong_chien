@@ -10,20 +10,21 @@ const players = [{ id: 'npc', name: 'NPC', profile: 'BALANCED' as const }]
 const config = { ...fixtureMatchConfig, contentVersion: anPhuBeta.contentVersion, npcModel: 'utility-v3' }
 
 describe('public-seat score', () => {
-  it('ERROR R19 urban C15 falls below C12 with the expiry guard and actual opening payroll seed=1 week=0', () => {
+  it('ERROR R19 urban C15 vs C12 public scores with the expiry guard and actual opening payroll (T262d content) seed=1 week=0', () => {
     const c15 = publicSeatContribution(anPhuBeta, 'new_urban', 'C15')!
     const c12 = publicSeatContribution(anPhuBeta, 'new_urban', 'C12')!
-    // R19 gross: leaves 13.04M × 3/7, tomatoes 22M, oranges 19.96M; payroll 9M, rent 2.8M.
-    expect(c15).toBeCloseTo(35_748_571.42857143, 5)
-    expect(c12).toBeCloseTo(38_171_606.34920635, 5)
-    expect(c15).toBeLessThan(c12)
+    // R19 gross: leaves 13.04M × 3/7, tomatoes 22M, oranges 19.96M; payroll 9M, rent 4.4M (T262d).
+    expect(c15).toBeCloseTo(34_148_571.42857143, 5)
+    expect(c12).toBeCloseTo(33_868_406.34920634, 5)
+    // T262d raised C12 costs and urban rent; after T312 C15 is no longer a trap (coverage f08d08e: C15 1.29–1.62B), so the order flips.
+    expect(c15).toBeGreaterThan(c12)
     const content = { ...anPhuBeta,
       regions: anPhuBeta.regions.map(region => ({ ...region, open: region.id === 'new_urban' })),
       categories: anPhuBeta.categories.filter(category => ['C12', 'C15'].includes(category.id)),
     }
     const state = createInitialState(config, anPhuBeta, players)
     expect(pickNpcSetup(state, 'npc', content, createRng(1), 'utility-v3'))
-      .toEqual({ regionId: 'new_urban', categoryId: 'C12' })
+      .toEqual({ regionId: 'new_urban', categoryId: 'C15' })
   })
 
   it.each([7, 10, 180])('ERROR a %i-day SKU retains its undiscounted contribution seed=1 week=0', expiryDays => {

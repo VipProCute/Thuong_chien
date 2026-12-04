@@ -69,12 +69,12 @@ describe('an-phu-beta content', () => {
       expect(cohort.weeklyWalletVnd).toBe(Object.values(cohort.weeklyEnvelopeVnd).reduce((a, b) => a + b, 0))
     }
     expect(beta.skus.every(sku => sku.choice), 'ERROR T253 choice').toBe(true)
-    // Documented V02 residential examples: C16 67000, C19 weighted by eligible share, C07 shift uplift.
+    // V02 C16/shift uplift remain; T262d halves C19 frequency and doubles C01.
     const res = beta.cohorts.find(cohort => cohort.id === 'cohort_res_market')!
     const gate = beta.cohorts.find(cohort => cohort.id === 'cohort_ind_gate')!
     expect(res.weeklyEnvelopeVnd.C16).toBe(67_000)
-    expect(res.weeklyEnvelopeVnd.C19).toBe(24_000)
-    expect([gate.weeklyDemandUnits.C07, res.weeklyDemandUnits.C07, gate.weeklyDemandUnits.C01]).toEqual([6, 4, 8])
+    expect(res.weeklyEnvelopeVnd.C19).toBe(12_000)
+    expect([gate.weeklyDemandUnits.C07, res.weeklyDemandUnits.C07, gate.weeklyDemandUnits.C01]).toEqual([6, 4, 16])
   })
 
   it('makes every industry reachable and locks it where outlets lack the storage', () => {
@@ -102,9 +102,9 @@ describe('an-phu-beta content', () => {
   })
 
   it('ERROR F11 #7: normalizes all opening assets to one derived target within a bounded whole-pack remainder', () => {
-    // C01 is the least costly half-warehouse basket; its exact frequency weights are 9:3:1.
-    const target = Number(6000n * (9n * 2688n + 3n * 5376n + 14784n) / (9n + 3n * 2n + 4n))
-    expect(target).toBe(17_401_263)
+    // T262d makes C07 the least costly basket; frequency weights remain 5:2:1.
+    const target = Number(6000n * (5n * 2160n + 2n * 5760n + 3600n) / (5n + 2n + 2n))
+    expect(target).toBe(17_280_000)
     expect(beta.startingCashVnd).toBe(500_000_000)
     const values: number[] = []
     const bounds: number[] = []
@@ -126,28 +126,28 @@ describe('an-phu-beta content', () => {
       bounds.push(bound)
     }
     expect(Math.max(...values) - Math.min(...values), 'ERROR F11 cross-category asset spread').toBeLessThan(Math.max(...bounds))
-    expect(beta.startingInventory.filter(lot => lot.skuId.startsWith('C01-')).map(lot => lot.qty)).toEqual([2842, 947, 315])
+    expect(beta.startingInventory.filter(lot => lot.skuId.startsWith('C01-')).map(lot => lot.qty)).toEqual([2822, 940, 313])
   })
 
-  it('ERROR T262a: recomputes C10 opening packs at the new economy costs without increasing opening assets', () => {
+  it('ERROR T262d: recomputes C10 opening packs at the new economy costs without increasing opening assets', () => {
     const lots = beta.startingInventory.filter(lot => lot.skuId.startsWith('C10-'))
-    expect(lots, 'ERROR T262a derived opening lots').toEqual([
-      { skuId: 'C10-01', qty: 178, unitCostVnd: 18_048, expiryDay: 365 },
-      { skuId: 'C10-02', qty: 178, unitCostVnd: 45_120, expiryDay: 365 },
-      { skuId: 'C10-03', qty: 71, unitCostVnd: 85_728, expiryDay: 365 },
+    expect(lots, 'ERROR T262d derived opening lots').toEqual([
+      { skuId: 'C10-01', qty: 212, unitCostVnd: 15_072, expiryDay: 365 },
+      { skuId: 'C10-02', qty: 212, unitCostVnd: 37_680, expiryDay: 365 },
+      { skuId: 'C10-03', qty: 84, unitCostVnd: 71_592, expiryDay: 365 },
     ])
-    expect(lots.reduce((sum, lot) => sum + lot.qty * lot.unitCostVnd, 0), 'ERROR T262a opening value').toBe(17_330_592)
+    expect(lots.reduce((sum, lot) => sum + lot.qty * lot.unitCostVnd, 0), 'ERROR T262d opening value').toBe(17_197_152)
     const shown = publicContent(beta)
     for (const profile of ['economy', 'balanced', 'fast']) {
       const id = `sup_C10_${profile}`
-      expect(shown.suppliers.find(supplier => supplier.id === id), `ERROR T262a public costs ${profile}`)
+      expect(shown.suppliers.find(supplier => supplier.id === id), `ERROR T262d public costs ${profile}`)
         .toEqual(beta.suppliers.find(supplier => supplier.id === id))
     }
   })
 
-  it('ERROR F11 #6 seed=1 week=1: preserves residential C20 demand as 1.5/36/10 in every actual use group', () => {
+  it('ERROR F11 #6 seed=1 week=1: preserves residential C20 demand as 1.65/39.6/11 in every actual use group', () => {
     for (const cohort of beta.cohorts.filter(row => row.regionId === 'residential')) {
-      const expected = { toilet_paper: 1.5, facial_tissue: 36, kitchen_paper: 10 }
+      const expected = { toilet_paper: 1.65, facial_tissue: 39.6, kitchen_paper: 11 }
       for (const [group, units] of Object.entries(expected)) {
         expect(cohort.weeklyDemandByGroupMilliUnits![group], `ERROR F11 C20 ${cohort.id}/${group} seed=1 week=1`)
           .toBe(units * cohort.count * 1000)

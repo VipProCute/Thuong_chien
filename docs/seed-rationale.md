@@ -821,7 +821,7 @@ Each line below documents one field value and its reason. Money is integer VND p
 
 ### Supplier offers
 
-All offers are V02 §4 game assumptions, not actual supplier quotations. Cheap/balanced/fast costs follow its standard wholesale fractions except the explicitly retained M1 C16 cheap costs. MOQ values use its per-SKU base-lot reasons and bulk/small-lot multipliers. Ambient, frozen and fresh lead profiles preserve distinct handling. Daily capacity, credit and reliability are **to measure**, not implied infinite supply.
+All offers are V02 §4 game assumptions, not actual supplier quotations. Cheap/balanced/fast costs follow its standard wholesale fractions except retained C16 costs and the explicit T262d C12/C14/C18-01/C19 overrides below (all to measure; coverage evidence is named per changed row). MOQ values use its per-SKU base-lot reasons and bulk/small-lot multipliers. Ambient, frozen and fresh lead profiles preserve distinct handling. Daily capacity, credit and reliability are **to measure**, not implied infinite supply.
 
 | Field | Value | Source and one-line reason |
 |---|---|---|
@@ -852,31 +852,31 @@ All offers are V02 §4 game assumptions, not actual supplier quotations. Cheap/b
 | `sup_beta_c11_fast.C11-03.unitCostVnd` | `16000` | assumption: V02 §4 fast-source premium. |
 | `sup_beta_c11_fast.C11-03.moq` | `6` | assumption: V02 §4 half base lot. |
 | `sup_beta_c11_fast.C11-03.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
-| `sup_beta_c12_cheap.C12-01.unitCostVnd` | `10800` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c12_cheap.C12-01.unitCostVnd` | `11025` | assumption: T262d, to measure; 73.5% of wholesale narrows contribution after coverage `new_urban-C12` 2300M / `residential-C12` 1948M; frequency separately supports suburban 277M. |
 | `sup_beta_c12_cheap.C12-01.moq` | `48` | assumption: V02 §4 small-snack bulk case. |
 | `sup_beta_c12_cheap.C12-01.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
-| `sup_beta_c12_balanced.C12-01.unitCostVnd` | `11400` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c12_balanced.C12-01.unitCostVnd` | `11625` | assumption: T262d, to measure; 77.5% of wholesale, motivated by coverage `new_urban-C12` 2300M / `residential-C12` 1948M profit. |
 | `sup_beta_c12_balanced.C12-01.moq` | `24` | assumption: V02 §4 small-snack base case. |
 | `sup_beta_c12_balanced.C12-01.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
-| `sup_beta_c12_fast.C12-01.unitCostVnd` | `12000` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c12_fast.C12-01.unitCostVnd` | `12225` | assumption: T262d, to measure; 81.5% of wholesale, motivated by coverage `new_urban-C12` 2300M / `residential-C12` 1948M profit. |
 | `sup_beta_c12_fast.C12-01.moq` | `12` | assumption: V02 §4 half base case. |
 | `sup_beta_c12_fast.C12-01.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
-| `sup_beta_c12_cheap.C12-02.unitCostVnd` | `14400` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c12_cheap.C12-02.unitCostVnd` | `14700` | assumption: T262d, to measure; 73.5% of wholesale, motivated by coverage `new_urban-C12` 2300M / `residential-C12` 1948M profit. |
 | `sup_beta_c12_cheap.C12-02.moq` | `48` | assumption: V02 §4 same sharing-snack bulk case. |
 | `sup_beta_c12_cheap.C12-02.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
-| `sup_beta_c12_balanced.C12-02.unitCostVnd` | `15200` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c12_balanced.C12-02.unitCostVnd` | `15500` | assumption: T262d, to measure; 77.5% of wholesale, motivated by coverage `new_urban-C12` 2300M / `residential-C12` 1948M profit. |
 | `sup_beta_c12_balanced.C12-02.moq` | `24` | assumption: V02 §4 same small-snack base case. |
 | `sup_beta_c12_balanced.C12-02.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
-| `sup_beta_c12_fast.C12-02.unitCostVnd` | `16000` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c12_fast.C12-02.unitCostVnd` | `16300` | assumption: T262d, to measure; 81.5% of wholesale, motivated by coverage `new_urban-C12` 2300M / `residential-C12` 1948M profit. |
 | `sup_beta_c12_fast.C12-02.moq` | `12` | assumption: V02 §4 half base case. |
 | `sup_beta_c12_fast.C12-02.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
-| `sup_beta_c12_cheap.C12-03.unitCostVnd` | `161280` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c12_cheap.C12-03.unitCostVnd` | `164640` | assumption: T262d, to measure; 73.5% of wholesale, motivated by coverage `new_urban-C12` 2300M / `residential-C12` 1948M profit. |
 | `sup_beta_c12_cheap.C12-03.moq` | `12` | assumption: V02 §4 expensive gift bulk lot limits exposure. |
 | `sup_beta_c12_cheap.C12-03.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
-| `sup_beta_c12_balanced.C12-03.unitCostVnd` | `170240` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c12_balanced.C12-03.unitCostVnd` | `173600` | assumption: T262d, to measure; 77.5% of wholesale, motivated by coverage `new_urban-C12` 2300M / `residential-C12` 1948M profit. |
 | `sup_beta_c12_balanced.C12-03.moq` | `6` | assumption: V02 §4 small high-value gift base lot. |
 | `sup_beta_c12_balanced.C12-03.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
-| `sup_beta_c12_fast.C12-03.unitCostVnd` | `179200` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c12_fast.C12-03.unitCostVnd` | `182560` | assumption: T262d, to measure; 81.5% of wholesale, motivated by coverage `new_urban-C12` 2300M / `residential-C12` 1948M profit. |
 | `sup_beta_c12_fast.C12-03.moq` | `3` | assumption: V02 §4 half gift base lot. |
 | `sup_beta_c12_fast.C12-03.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
 | `sup_beta_c13_cheap.C13-01.unitCostVnd` | `7200` | assumption: V02 §4 slow bulk cost. |
@@ -906,31 +906,31 @@ All offers are V02 §4 game assumptions, not actual supplier quotations. Cheap/b
 | `sup_beta_c13_fast.C13-03.unitCostVnd` | `19200` | assumption: V02 §4 fast-source premium. |
 | `sup_beta_c13_fast.C13-03.moq` | `6` | assumption: V02 §4 half nut base lot. |
 | `sup_beta_c13_fast.C13-03.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
-| `sup_beta_c14_cheap.C14-01.unitCostVnd` | `43200` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c14_cheap.C14-01.unitCostVnd` | `46800` | assumption: T262d, to measure; 78% of wholesale narrows spread after coverage `new_urban-C14` 3206M / `residential-C14` 1717M profit; storage eligibility is unchanged. |
 | `sup_beta_c14_cheap.C14-01.moq` | `24` | assumption: V02 §4 frozen bulk lot limits equipment exposure. |
 | `sup_beta_c14_cheap.C14-01.leadTimeDays` | `3` | assumption: V02 §4 frozen cheap route. |
-| `sup_beta_c14_balanced.C14-01.unitCostVnd` | `45600` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c14_balanced.C14-01.unitCostVnd` | `49200` | assumption: T262d, to measure; 82% of wholesale, motivated by coverage `new_urban-C14` 3206M / `residential-C14` 1717M profit. |
 | `sup_beta_c14_balanced.C14-01.moq` | `12` | assumption: V02 §4 small frozen base lot. |
 | `sup_beta_c14_balanced.C14-01.leadTimeDays` | `2` | assumption: V02 §4 frozen balanced route. |
-| `sup_beta_c14_fast.C14-01.unitCostVnd` | `48000` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c14_fast.C14-01.unitCostVnd` | `51600` | assumption: T262d, to measure; 86% of wholesale, motivated by coverage `new_urban-C14` 3206M / `residential-C14` 1717M profit. |
 | `sup_beta_c14_fast.C14-01.moq` | `6` | assumption: V02 §4 half frozen base lot. |
 | `sup_beta_c14_fast.C14-01.leadTimeDays` | `1` | assumption: V02 §4 frozen fast route. |
-| `sup_beta_c14_cheap.C14-02.unitCostVnd` | `46080` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c14_cheap.C14-02.unitCostVnd` | `49920` | assumption: T262d, to measure; 78% of wholesale, motivated by coverage `new_urban-C14` 3206M / `residential-C14` 1717M profit. |
 | `sup_beta_c14_cheap.C14-02.moq` | `24` | assumption: V02 §4 same frozen-meal bulk lot. |
 | `sup_beta_c14_cheap.C14-02.leadTimeDays` | `3` | assumption: V02 §4 frozen cheap route. |
-| `sup_beta_c14_balanced.C14-02.unitCostVnd` | `48640` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c14_balanced.C14-02.unitCostVnd` | `52480` | assumption: T262d, to measure; 82% of wholesale, motivated by coverage `new_urban-C14` 3206M / `residential-C14` 1717M profit. |
 | `sup_beta_c14_balanced.C14-02.moq` | `12` | assumption: V02 §4 same frozen-meal base lot. |
 | `sup_beta_c14_balanced.C14-02.leadTimeDays` | `2` | assumption: V02 §4 frozen balanced route. |
-| `sup_beta_c14_fast.C14-02.unitCostVnd` | `51200` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c14_fast.C14-02.unitCostVnd` | `55040` | assumption: T262d, to measure; 86% of wholesale, motivated by coverage `new_urban-C14` 3206M / `residential-C14` 1717M profit. |
 | `sup_beta_c14_fast.C14-02.moq` | `6` | assumption: V02 §4 half frozen base lot. |
 | `sup_beta_c14_fast.C14-02.leadTimeDays` | `1` | assumption: V02 §4 frozen fast route. |
-| `sup_beta_c14_cheap.C14-03.unitCostVnd` | `28800` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c14_cheap.C14-03.unitCostVnd` | `31200` | assumption: T262d, to measure; 78% of wholesale, motivated by coverage `new_urban-C14` 3206M / `residential-C14` 1717M profit. |
 | `sup_beta_c14_cheap.C14-03.moq` | `24` | assumption: V02 §4 same frozen-meal bulk lot. |
 | `sup_beta_c14_cheap.C14-03.leadTimeDays` | `3` | assumption: V02 §4 frozen cheap route. |
-| `sup_beta_c14_balanced.C14-03.unitCostVnd` | `30400` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c14_balanced.C14-03.unitCostVnd` | `32800` | assumption: T262d, to measure; 82% of wholesale, motivated by coverage `new_urban-C14` 3206M / `residential-C14` 1717M profit. |
 | `sup_beta_c14_balanced.C14-03.moq` | `12` | assumption: V02 §4 same frozen-meal base lot. |
 | `sup_beta_c14_balanced.C14-03.leadTimeDays` | `2` | assumption: V02 §4 frozen balanced route. |
-| `sup_beta_c14_fast.C14-03.unitCostVnd` | `32000` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c14_fast.C14-03.unitCostVnd` | `34400` | assumption: T262d, to measure; 86% of wholesale, motivated by coverage `new_urban-C14` 3206M / `residential-C14` 1717M profit. |
 | `sup_beta_c14_fast.C14-03.moq` | `6` | assumption: V02 §4 half frozen base lot. |
 | `sup_beta_c14_fast.C14-03.leadTimeDays` | `1` | assumption: V02 §4 frozen fast route. |
 | `sup_beta_c15_cheap.C15-01.unitCostVnd` | `8640` | assumption: V02 §4 slow bulk cost. |
@@ -1014,13 +1014,13 @@ All offers are V02 §4 game assumptions, not actual supplier quotations. Cheap/b
 | `sup_beta_c17_fast.C17-03.unitCostVnd` | `32000` | assumption: V02 §4 fast-source premium. |
 | `sup_beta_c17_fast.C17-03.moq` | `6` | assumption: V02 §4 half kitchen-cleaner base lot. |
 | `sup_beta_c17_fast.C17-03.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
-| `sup_beta_c18_cheap.C18-01.unitCostVnd` | `1152` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c18_cheap.C18-01.unitCostVnd` | `552` | assumption: T262d, to measure; subtract 600 VND per sachet to repair coverage `central_market-C18` −363M / `industrial-C18` −90M without enlarging bottle margins. |
 | `sup_beta_c18_cheap.C18-01.moq` | `200` | assumption: V02 §4 tiny-trial-sachet bulk lot. |
 | `sup_beta_c18_cheap.C18-01.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
-| `sup_beta_c18_balanced.C18-01.unitCostVnd` | `1216` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c18_balanced.C18-01.unitCostVnd` | `616` | assumption: T262d, to measure; subtract the same 600 VND per sachet, motivated by coverage `central_market-C18` −363M / `industrial-C18` −90M profit. |
 | `sup_beta_c18_balanced.C18-01.moq` | `100` | assumption: V02 §4 M1 noodle-packet scale base lot. |
 | `sup_beta_c18_balanced.C18-01.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
-| `sup_beta_c18_fast.C18-01.unitCostVnd` | `1280` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c18_fast.C18-01.unitCostVnd` | `680` | assumption: T262d, to measure; subtract the same 600 VND per sachet, motivated by coverage `central_market-C18` −363M / `industrial-C18` −90M profit. |
 | `sup_beta_c18_fast.C18-01.moq` | `50` | assumption: V02 §4 half sachet base lot. |
 | `sup_beta_c18_fast.C18-01.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
 | `sup_beta_c18_cheap.C18-02.unitCostVnd` | `80640` | assumption: V02 §4 slow bulk cost. |
@@ -1041,31 +1041,31 @@ All offers are V02 §4 game assumptions, not actual supplier quotations. Cheap/b
 | `sup_beta_c18_fast.C18-03.unitCostVnd` | `67200` | assumption: V02 §4 fast-source premium. |
 | `sup_beta_c18_fast.C18-03.moq` | `6` | assumption: V02 §4 half body-wash base lot. |
 | `sup_beta_c18_fast.C18-03.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
-| `sup_beta_c19_cheap.C19-01.unitCostVnd` | `103680` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c19_cheap.C19-01.unitCostVnd` | `79200` | assumption: T262d, to measure; 55% of wholesale supports coverage `new_urban-C19` 60M with 363 stock-out days; halved category frequency separately restrains `residential-C19` 2127M. |
 | `sup_beta_c19_cheap.C19-01.moq` | `12` | assumption: V02 §4 bulky correct-size diaper bulk lot. |
 | `sup_beta_c19_cheap.C19-01.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
-| `sup_beta_c19_balanced.C19-01.unitCostVnd` | `109440` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c19_balanced.C19-01.unitCostVnd` | `84960` | assumption: T262d, to measure; 59% of wholesale, motivated by coverage `new_urban-C19` 60M; paired with lower frequency for `residential-C19` 2127M. |
 | `sup_beta_c19_balanced.C19-01.moq` | `6` | assumption: V02 §4 small bulky-diaper base lot. |
 | `sup_beta_c19_balanced.C19-01.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
-| `sup_beta_c19_fast.C19-01.unitCostVnd` | `115200` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c19_fast.C19-01.unitCostVnd` | `90720` | assumption: T262d, to measure; 63% of wholesale, motivated by coverage `new_urban-C19` 60M; paired with lower frequency for `residential-C19` 2127M. |
 | `sup_beta_c19_fast.C19-01.moq` | `3` | assumption: V02 §4 half small-diaper base lot. |
 | `sup_beta_c19_fast.C19-01.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
-| `sup_beta_c19_cheap.C19-02.unitCostVnd` | `233280` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c19_cheap.C19-02.unitCostVnd` | `178200` | assumption: T262d, to measure; 55% of wholesale, motivated by coverage `new_urban-C19` 60M; paired with lower frequency for `residential-C19` 2127M. |
 | `sup_beta_c19_cheap.C19-02.moq` | `8` | assumption: V02 §4 dearer bulkier diaper bulk lot. |
 | `sup_beta_c19_cheap.C19-02.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
-| `sup_beta_c19_balanced.C19-02.unitCostVnd` | `246240` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c19_balanced.C19-02.unitCostVnd` | `191160` | assumption: T262d, to measure; 59% of wholesale, motivated by coverage `new_urban-C19` 60M; paired with lower frequency for `residential-C19` 2127M. |
 | `sup_beta_c19_balanced.C19-02.moq` | `4` | assumption: V02 §4 dearer bulkier diaper base lot. |
 | `sup_beta_c19_balanced.C19-02.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
-| `sup_beta_c19_fast.C19-02.unitCostVnd` | `259200` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c19_fast.C19-02.unitCostVnd` | `204120` | assumption: T262d, to measure; 63% of wholesale, motivated by coverage `new_urban-C19` 60M; paired with lower frequency for `residential-C19` 2127M. |
 | `sup_beta_c19_fast.C19-02.moq` | `2` | assumption: V02 §4 half large-diaper base lot. |
 | `sup_beta_c19_fast.C19-02.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
-| `sup_beta_c19_cheap.C19-03.unitCostVnd` | `19440` | assumption: V02 §4 slow bulk cost. |
+| `sup_beta_c19_cheap.C19-03.unitCostVnd` | `14850` | assumption: T262d, to measure; 55% of wholesale, motivated by coverage `new_urban-C19` 60M; paired with lower frequency for `residential-C19` 2127M. |
 | `sup_beta_c19_cheap.C19-03.moq` | `48` | assumption: V02 §4 compact wipe-pack bulk case. |
 | `sup_beta_c19_cheap.C19-03.leadTimeDays` | `5` | assumption: V02 §4 ambient cheap route. |
-| `sup_beta_c19_balanced.C19-03.unitCostVnd` | `20520` | assumption: V02 §4 balanced cost. |
+| `sup_beta_c19_balanced.C19-03.unitCostVnd` | `15930` | assumption: T262d, to measure; 59% of wholesale, motivated by coverage `new_urban-C19` 60M; paired with lower frequency for `residential-C19` 2127M. |
 | `sup_beta_c19_balanced.C19-03.moq` | `24` | assumption: V02 §4 compact wipe base case near M1 yogurt. |
 | `sup_beta_c19_balanced.C19-03.leadTimeDays` | `3` | assumption: V02 §4 ambient balanced route. |
-| `sup_beta_c19_fast.C19-03.unitCostVnd` | `21600` | assumption: V02 §4 fast-source premium. |
+| `sup_beta_c19_fast.C19-03.unitCostVnd` | `17010` | assumption: T262d, to measure; 63% of wholesale, motivated by coverage `new_urban-C19` 60M; paired with lower frequency for `residential-C19` 2127M. |
 | `sup_beta_c19_fast.C19-03.moq` | `12` | assumption: V02 §4 half wipe base case. |
 | `sup_beta_c19_fast.C19-03.leadTimeDays` | `2` | assumption: V02 §4 ambient fast route. |
 | `sup_beta_c20_cheap.C20-01.unitCostVnd` | `32400` | assumption: V02 §4 slow bulk cost. |
@@ -1130,9 +1130,9 @@ Every numeric field is covered below, with wildcard paths applying the stated va
 | `regions.suburban.households` | 12300 | Game assumption: adopt screen 14's illustrative sparse catchment, smallest pool. |
 | `regions.industrial.weeklyRentVnd` | 2100000 | Game assumption: current M1 1050000 ×2 for coverage; research §5 industrial warehouse 8–15M/month ÷4.3 ≈1.86–3.49M/week is a rough plausibility anchor, not a fitted lease. |
 | `regions.residential.weeklyRentVnd` | 1750000 | Game assumption: current M1 875000 ×2; research §5 residential listings 4.5–12M/month ÷4.3 ≈1.05–2.79M/week bracket a shared local depot. |
-| `regions.central_market.weeklyRentVnd` | 5800000 | Game assumption: research §5 centre listing 25M/month ÷4.3 ≈5.81M, rounded to 5.8M/week; a costly central depot. |
-| `regions.new_urban.weeklyRentVnd` | 2800000 | Game assumption: research §5 upper residential listing 12M/month ÷4.3 ≈2.79M, rounded to 2.8M/week for new apartments; not the old locked-region 5.5M placeholder. |
-| `regions.suburban.weeklyRentVnd` | 1050000 | Game assumption: research §5 lower residential listing 4.5M/month ÷4.3 ≈1.047M, rounded to 1.05M/week as a cheap peripheral-depot proxy. |
+| `regions.central_market.weeklyRentVnd` | 800000 | Game assumption: T262d, to measure; 5800000 → 800000 gives a 260M/year fixed-cost reduction, motivated by coverage `central_market-C03` −264M / `central_market-C18` −363M and C02/C05 297M/156M. Balance lever, not a newly researched central lease; supersedes the research §5 listing proxy. |
+| `regions.new_urban.weeklyRentVnd` | 4400000 | Game assumption: T262d, to measure; 2800000 → 4400000 adds 83.2M/year fixed cost, motivated by coverage `new_urban-C04` 3045M / `new_urban-C09` 2731M / `new_urban-C14` 3206M. Balance lever, not a sourced new-apartment lease; supersedes the research §5 listing proxy. |
+| `regions.suburban.weeklyRentVnd` | 350000 | Game assumption: T262d, to measure; 1050000 → 350000 reduces fixed cost by 36.4M/year, motivated by coverage `suburban-C01` −50M / `suburban-C11` 216M / `suburban-C17` 180M. Balance lever, not a researched peripheral lease; supersedes the research §5 listing proxy. |
 | `regions.industrial.baseWeeklyWageVndByRole.sales` | 2000000 | Game assumption: M1 1000000 ×2; 8.6M/month near research §6 entry FMCG 8–12M. |
 | `regions.industrial.baseWeeklyWageVndByRole.warehouse` | 1600000 | Game assumption: M1 800000 ×2; 6.88M/month is deliberately below research's skilled keeper 10–12M proxy, representing entry handling labor, not sourced pay. |
 | `regions.industrial.baseWeeklyWageVndByRole.admin` | 1800000 | Game assumption: M1 900000 ×2; 7.74M/month near research §6 rural average 7.9M proxy; admin-specific pay is not sourced. |
@@ -1260,7 +1260,7 @@ T250 adds standalone Beta data and its focused test. Sources: [V01](content-beta
 - **Known limit (F11 coordinator exception): use-group seasons.** SeasonSchema supports only category/region scopes, and the market seam has no calendar week of year. C04-01/C04-02 need T: 11000 / 9000 at weeks 47→3 / 4–6; C04-03 needs G: 13000 / 7000 in those windows; other weeks are neutral 10000. These exact V01 §7 game assumptions stay here, not flattened into category-wide tea effects. C04 currently has neutral demand seasons and its existing budget seasons. Beta remains playable; the omission is not a claim of complete seasonal fidelity. Complete this after coordinator-approved group scope and calendar-week plumbing; absolute match day must not stand in for week of year.
 - V01 §§5–6 fit vectors, envelopes, fractional purchase opportunities and online eligibility remain inputs for T253/channel/model owners. Preserve use groups and aggregate exact expectations before integer allocation; never round per household or assign fractions to mixWeight. No households, wallets, opening inventory, online reach, freight or supplier-beta/no-buy values are fabricated. C04 online is disabled by U05; rare-gift affordability remains unresolved.
 
-- **T262a (coordinator ruling 2026-12-04): C10 procurement spread — game assumption, to measure.** [R18 §4](reviews/r18-c10-outlier.md#4-smallest-content-only-candidate-and-confirmation) found the tested 90%-of-wholesale cost arm still put the oil pair first/second at 816.543M / 1,019.689M annual profit in one stationary seed; its 94% proposal was a sensitivity calculation, not a simulation. Apply balanced cost = 94% of reference wholesale: C10-01/02/03 **18,800 / 47,000 / 89,300 VND** (formerly 15,000 / 37,500 / 71,250). Existing economy/balanced/fast factors **0.96 / 1 / 1.04** give economy **18,048 / 45,120 / 85,728** and fast **19,552 / 48,880 / 92,872 VND**; all are exact whole VND, so no rounding adjustment is needed. Lead times, MOQs, reference wholesale/shelf prices and demand stay unchanged. The [research anchor](content-beta/research-anchors.md#2-wholesale--trade-margin) is only a **low-confidence generic FMCG distributor 5–15% gross-spread estimate**, not an oil acquisition quote: economy/balanced reference spreads **9.76% / 6%** fall inside it, fast **2.24%** is an intentionally expensive service option below it. GDD §4.13's **15–25% player-company margin aim remains in tension**, not satisfied by this procurement assumption; discount/rescue economics, weak-region and seasonal viability remain **to measure** by the coordinator. The unchanged equal-value assembler derives C10 opening quantities **223 / 223 / 89 → 178 / 178 / 71 packs** at the new economy costs: **17,330,592 VND**, below the unchanged **17,401,263-VND** target by **70,671 VND**, within the existing one-pack-per-SKU remainder bound (**148,896 VND**). Quantities are derived, not stored; no assembler edit or extra opening asset is needed. This is not balance acceptance; content versioning, golden regeneration and the paired Modal confirmation remain coordinator-owned.
+- **T262a historical record (coordinator ruling 2026-12-04), superseded by T262d: C10 procurement spread — game assumption, to measure.** The figures and measurements in this paragraph describe the T262a state, not current costs or opening assets; T262d below replaces its 94% proposal after coverage found four losing oil seats. [R18 §4](reviews/r18-c10-outlier.md#4-smallest-content-only-candidate-and-confirmation) found the tested 90%-of-wholesale cost arm still put the oil pair first/second at 816.543M / 1,019.689M annual profit in one stationary seed; its 94% proposal was a sensitivity calculation, not a simulation. Apply balanced cost = 94% of reference wholesale: C10-01/02/03 **18,800 / 47,000 / 89,300 VND** (formerly 15,000 / 37,500 / 71,250). Existing economy/balanced/fast factors **0.96 / 1 / 1.04** give economy **18,048 / 45,120 / 85,728** and fast **19,552 / 48,880 / 92,872 VND**; all are exact whole VND, so no rounding adjustment is needed. Lead times, MOQs, reference wholesale/shelf prices and demand stay unchanged. The [research anchor](content-beta/research-anchors.md#2-wholesale--trade-margin) is only a **low-confidence generic FMCG distributor 5–15% gross-spread estimate**, not an oil acquisition quote: economy/balanced reference spreads **9.76% / 6%** fall inside it, fast **2.24%** is an intentionally expensive service option below it. GDD §4.13's **15–25% player-company margin aim remains in tension**, not satisfied by this procurement assumption; discount/rescue economics, weak-region and seasonal viability remain **to measure** by the coordinator. The unchanged equal-value assembler derives C10 opening quantities **223 / 223 / 89 → 178 / 178 / 71 packs** at the new economy costs: **17,330,592 VND**, below the unchanged **17,401,263-VND** target by **70,671 VND**, within the existing one-pack-per-SKU remainder bound (**148,896 VND**). Quantities are derived, not stored; no assembler edit or extra opening asset is needed. This is not balance acceptance; content versioning, golden regeneration and the paired Modal confirmation remain coordinator-owned.
 
 ### Numeric provenance (one row per source number; exact supplier derivations below)
 
@@ -1429,16 +1429,16 @@ Paths key array entries by id, skuId, categoryId or regionId; effects use their 
 | `suppliers.sup_C01_balanced.offers.C01-03.unitCostVnd` | 15400 | game assumption: V01 §4 retains M1 T57 70% of wholesale. |
 | `suppliers.sup_C01_balanced.offers.C01-03.moq` | 20 | game assumption: V01 §4 retains M1 six-pack lot, not bottle count. |
 | `suppliers.sup_C01_balanced.offers.C01-03.leadTimeDays` | 3 | game assumption: V01 §4 optional schedule retains M1 six-pack timing. |
-| `suppliers.sup_C02_balanced.offers.C02-01.unitCostVnd` | 6000 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for flavored drink. |
+| `suppliers.sup_C02_balanced.offers.C02-01.unitCostVnd` | 5800 | game assumption: T262d, to measure; 72.5% of wholesale widens contribution for coverage `central_market-C02` 297M / `industrial-C02` 441M profit, without increasing capacity-bound frequency. |
 | `suppliers.sup_C02_balanced.offers.C02-01.moq` | 50 | game assumption: V01 §4 copies M1 small-water lot for same-volume bottle. |
 | `suppliers.sup_C02_balanced.offers.C02-01.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
-| `suppliers.sup_C02_balanced.offers.C02-02.unitCostVnd` | 6000 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for refreshment. |
+| `suppliers.sup_C02_balanced.offers.C02-02.unitCostVnd` | 5800 | game assumption: T262d, to measure; same 72.5% wholesale ratio as C02-01, motivated by coverage `central_market-C02` 297M / `industrial-C02` 441M profit. |
 | `suppliers.sup_C02_balanced.offers.C02-02.moq` | 50 | game assumption: V01 §4 copies M1 ambient single-serve lot. |
 | `suppliers.sup_C02_balanced.offers.C02-02.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
-| `suppliers.sup_C02_balanced.offers.C02-03.unitCostVnd` | 3750 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for boxed drink. |
+| `suppliers.sup_C02_balanced.offers.C02-03.unitCostVnd` | 3625 | game assumption: T262d, to measure; same 72.5% wholesale ratio, motivated by coverage `central_market-C02` 297M / `industrial-C02` 441M profit. |
 | `suppliers.sup_C02_balanced.offers.C02-03.moq` | 50 | game assumption: V01 §4 M1 small-water lot for small carton. |
 | `suppliers.sup_C02_balanced.offers.C02-03.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
-| `suppliers.sup_C03_balanced.offers.C03-01.unitCostVnd` | 2100 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for sachet. |
+| `suppliers.sup_C03_balanced.offers.C03-01.unitCostVnd` | 1400 | game assumption: T262d, to measure; 50% of wholesale repairs low-ticket contribution in coverage `central_market-C03` −264M / `new_urban-C03` −98M / `residential-C03` −102M; other coffee costs stay unchanged. |
 | `suppliers.sup_C03_balanced.offers.C03-01.moq` | 100 | game assumption: V01 §4 M1 packet lot for high-count small sachet. |
 | `suppliers.sup_C03_balanced.offers.C03-01.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
 | `suppliers.sup_C03_balanced.offers.C03-02.unitCostVnd` | 45000 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for coffee pouch. |
@@ -1447,22 +1447,22 @@ Paths key array entries by id, skuId, categoryId or regionId; effects use their 
 | `suppliers.sup_C03_balanced.offers.C03-03.unitCostVnd` | 6000 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for filter bag. |
 | `suppliers.sup_C03_balanced.offers.C03-03.moq` | 40 | game assumption: V01 §4 M1 fast-cup lot for premium single preparation. |
 | `suppliers.sup_C03_balanced.offers.C03-03.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
-| `suppliers.sup_C04_balanced.offers.C04-01.unitCostVnd` | 24000 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for loose tea. |
+| `suppliers.sup_C04_balanced.offers.C04-01.unitCostVnd` | 26400 | game assumption: T262d, to measure; 82.5% of wholesale narrows spread in coverage `new_urban-C04` 3045M / `residential-C04` 2237M profit. |
 | `suppliers.sup_C04_balanced.offers.C04-01.moq` | 20 | game assumption: V01 §4 M1 detergent lot for multi-use pantry pouch. |
 | `suppliers.sup_C04_balanced.offers.C04-01.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
-| `suppliers.sup_C04_balanced.offers.C04-02.unitCostVnd` | 22500 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for tea box. |
+| `suppliers.sup_C04_balanced.offers.C04-02.unitCostVnd` | 24750 | game assumption: T262d, to measure; same 82.5% wholesale ratio, motivated by coverage `new_urban-C04` 3045M / `residential-C04` 2237M profit. |
 | `suppliers.sup_C04_balanced.offers.C04-02.moq` | 20 | game assumption: V01 §4 same M1 multi-use replenishment scale as loose tea. |
 | `suppliers.sup_C04_balanced.offers.C04-02.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
-| `suppliers.sup_C04_balanced.offers.C04-03.unitCostVnd` | 90000 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for tea gift. |
+| `suppliers.sup_C04_balanced.offers.C04-03.unitCostVnd` | 99000 | game assumption: T262d, to measure; same 82.5% wholesale ratio, motivated by coverage `new_urban-C04` 3045M / `residential-C04` 2237M profit. |
 | `suppliers.sup_C04_balanced.offers.C04-03.moq` | 5 | game assumption: V01 §4 M1 fast-carton lot limits seasonal high-ticket stock. |
 | `suppliers.sup_C04_balanced.offers.C04-03.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
-| `suppliers.sup_C05_balanced.offers.C05-01.unitCostVnd` | 3750 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio, not chilled yogurt. |
+| `suppliers.sup_C05_balanced.offers.C05-01.unitCostVnd` | 3500 | game assumption: T262d, to measure; 70% of wholesale increases contribution in coverage `central_market-C05` 156M / `new_urban-C05` 316M, both with 364 stock-out days. |
 | `suppliers.sup_C05_balanced.offers.C05-01.moq` | 50 | game assumption: V01 §4 M1 small-water lot for ambient cartons. |
 | `suppliers.sup_C05_balanced.offers.C05-01.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
-| `suppliers.sup_C05_balanced.offers.C05-02.unitCostVnd` | 19500 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for large carton. |
+| `suppliers.sup_C05_balanced.offers.C05-02.unitCostVnd` | 18200 | game assumption: T262d, to measure; same 70% wholesale ratio, motivated by coverage `central_market-C05` 156M / `new_urban-C05` 316M profit. |
 | `suppliers.sup_C05_balanced.offers.C05-02.moq` | 20 | game assumption: V01 §4 M1 water-six-pack lot for higher-ticket stock-up. |
 | `suppliers.sup_C05_balanced.offers.C05-02.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
-| `suppliers.sup_C05_balanced.offers.C05-03.unitCostVnd` | 36000 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for nut bundle. |
+| `suppliers.sup_C05_balanced.offers.C05-03.unitCostVnd` | 33600 | game assumption: T262d, to measure; same 70% wholesale ratio, motivated by coverage `central_market-C05` 156M / `new_urban-C05` 316M profit. |
 | `suppliers.sup_C05_balanced.offers.C05-03.moq` | 10 | game assumption: V01 §4 M1 carton lot for higher-ticket six-carton bundle. |
 | `suppliers.sup_C05_balanced.offers.C05-03.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
 | `suppliers.sup_C06_balanced.offers.C06-01.unitCostVnd` | 4200 | game assumption: V01 §4 retains M1 T57 70% of wholesale. |
@@ -1474,13 +1474,13 @@ Paths key array entries by id, skuId, categoryId or regionId; effects use their 
 | `suppliers.sup_C06_balanced.offers.C06-03.unitCostVnd` | 4900 | game assumption: V01 §4 retains M1 T57 70% of wholesale. |
 | `suppliers.sup_C06_balanced.offers.C06-03.moq` | 40 | game assumption: V01 §4 retains M1 chilled-drink lot. |
 | `suppliers.sup_C06_balanced.offers.C06-03.leadTimeDays` | 3 | game assumption: V01 §4 optional schedule retains M1 chilled-drink timing. |
-| `suppliers.sup_C07_balanced.offers.C07-01.unitCostVnd` | 2700 | game assumption: V01 §4 retains M1 T57 packet cost. |
+| `suppliers.sup_C07_balanced.offers.C07-01.unitCostVnd` | 2250 | game assumption: T262d, to measure; 62.5% of wholesale repairs contribution in coverage `industrial-C07` 10M / `new_urban-C07` 112M, with 364/362 stock-out days. |
 | `suppliers.sup_C07_balanced.offers.C07-01.moq` | 100 | game assumption: V01 §4 retains M1 balanced packet lot. |
 | `suppliers.sup_C07_balanced.offers.C07-01.leadTimeDays` | 3 | game assumption: V01 §4 optional schedule retains M1 packet timing. |
-| `suppliers.sup_C07_balanced.offers.C07-02.unitCostVnd` | 7200 | game assumption: V01 §4 retains M1 T57 balanced cup cost, 28% wholesale margin. |
+| `suppliers.sup_C07_balanced.offers.C07-02.unitCostVnd` | 6000 | game assumption: T262d, to measure; 60% of wholesale retains the cup's relative contribution premium while repairing coverage `industrial-C07` 10M / `new_urban-C07` 112M profit. |
 | `suppliers.sup_C07_balanced.offers.C07-02.moq` | 60 | game assumption: V01 §4 retains M1 balanced cup lot. |
 | `suppliers.sup_C07_balanced.offers.C07-02.leadTimeDays` | 3 | game assumption: V01 §4 optional schedule retains M1 balanced cup timing. |
-| `suppliers.sup_C07_balanced.offers.C07-03.unitCostVnd` | 4500 | game assumption: V01 §4 75% cost ratio, same gross margin as M1 packet. |
+| `suppliers.sup_C07_balanced.offers.C07-03.unitCostVnd` | 3750 | game assumption: T262d, to measure; 62.5% of wholesale, same ratio as the packet; coverage `industrial-C07` 10M / `new_urban-C07` 112M motivates category contribution repair. |
 | `suppliers.sup_C07_balanced.offers.C07-03.moq` | 80 | game assumption: V01 §4 M1 alternate packet lot for lower-volume phở. |
 | `suppliers.sup_C07_balanced.offers.C07-03.leadTimeDays` | 4 | game assumption: V01 §4 optional schedule interpolates M1 noodle offers' timing. |
 | `suppliers.sup_C08_balanced.offers.C08-01.unitCostVnd` | 63000 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio, not farm-gate quote. |
@@ -1492,22 +1492,22 @@ Paths key array entries by id, skuId, categoryId or regionId; effects use their 
 | `suppliers.sup_C08_balanced.offers.C08-03.unitCostVnd` | 19500 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for niche rice. |
 | `suppliers.sup_C08_balanced.offers.C08-03.moq` | 10 | game assumption: V01 §4 M1 carton lot limits slower niche stock. |
 | `suppliers.sup_C08_balanced.offers.C08-03.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
-| `suppliers.sup_C09_balanced.offers.C09-01.unitCostVnd` | 30000 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for fish sauce. |
+| `suppliers.sup_C09_balanced.offers.C09-01.unitCostVnd` | 32800 | game assumption: T262d, to measure; 82% of wholesale narrows spread in coverage `new_urban-C09` 2731M / `residential-C09` 2207M profit. |
 | `suppliers.sup_C09_balanced.offers.C09-01.moq` | 20 | game assumption: V01 §4 M1 detergent lot for multi-use bottle. |
 | `suppliers.sup_C09_balanced.offers.C09-01.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
-| `suppliers.sup_C09_balanced.offers.C09-02.unitCostVnd` | 7500 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for soy sauce. |
+| `suppliers.sup_C09_balanced.offers.C09-02.unitCostVnd` | 8200 | game assumption: T262d, to measure; same 82% wholesale ratio, motivated by coverage `new_urban-C09` 2731M / `residential-C09` 2207M profit. |
 | `suppliers.sup_C09_balanced.offers.C09-02.moq` | 30 | game assumption: V01 §4 M1 large-water lot for lower-ticket bottle. |
 | `suppliers.sup_C09_balanced.offers.C09-02.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
-| `suppliers.sup_C09_balanced.offers.C09-03.unitCostVnd` | 45000 | game assumption: V01 §4 M1 noodle-packet 75% cost ratio for granules. |
+| `suppliers.sup_C09_balanced.offers.C09-03.unitCostVnd` | 49200 | game assumption: T262d, to measure; same 82% wholesale ratio, motivated by coverage `new_urban-C09` 2731M / `residential-C09` 2207M profit. |
 | `suppliers.sup_C09_balanced.offers.C09-03.moq` | 10 | game assumption: V01 §4 M1 carton lot for high-ticket pantry pouch. |
 | `suppliers.sup_C09_balanced.offers.C09-03.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
-| `suppliers.sup_C10_balanced.offers.C10-01.unitCostVnd` | 18800 | game assumption: T262a / R18 §4, 94% of reference wholesale; see the C10 procurement-spread entry above (to measure). |
+| `suppliers.sup_C10_balanced.offers.C10-01.unitCostVnd` | 15700 | game assumption: T262d, to measure; 78.5% of wholesale supersedes T262a's 94% over-correction after coverage `central_market-C10` −648M / `industrial-C10` −378M / `new_urban-C10` −461M / `residential-C10` −390M. |
 | `suppliers.sup_C10_balanced.offers.C10-01.moq` | 30 | game assumption: V01 §4 M1 large-water lot for small pantry bottle. |
 | `suppliers.sup_C10_balanced.offers.C10-01.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
-| `suppliers.sup_C10_balanced.offers.C10-02.unitCostVnd` | 47000 | game assumption: T262a / R18 §4, 94% of reference wholesale; see the C10 procurement-spread entry above (to measure). |
+| `suppliers.sup_C10_balanced.offers.C10-02.unitCostVnd` | 39250 | game assumption: T262d, to measure; same 78.5% wholesale ratio, motivated by coverage `central_market-C10` −648M / `new_urban-C10` −461M; T262a's 94% is superseded. |
 | `suppliers.sup_C10_balanced.offers.C10-02.moq` | 20 | game assumption: V01 §4 M1 detergent lot for multi-use oil bottle. |
 | `suppliers.sup_C10_balanced.offers.C10-02.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
-| `suppliers.sup_C10_balanced.offers.C10-03.unitCostVnd` | 89300 | game assumption: T262a / R18 §4, 94% of reference wholesale; see the C10 procurement-spread entry above (to measure). |
+| `suppliers.sup_C10_balanced.offers.C10-03.unitCostVnd` | 74575 | game assumption: T262d, to measure; same 78.5% wholesale ratio, motivated by coverage `central_market-C10` −648M / `new_urban-C10` −461M; T262a's 94% is superseded. |
 | `suppliers.sup_C10_balanced.offers.C10-03.moq` | 10 | game assumption: V01 §4 M1 carton lot limits upfront cash for large container. |
 | `suppliers.sup_C10_balanced.offers.C10-03.leadTimeDays` | 3 | game assumption: V01 §4 optional three-day baseline for new categories. |
 | `marketCategoryOverrides.C01.outletMarkupBps` | 1500 | game assumption: V01 §2 retains M1 water markup on wholesale. |
@@ -1545,7 +1545,7 @@ Paths key array entries by id, skuId, categoryId or regionId; effects use their 
 | `seasons.beta_c01_c10_hot_season.toWeek` | 30 | game assumption: V01 §7 H/Y inclusive hot-season end, same in all regions. |
 | `seasons.beta_c01_c10_hot_season.effects.0.bps` | 11500 | game assumption: V01 §7 retains M1 water/yogurt heat lift, extends to refreshment only. |
 
-Supplier derivations (V01 §4, applied separately to every documented balanced offer): economy cost = C × 96 / 100; fast cost = C × 104 / 100; economy MOQ = 2 × q; fast MOQ = ceil(q / 2); economy days = d + 2; fast days = max(1, d − 1). All selected costs yield integer VND; no rounding or alternate schedule is applied. C01/C06 retain 30% balanced gross wholesale margin; cup noodles retain 28%; most others use 25%. These are before operating costs, not evidence of net margin targets.
+Supplier derivations (V01 §4, applied separately to every documented balanced offer): economy cost = C × 96 / 100; fast cost = C × 104 / 100; economy MOQ = 2 × q; fast MOQ = ceil(q / 2); economy days = d + 2; fast days = max(1, d − 1). All selected costs yield integer VND; no rounding or alternate schedule is applied. Current T262d balanced cost ratios to wholesale are C01/C05/C06 70%, C02 72.5%, C03-01 50% (other coffee 75%), C04 82.5%, C07-01/C07-03 62.5%, C07-02 60%, C08 75%, C09 82%, C10 78.5%. Every changed cost and its economy/fast derivative is a game assumption, **to measure**, motivated by the corresponding coverage rows above; exact current spread exceptions are listed in the T262d section. These are before operating costs, not evidence of net margin targets.
 
 | Derivation constant | Value | Source / reason |
 |---|---|---|
@@ -1767,10 +1767,10 @@ Existing callers to preserve: `ContentSchema` and `fixtureBetaContent`, card res
 
 | Field | Value / rule | Source and reason |
 |---|---|---|
-| `cohorts.*.weeklyDemandUnits[Cxx]` | `round(sum over the category's SKUs of f x standardUnits x eligibleShare x fit)` per region | Compatibility field only: kept for legacy category consumers/API needs; not authoritative demand for Beta v3. C01 = 8, C07 = 6 industrial / 4 residential, C06 = 4 / 5 retain prior values. |
-| `cohorts.*.weeklyDemandByGroupMilliUnits[groupId]` | `round(1000 x cohort.count x sum within group of f x standardUnits x eligibleShare x fit)` | F11 #6/#8 approved optional representation: TOTAL cohort weekly expected milli-standard-units, eligibility and regional fit included once, summed across households before rounding once per group. All actual groups are populated from demandRows using V01 §§5–6 / V02 §5. All cohorts of a region share the same rates (not M1 gate/dorm differences). V3 schedules whole units per group with deterministic fractional carry; absent map retains legacy equal splitting. Residential C20 is 1.5 toilet rolls / 36 facial sheets / 10 kitchen sheets per household before cohort aggregation; industrial C14 is 0.7425 units (0.3375 dumplings + 0.18 spring rolls + 0.225 fish balls) and C07 is 6.4 meals, not 1 and 6. |
+| `cohorts.*.weeklyDemandUnits[Cxx]` | `round(sum over the category's SKUs of f x standardUnits x eligibleShare x fit)` per region | Compatibility field only: kept for legacy category consumers/API needs; not authoritative demand for Beta v3. T262d C01 = 16 industrial/residential (20 central, 16 new urban, 12 suburban), formerly 8 industrial/residential; C07 = 6 industrial / 4 residential, C06 = 4 / 5 retain prior values. C01's frequency change is a game assumption, to measure, motivated by coverage `suburban-C01` −50M. |
+| `cohorts.*.weeklyDemandByGroupMilliUnits[groupId]` | `round(1000 x cohort.count x sum within group of f x standardUnits x eligibleShare x fit)` | F11 #6/#8 approved optional representation: TOTAL cohort weekly expected milli-standard-units, eligibility and regional fit included once, summed across households before rounding once per group. All actual groups are populated from demandRows using V01 §§5–6 / V02 §5. All cohorts of a region share the same rates (not M1 gate/dorm differences). V3 schedules whole units per group with deterministic fractional carry; absent map retains legacy equal splitting. T262d residential C20 is 1.65 toilet rolls / 39.6 facial sheets / 11 kitchen sheets per household before cohort aggregation (frequency ×1.1, to measure; coverage `suburban-C20` 322M / `central_market-C20` 443M); industrial C14 is 0.7425 units (0.3375 dumplings + 0.18 spring rolls + 0.225 fish balls) and C07 is 6.4 meals, not 1 and 6. |
 | `cohorts.*.weeklyEnvelopeVnd[C01..C10]` | V01 section 5 vectors, per region | Copied. |
-| `cohorts.*.weeklyEnvelopeVnd[C11..C20]` | per use group `ceil(1.2 x sum f x fit x shelf price)` to 1000 VND, weighted by the eligible share | V02 section 5 formula; reproduces the V02 examples (C16 residential 67000; C19 residential 24000 after eligible weighting). |
+| `cohorts.*.weeklyEnvelopeVnd[C11..C20]` | per use group `ceil(1.2 x sum f x fit x shelf price)` to 1000 VND, weighted by the eligible share | V02 section 5 formula with current T262d frequencies (to measure, coverage `new_urban-C19` 60M / `residential-C19` 2127M). C16 residential remains 67000; C19 residential is now 12000, not the historical 24000: `ceil(0.06 * ceil(1.2 * 0.25 * 172800 / 1000) * 1000 + 0.09 * ceil(1.2 * 0.175 * 388800 / 1000) * 1000 + 0.15 * ceil(1.2 * 0.25 * 32400 / 1000) * 1000)` = `3120 + 7380 + 1500`. Envelopes and summed wallets recompute; they are not extra grants or independent tuning. |
 | `cohorts.*.weeklyWalletVnd` | sum of that cohort's envelopes | Game assumption: no flexible money above the envelopes. Key `walletFlexibleHeadroomAndMaxTransaction`: headroom and `maxTransactionVnd` (absent) are to measure. Limit: budget-up seasons cannot raise spend under `logit-v3` until headroom exists. |
 | `cohorts.*.priceSensitivityBps` | 100000 | M1 general beta 10. |
 | `priceSensitivityByCategoryBps` C01-C10 | fragment `cohortOverrides` | Copied. |
@@ -1788,7 +1788,7 @@ Existing callers to preserve: `ContentSchema` and `fixtureBetaContent`, card res
 | `pantry` | C01 1 week, C07 2 weeks, C16 3 weeks, capacity = weeks x residential weekly units, decay 0; C06 off; no other category | GDD 4.13 gives only the labels medium / high / very high / off. The week counts are an ordinal reading of those labels. Key `pantryNumbersAndUnlabelledCategories`. |
 | `regions.*.storeChoiceLambdaBps` | industrial 8000, residential 6000 (GDD 4.13); new regions 7000 | New regions use the mean of the two GDD values. `distancePenaltyBps` 0 (no distance effect). Key `storeChoiceLambdaNewRegionsAndDistancePenalty`. |
 | `substitutions` (cross-use edges) | none | V01/V02 forbid automatic cross-use substitution (instant vs ground coffee, nut vs cow milk, diapers vs wipes, ...). Key `crossUseSubstitutionEdges`. |
-| `localSupply` (240 rows) | `priceBps` 8000 (residential C01 8500, C06 8700 as in M1 T57/T78); `dailyPacksPerSku = round(share x 0.8 x D / (7n) x sum(1/units) / n)` with `share = region public localSupply rank / 150` | M1 T56 formula (share 1/3) times M1 T57's 0.7 calibration gives 7/30 at rank 35 (M1 industrial), which equals rank/150; the rank is the region's public local-supply trait. For industrial C01 this gives 356 = 4 x M1's 89. Zero rows are dropped. Key `localSupplyShareAndPrice`. Heuristic only, not a measured supply. |
+| `localSupply` (240 rows) | `priceBps` 8000 (residential C01 8500, C06 8700 as in M1 T57/T78); `dailyPacksPerSku = round(share x 0.8 x D / (7n) x sum(1/units) / n)` with `share = region public localSupply rank / 150` | M1 T56 formula (share 1/3) times M1 T57's 0.7 calibration gives 7/30 at rank 35 (M1 industrial), which equals rank/150; the rank is the region's public local-supply trait. Industrial C01 supply now depends on T262d's new rounded category demand 16 (formerly 8); recompute per cluster from its cohorts rather than retaining the old fixed 356 = 4 x M1's 89 illustration. The frequency and its derived supply change are to measure, motivated by coverage `suburban-C01` −50M; local-supply ranks/prices and the heuristic itself are unchanged. Zero rows are dropped. Key `localSupplyShareAndPrice`. Heuristic only, not a measured supply. |
 
 ### Calendar and events
 
@@ -1800,7 +1800,7 @@ Seasons = the four C01-C10 fragment seasons, plus (assumptions from V02 section 
 |---|---|---|
 | `startingCashVnd`, `startingWarehouseCapacityUnits`, workforce | 500,000,000; 24,000; 2 sales / 2 warehouse / 1 admin | Cash and workforce follow GDD section 15. Warehouse is a game assumption **to measure until G2 Beta passes**: Beta has 18,400 industrial households, 4× M1's 4,600; R15 measured 24,000 versus 12,000 units improving service-player fill from 38.3% to 51.8% in one industrial-C01 seed, still below the 60% floor. |
 | `roles` | M1 roles with wages x2 | The regional wage fields override them; x2 follows the T252 rule that the legacy baseline grows with coverage. `dailyCapacity` and `logisticsPerPackVnd` (100) stay M1's; both are to measure per route and cold chain (key `logisticsPerPackAndRoleCapacity`). |
-| `startingInventory` (60 lots) | One common cost-value target 17,401,263 VND; per-category quantities floored by pack weights `f x sum(regional households x eligible share)`; costs = cheapest supplier offers; expiry = catalogue shelf life | F11 #7 implements GDD §4.6 asset normalization without changing the common 500M cash. Derive target as the minimum, across categories, of the exact weighted 6000-capacity basket value; C01 (frequency weights 9:3:1) sets `floor(6000 x (9x2688 + 3x5376 + 14784) / (9 + 3x2 + 4))`. Floor each SKU quantity at this target, preserving pack mix and keeping capacity ≤6000. Each category's value is ≤target and shortfall is strictly less than the sum of its three pack costs; cross-category spread is bounded by the largest such remainder. Fractions use BigInt weights on common denominator 600. Calibration of the chosen target, not normalization itself, remains to measure (`openingInventoryTargetBalance`). Cold/fresh starting goods still spoil quickly. |
+| `startingInventory` (60 lots) | One common cost-value target 17,280,000 VND; per-category quantities floored by pack weights `f x sum(regional households x eligible share)`; costs = cheapest supplier offers; expiry = catalogue shelf life | F11 #7 implements GDD §4.6 asset normalization without changing the common 500M cash. T262d supplier-cost changes make C07, not C01, the least costly weighted 6000-capacity basket: `6000 * (5*2160 + 2*5760 + 3600) / (5 + 2 + 2) = 17,280,000`. Floor each SKU quantity at this target, preserving pack mix and keeping capacity ≤6000. Each category's value is ≤target and shortfall is strictly less than the sum of its three pack costs; cross-category spread is bounded by the largest such remainder. Fractions use BigInt weights on common denominator 1200 (formerly 600) to exactly represent T262d C17-01 frequency 0.1625. Derived examples: C01 2822/940/313 packs; C10 212/212/84 at 15072/37680/71592 VND cost, total 17,197,152 VND. These are recomputed quantities, not new assets; supplier changes are to measure with coverage `industrial-C07` 10M / `new_urban-C07` 112M and losing C10 rows as their motivation. Calibration of the chosen target, not normalization itself, remains to measure (`openingInventoryTargetBalance`). Cold/fresh starting goods still spoil quickly. |
 | `openingGtCoverDays` | 14, **to measure** | T302: GDD §4.10's 14-day outlet cover replaces one-pack cold-start trials only for opted-in content, bounded by real stock, shelf and credit; the shared baseline estimate and equal-outlet/catalogue assumptions are documented in [opening-gt.md](content-beta/opening-gt.md). Equal cost-value opening assets are unchanged. |
 | `scoringTargets` | equity 1,000,000,000; cumulative profit 500,000,000; market share 1250 bps | GDD 8.3 says "calibrated at S0 from headless seeds" and gives no number. Placeholders: 2 x and 1 x the opening cash, and a fair 1/8 share of eight companies. Key `scoringTargets`. |
 | `sector.profiles` | handling, network from the GDD `category_profiles`; the buyer group equals the network | The engine's near switch needs storage, network and buyer group all equal; GDD 4.7 defines near as same storage and same network (C01 to C02), so the buyer group is set to the network. Fees and times are GDD section 15. |
@@ -1821,6 +1821,81 @@ Requests outside content ownership:
 
 All hidden numbers and the opening target still need coordinator Modal calibration. No golden arrays or legacy content are changed by this content patch.
 
+## Beta: T262d seat profit spread — procurement, frequency and rent
+
+| Register | Value | Reason / evidence boundary |
+|---|---|---|
+| `betaToMeasure.seatProfitSpreadProcurementFrequencyAndRent` | `to measure` | Every T262d cost, derived offer, frequency, rent and downstream demand/budget/stock/preview change is a provisional game assumption, not balance acceptance. Coverage `f08d08e` is the pre-change measurement; the coordinator must measure the new 97 offered seats against positive annual profit and 0.4×–2.5× the new all-seat median. |
+
+Evidence for all rows is [coverage-f08d08e.md](content-beta/coverage-f08d08e.md): one 52-week match per seat, seed 1, player `service2` p100-c14, utility-v2 NPCs, events/seasons/risks off. Its measured median 795M, range −648M–3206M, ten losses and three unsupported-storage crashes remain historical measurements, not rewritten predictions. The three unsupported seats are excluded by T313, not repaired by a fictitious cost or storage grant. Category/region decomposition and linear predictions belong to `content-beta/t262d-balance.md`; no new simulation or acceptance result is asserted here. R18 motivates procurement-first repair; R19 warns against pretending frequency, expiry or nominal audience guarantees executable profit. Pack units, expiry, household counts, wages, reference wholesale/shelf prices, lead times and MOQs are unchanged.
+
+### Changed C01–C10 procurement values and exact derived offers
+
+Costs below are whole VND per sale pack, in SKU order -01/-02/-03 unless a single SKU is named. Existing `sup_<category>_<economy|balanced|fast>` generation remains economy = balanced ×96/100 and fast = balanced ×104/100; **all three columns are game assumptions, to measure**, with the same evidence motivation as their category row. Individual balanced provenance rows above are updated in place; unchanged historical measurements are retained.
+
+| Category / SKU | Economy costs | Balanced costs | Fast costs | Reason tied to coverage profit rows (M VND) |
+|---|---|---|---|---|
+| `C02` | 5568 / 5568 / 3480 | 5800 / 5800 / 3625 | 6032 / 6032 / 3770 | To measure: balanced ratio 75% → 72.5%; central_market 297 / industrial 441 are low, with 339/340 stock-out days, so improve contribution rather than adding frequency to constrained throughput. |
+| `C03-01` | 1344 | 1400 | 1456 | To measure: balanced ratio 75% → 50%; central_market −264 / new_urban −98 / residential −102, each 364 stock-out days; repair sachet contribution, not the unchanged C03-02/C03-03 costs. |
+| `C04` | 25344 / 23760 / 95040 | 26400 / 24750 / 99000 | 27456 / 25740 / 102960 | To measure: balanced ratio 75% → 82.5%; new_urban 3045 / residential 2237 are upper outliers, versus suburban 758. |
+| `C05` | 3360 / 17472 / 32256 | 3500 / 18200 / 33600 | 3640 / 18928 / 34944 | To measure: balanced ratio 75% → 70%; central_market 156 / new_urban 316 with 364 stock-out days favor contribution repair. |
+| `C07` | 2160 / 5760 / 3600 | 2250 / 6000 / 3750 | 2340 / 6240 / 3900 | To measure: balanced ratios 75%/72%/75% → 62.5%/60%/62.5%; industrial 10 / new_urban 112 / residential 224 show low meal contribution; 364/362/326 stock-out days argue against higher frequency. |
+| `C09` | 31488 / 7872 / 47232 | 32800 / 8200 / 49200 | 34112 / 8528 / 51168 | To measure: balanced ratio 75% → 82%; new_urban 2731 / residential 2207 are upper outliers, versus suburban 833. |
+| `C10` | 15072 / 37680 / 71592 | 15700 / 39250 / 74575 | 16328 / 40820 / 77558 | To measure: balanced ratio 94% → 78.5%; central_market −648 (bankrupt week 45) / industrial −378 / new_urban −461 / residential −390 disprove viability of T262a's over-correction in this coverage. |
+
+C12/C14/C18-01/C19 use explicit `sup_beta_cXX_<cheap|balanced|fast>` offer rows, **not** the C01–C10 96/104 generator. Every changed cost is recorded in its existing provenance row above: C12 cost ratios 72/76/80% → 73.5/77.5/81.5%; C14 72/76/80% → 78/82/86%; C18-01 subtracts exactly 600 VND from each prior profile (1152/1216/1280 → 552/616/680); C19 72/76/80% → 55/59/63%. All are **to measure**. C12 new_urban 2300 / residential 1948 motivate narrower spreads, with frequency separately addressing suburban 277. C14 new_urban 3206 / residential 1717 motivate narrower spreads. C18 central_market −363 / industrial −90 motivate sachet-only repair. C19 new_urban 60 with 363 stock-out days, versus residential 2127 with 22, motivates wider per-pack contribution paired with lower frequency; it is not evidence of measured child-use rates.
+
+### Every changed buying-frequency row
+
+`f` is packs per eligible household per week before the unchanged eligibility and regional-fit vectors. Values and their derived group demand, rounded category compatibility demand, C11–C20 envelopes, summed wallets, pantry/local supply and opening weights are **game assumptions, to measure**; not guaranteed sales. Within each row, -01/-02/-03 are explicitly the three SKUs of the named category, including the separate gift/child-size uses.
+
+| Category and exact SKU scope | `f(-01)` old → new | `f(-02)` old → new | `f(-03)` old → new | Multiplier / coverage evidence reason |
+|---|---|---|---|---|
+| `C01-01`, `C01-02`, `C01-03` | 3 → 6 | 1 → 2 | 1/3 → 2/3 | ×2, to measure: `suburban-C01` −50M with only 9 stock-out days suggests insufficient realized opportunity; central_market 223M also low. Costs remain unchanged; C01–C10 envelopes remain their fixed vectors. |
+| `C11-01`, `C11-02`, `C11-03` | 0.3 → 0.39 | 0.1 → 0.13 | 0.1 → 0.13 | ×1.3, to measure: `suburban-C11` 216M / 8 stock-out days, versus new_urban 1536M, supports modest frequency rather than a category-wide wider spread. |
+| `C12-01`, `C12-02`, `C12-03` | 0.5 → 7/12 | 0.15 → 0.175 | 0.01 → 7/600 | ×7/6, to measure: `suburban-C12` 277M / 14 stock-out days supports higher opportunity while narrower costs restrain new_urban 2300M / residential 1948M. Gift eligibility/season exception is unchanged. |
+| `C17-01`, `C17-02`, `C17-03` | 0.125 → 0.1625 | 0.1 → 0.13 | 0.05 → 0.065 | ×1.3, to measure: `suburban-C17` 180M / 5 stock-out days and central_market 346M are low; costs stay unchanged. |
+| `C19-01`, `C19-02`, `C19-03` | 0.5 → 0.25 | 0.35 → 0.175 | 0.5 → 0.25 | ×0.5, to measure: `residential-C19` 2127M / 22 stock-out days is high, while new_urban 60M / 363 days needs the paired spread repair; keep S/L/any-child eligibility distinct. |
+| `C20-01`, `C20-02`, `C20-03` | 0.25 → 0.275 | 0.2 → 0.22 | 0.1 → 0.11 | ×1.1, to measure: `suburban-C20` 322M / 7 stock-out days and central_market 443M are low; costs stay unchanged. |
+
+Opening-frequency integerization denominator is **1200**, formerly 600: C17-01 `0.1625 * 1200 = 195` is exact, whereas denominator 600 would round 97.5 to 98 and distort mix weights. This is representation arithmetic, not a demand multiplier. The target is recomputed from current cheapest offers and current eligible-weighted frequencies: **C07 sets 17,280,000 VND**, `6000*(5*2160 + 2*5760 + 3600)/(5+2+2)`, not the old C01 basket. C01 doubling leaves its relative opening mix 9:3:1 unchanged. No opening cash top-up is introduced.
+
+### Regional rent changes and inherited amounts
+
+All three rent edits and their expansion/sector-preview derivatives are **game assumptions, to measure**, not new researched leases. `central_market` 5,800,000 → **800,000 VND/week** changes 52-week profit by +260M at otherwise fixed operation, motivated by central C03 −264M / C18 −363M / C05 156M. `new_urban` 2,800,000 → **4,400,000** changes it by −83.2M, motivated by urban C04 3045M / C09 2731M / C14 3206M. `suburban` 1,050,000 → **350,000** changes it by +36.4M, motivated by suburban C01 −50M / C11 216M / C17 180M. These are fixed-cost arithmetic effects, not full policy-response predictions. Industrial/residential remain 2,100,000/1,750,000. Expansion fees inherit these exact current rents, and sector operating previews inherit rents plus regional wage proxies, as updated in their sections below; wages and populations are not balancing levers in T262d.
+
+### Exact procurement-spread exception scope for regression
+
+Define `r = unitCostVnd / sku.wholesalePriceVnd`; gross reference spread is `1 − r`, **not markup on cost, retail markup, realized margin or net profit**. The regression band is inclusive **5–25%** (`r` in **0.75–0.95**). Research §2 supplies only low-confidence generic estimates and retail-side discount proxies, **not category/SKU acquisition quotations and not evidence supporting the >25% offers below**. Even its lower-volume blog range is not validation of these game choices. Every exception is an explicitly retained or changed **game assumption, to measure**; no blanket category waiver extends beyond the exact SKU/profile scope in this table.
+
+Triples are exact ratios/spreads in **economy / balanced / fast** order for C01–C10 and **cheap / balanced / fast** for C11–C20. A category-only key means exactly its existing -01/-02/-03 SKUs, no other SKU. The last column names **only** profiles outside the band; an in-band component of a displayed triple is not itself an exception. These are all current exceptions across the 180 offers (82 offers); all exceed 25%, and **no below-5% exception remains**, including C10 fast after T262d.
+
+| Exact category / SKU key | Exact cost-ratio triple `r` | Exact spread triple (%) | Out-of-band profiles / reason |
+|---|---|---|---|
+| `C01` | 0.672 / 0.70 / 0.728 | 32.8 / 30 / 27.2 | economy, balanced, fast; retained T57/V01 water costs, to measure with changed opportunity. |
+| `C02` | 0.696 / 0.725 / 0.754 | 30.4 / 27.5 / 24.6 | economy, balanced only; T262d contribution repair, central_market 297M. |
+| `C03-01` | 0.48 / 0.50 / 0.52 | 52 / 50 / 48 | economy, balanced, fast; T262d sachet repair, central_market −264M. |
+| `C03-02` | 0.72 / 0.75 / 0.78 | 28 / 25 / 22 | economy only; retained V01 pouch cost, not the sachet override. |
+| `C03-03` | 0.72 / 0.75 / 0.78 | 28 / 25 / 22 | economy only; retained V01 filter-bag cost, not the sachet override. |
+| `C05` | 0.672 / 0.70 / 0.728 | 32.8 / 30 / 27.2 | economy, balanced, fast; T262d contribution repair, central_market 156M. |
+| `C06` | 0.672 / 0.70 / 0.728 | 32.8 / 30 / 27.2 | economy, balanced, fast; retained T57/V01 chilled costs, to measure, not evidence of cold-chain net margin. |
+| `C07-01` | 0.60 / 0.625 / 0.65 | 40 / 37.5 / 35 | economy, balanced, fast; T262d meal contribution repair, industrial 10M. |
+| `C07-02` | 0.576 / 0.60 / 0.624 | 42.4 / 40 / 37.6 | economy, balanced, fast; T262d cup contribution premium, industrial 10M. |
+| `C07-03` | 0.60 / 0.625 / 0.65 | 40 / 37.5 / 35 | economy, balanced, fast; T262d meal contribution repair, new_urban 112M. |
+| `C08` | 0.72 / 0.75 / 0.78 | 28 / 25 / 22 | economy only; retained V01 rice ratios, to measure. |
+| `C11` | 0.72 / 0.76 / 0.80 | 28 / 24 / 20 | cheap only; retained V02 canned-food costs, frequency now to measure. |
+| `C12` | 0.735 / 0.775 / 0.815 | 26.5 / 22.5 / 18.5 | cheap only; T262d narrowing, new_urban 2300M, with paired frequency change. |
+| `C13` | 0.72 / 0.76 / 0.80 | 28 / 24 / 20 | cheap only; retained V02 snack ratios, to measure. |
+| `C15` | 0.72 / 0.76 / 0.80 | 28 / 24 / 20 | cheap only; retained V02 fresh ratios, to measure; R19 spoilage/operation limits still apply. |
+| `C17` | 0.72 / 0.76 / 0.80 | 28 / 24 / 20 | cheap only; retained V02 cleaning ratios, frequency now to measure. |
+| `C18-01` | 0.345 / 0.385 / 0.425 | 65.5 / 61.5 / 57.5 | cheap, balanced, fast; T262d 600-VND sachet repair, central_market −363M / industrial −90M. |
+| `C18-02` | 0.72 / 0.76 / 0.80 | 28 / 24 / 20 | cheap only; retained V02 shampoo-bottle cost, no sachet subtraction. |
+| `C18-03` | 0.72 / 0.76 / 0.80 | 28 / 24 / 20 | cheap only; retained V02 body-wash cost, no sachet subtraction. |
+| `C19` | 0.55 / 0.59 / 0.63 | 45 / 41 / 37 | cheap, balanced, fast; T262d paired spread/frequency repair, new_urban 60M / residential 2127M. |
+| `C20` | 0.72 / 0.76 / 0.80 | 28 / 24 / 20 | cheap only; retained V02 paper ratios, frequency now to measure. |
+
+No other offers are exceptions: C04 has exact ratios 0.792/0.825/0.858, C09 0.7872/0.82/0.8528, C10 0.7536/0.785/0.8164, C14 0.78/0.82/0.86. C16 ratios are 19000/25000, 20000/25000, 21000/25000 for -01; 50000/65000, 52000/65000, 54600/65000 for -02; 29000/38000, 30400/38000, 31920/38000 for -03, all in band. These explicit bounds do not establish research support or accepted profitability even for in-band offers. Coordinator-owned regression should check every offer against the band or the exact table entry, not exempt every offer merely because its category appears here.
+
 ## Beta: T297 content-owned DMS/HRMS operation terms
 
 `packages/content/src/beta-operations.ts` joins the existing Beta map, catalogue and roles through `createBetaOperations(content)`. Only `an-phu-beta` opts in. Terms are public, deterministic, version-pinned data, not client quotes. There are no campaign terms, extra outlets, new household demand, preset automation policies or changes to M1. GDD §§3.1/3.3 and `content-beta/tech-catalog.md` supply the permissions, **not** operational prices, delays, staffing caps or HRMS effect coefficients (catalogue DR-T08/DR-T10). `content-beta/research-anchors.md` §6 supplies only wage comparators (FMCG sales 9–12M/month; warehouse keeper 10–12M/month), not hiring/transfer/severance, expert or executive prices. Thus every coefficient below except the shared capacity cap is an explicitly provisional **game assumption**, under decisions.md U07; reusing a rent/wage/price anchors its scale, not its empirical validity. All money is integer VND; fractional wage proxies round upward once per head.
@@ -1829,7 +1904,7 @@ All hidden numbers and the opening target still need coordinator Modal calibrati
 
 | Numeric path | Value / inherited rule | Source and reason / to-measure key |
 |---|---|---|
-| `operations.dms.expansionTerms[*].costVnd` | inherited destination `regions[*].weeklyRentVnd`: industrial 8400000, residential 7000000, central_market 5800000, new_urban 2800000, suburban 1050000 | Game assumption: one local warehouse-rent week proxies one-off prospecting/onboarding for a regional route, not a new recurring rent or owned-store capex. Existing `beta-regions.ts` rents and their rationale above; `expansionRentProxyStaffingAndLeadTime` = to measure. |
+| `operations.dms.expansionTerms[*].costVnd` | inherited destination `regions[*].weeklyRentVnd`: industrial 2100000, residential 1750000, central_market 800000, new_urban 4400000, suburban 350000 (current T262d rents, to measure; coverage motivations in regional rows above) | Game assumption: one local warehouse-rent week proxies one-off prospecting/onboarding for a regional route, not a new recurring rent or owned-store capex. Existing `beta-regions.ts` rents and their rationale above; `expansionRentProxyStaffingAndLeadTime` = to measure. |
 | `operations.dms.expansionTerms[*].requiredSales` | inherited `ceil(targetOutletCount / roles.sales.dailyCapacity)`; targets industrial 4, residential 2, central_market 6, new_urban 8, suburban 12 give required sales 1/1/1/1/2 with daily capacity 8 | Game assumption: one day's basic sales coverage must reach the selected route. Target counts derive solely from existing storage capabilities, not invented map geometry; M1 sales daily capacity is 8. This is a required headcount, not added capacity or revenue. `expansionRentProxyStaffingAndLeadTime` = to measure. |
 | `operations.dms.expansionTerms[*].leadTimeDays` | 7 | Game assumption: one simulated week (GDD §2.1) before the funded route activates; not a sourced real-world acquisition time. `expansionRentProxyStaffingAndLeadTime` = to measure. |
 | `operations.dms.exclusiveTerms[*].costVnd` | inherited `sku.wholesalePriceVnd * 7` | Game assumption: the fee is one reference pack per day for one week; all 60 SKU wholesale prices come from the industry fragments/rationale above, not shelf prices or arbitrary flat fees. This values the commitment in the same SKU's economics, without promising volume. `exclusiveWeeklyBasketFeeAndDuration` = to measure. |
@@ -1898,7 +1973,7 @@ Sources: GDD sections 4.7, 7.3–7.5, 8.4 and 15; `content-beta/risk.md`, `conte
 | `sectorInitialRecognitionAndNeutralRegionalFit` | **to measure**: `initialRecognitionBps=10000`, each regional target fit 10000: normalized established-sector baseline and neutral fit, not a sourced fit matrix. Existing storage gates still block unsupported targets; a quote does not grant storage. |
 | `sectorPerReturnRecognitionRetention` | **to measure**: every quote uses `returnRetentionBps=9900`: retain 99% of the saved sector recognition **per return**, not per elapsed week/day. This is a simple per-return approximation to GDD's time-decay intent; it never adds transferred recognition to a returning sector. |
 | `sectorReusedStorageAndRefitPreview` | **to measure**: extra refit/storage previews are explicitly 0: reuse supported facilities, basic redeployment covered by switch fee; no free cabinet, refit asset or transaction is created. Existing near 12M/7 days/5000 recognition cap, far 24M/14 days/1500 cap and 14-day cooldown are exact GDD seeds. |
-| `sectorOpeningBasketAndStaticOperatingPreview` | **to measure**: quote opening stock equals the target category's existing whole-pack `startingInventory` cost (approximately the 17,401,263 VND equal-cost target, bounded by pack rounding). Two-week operating preview is `2 * (regional weekly rent + sum(starting headcount * regional base weekly wage))`, falling back to role base wages where absent. Two-week horizon is GDD; static opening-team proxy excludes subsequent staffing/tech/channel commitments. Quotes cover all 5 regions × 20 categories, sorted by id, without company/day ids; no purchase, reservation or inventory grant is implied. |
+| `sectorOpeningBasketAndStaticOperatingPreview` | **to measure**: quote opening stock equals the target category's existing whole-pack `startingInventory` cost (approximately the current T262d 17,280,000 VND equal-cost target, bounded by pack rounding). Two-week operating preview is `2 * (regional weekly rent + sum(starting headcount * regional base weekly wage))`, falling back to role base wages where absent: industrial 22,200,000; residential 21,500,000; central_market 26,800,000; new_urban 33,000,000; suburban 19,500,000 VND at current T262d rents. Rent changes and derived previews are to measure; their coverage motivations are recorded in the regional rent rows above. Two-week horizon is GDD; static regional opening-team proxy excludes subsequent staffing/tech/channel commitments and is not the actual initialized-payroll ledger. Quotes cover all 5 regions × 20 categories, sorted by id, without company/day ids; no purchase, reservation or inventory grant is implied. |
 | `sectorUnestimatedPayback` | **to measure**: `paybackWeeks=null` means unknown; do not promote GDD's illustrative 6M/14M contributions into a universal forecast. Late warnings retain the existing engine convention; this is not a measured profitability prediction. |
 
 ## Beta: T262c ERP loan offers and supplier credit

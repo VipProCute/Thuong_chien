@@ -33,7 +33,7 @@ V.baby = V.all!
 
 // [sku, f = packs per eligible household per week, fit vector, eligibility vector].
 const demandRows: [string, number, string, string?][] = [
-  ['C01-01', 3, 'F01'], ['C01-02', 1, 'F01'], ['C01-03', 1 / 3, 'F01'],
+  ['C01-01', 6, 'F01'], ['C01-02', 2, 'F01'], ['C01-03', 2 / 3, 'F01'],
   ['C02-01', 1, 'F02'], ['C02-02', 1, 'F02'], ['C02-03', 1, 'F02'],
   ['C03-01', 7, 'F03'], ['C03-02', 1 / 4, 'F03'], ['C03-03', 1, 'F03'],
   ['C04-01', 1 / 4, 'F04'], ['C04-02', 1 / 4, 'F04'], ['C04-03', 1 / 100, 'F04'],
@@ -43,16 +43,16 @@ const demandRows: [string, number, string, string?][] = [
   ['C08-01', 4 / 5, 'F08'], ['C08-02', 1 / 2, 'F08'], ['C08-03', 1 / 10, 'F08'],
   ['C09-01', 1 / 10, 'F09'], ['C09-02', 1 / 10, 'F09'], ['C09-03', 3 / 20, 'F09'],
   ['C10-01', 1 / 4, 'F10'], ['C10-02', 1 / 4, 'F10'], ['C10-03', 1 / 10, 'F10'],
-  ['C11-01', 0.3, 'pantry'], ['C11-02', 0.1, 'pantry'], ['C11-03', 0.1, 'pantry'],
-  ['C12-01', 0.5, 'snack'], ['C12-02', 0.15, 'snack'], ['C12-03', 0.01, 'gift'],
+  ['C11-01', 0.39, 'pantry'], ['C11-02', 0.13, 'pantry'], ['C11-03', 0.13, 'pantry'],
+  ['C12-01', 7 / 12, 'snack'], ['C12-02', 0.175, 'snack'], ['C12-03', 7 / 600, 'gift'],
   ['C13-01', 0.75, 'snack'], ['C13-02', 0.3, 'snack'], ['C13-03', 0.15, 'snack'],
   ['C14-01', 0.3, 'frozen', 'freezer'], ['C14-02', 0.2, 'frozen', 'freezer'], ['C14-03', 0.2, 'frozen', 'freezer'],
   ['C15-01', 2, 'fresh'], ['C15-02', 1, 'fresh'], ['C15-03', 0.5, 'fresh'],
   ['C16-01', 0.5, 'laundry'], ['C16-02', 0.25, 'laundry'], ['C16-03', 0.4, 'laundry'],
-  ['C17-01', 0.125, 'cleaning'], ['C17-02', 0.1, 'cleaning'], ['C17-03', 0.05, 'cleaning'],
+  ['C17-01', 0.1625, 'cleaning'], ['C17-02', 0.13, 'cleaning'], ['C17-03', 0.065, 'cleaning'],
   ['C18-01', 2, 'personal'], ['C18-02', 0.05, 'personal'], ['C18-03', 0.1, 'personal'],
-  ['C19-01', 0.5, 'baby', 'babyS'], ['C19-02', 0.35, 'baby', 'babyL'], ['C19-03', 0.5, 'baby', 'babyAny'],
-  ['C20-01', 0.25, 'paper'], ['C20-02', 0.2, 'paper'], ['C20-03', 0.1, 'paper'],
+  ['C19-01', 0.25, 'baby', 'babyS'], ['C19-02', 0.175, 'baby', 'babyL'], ['C19-03', 0.25, 'baby', 'babyAny'],
+  ['C20-01', 0.275, 'paper'], ['C20-02', 0.22, 'paper'], ['C20-03', 0.11, 'paper'],
 ]
 
 // Use groups of C11-C20 (values-C11-C20 §2); C01-C10 groups come from the T250 fragment.
@@ -206,10 +206,10 @@ const events = anPhuM1.events!.map(event => event.scope.regionIds?.includes('res
 
 const suppliers = [...ind1.suppliers, ...ind2.suppliers]
 const cheapest = (skuId: string) => Math.min(...suppliers.flatMap(s => s.offers.filter(o => o.skuId === skuId).map(o => o.unitCostVnd)))
-// 600 is the common denominator of all f values; the shared eligibility bps denominator cancels.
+// 1200 includes T262d's 0.1625 cleaning frequency; the shared eligibility bps denominator cancels.
 const openingBaskets = CATEGORY_IDS.map(categoryId => rowsOf(categoryId).map(([id, f, , elig = 'all']) => ({
   id, capacity: BigInt(skuById.get(id)!.pack.capacityUnits), cost: BigInt(cheapest(id)),
-  weight: BigInt(Math.round(f * 600)) * REGIONS.reduce((sum, _, r) => sum + BigInt(regionData.regions[r]!.households) * BigInt(V[elig]![r]!), 0n),
+  weight: BigInt(Math.round(f * 1200)) * REGIONS.reduce((sum, _, r) => sum + BigInt(regionData.regions[r]!.households) * BigInt(V[elig]![r]!), 0n),
 })))
 // GDD §4.6: one asset-value target, derived from the least costly weighted half-warehouse basket.
 const openingInventoryTargetVnd = openingBaskets.reduce((target, rows) => {
@@ -286,6 +286,7 @@ export const betaToMeasure: Record<string, 'to measure'> = {
   scoringTargets: 'to measure',
   loanOffersAndSupplierCreditTerms: 'to measure',
   openingInventoryTargetBalance: 'to measure',
+  seatProfitSpreadProcurementFrequencyAndRent: 'to measure',
   openingGtCoverDays: 'to measure',
   logisticsPerPackAndRoleCapacity: 'to measure',
   useGroupSeasonCalendarIntegration: 'to measure',

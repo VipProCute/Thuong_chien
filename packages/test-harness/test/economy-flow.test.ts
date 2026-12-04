@@ -112,7 +112,9 @@ describe('economy flow hand-built postings', () => {
     expect(graph.drivers.find(row => row.path === 'startingCashVnd')).toMatchObject({ rate: 500_000_000, unit: 'VND/company opening' })
     expect(graph.drivers.find(row => row.path === 'logisticsPerPackVnd')?.rate).toBe(100)
     expect(graph.drivers.find(row => row.path === 'roles[0].baseWeeklyWageVnd')?.accounts).toContain('wages')
-    expect(graph.accountsWithoutDriver).toEqual(expect.arrayContaining(['hiring', 'severance', 'interest', 'loan']))
+    // T262c loan offers give Beta interest/loan a content driver.
+    expect(graph.accountsWithoutDriver).toEqual(expect.arrayContaining(['hiring', 'severance']))
+    expect(graph.accountsWithoutDriver).not.toContain('interest')
     expect(graph.driversWithoutAccount).toContain('sector.rules[0].feeVnd')
     expect(graph.drivers.some(row => row.status === 'module only' && row.accounts.includes('insurance'))).toBe(true)
     expect(graph.edges.some(row => row.driver.includes('unitCostVnd') && row.account === 'cogs')).toBe(true)
