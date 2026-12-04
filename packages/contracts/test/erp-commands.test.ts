@@ -28,7 +28,8 @@ const autoBudget = {
   type: 'SET_ERP_AUTO_BUDGET', enabled: true,
   shares: [{ departmentId: 'purchasing', shareBps: 6000 }, { departmentId: 'assets', shareBps: 4000 }],
 } as const
-const commands = [budget, asset, contract, sourceMix, investment, refinance, cashFloor, autoBudget]
+const sellAsset = { type: 'SELL_ERP_ASSET', assetId: 'erp_asset_a' } as const
+const commands = [budget, asset, sellAsset, contract, sourceMix, investment, refinance, cashFloor, autoBudget]
 const draft = (command: unknown) => ({ round: 1, expectedVersion: 0, idempotencyKey: 'erp_draft', commands: [command] })
 
 function accepts(command: unknown) {

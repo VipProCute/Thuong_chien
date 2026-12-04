@@ -1,17 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { ContentSchema, TechCompanyStateSchema, TechOwnedProductSchema, fixtureContentMini, fixtureMatchConfig,
-  type TechCompanyState, type TechEffect, type TechFamily } from '@tc/contracts'
+import { CommandSchema, ContentSchema, DraftSchema, ErpCommandSchema, TechCompanyStateSchema, TechOwnedProductSchema, fixtureContentMini, fixtureMatchConfig,
+  type Command, type MatchState, type TechCompanyState, type TechEffect, type TechFamily } from '@tc/contracts'
 import { betaTech } from '../../content/src/beta-tech.ts'
 import { betaRisk } from '../../content/src/beta-risk.ts'
 import { resolveTechEquipment, equipTechInventory, techEquipmentCosts } from '../src/tech/equipment.ts'
 import { applyPlatformEffects } from '../src/tech/platform.ts'
 import { createInitialState, startMatch } from '../src/setup.ts'
 import { applyErpCommand, availableCash, validateCommands } from '../src/validate.ts'
-import { undoErpWarehouseAsset, resellErpWarehouseAsset } from '../src/tech/erp.ts'
+import { resellErpWarehouseAsset } from '../src/tech/erp.ts'
 import { techEffects } from '../src/tech/lifecycle.ts'
 import { makeResolveWeek } from '../src/round.ts'
 import { marketModels } from '../src/market/index.ts'
-import { applyEntries } from '../src/ledger/index.ts'
 import { isBalanced, MatchStateSchema } from '@tc/contracts'
 
 const keys = [...new Set([...betaTech.families.flatMap(family => family.applicability),
@@ -120,13 +119,13 @@ describe('V05', () => {
   const content = ContentSchema.parse({ ...fixtureContentMini, tech: betaTech, risk: betaRisk, erpAssetOffers: [offer] })
   const buy = { type: 'BUY_ERP_ASSET' as const, offerId: offer.offerId }
   const resolve = makeResolveWeek(marketModels)
-  function opening(tier = 2) {
+  function opening(tier = 2, week = 8) {
     const state = startMatch(createInitialState(config, content, [{ id: 'a', name: 'A', profile: 'PLAYER' }]),
       [{ companyId: 'a', regionId: 'industrial', categoryId: 'C07' }], content, 30000)
-    state.round = 8; state.gtOrders = []
+    state.round = week; state.gtOrders = []
     const gear = company(tier === 0 ? ['viettel_erp'] : tier === 2 ? ['vin_erp', 'vin_wms'] : ['vin_dms', 'vin_erp', 'vin_wms', 'vin_tms'])
-    gear.shop.week = 8; gear.capacityLevel = 1; gear.capacityUpgradeWeek = 0
-    gear.shop.offers.forEach(offer => { offer.generatedWeek = 8 })
+    gear.shop.week = week; gear.capacityLevel = 1; gear.capacityUpgradeWeek = 0
+    gear.shop.offers.forEach(offer => { offer.generatedWeek = week })
     const erp = gear.products.find(row => row.familyId === 'erp')!
     erp.stars = 2; erp.purchasePaymentsVnd.push(2 * erp.purchasePaymentsVnd[0])
     state.techState!.companies = [gear]
@@ -142,51 +141,106 @@ describe('V05', () => {
       business: { company: owner, content } }, gear)
     return applyErpCommand({ state, company: owner, erp: state.erpState!.companies[0], command: buy, content,
       activeErpStars: 2, facilityEffects: equipment.vendors.flatMap(row => row.effects),
-      week: 8, id, cashVnd: availableCash(state, owner) })
+      week: state.round, id, cashVnd: availableCash(state, owner) })
   }
-  it.each([0, 2, 4])('V05 ERROR purchase undo resale reconcile actual payment without arbitrage tier=%i seed=11 week=8', tier => {
-    const state = opening(tier), before = structuredClone(state)
-    const validation = validateCommands(state, 'a', [buy], content, config)
-    expect(validation.rejected).toEqual([])
-    const paid = Number(BigInt(offer.costVnd) * BigInt(tier === 0 ? 10000 : tier === 2 ? 9500 : 9000) / 10000n)
-    const first = purchase(state, 'first')
-    expect(first.erp.assets![0].costVnd).toBe(paid)
-    expect(first.company.warehouseCapacityUnits).toBe(state.companies[0].warehouseCapacityUnits)
-    expect(first.company.cash).toBe(state.companies[0].cash - paid)
-    const undo = undoErpWarehouseAsset({ company: first.company, erp: first.erp, assetId: 'first', week: 8, phase: 'PREPARE', txId: 'undo' })
-    expect(undo.company).toEqual(state.companies[0])
-    expect(undo.erp.assets).toEqual([])
-    const balances = applyEntries(state.ledgerBalances, [...first.entries, ...undo.entries], row => row.companyId)
-    expect(balances[0].balances.cash).toBe(state.companies[0].cash)
-    expect(balances[0].balances.fixed_asset).toBe(0)
-    const second = purchase({ ...state, companies: [undo.company], erpState: { companies: [undo.erp] } }, 'second')
-    expect(second.erp.assets![0].costVnd).toBe(paid)
+  function play(state: MatchState, draft: Command[]) {
+    const checked = validateCommands(state, 'a', draft, content, config)
+    expect(checked.rejected, `ERROR V05 draft seed=11 week=${state.round}`).toEqual([])
     const locked = { ...state, phase: 'LOCKED' as const, phaseDeadline: null }
-    const result = resolve(locked, validation.accepted, config, content)
-    expect(resolve(JSON.parse(JSON.stringify(locked)), validation.accepted, config, content)).toEqual(result)
-    expect(result.ledger.every(isBalanced)).toBe(true)
-    const company = result.state.companies[0], erp = result.state.erpState!.companies[0]
-    expect(company.warehouseCapacityUnits).toBe(state.companies[0].warehouseCapacityUnits + 6000)
-    expect(erp.assets![0].costVnd).toBe(paid)
-    expect(result.state.ledgerBalances[0].balances.fixed_asset).toBe(paid)
-    expect(result.state.ledgerBalances[0].balances.cash).toBe(company.cash)
-    const saleInput = { company, erp, assetId: erp.assets![0].id, offers: content.erpAssetOffers!,
-      inventoryLots: result.state.inventoryLots, skus: content.skus, week: 9, phase: 'PREPARE' as const, txId: 'sale' }
-    const sale = resellErpWarehouseAsset(saleInput)
+    const result = resolve(locked, checked.accepted, config, content)
+    expect(JSON.stringify(resolve(JSON.parse(JSON.stringify(locked)), checked.accepted, config, content)),
+      `ERROR V05 resume seed=11 week=${state.round}`).toBe(JSON.stringify(result))
+    expect(result.ledger.every(isBalanced), `ERROR V05 ledger seed=11 week=${state.round}`).toBe(true)
+    expect(new Set(result.ledger.map(row => row.txId)).size).toBe(result.ledger.length)
+    expect(result.state.ledgerBalances[0].balances.cash).toBe(result.state.companies[0].cash)
+    expect(MatchStateSchema.parse(JSON.parse(JSON.stringify(result.state)))).toEqual(result.state)
+    return result
+  }
+  const next = (state: MatchState): MatchState => ({ ...state, round: state.round + 1, phase: 'PREPARE', phaseDeadline: 30000 })
+
+  it.each([0, 2, 4])('V05 ERROR shared-round week1 buy week3 sell uses actual payment without ERP license tier=%i seed=11 week=3', tier => {
+    const state = opening(tier, 1), before = structuredClone(state)
+    const paid = Number(BigInt(offer.costVnd) * BigInt(tier === 0 ? 10000 : tier === 2 ? 9500 : 9000) / 10000n)
+    const pending = purchase(state, 'pending')
+    expect(pending.company.warehouseCapacityUnits).toBe(state.companies[0].warehouseCapacityUnits)
+    expect(pending.company.cash).toBe(state.companies[0].cash - paid)
+    const first = play(state, [buy])
+    const asset = first.state.erpState!.companies[0].assets![0]
+    expect(asset).toMatchObject({ purchasedDay: 1, costVnd: paid })
+    expect(first.state.companies[0].warehouseCapacityUnits).toBe(state.companies[0].warehouseCapacityUnits + 6000)
+    expect(first.state.ledgerBalances[0].balances.fixed_asset).toBe(paid)
+    const second = play(next(first.state), [{ type: 'UNEQUIP_TECH', productId: tier === 0 ? 'viettel_erp' : 'vin_erp' }])
+    expect(second.state.companies[0].warehouseCapacityUnits).toBe(first.state.companies[0].warehouseCapacityUnits)
+    const resumed = next(JSON.parse(JSON.stringify(second.state)))
+    const sell: Command = { type: 'SELL_ERP_ASSET', assetId: asset.id }
+    const sale = play(resumed, [sell])
+    const withoutSale = play(resumed, [])
     const refund = Number(BigInt(paid) * 6000n / 10000n)
-    expect(sale.company.cash - company.cash).toBe(refund)
+    const entries = sale.ledger.filter(row => row.cause === 'erp.asset_resale')
+    expect(entries).toHaveLength(1)
+    expect(entries[0]).toMatchObject({ week: 3, day: 1, lines: [
+      { account: 'cash', debit: refund, credit: 0 },
+      { account: 'channel_fees', debit: paid - refund, credit: 0 },
+      { account: 'fixed_asset', debit: 0, credit: paid },
+    ] })
     expect(refund).toBeLessThan(paid)
-    expect(sale.company.warehouseCapacityUnits).toBe(state.companies[0].warehouseCapacityUnits)
-    expect(sale.erp.assets).toEqual([])
-    const closing = applyEntries(result.state.ledgerBalances, sale.entries, row => row.companyId)[0].balances
-    expect(closing.cash).toBe(sale.company.cash)
-    expect(closing.fixed_asset).toBe(0)
-    expect(closing.channel_fees).toBe(paid - refund)
-    expect(sale.entries.every(isBalanced)).toBe(true)
-    expect(() => resellErpWarehouseAsset({ ...saleInput, company: sale.company, erp: sale.erp })).toThrow()
-    expect(() => undoErpWarehouseAsset({ company, erp, assetId: erp.assets![0].id, week: 9, phase: 'PREPARE', txId: 'late' })).toThrow()
+    expect(sale.state.companies[0].cash - withoutSale.state.companies[0].cash).toBe(refund)
+    expect(sale.state.companies[0].warehouseCapacityUnits).toBe(state.companies[0].warehouseCapacityUnits)
+    expect(sale.state.erpState!.companies[0].assets).toEqual([])
+    expect(sale.state.ledgerBalances[0].balances.fixed_asset ?? 0).toBe(0)
+    expect((sale.state.ledgerBalances[0].balances.channel_fees ?? 0) - (withoutSale.state.ledgerBalances[0].balances.channel_fees ?? 0)).toBe(paid - refund)
+    expect(validateCommands(resumed, 'a', [sell, sell], content, config).accepted.map(row => row.command)).toEqual([sell])
+    expect(validateCommands(next(sale.state), 'a', [sell], content, config).rejected[0].reason).toBe('Không tìm thấy tài sản kho của công ty')
     expect(state).toEqual(before)
-    expect(MatchStateSchema.safeParse(result.state).success).toBe(true)
+  })
+
+  it('V05 ERROR resale command is strict and legacy drafts still parse seed=11 week=1', () => {
+    const sell = { type: 'SELL_ERP_ASSET', assetId: 'erp_1_0_0' }
+    expect(CommandSchema.parse(sell)).toEqual(sell)
+    expect(ErpCommandSchema.parse(sell)).toEqual(sell)
+    for (const invalid of [{ type: 'SELL_ERP_ASSET' }, { ...sell, assetId: '' }, { ...sell, assetId: 'bad id' },
+      { ...sell, assetId: 'a'.repeat(81) }, { ...sell, assetId: 1 }, { ...sell, refundVnd: 1 }, { ...sell, resaleBps: 10000 }]) {
+      expect(CommandSchema.safeParse(invalid).success).toBe(false)
+      expect(ErpCommandSchema.safeParse(invalid).success).toBe(false)
+    }
+    const legacy = { round: 1, expectedVersion: 0, idempotencyKey: 'legacy', commands: [buy] }
+    expect(DraftSchema.parse(legacy)).toEqual(legacy)
+  })
+
+  it('V05 ERROR unknown foreign pending and missing-term sales reject atomically seed=11 week=1', () => {
+    const state = opening(0, 1), before = structuredClone(state)
+    const sell: Command = { type: 'SELL_ERP_ASSET', assetId: 'erp_1_0_0' }
+    expect(validateCommands(state, 'a', [sell], content, config).rejected[0].reason).toBe('Không tìm thấy tài sản kho của công ty')
+    const checked = validateCommands(state, 'a', [buy, sell], content, config)
+    expect(checked.accepted.map(row => row.command)).toEqual([buy])
+    expect(checked.rejected[0].reason).toBe('Chỉ được bán tài sản kho đã hoàn tất mua từ tuần trước')
+    const first = play(state, [buy])
+    const saleState = next(first.state)
+    const foreign = structuredClone(saleState)
+    foreign.erpState!.companies[0].assets![0].companyId = 'other'
+    expect(validateCommands(foreign, 'a', [sell], content, config).accepted).toEqual([])
+    expect(validateCommands(saleState, 'a', [sell], { ...content, erpAssetOffers: undefined }, config).accepted).toEqual([])
+    expect(() => applyErpCommand({ state: { purchaseOrders: saleState.purchaseOrders, payables: saleState.payables },
+      company: saleState.companies[0], erp: saleState.erpState!.companies[0], command: sell, content,
+      activeErpStars: null, week: 2, id: 'no_inventory', cashVnd: availableCash(saleState, saleState.companies[0]) }))
+      .toThrow('Thiếu dữ liệu tồn kho')
+    const overflow = structuredClone(saleState)
+    overflow.companies[0].cash = Number.MAX_SAFE_INTEGER
+    expect(validateCommands(overflow, 'a', [sell], content, config).accepted).toEqual([])
+    expect(state).toEqual(before)
+  })
+
+  it('V05 ERROR removing draft purchase before Ready leaves no asset payment or budget reservation seed=11 week=1', () => {
+    const state = opening(0, 1), before = structuredClone(state)
+    const budget: Command = { type: 'SET_ERP_BUDGET', limits: [{ departmentId: 'assets', limitVnd: offer.costVnd }] }
+    expect(validateCommands(state, 'a', [budget, buy], content, config).rejected).toEqual([])
+    const result = play(state, [budget])
+    const baseline = play(state, [])
+    expect(result.state.companies).toEqual(baseline.state.companies)
+    expect(result.ledger).toEqual(baseline.ledger)
+    expect(result.state.erpState!.companies[0].assets).toBeUndefined()
+    expect(result.state.erpState!.companies[0].budget!.departments[0].reservedVnd).toBe(0)
+    expect(state).toEqual(before)
   })
 
   it('V05 ERROR rejects absent unknown wrong-region offers no ERP gate insufficient cash floor and budget seed=11 week=8', () => {
@@ -212,8 +266,6 @@ describe('V05', () => {
     capped.erpState!.companies[0].budget!.departments[0].limitVnd = 400_000
     const bought = purchase(capped, 'budgeted')
     expect(bought.erp.budget!.departments[0].reservedVnd).toBe(bought.erp.assets![0].costVnd)
-    expect(undoErpWarehouseAsset({ company: bought.company, erp: bought.erp, assetId: 'budgeted', week: 8, phase: 'PREPARE', txId: 'undo' })
-      .erp.budget!.departments[0].reservedVnd).toBe(0)
     expect(state).toEqual(before)
   })
 
@@ -235,7 +287,17 @@ describe('V05', () => {
       skus: content.skus, week: 9, phase: 'PREPARE' as const, txId: 'sale' }
     expect(() => resellErpWarehouseAsset(input)).toThrow('below stock')
     expect(() => resellErpWarehouseAsset({ ...input, week: 8 })).toThrow('resolved')
-    expect(() => undoErpWarehouseAsset({ company, erp, assetId: input.assetId, week: 8, phase: 'LOCKED' as 'PREPARE', txId: 'bad' })).toThrow()
+    const saleState: MatchState = { ...result.state, round: 9, phase: 'PREPARE', phaseDeadline: 30000 }
+    const sell: Command = { type: 'SELL_ERP_ASSET', assetId: input.assetId }
+    const before = structuredClone(saleState)
+    expect(validateCommands(saleState, 'a', [sell], content, config).accepted).toEqual([])
+    expect(() => resolve({ ...saleState, phase: 'LOCKED', phaseDeadline: null }, [{ companyId: 'a', command: sell }], config, content)).toThrow('below stock')
+    expect(saleState).toEqual(before)
+    const boundary = structuredClone(saleState)
+    const stockUnits = boundary.inventoryLots.filter(lot => lot.location.kind === 'WAREHOUSE' && lot.location.companyId === 'a')
+      .reduce((sum, lot) => sum + lot.qty * content.skus.find(sku => sku.id === lot.skuId)!.pack.capacityUnits, 0)
+    boundary.companies[0].warehouseCapacityUnits = stockUnits + offer.warehouseCapacityUnits
+    expect(play(boundary, [sell]).state.companies[0].warehouseCapacityUnits).toBe(stockUnits)
     const next = resolve({ ...result.state, round: 9, phase: 'LOCKED', phaseDeadline: null }, [], config, content)
     expect(next.state.companies[0].warehouseCapacityUnits).toBe(used + offer.warehouseCapacityUnits)
   })
@@ -263,8 +325,6 @@ describe('V05', () => {
     expect(() => resellErpWarehouseAsset({ ...input, company: { ...input.company, cash: Number.MAX_SAFE_INTEGER } })).toThrow('overflow')
     expect(() => resellErpWarehouseAsset({ ...input, company: { ...input.company, id: 'other' } })).toThrow()
     expect(() => resellErpWarehouseAsset({ ...input, offers: [] })).toThrow('terms')
-    expect(() => undoErpWarehouseAsset({ company: { ...bought.company, cash: Number.MAX_SAFE_INTEGER }, erp: bought.erp,
-      assetId: 'asset', week: 8, phase: 'PREPARE', txId: 'undo' })).toThrow('overflow')
     const full = structuredClone(state)
     full.companies[0].warehouseCapacityUnits = Number.MAX_SAFE_INTEGER
     expect(validateCommands(full, 'a', [buy], content, config).rejected).toHaveLength(1)
