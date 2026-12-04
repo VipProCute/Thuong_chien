@@ -104,7 +104,7 @@ export async function requestLogin(email: string): Promise<void> {
   return requestNoContent('/auth/request', 'POST', body)
 }
 export async function inspectLogin(token: string): Promise<{ email: string }> {
-  return (await request(`/auth/confirm?token=${encodeURIComponent(token)}`, 'GET', undefined, z.strictObject({ email: z.string().min(1).max(254) }))).data
+  return (await request('/auth/inspect', 'POST', { token }, z.strictObject({ email: z.string().min(1).max(254) }))).data
 }
 export async function confirmLogin(token: string): Promise<void> {
   return requestNoContent('/auth/confirm', 'POST', { token })

@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { hashToken, TOKEN_TTL_MS } from '../src/auth.ts'
 import { adoptOwnerForAccount, checkMailLimit, consumeLoginToken, createLoginToken, createSession, createHourlyPurger, deleteSession, deleteSessionsForAccount, ensureAuthTables, inspectLoginToken, ownerForAccount, purgeExpired, sessionFor } from '../src/auth-store.ts'
 import { sqliteDb, type Db } from '../src/db.ts'
@@ -90,6 +90,70 @@ it('ERROR mail limiter rejects new keys at capacity without evicting live counte
     INSERT INTO mail_limits(key,count,expires_at,last_at) SELECT 'existing:' || x, 1, 900000, 0 FROM n`)
   expect(await checkMailLimit(db, '127.0.0.1', 'player@example.com', 1)).toBe('CAPACITY')
   expect((await db.get<{ count: number }>('SELECT COUNT(*) AS count FROM mail_limits'))?.count).toBe(10000)
+})
+
+it('ERROR mail address cooldown survives the fixed-window rollover', async () => {
+  const db = await database()
+  expect(await checkMailLimit(db, '127.0.0.1', 'player@example.com', 0)).toBe('OK')
+  expect(await checkMailLimit(db, '127.0.0.1', 'player@example.com', 899_000)).toBe('OK')
+  expect(await checkMailLimit(db, '127.0.0.1', 'player@example.com', 900_000)).toBe('ADDRESS_LIMIT')
+  expect(await checkMailLimit(db, '127.0.0.1', 'player@example.com', 958_999)).toBe('ADDRESS_LIMIT')
+  expect(await checkMailLimit(db, '127.0.0.1', 'player@example.com', 959_000)).toBe('OK')
+})
+
+it('ERROR backfill leaves claimed and ambiguous owners unlinked with count-only logging', async () => {
+  const db = await database()
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    await db.exec(`
+      INSERT INTO accounts(id,email,created_at,owner_id) VALUES
+        ('linked','linked@example.com',0,'claimed'), ('a','a@example.com',0,NULL),
+        ('b','b@example.com',0,NULL), ('c','c@example.com',0,NULL), ('d','d@example.com',0,NULL);
+      INSERT INTO sessions VALUES ('a','a','claimed',0,1), ('b','b','shared',0,1),
+        ('c','c','shared',0,1), ('d','d','free',0,1);
+    `)
+    await ensureAuthTables(db)
+    expect(await db.all('SELECT id,owner_id FROM accounts ORDER BY id')).toEqual([
+      { id: 'a', owner_id: null }, { id: 'b', owner_id: null }, { id: 'c', owner_id: null },
+      { id: 'd', owner_id: 'free' }, { id: 'linked', owner_id: 'claimed' },
+    ])
+    expect(warn.mock.calls).toEqual([['Auth owner backfill skipped collisions', { accounts: 3 }]])
+    await expect(db.run("UPDATE accounts SET owner_id='claimed' WHERE id='a'")).rejects.toThrow()
+    await ensureAuthTables(db)
+    expect(await ownerForAccount(db, 'a')).toBeNull()
+    expect(await ownerForAccount(db, 'b')).toBeNull()
+    expect(await ownerForAccount(db, 'c')).toBeNull()
+  } finally { warn.mockRestore() }
+})
+
+it('ERROR duplicate persisted owners block migration without reassigning either account', async () => {
+  const db = await database()
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    await db.exec(`DROP INDEX accounts_owner_idx;
+      INSERT INTO accounts(id,email,created_at,owner_id) VALUES ('a','a@example.com',0,'shared'), ('b','b@example.com',0,'shared');`)
+    await expect(ensureAuthTables(db)).rejects.toThrow('Auth owner migration requires reconciliation')
+    expect(error.mock.calls).toEqual([['Auth owner migration blocked', { duplicateAccounts: 2 }]])
+    expect(await db.all('SELECT id,owner_id FROM accounts ORDER BY id')).toEqual([
+      { id: 'a', owner_id: 'shared' }, { id: 'b', owner_id: 'shared' },
+    ])
+  } finally { error.mockRestore() }
+})
+
+it('ERROR session account index covers latest-session ordering and account deletion', async () => {
+  const db = await database()
+  expect(await db.all('PRAGMA index_xinfo(sessions_account_created_idx)')).toEqual(expect.arrayContaining([
+    expect.objectContaining({ name: 'account_id', desc: 0 }),
+    expect.objectContaining({ name: 'created_at', desc: 1 }),
+    expect.objectContaining({ name: 'id_hash', desc: 1 }),
+  ]))
+  for (const sql of [
+    'SELECT owner_id FROM sessions WHERE account_id=? ORDER BY created_at DESC, id_hash DESC LIMIT 1',
+    'DELETE FROM sessions WHERE account_id=?',
+  ]) {
+    const plan = await db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, 'a')
+    expect(plan.some(row => row.detail.includes('sessions_account_created_idx'))).toBe(true)
+  }
 })
 
 it('ERROR migration backfills the newest session once and preserves linked owners', async () => {

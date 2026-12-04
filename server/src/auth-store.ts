@@ -12,20 +12,43 @@ const USED_TOKEN_RETENTION_MS = 24 * 60 * 60_000
 const PURGE_INTERVAL_MS = 60 * 60_000
 
 export async function ensureAuthTables(db: Db): Promise<void> {
-  const integer = db.dialect === 'postgres' ? 'BIGINT' : 'INTEGER'
-  await db.exec(`
-    CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, created_at ${integer} NOT NULL);
-    CREATE TABLE IF NOT EXISTS login_tokens(hash TEXT PRIMARY KEY, email TEXT NOT NULL, expires_at ${integer} NOT NULL, used_at ${integer});
-    CREATE TABLE IF NOT EXISTS sessions(id_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, owner_id TEXT NOT NULL, created_at ${integer} NOT NULL, expires_at ${integer} NOT NULL);
-    CREATE TABLE IF NOT EXISTS mail_limits(key TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at ${integer} NOT NULL, last_at ${integer} NOT NULL);
-    CREATE INDEX IF NOT EXISTS login_tokens_expires_at_idx ON login_tokens(expires_at);
-    CREATE INDEX IF NOT EXISTS sessions_expires_at_idx ON sessions(expires_at);
-  `)
-  const columns = db.dialect === 'postgres' ? new Set<string>() : new Set((await db.all<{ name: string }>('PRAGMA table_info(accounts)')).map(column => column.name))
-  if (!columns.has('owner_id')) await db.exec(`ALTER TABLE accounts ADD COLUMN ${db.dialect === 'postgres' ? 'IF NOT EXISTS ' : ''}owner_id TEXT`)
-  const tokenColumns = db.dialect === 'postgres' ? new Set<string>() : new Set((await db.all<{ name: string }>('PRAGMA table_info(login_tokens)')).map(column => column.name))
-  if (!tokenColumns.has('nonce_hash')) await db.exec(`ALTER TABLE login_tokens ADD COLUMN ${db.dialect === 'postgres' ? 'IF NOT EXISTS ' : ''}nonce_hash TEXT`)
-  await db.run('UPDATE accounts SET owner_id=(SELECT owner_id FROM sessions WHERE account_id=accounts.id ORDER BY created_at DESC, id_hash DESC LIMIT 1) WHERE owner_id IS NULL')
+  await db.tx(async db => {
+    const integer = db.dialect === 'postgres' ? 'BIGINT' : 'INTEGER'
+    await db.exec(`
+      CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, created_at ${integer} NOT NULL);
+      CREATE TABLE IF NOT EXISTS login_tokens(hash TEXT PRIMARY KEY, email TEXT NOT NULL, expires_at ${integer} NOT NULL, used_at ${integer});
+      CREATE TABLE IF NOT EXISTS sessions(id_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL, owner_id TEXT NOT NULL, created_at ${integer} NOT NULL, expires_at ${integer} NOT NULL);
+      CREATE TABLE IF NOT EXISTS mail_limits(key TEXT PRIMARY KEY, count INTEGER NOT NULL, expires_at ${integer} NOT NULL, last_at ${integer} NOT NULL);
+      CREATE INDEX IF NOT EXISTS login_tokens_expires_at_idx ON login_tokens(expires_at);
+      CREATE INDEX IF NOT EXISTS sessions_expires_at_idx ON sessions(expires_at);
+      CREATE INDEX IF NOT EXISTS sessions_account_created_idx ON sessions(account_id, created_at DESC, id_hash DESC);
+    `)
+    const columns = db.dialect === 'postgres' ? new Set<string>() : new Set((await db.all<{ name: string }>('PRAGMA table_info(accounts)')).map(column => column.name))
+    if (!columns.has('owner_id')) await db.exec(`ALTER TABLE accounts ADD COLUMN ${db.dialect === 'postgres' ? 'IF NOT EXISTS ' : ''}owner_id TEXT`)
+    const tokenColumns = db.dialect === 'postgres' ? new Set<string>() : new Set((await db.all<{ name: string }>('PRAGMA table_info(login_tokens)')).map(column => column.name))
+    if (!tokenColumns.has('nonce_hash')) await db.exec(`ALTER TABLE login_tokens ADD COLUMN ${db.dialect === 'postgres' ? 'IF NOT EXISTS ' : ''}nonce_hash TEXT`)
+    const duplicates = await db.get<{ count: number }>(`SELECT COUNT(*) AS count FROM accounts WHERE owner_id IN (
+      SELECT owner_id FROM accounts WHERE owner_id IS NOT NULL GROUP BY owner_id HAVING COUNT(*)>1)`)
+    if (duplicates!.count > 0) {
+      // Existing shared capabilities require an explicit reconciliation policy, not an arbitrary winner.
+      console.error('Auth owner migration blocked', { duplicateAccounts: duplicates!.count })
+      throw new Error('Auth owner migration requires reconciliation')
+    }
+    await db.exec('CREATE UNIQUE INDEX IF NOT EXISTS accounts_owner_idx ON accounts(owner_id) WHERE owner_id IS NOT NULL')
+    const candidates = `WITH candidates AS (
+      SELECT id, (SELECT owner_id FROM sessions WHERE account_id=accounts.id ORDER BY created_at DESC, id_hash DESC LIMIT 1) AS owner_id
+      FROM accounts WHERE owner_id IS NULL
+    ), eligible AS (
+      SELECT id, owner_id FROM candidates c WHERE owner_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.owner_id=c.owner_id)
+        AND NOT EXISTS (SELECT 1 FROM candidates other WHERE other.owner_id=c.owner_id AND other.id<>c.id)
+    )`
+    const collisions = await db.get<{ count: number }>(`${candidates}
+      SELECT COUNT(*) AS count FROM candidates WHERE owner_id IS NOT NULL AND id NOT IN (SELECT id FROM eligible)`)
+    await db.run(`${candidates} UPDATE accounts SET owner_id=(SELECT owner_id FROM eligible WHERE eligible.id=accounts.id)
+      WHERE id IN (SELECT id FROM eligible)`)
+    if (collisions!.count > 0) console.warn('Auth owner backfill skipped collisions', { accounts: collisions!.count })
+  })
 }
 
 export async function purgeExpired(db: Db, now: number): Promise<void> {
@@ -89,7 +112,7 @@ export async function checkMailLimit(db: Db, ip: string, email: string, now: num
   const normalized = normalizeEmail(email)
   if (!normalized) throw new Error('Invalid email')
   return db.tx(async t => {
-    await t.run('DELETE FROM mail_limits WHERE expires_at<=?', now)
+    await t.run("DELETE FROM mail_limits WHERE expires_at<=? AND (key NOT LIKE 'address:%' OR last_at<=?)", now, now - MAIL_COOLDOWN_MS)
     const keys = ['global', `ip:${hashToken(ip)}`, `address:${hashToken(normalized)}`]
     type Limit = { count: number; expires_at: number; last_at: number }
     const rows = await Promise.all(keys.map(key => t.get<Limit>('SELECT count, expires_at, last_at FROM mail_limits WHERE key=?', key)))
@@ -97,7 +120,7 @@ export async function checkMailLimit(db: Db, ip: string, email: string, now: num
     if ((rows[1]?.count ?? 0) >= 20) return 'IP_LIMIT'
     const size = await t.get<{ count: number }>('SELECT COUNT(*) AS count FROM mail_limits')
     if ((size?.count ?? 0) + rows.filter(row => !row).length > MAIL_CAPACITY) return 'CAPACITY'
-    const addressLimited = !!rows[2] && (rows[2].count >= 5 || now - rows[2].last_at < MAIL_COOLDOWN_MS)
+    const addressLimited = !!rows[2] && ((rows[2].expires_at > now && rows[2].count >= 5) || now - rows[2].last_at < MAIL_COOLDOWN_MS)
     for (let i = 0; i < (addressLimited ? 2 : 3); i++) {
       const row = rows[i]
       if (row) await t.run('UPDATE mail_limits SET count=count+1, last_at=? WHERE key=?', now, keys[i])
