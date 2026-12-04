@@ -15,6 +15,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 
 NODE = "25.0.0"
 KERNEL = r'''
@@ -89,6 +90,13 @@ def main():
         exists = subprocess.run([sys.executable, "-m", "kaggle.cli", "datasets", "status", dataset], capture_output=True, text=True)
         if "ready" not in exists.stdout.lower():
             kaggle("datasets", "create", "-p", ds)  # private unless --public
+        for _ in range(60):  # a notebook pushed before the dataset is ready silently loses its input
+            status = subprocess.run([sys.executable, "-m", "kaggle.cli", "datasets", "status", dataset], capture_output=True, text=True)
+            if "ready" in status.stdout.lower():
+                break
+            time.sleep(10)
+        else:
+            raise SystemExit(f"dataset {dataset} not ready after 10 minutes")
         kd = os.path.join(tmp, "kernel"); os.makedirs(kd)
         open(os.path.join(kd, "run.py"), "w", encoding="utf-8").write(KERNEL.replace("__CMD__", repr(a.cmd)).replace("__NODE__", NODE))
         json.dump({"id": kernel, "title": f"tc-{a.label}-{sha}", "code_file": "run.py", "language": "python",
