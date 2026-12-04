@@ -223,8 +223,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     let out
     try { out = run(deps.engine.roundCommands(state, cfg, content, commands)) } catch (e) {
       if (!commands.length) throw e
-      app.log.error(e, 'resolve failed, retrying the round with no player commands (E12)') // never leave the match unreadable
-      out = run([])
+      app.log.error(e, 'resolve failed, retrying the round with only committed rerolls (E12)') // never refund committed rerolls
+      out = run(deps.engine.validateCommands(state, state.companies[0]!.id, commands, content, cfg).accepted
+        .filter(row => row.command.type === 'REROLL_SHOP'))
       out.report = WeeklyReportSchema.parse({ ...out.report, commandsDropped: true })
     }
     const { resolved, report, commands: acceptedCommands } = out
@@ -248,8 +249,19 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   }
   const finishPvp = async (db: Db, row: any, state: MatchState, now: number) => {
     const cfg: MatchConfig = JSON.parse(row.config_json), content = deps.loadContent(state.contentVersion)
-    const inputs = lockedInputs(await pvpSeats(db, state, now), now, state.phaseDeadline!)
-    const commands = deps.engine.roundCommands(state, cfg, content, inputs.humans, new Set(inputs.npcCompanyIds))
+    const seats = await pvpSeats(db, state, now)
+    const inputs = lockedInputs(seats, now, state.phaseDeadline!)
+    let commands = deps.engine.roundCommands(state, cfg, content, inputs.humans, new Set(inputs.npcCompanyIds))
+    for (const seat of seats) {
+      if (!inputs.npcCompanyIds.includes(seat.companyId) || !seat.draft?.some(command => command.type === 'REROLL_SHOP')) continue
+      const rerolls = deps.engine.validateCommands(state, seat.companyId, seat.draft, content, cfg).accepted
+        .map(row => row.command).filter(command => command.type === 'REROLL_SHOP')
+      if (!rerolls.length) continue
+      // Takeover may replace ordinary decisions, never an already previewed reroll or its fee.
+      const npc = commands.filter(row => row.companyId === seat.companyId && row.command.type !== 'REROLL_SHOP')
+      const checked = deps.engine.validateCommands(state, seat.companyId, [...rerolls, ...npc.map(row => row.command)], content, cfg)
+      commands = [...commands.filter(row => row.companyId !== seat.companyId), ...checked.accepted]
+    }
     const locked = { ...state, phase: 'LOCKED' as const, phaseDeadline: null, version: state.version + 1 }
     const resolved = deps.engine.resolveWeek(locked, commands, cfg, content)
     const reports = (resolved.reports ?? [resolved.report]).map(report => WeeklyReportSchema.parse(report))

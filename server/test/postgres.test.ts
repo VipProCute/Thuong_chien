@@ -228,7 +228,7 @@ describe.skipIf(!process.env.TC_TEST_PG_URL)('PostgreSQL Db and API', () => {
     expect(started.statusCode).toBe(200)
     const draftUrl = `/api/matches/${id}/rounds/1/draft`
     const payload = { round: 1, expectedVersion: started.json().state.version, idempotencyKey: 'pg-tech-draft',
-      commands: [{ type: 'BUY_DIRECT_ACTIVE', productId: 'misa_dms', equip: true }, { type: 'REROLL_SHOP' }] }
+      commands: [{ type: 'REROLL_SHOP' }, { type: 'BUY_DIRECT_ACTIVE', productId: 'misa_dms', equip: true }] }
     const draft = await api.inject({ method: 'PUT', url: draftUrl, headers: { cookie }, payload })
     expect(draft.statusCode).toBe(200)
     expect(draft.json().rejected).toEqual([])

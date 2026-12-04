@@ -213,7 +213,7 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
       week = 1
       const draft = await api!.inject({ method: 'PUT', url: `/api/matches/${h.id}/rounds/1/draft`, headers: { cookie: h.cookie },
         payload: { round: 1, expectedVersion: h.state.version, idempotencyKey: 'crash-draft',
-          commands: [{ type: 'BUY_DIRECT_ACTIVE', productId: 'misa_dms', equip: true }, { type: 'REROLL_SHOP' }] } })
+          commands: [{ type: 'REROLL_SHOP' }, { type: 'BUY_DIRECT_ACTIVE', productId: 'misa_dms', equip: true }] } })
       expect(draft.statusCode).toBe(200)
       expect(draft.json().rejected).toEqual([])
       const before = await db.get('SELECT * FROM matches WHERE id=?', h.id)

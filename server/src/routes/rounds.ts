@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import {
   GetReportResponseSchema, GetStateResponseSchema, MatchParamsSchema, NextWeekQuerySchema, NextWeekResponseSchema,
   PutDraftRequestSchema, PutDraftResponseSchema, ReadyRequestSchema, ReadyResponseSchema,
-  ReportAckRequestSchema, RoundParamsSchema,
+  ReportAckRequestSchema, RoundParamsSchema, TechCommandSchema,
 } from '@tc/contracts'
 import type { Command, Content, MatchConfig, MatchState, OwnerMatchState, WeeklyReport } from '@tc/contracts'
 import type { ServerDeps } from '../app.ts'
@@ -10,6 +10,16 @@ import type { Db } from '../db.ts'
 import { shouldResolve, type SeatState } from '../pvp-barrier.ts'
 import { stableJson } from '../state-digest.ts'
 import { previewSectorDraft, previewTechDraft, sectorOwnerProjection, techOwnerProjection } from '../tech.ts'
+
+function keepsRerolls(previous: Command[], proposed: Command[]): boolean {
+  const committed = previous.filter(command => command.type === 'REROLL_SHOP').length
+  const tech = proposed.filter(command => TechCommandSchema.safeParse(command).success)
+  const rerolls = tech.filter(command => command.type === 'REROLL_SHOP').length
+  // Purchases and focus changes before a reroll would let undo change its seeded generation.
+  return rerolls >= committed && tech.slice(0, rerolls).every(command => command.type === 'REROLL_SHOP')
+}
+
+const rerollMessage = 'Lượt đổi cửa hàng đã chốt; phải giữ nguyên trước các lệnh công nghệ khác và không được hoàn phí.'
 
 export function registerRounds(app: FastifyInstance, ctx: {
   deps: ServerDeps
@@ -210,7 +220,10 @@ export function registerRounds(app: FastifyInstance, ctx: {
           }
           if (state.phase !== 'PREPARE' || p.data.n !== state.round || b.data.round !== p.data.n) throw new Rollback(() => bad(reply, 409, 'WRONG_PHASE', 'Draft is not for the current prepare round'))
           if (b.data.expectedVersion !== state.version) throw new Rollback(() => bad(reply, 409, 'VERSION_CONFLICT', 'State version has changed'))
+          const committed: Command[] = prev ? JSON.parse(prev.draft_json).response.accepted : []
+          if (!keepsRerolls(committed, b.data.commands)) throw new Rollback(() => bad(reply, 409, 'REROLL_COMMITTED', rerollMessage))
           const checked = deps.engine.validateCommands(state, companyId, b.data.commands, deps.loadContent(state.contentVersion), JSON.parse(currentRow.config_json))
+          if (!keepsRerolls(committed, checked.accepted.map(row => row.command))) throw new Rollback(() => bad(reply, 409, 'REROLL_COMMITTED', rerollMessage))
           if (await expire()) return () => bad(reply, 409, 'WRONG_PHASE', 'Draft is not for the current prepare round')
           await heartbeat(t, p.data.id, companyId, deps.now())
           const response = PutDraftResponseSchema.parse({ draft: b.data, version: state.version, accepted: checked.accepted.map(c => c.command), rejected: checked.rejected })
@@ -231,7 +244,10 @@ export function registerRounds(app: FastifyInstance, ctx: {
         // A late draft must not roll back the resolution using the previously saved draft.
         if (state.phase !== 'PREPARE' || p.data.n !== state.round || b.data.round !== p.data.n) return () => bad(reply, 409, 'WRONG_PHASE', 'Draft is not for the current prepare round')
         if (b.data.expectedVersion !== state.version) return () => bad(reply, 409, 'VERSION_CONFLICT', 'State version has changed')
+        const committed: Command[] = prev ? JSON.parse(prev.draft_json).response.accepted : []
+        if (!keepsRerolls(committed, b.data.commands)) return () => bad(reply, 409, 'REROLL_COMMITTED', rerollMessage)
         const checked = deps.engine.validateCommands(state, companyId, b.data.commands, deps.loadContent(state.contentVersion), JSON.parse(currentRow.config_json))
+        if (!keepsRerolls(committed, checked.accepted.map(row => row.command))) return () => bad(reply, 409, 'REROLL_COMMITTED', rerollMessage)
         const response = PutDraftResponseSchema.parse({ draft: b.data, version: state.version + 1, accepted: checked.accepted.map(c => c.command), rejected: checked.rejected })
         const next = { ...state, version: state.version + 1 }
         await t.run('INSERT INTO drafts VALUES(?,?,?,?,?,?) ON CONFLICT(match_id,round,company_id) DO UPDATE SET draft_json=excluded.draft_json,idempotency_key=excluded.idempotency_key,version=excluded.version', p.data.id, p.data.n, companyId, JSON.stringify({ draft: b.data, response }), b.data.idempotencyKey, next.version)
