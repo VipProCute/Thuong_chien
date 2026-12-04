@@ -4,8 +4,9 @@ import { CategorySchema, SkuSchema, SupplierSchema } from '@tc/contracts'
 import { betaIndustries11To20 } from '../src/beta-industries-11-20.ts'
 
 const values = readFileSync(new URL('../../../docs/content-beta/values-C11-C20.md', import.meta.url), 'utf8')
-const rationale = readFileSync(new URL('../../../docs/seed-rationale.md', import.meta.url), 'utf8')
-  .split('## Beta: Industries C11–C20 goods, suppliers and categories')[1]?.split('\n## ')[0] ?? ''
+const rationaleDoc = readFileSync(new URL('../../../docs/seed-rationale.md', import.meta.url), 'utf8')
+const rationale = [rationaleDoc.split('## Beta: T262e')[1] ?? '',
+  rationaleDoc.split('## Beta: Industries C11–C20 goods, suppliers and categories')[1]?.split('\n## ')[0] ?? ''].join('\n')
 const { categories, skus, suppliers } = betaIndustries11To20
 const profiles = ['cheap', 'balanced', 'fast'] as const
 
@@ -101,7 +102,7 @@ describe('Beta industries C11–C20', () => {
     }
   })
 
-  it('ERROR beta-offers: applies T262d costs while preserving V02 MOQs and storage-specific lead times', () => {
+  it('ERROR beta-offers: applies T262d/T262e costs while preserving V02 MOQs and storage-specific lead times', () => {
     const ratios: Record<string, number[]> = { C12: [0.735, 0.775, 0.815], C14: [0.78, 0.82, 0.86], C19: [0.55, 0.59, 0.63] }
     expect(supplierRows).toHaveLength(30)
     expect(supplierRows.map(row => row[0])).toEqual(skus.map(sku => sku.id))
@@ -113,7 +114,7 @@ describe('Beta industries C11–C20', () => {
         .offers.find(offer => offer.skuId === id)!)
       for (const [index, offer] of offers.entries()) {
         const [cost, moq] = cells[index]!.split(' / ').map(Number)
-        const unitCostVnd = ratios[sku.categoryId] ? Math.round(sku.wholesalePriceVnd * ratios[sku.categoryId]![index]!) : id === 'C18-01' ? cost! - 600 : cost
+        const unitCostVnd = ratios[sku.categoryId] ? Math.round(sku.wholesalePriceVnd * ratios[sku.categoryId]![index]!) : id === 'C18-01' ? cost! - 1000 : cost
         expect(offer, `ERROR T262d ${id} ${profiles[index]}`).toEqual({ skuId: id, leadTimeDays: leads[index], unitCostVnd, moq })
         expect(offer.unitCostVnd, id).toBeLessThan(sku.wholesalePriceVnd)
       }
