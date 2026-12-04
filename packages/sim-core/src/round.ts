@@ -2,7 +2,7 @@ import { LedgerBalancesSchema, LedgerEntrySchema, RiskIncidentSchema, RiskMatchS
 import { getDisruptionCardRejection, resolveDisruptionCards, type DisruptionCardPlay } from './risk/cards.ts'
 import { planCardRound, traceNotices, traceReorderMultipliers } from './risk/intelligence.ts'
 import { resolveCyberIncidents, type CyberIncidentInput } from './risk/cyber.ts'
-import { resolveHazards, type HazardContext } from './risk/hazards.ts'
+import { resolveHazards, type HazardContext, type HazardResult } from './risk/hazards.ts'
 import { openInsuranceClaim, settleDueClaims } from './risk/insurance.ts'
 import { applyInsuranceCommand, isRiskCommand, riskFixedReserve, riskManualMode, riskOpening, riskPremium } from './validate.ts'
 import type { Company, Content, FinalRankedResult, InventoryLot, LedgerEntry, MatchState, ResolveWeek, ScoringWeek, WeeklyReport } from '@tc/contracts'
@@ -56,7 +56,8 @@ const hash = (value: unknown) => {
   return (h >>> 0).toString(16).padStart(8, '0')
 }
 
-export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperations?: RoundOperations): ResolveWeek => (input, commands, config, content) => {
+export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperations?: RoundOperations):
+  ((...args: Parameters<ResolveWeek>) => ReturnType<ResolveWeek> & { hazardSkips?: HazardResult['skipped'] }) => (input, commands, config, content) => {
   const modelId = config.marketModel ?? 'logit-v1'
   const model = models[modelId]
   if (!Object.hasOwn(models, modelId) || !model) throw new Error(`Unknown market model ${modelId}`)
@@ -82,6 +83,8 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     && next.regionIds.join(':') === item.regionIds.join(':') && next.categoryIds.join(':') === item.categoryIds.join(':'))) marketNews.push(item)
   const firstDay = (state.round - 1) * 7 + 1
   const ledger: LedgerEntry[] = []
+  // Host diagnostics stay outside saved state, reports and the state hash.
+  const hazardSkips: HazardResult['skipped'] = []
   const completedWork = new Map<string, number>()
   const observe = (companyId: string, regionId: string, role: string, count: number) => {
     const key = `${companyId}:${regionId}:${role}`
@@ -350,6 +353,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
       }
       const hazards = resolveHazards({ round: state.round, matchWeeks: config.weeks, tutorial: false, content: content.risk.hazards,
         state: { ...state.riskState, hazardSchedule: scopedEvents }, companies: hazardCompanies, impacts })
+      hazardSkips.push(...hazards.skipped)
       for (const effect of hazards.effects) {
         for (const loss of effect.stockLosses) {
           const consumed = consume(state.inventoryLots, lot => lot.id === loss.lotId, loss.lostPacks)
@@ -1583,7 +1587,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
       regionIds: [], categoryIds: [], weeksLeft: 0 })
   }
   const reports = players.map(company => buildReport(company.id))
-  return { state, report: reports[0], reports, ledger, stateHash: hash(state) }
+  return { state, report: reports[0], reports, ledger, stateHash: hash(state), hazardSkips }
 }
 
 export const resolveWeek = makeResolveWeek(marketModels)

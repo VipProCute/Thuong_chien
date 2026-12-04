@@ -187,6 +187,10 @@ describe('hazard directives', () => {
     expect(resolveHazards(ctx).effects.map(row => row.companyId)).toEqual(['C01'])
   })
 
+  it('ERROR current contracts forbid scheduled events in the early-protection window seed=17 week=3', () => {
+    for (const round of [1, 2, 3]) expect(() => resolveHazards(context('storm_flood', round))).toThrow()
+  })
+
   it('ERROR quiet rounds tutorial peace and disabled hazards seed=17 week=3', () => {
     for (const round of [1, 2, 3]) {
       const ctx = context('storm_flood', round)
@@ -399,7 +403,9 @@ describe('hazard directives', () => {
   it('ERROR N04 shared cyber cooldown uses history and permits exactly four-round spacing seed=17 week=8', () => {
     const ctx = context('warehouse_flood', 8)
     addHistory(ctx, 5)
-    expect(resolveHazards(ctx).skipped[0].code).toBe('COOLDOWN')
+    expect(resolveHazards(ctx)).toEqual({ effects: [], skipped: [
+      { eventId: 'event-warehouse_flood', companyId: 'C01', code: 'COOLDOWN', lastMajorIncidentRound: 5 },
+    ] })
     const ready = context('warehouse_flood', 9)
     addHistory(ready, 5)
     const [effect] = resolveHazards(ready).effects
