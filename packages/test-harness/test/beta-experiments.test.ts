@@ -161,6 +161,23 @@ describe('T260 Beta orchestration and measurements', () => {
     expect(rows.every(row => Number.isSafeInteger(row.profitVnd))).toBe(true)
     expect(resolved.state.round).toBe(1)
     expect(resolved.report.finalResult).toBeUndefined()
+    const finished = { ...resolved.state, phase: 'FINISHED' as const }
+    const scoring = finished.scoring!
+    const input = { state: finished, targets: content.scoringTargets!, companies: scoring.companies, weeks: scoring.weeks }
+    const rankings = core.scoreFinalMatch({ ...input, scoringV2: content.scoringV2!, startingCashVnd: content.startingCashVnd })
+    const report = { ...resolved.report, finalResult: { round: 1, rankings } }
+    const finalRows = weeklyRows(tech.arms[1], seat, 1, state, { ...resolved, report }, 0)
+    for (const row of finalRows) {
+      const v2 = rankings.find(rank => rank.companyId === row.companyId)!.v2!
+      expect(row).toMatchObject({ tier: v2.tier, parProfitVnd: v2.parProfitVnd, profitVsParBps: v2.profitVsParBps,
+        seatShareBps: v2.seatShareBps, evaVnd: v2.evaVnd, v2ProfitScoreBps: v2.weightedPartsBps.profitVsPar,
+        v2SeatShareScoreBps: v2.weightedPartsBps.seatShare, v2CapitalScoreBps: v2.weightedPartsBps.capital,
+        v2ResilienceScoreBps: v2.weightedPartsBps.resilience })
+      expect(Object.values(v2.weightedPartsBps).reduce((sum, value) => sum + value, 0)).toBe(row.scoreBps)
+    }
+    const v1 = core.scoreFinalMatch(input)
+    const v1Rows = weeklyRows(tech.arms[1], seat, 1, state, { ...resolved, report: { ...report, finalResult: { round: 1, rankings: v1 } } }, 0)
+    expect(v1Rows.every(row => row.tier === '' && row.v2ProfitScoreBps === '' && row.parProfitVnd === '')).toBe(true)
   })
 
   it('ERROR beta-tech-policy seed=1 week=1: uses real validator, authoritative price reservation and purchase/equip lifecycle', () => {

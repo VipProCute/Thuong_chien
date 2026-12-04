@@ -38,6 +38,8 @@ export type BetaRow = {
   profileShift?: number; setupSlot?: number; assignedSeat?: string
   chosenSeat?: string; inSeatRank?: number | ''; bestSeatNpcScoreBps?: number | ''; seatScoreGapBps?: number | ''
   scoreBps?: number | ''; equityScoreBps?: number | ''; profitScoreBps?: number | ''; marketShareScoreBps?: number | ''; resilienceScoreBps?: number | ''
+  tier?: 'S' | 'A' | 'B' | 'C' | 'D' | ''; parProfitVnd?: number | ''; profitVsParBps?: number | ''; seatShareBps?: number | ''; evaVnd?: number | ''
+  v2ProfitScoreBps?: number | ''; v2SeatShareScoreBps?: number | ''; v2CapitalScoreBps?: number | ''; v2ResilienceScoreBps?: number | ''
 }
 export type BetaMetadata = { gitCommit: string; contractsVersion: string; startedAt: string }
 export type BetaManifest = BetaMetadata & {
@@ -164,7 +166,11 @@ export function weeklyRows(arm: BetaArm, seat: Seat, seed: number, before: Match
         bestSeatNpcScoreBps: company.id === player.id ? bestNpc?.scoreBps ?? '' : '',
         seatScoreGapBps: company.id === player.id && playerRank && bestNpc ? playerRank.scoreBps - bestNpc.scoreBps : '',
         scoreBps: ranked?.scoreBps ?? '', equityScoreBps: ranked?.weightedPartsBps.equity ?? '', profitScoreBps: ranked?.weightedPartsBps.profit ?? '',
-        marketShareScoreBps: ranked?.weightedPartsBps.marketShare ?? '', resilienceScoreBps: ranked?.weightedPartsBps.resilience ?? '' }),
+        marketShareScoreBps: ranked?.weightedPartsBps.marketShare ?? '', resilienceScoreBps: ranked?.weightedPartsBps.resilience ?? '',
+        tier: ranked?.v2?.tier ?? '', parProfitVnd: ranked?.v2?.parProfitVnd ?? '', profitVsParBps: ranked?.v2?.profitVsParBps ?? '',
+        seatShareBps: ranked?.v2?.seatShareBps ?? '', evaVnd: ranked?.v2?.evaVnd ?? '',
+        v2ProfitScoreBps: ranked?.v2?.weightedPartsBps.profitVsPar ?? '', v2SeatShareScoreBps: ranked?.v2?.weightedPartsBps.seatShare ?? '',
+        v2CapitalScoreBps: ranked?.v2?.weightedPartsBps.capital ?? '', v2ResilienceScoreBps: ranked?.v2?.weightedPartsBps.resilience ?? '' }),
     }
   })
 }
@@ -465,15 +471,27 @@ export function profileSeatSummary(rows: BetaRow[]): string[] {
       groups.set(key, group)
     }
   }
-  return ['Profile × assigned seat (all scheduled matches; means per appearance, weighted score parts in bps):',
-    'Arm | profile | assigned seat | wins | appearances | score | equity | profit score | share | resilience | revenue VND | profit VND | terminal cash VND',
-    ...[...groups].map(([key, group]) => {
+  const isV2 = (group: { final: BetaRow }[]) => group.every(({ final }) => final.tier &&
+    [final.v2ProfitScoreBps, final.v2SeatShareScoreBps, final.v2CapitalScoreBps, final.v2ResilienceScoreBps].every(value => typeof value === 'number'))
+  const sections = [false, true].flatMap(v2 => {
+    const selected = [...groups].filter(([, group]) => Boolean(isV2(group)) === v2)
+    if (!selected.length) return []
+    return [v2
+      ? 'Arm | profile | assigned seat | wins | appearances | score | v2 profit vs par | v2 seat share | v2 capital | v2 resilience | tiers | revenue VND | profit VND | terminal cash VND'
+      : 'Arm | profile | assigned seat | wins | appearances | score | equity | profit score | share | resilience | revenue VND | profit VND | terminal cash VND (v1 parts)',
+    ...selected.map(([key, group]) => {
       const mean = (values: number[]) => (values.reduce((sum, value) => sum + value / values.length, 0)).toFixed(4)
-      const score = (field: 'scoreBps' | 'equityScoreBps' | 'profitScoreBps' | 'marketShareScoreBps' | 'resilienceScoreBps') =>
+      const score = (field: keyof BetaRow) =>
         group.every(row => typeof row.final[field] === 'number') ? mean(group.map(row => Number(row.final[field]))) : 'n/a'
+      const parts: (keyof BetaRow)[] = v2
+        ? ['v2ProfitScoreBps', 'v2SeatShareScoreBps', 'v2CapitalScoreBps', 'v2ResilienceScoreBps']
+        : ['equityScoreBps', 'profitScoreBps', 'marketShareScoreBps', 'resilienceScoreBps']
+      const tiers = ['S', 'A', 'B', 'C', 'D'].map(tier => `${tier}${group.filter(row => row.final.tier === tier).length}`).join(' ')
       return `${key} | ${group.reduce((sum, row) => sum + row.win, 0).toFixed(4)} | ${group.length} | ${[
-        score('scoreBps'), score('equityScoreBps'), score('profitScoreBps'), score('marketShareScoreBps'), score('resilienceScoreBps'),
+        score('scoreBps'), ...parts.map(score), ...(v2 ? [tiers] : []),
         mean(group.map(row => row.revenue)), mean(group.map(row => row.profit)), mean(group.map(row => row.final.cashVnd)),
       ].join(' | ')}`
     })]
+  })
+  return ['Profile × assigned seat (all scheduled matches; means per appearance, weighted score parts in bps):', ...sections]
 }
