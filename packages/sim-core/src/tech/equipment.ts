@@ -104,7 +104,7 @@ function money(value: bigint): number {
   return Number(value)
 }
 
-function reducedCost(base: number, effects: TechEffect[], globalCap: number): number {
+export function reducedTechCost(base: number, effects: TechEffect[], globalCap: number): number {
   let numerator = 1n
   let denominator = 1n
   let cap = globalCap
@@ -128,8 +128,8 @@ export function techEquipmentCosts(input: TechEquipmentInput, variableAdminVnd: 
     return total + BigInt(family.stars[product.stars - 1]!.weeklyFeeVnd)
   }, 0n))
   const effects = equipment.vendors.flatMap(vendor => vendor.effects)
-  const weeklyFeeVnd = reducedCost(grossWeeklyFeeVnd, effects.filter(effect => effect.metric === 'it_fee'), content.rules.caps.costReductionBps)
-  const adminVnd = reducedCost(grossVariableAdminVnd, effects.filter(effect => effect.metric === 'admin_cost'), content.rules.caps.costReductionBps)
+  const weeklyFeeVnd = reducedTechCost(grossWeeklyFeeVnd, effects.filter(effect => effect.metric === 'it_fee'), content.rules.caps.costReductionBps)
+  const adminVnd = reducedTechCost(grossVariableAdminVnd, effects.filter(effect => effect.metric === 'admin_cost'), content.rules.caps.costReductionBps)
   return { grossWeeklyFeeVnd, weeklyFeeVnd, grossVariableAdminVnd, variableAdminVnd: adminVnd,
     totalVnd: money(BigInt(weeklyFeeVnd) + BigInt(adminVnd)) }
 }

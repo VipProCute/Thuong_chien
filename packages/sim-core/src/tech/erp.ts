@@ -1,7 +1,9 @@
 import { z } from 'zod'
+import { ErpAssetOfferSchema } from '../../../contracts/src/content.ts'
+import { ErpStateSchema, type ErpState } from '../../../contracts/src/operations.ts'
 import {
   AccountSchema, BpsSchema, CommandSchema, CompanyIdSchema, CompanySchema, CreditLimitsSchema, IdSchema,
-  LedgerEntrySchema, LoanOfferSchema, LoanSchema, MoneyVndSchema, PayableSchema, PurchaseOrderSchema, QtySchema,
+  InventoryLotSchema, LedgerEntrySchema, LoanOfferSchema, LoanSchema, MoneyVndSchema, PayableSchema, PurchaseOrderSchema, QtySchema, SkuSchema,
   ReceivableSchema, RegionIdSchema, RoundSchema, SignedMoneyVndSchema, SimulationDaySchema, SkuIdSchema,
   SupplierCreditSchema, SupplierIdSchema, SupplierSchema, TechStarsSchema,
   type Account, type Company, type LedgerEntry, type Payable, type PurchaseOrder,
@@ -372,7 +374,7 @@ export type ErpWarehouseAsset = z.infer<typeof WarehouseAssetSchema>
 export function buyErpWarehouseAsset(input: {
   company: Company; activeErpStars: z.infer<typeof StarsSchema>; assets: ErpWarehouseAsset[];
   assetId: string; offer: { id: string; purchasePriceVnd: number; warehouseCapacityUnits: number };
-  txId: string; week: number; day: number
+  capacityNextDay?: boolean; txId: string; week: number; day: number
 }): { company: Company; assets: ErpWarehouseAsset[]; entries: LedgerEntry[] } {
   requireTwoStars(input.activeErpStars)
   const company = CompanySchema.parse(input.company)
@@ -384,10 +386,68 @@ export function buyErpWarehouseAsset(input: {
     purchasedDay: (context.week - 1) * 7 + context.day, costVnd: offer.purchasePriceVnd, warehouseCapacityUnits: offer.warehouseCapacityUnits })
   if (assets.some(row => row.id === asset.id)) throw new Error('Duplicate ERP asset id')
   if (company.cash < asset.costVnd) throw new Error('Insufficient cash for ERP asset purchase')
+  const capacity = sum([company.warehouseCapacityUnits, asset.warehouseCapacityUnits,
+    ...(input.capacityNextDay ? assets.filter(row => row.purchasedDay === asset.purchasedDay).map(row => row.warehouseCapacityUnits) : [])])
   return {
     company: { ...company, cash: company.cash - asset.costVnd,
-      warehouseCapacityUnits: sum([company.warehouseCapacityUnits, asset.warehouseCapacityUnits]) },
+      warehouseCapacityUnits: input.capacityNextDay ? company.warehouseCapacityUnits : capacity },
     assets: sortBy([...assets, asset], row => row.id), entries: posting(context, 'erp.asset_purchase', asset.costVnd, 'fixed_asset', 'cash'),
+  }
+}
+
+/** Only a still-pending purchase in PREPARE can be undone at its recorded payment. */
+export function undoErpWarehouseAsset(input: {
+  company: Company; erp: ErpState; assetId: string; week: number; phase: 'PREPARE'; txId: string
+}) {
+  const company = CompanySchema.parse(input.company), erp = ErpStateSchema.parse(input.erp)
+  const context = PostingContextSchema.parse({ companyId: company.id, txId: input.txId, week: input.week, day: 1 })
+  const asset = erp.assets?.find(row => row.id === IdSchema.parse(input.assetId))
+  if (input.phase !== 'PREPARE' || erp.companyId !== company.id || !asset
+    || asset.purchasedDay !== (context.week - 1) * 7 + 1) throw new Error('Only a pending same-week ERP asset can be undone')
+  const budget = erp.budget && { ...erp.budget, departments: erp.budget.departments.map(row => row.departmentId === 'assets'
+    ? { ...row, reservedVnd: MoneyVndSchema.parse(row.reservedVnd - asset.costVnd) } : row) }
+  return {
+    company: CompanySchema.parse({ ...company, cash: sum([company.cash, asset.costVnd]) }),
+    erp: ErpStateSchema.parse({ ...erp, ...(budget ? { budget } : {}), assets: erp.assets!.filter(row => row.id !== asset.id) }),
+    entries: posting(context, 'erp.asset_undo', asset.costVnd, 'cash', 'fixed_asset'),
+  }
+}
+
+/** Disposal needs no current ERP license: an already paid asset keeps its carrying value after a downgrade. */
+export function resellErpWarehouseAsset(input: {
+  company: Company; erp: ErpState; assetId: string; offers: z.infer<typeof ErpAssetOfferSchema>[];
+  inventoryLots: z.infer<typeof InventoryLotSchema>[]; skus: z.infer<typeof SkuSchema>[];
+  week: number; phase: 'PREPARE'; txId: string
+}) {
+  const company = CompanySchema.parse(input.company), erp = ErpStateSchema.parse(input.erp)
+  const context = PostingContextSchema.parse({ companyId: company.id, txId: input.txId, week: input.week, day: 1 })
+  const asset = erp.assets?.find(row => row.id === IdSchema.parse(input.assetId))
+  if (input.phase !== 'PREPARE' || erp.companyId !== company.id || !asset
+    || asset.purchasedDay >= (context.week - 1) * 7 + 1) throw new Error('Only a resolved ERP asset can be resold')
+  const offers = z.array(ErpAssetOfferSchema).parse(input.offers)
+  unique(offers.map(row => row.offerId))
+  const offer = offers.find(row => row.offerId === asset.offerId)
+  if (!offer) throw new Error('Unknown ERP asset resale terms')
+  const capacity = QtySchema.parse(company.warehouseCapacityUnits - asset.warehouseCapacityUnits)
+  const skus = z.array(SkuSchema).parse(input.skus)
+  unique(skus.map(row => row.id))
+  const used = z.array(InventoryLotSchema).parse(input.inventoryLots).filter(row =>
+    row.location.kind === 'WAREHOUSE' && row.location.companyId === company.id).reduce((total, lot) => {
+    const sku = skus.find(row => row.id === lot.skuId)
+    if (!sku) throw new Error('Unknown warehouse stock SKU')
+    return total + BigInt(lot.qty) * BigInt(sku.pack.capacityUnits)
+  }, 0n)
+  if (used > BigInt(capacity)) throw new Error('ERP resale capacity is below stock on hand')
+  const refund = checked(BigInt(asset.costVnd) * BigInt(offer.resaleBps) / 10_000n)
+  const loss = asset.costVnd - refund
+  return {
+    company: CompanySchema.parse({ ...company, cash: sum([company.cash, refund]), warehouseCapacityUnits: capacity }),
+    erp: ErpStateSchema.parse({ ...erp, assets: erp.assets!.filter(row => row.id !== asset.id) }),
+    // channel_fees is the existing Beta fixed-asset disposal expense account (no new ledger schema).
+    entries: [LedgerEntrySchema.parse({ ...context, cause: 'erp.asset_resale', lines: [
+      ...(refund ? [{ account: 'cash', debit: refund, credit: 0 }] : []),
+      { account: 'channel_fees', debit: loss, credit: 0 }, { account: 'fixed_asset', debit: 0, credit: asset.costVnd },
+    ] })],
   }
 }
 

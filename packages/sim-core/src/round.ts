@@ -502,7 +502,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
       const step = applyErpCommand({ state, company, erp: state.erpState?.companies.find(row => row.companyId === companyId), finance,
         command, content, activeErpStars: activeStars(companyId, 'erp'), purchaseCategoryId: purchaseCategory(company)!,
         week: state.round, id: `erp_${state.round}_${state.companies.indexOf(company)}_${commandIndex}`, cashVnd: free,
-        purchaseCashReservedVnd: dueCash + futureCash,
+        purchaseCashReservedVnd: dueCash + futureCash, facilityEffects: effects.get(companyId),
         supplierCostBps: modifier?.supplierCostBps, supplierLeadTimeBps: modifier?.leadTimeBps,
         enforceWarehouseCapacity: config.stateRules === 'v2' })
       Object.assign(company, step.company)
@@ -805,6 +805,11 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
   for (let day = firstDay; day < firstDay + 7; day++) {
     const weekday = day - firstDay + 1
     operatingDay = day
+    if (content.erpAssetOffers) for (const company of state.companies) {
+      const added = state.erpState?.companies.find(row => row.companyId === company.id)?.assets
+        ?.filter(asset => asset.purchasedDay + 1 === day).map(asset => asset.warehouseCapacityUnits) ?? []
+      company.warehouseCapacityUnits = checked(Number(added.reduce((total, capacity) => total + BigInt(capacity), BigInt(company.warehouseCapacityUnits))))
+    }
     if (day !== firstDay) riskDay(day)
     memo.clear()
     if (state.dmsState) for (const company of state.companies) {

@@ -243,6 +243,11 @@ const base = {
   categories, skus, suppliers, cohorts, roles: anPhuM1.roles.map(role => ({ ...role, baseWeeklyWageVnd: role.baseWeeklyWageVnd * 2 })),
   startingCashVnd: 500_000_000, startingWarehouseCapacityUnits: 24_000, startingOutletCount: regionData.startingOutletCount,
   startingWorkforce: { ...anPhuM1.startingWorkforce }, startingInventory, market,
+  // To measure: 52 weeks of industrial rent, prorated from the existing 24,000-unit warehouse.
+  erpAssetOffers: [
+    { offerId: 'beta_warehouse_6000', costVnd: 27_300_000, warehouseCapacityUnits: 6000, resaleBps: 6000 },
+    { offerId: 'beta_warehouse_12000', costVnd: 54_600_000, warehouseCapacityUnits: 12000, resaleBps: 6000 },
+  ],
   // GDD §4.10: 14-day outlet cover avoids a one-pack cold start; to measure under real stock/credit caps.
   openingGtCoverDays: 14,
   // Placeholders (GDD 8.3: calibrated at S0): 2x opening cash, 1x opening cash, a fair 1/8 share of eight companies.
@@ -292,6 +297,7 @@ export const betaToMeasure: Record<string, 'to measure'> = {
   scoringTargets: 'to measure',
   scoringV2SeatPar: 'to measure',
   loanOffersAndSupplierCreditTerms: 'to measure',
+  erpAssetOffers: 'to measure',
   openingInventoryTargetBalance: 'to measure',
   seatProfitSpreadProcurementFrequencyAndRent: 'to measure',
   seatProfitSpreadRegionalDemandEligibilityAndSachetCost: 'to measure',
