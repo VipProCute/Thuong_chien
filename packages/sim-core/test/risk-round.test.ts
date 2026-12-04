@@ -1,13 +1,16 @@
-import { describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import { ContentSchema, MatchStateSchema, WeeklyReportSchema, fixtureBetaContent, fixtureContentMini, fixtureMatchConfig, isBalanced, type Command, type MatchState } from '@tc/contracts'
 import { betaRisk } from '../../content/src/beta-risk.ts'
 import { betaTech } from '../../content/src/beta-tech.ts'
 import { anPhuBeta } from '../../content/src/an-phu-beta.ts'
 import { createRng, seedFor } from '../src/rng/index.ts'
 import { makeResolveWeek } from '../src/round.ts'
+import * as hazards from '../src/risk/hazards.ts'
 import { marketModels } from '../src/market/index.ts'
 import { createInitialState, startMatch, type RiskSetup } from '../src/setup.ts'
 import { riskOpening, validateCommands, type RoundOperations } from '../src/validate.ts'
+
+afterEach(() => vi.restoreAllMocks())
 
 const config = { ...fixtureMatchConfig, seed: 11, stateRules: 'v2' as const }
 const content = ContentSchema.parse({ ...fixtureContentMini, risk: betaRisk, tech: betaTech })
@@ -55,6 +58,41 @@ function play(input: MatchState, round: number, drafts: Record<string, Command[]
 const malware: Command = { type: 'PLAY_DISRUPTION_CARD', cardId: 'malware', targetCompanyId: 'b' }
 
 describe('T241 shared risk round', () => {
+  test('ERROR hazard skips aggregate across days without changing saves reports ledger or hash seed=11 week=5', () => {
+    const state = opening()
+    const flood = state.riskState!.hazardSchedule[0]
+    state.riskState!.hazardSchedule.push({ ...flood, id: 'later-flood', startsDay: 30 })
+    state.riskState!.companies[0].lastMajorIncidentRound = 4
+    const result = play(state, 5)
+    expect(result.hazardSkips).toEqual(['flood', 'later-flood'].map(eventId => ({
+      eventId, companyId: 'a', code: 'COOLDOWN', lastMajorIncidentRound: 4,
+    })))
+    const original = hazards.resolveHazards
+    vi.spyOn(hazards, 'resolveHazards').mockImplementation(input => ({ ...original(input), skipped: [] }))
+    const withoutDiagnostics = play(state, 5)
+    const { hazardSkips: _skips, ...persisted } = result
+    const { hazardSkips: empty, ...baseline } = withoutDiagnostics
+    expect(empty).toEqual([])
+    expect(JSON.stringify(persisted)).toBe(JSON.stringify(baseline))
+    expect(result.state).not.toHaveProperty('hazardSkips')
+    expect(result.report).not.toHaveProperty('hazardSkips')
+    expect(play(opening(), 4).hazardSkips).toEqual([])
+  })
+
+  test('ERROR cooldown diagnostics stop at exact spacing and include same-week reservations seed=11 week=8', () => {
+    const state = opening()
+    const flood = state.riskState!.hazardSchedule[0]
+    flood.startsDay = 49
+    state.riskState!.hazardSchedule.push({ ...flood, id: 'later-flood', startsDay: 51 })
+    state.riskState!.companies[0].lastMajorIncidentRound = 4
+    const result = play(state, 8)
+    expect(result.state.riskState!.companies[0].incidents.map(row => row.source)).toEqual([
+      { kind: 'HAZARD', hazardId: 'warehouse_flood', eventId: 'flood' },
+    ])
+    expect(result.hazardSkips).toEqual([
+      { eventId: 'later-flood', companyId: 'a', code: 'COOLDOWN', lastMajorIncidentRound: 8 },
+    ])
+  })
   test('ERROR risk-setup-opt-in-and-seeded-schedule seed=11 week=0', () => {
     const absent = createInitialState(config, content, seats)
     expect(absent.riskState).toBeUndefined()

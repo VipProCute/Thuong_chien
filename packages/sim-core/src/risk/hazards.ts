@@ -74,7 +74,8 @@ export type HazardEffect = {
 export type HazardResult = {
   effects: HazardEffect[]
   skipped: { eventId: Event['id']; companyId: RiskCompanyState['companyId']; code:
-    'ALREADY_RESOLVED' | 'COOLDOWN' | 'ACTIVE_INCIDENT' | 'NO_VENDOR_APP' }[]
+    'EARLY_PROTECTION' | 'ALREADY_RESOLVED' | 'COOLDOWN' | 'ACTIVE_INCIDENT' | 'NO_VENDOR_APP';
+    lastMajorIncidentRound?: number }[]
 }
 
 const compareIds = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0
@@ -248,7 +249,7 @@ export function resolveHazards(input: HazardContext): HazardResult {
   validateContext(context)
   const { round, tutorial, content, state, companies, impacts } = context
   const result: HazardResult = { effects: [], skipped: [] }
-  if (tutorial || !state.settings.hazardsEnabled || state.settings.peace || round <= content.earlyProtectionRounds) return result
+  if (tutorial || !state.settings.hazardsEnabled || state.settings.peace) return result
   const majorRounds = new Map(state.companies.map(risk => [risk.companyId, lastMajorRound(risk)]))
   const activeThrough = new Map<string, number>()
   for (const risk of state.companies) {
@@ -264,11 +265,16 @@ export function resolveHazards(input: HazardContext): HazardResult {
       if (!exposed(event, company)) continue
       const risk = state.companies.find(row => row.companyId === company.companyId)!
       let code: HazardResult['skipped'][number]['code'] | null = null
-      if (risk.incidents.some(row => row.source.kind === 'HAZARD' && row.source.eventId === event.id)) code = 'ALREADY_RESOLVED'
+      if (round <= content.earlyProtectionRounds) code = 'EARLY_PROTECTION'
+      else if (risk.incidents.some(row => row.source.kind === 'HAZARD' && row.source.eventId === event.id)) code = 'ALREADY_RESOLVED'
       else if (event.hazardId === 'datacenter_outage' && !company.hasVendorApp) code = 'NO_VENDOR_APP'
       else if ((majorRounds.get(company.companyId) ?? 0) > 0 && round - majorRounds.get(company.companyId)! < content.majorEventCooldownRounds) code = 'COOLDOWN'
       else if ((activeThrough.get(`${company.companyId}:${event.hazardId}`) ?? 0) > event.startsDay) code = 'ACTIVE_INCIDENT'
-      if (code) { result.skipped.push({ eventId: event.id, companyId: company.companyId, code }); continue }
+      if (code) {
+        result.skipped.push({ eventId: event.id, companyId: company.companyId, code,
+          ...(code === 'COOLDOWN' ? { lastMajorIncidentRound: majorRounds.get(company.companyId)! } : {}) })
+        continue
+      }
       const impact = impacts.find(row => row.eventId === event.id && row.companyId === company.companyId)
       if (!impact) throw new Error('Missing explicit hazard impact inputs for exposed company')
       const inventory = exposedInventory(event, company)

@@ -27,6 +27,8 @@ export type RiskRow = {
   targets: number; succeeded: number; failed: number; refunded: number
   hazardOpportunities: number; declaredHazards: number; scheduledHazards: number; hazards: number
   earlyProtectedExpected: number; unrealizedHazards: number; earlyViolations: number
+  earlyProtectionSkips: number; alreadyResolvedSkips: number; cooldownSkips: number; activeIncidentSkips: number; noVendorAppSkips: number
+  hazardDiagnosticErrors: number; cooldownViolations: number
   majorEvents: number; majorGaps: string; spacingViolations: number; stateHash: string
 }
 
@@ -102,14 +104,27 @@ export function runRiskExperiment(input: z.input<typeof optionsSchema>, base: Co
         state = { ...state, round: week, phase: 'PREPARE', phaseDeadline: week * 30_000 }
         const commands = roundCommands(state, config, content, playerPolicy(arm, state, content, config, previous))
         const resolved = resolveWeek(state, commands, config, content)
+        const skips = resolved.hazardSkips ?? []
+        if (skips.some(skip => !state.companies.some(company => company.id === skip.companyId))) throw new Error('Unknown hazard skip company')
         for (const company of state.companies) {
           const risk = resolved.state.riskState!.companies.find(row => row.companyId === company.id)!
           const incidents = risk.incidents.filter(row => Math.floor(row.startedDay / 7) + 1 === week)
-          const hazards = incidents.filter(row => row.source.kind === 'HAZARD')
+          const openingIncidents = state.riskState!.companies.find(row => row.companyId === company.id)!.incidents
+          const hazards = incidents.filter(row => row.source.kind === 'HAZARD' && !openingIncidents.some(prior => prior.id === row.id))
+          const companySkips = skips.filter(skip => skip.companyId === company.id)
           const incoming = resolved.state.riskState!.cardResolutions.filter(row => row.round === week && row.targetCompanyId === company.id
             && state.companies.find(company => company.id === row.attackerCompanyId)!.profile !== 'PLAYER')
           const opportunities = candidates.filter(({ event }) => Math.floor(event.startsDay / 7) + 1 === week && exposed(event, company, state, content))
           const scheduled = state.riskState!.hazardSchedule.filter(event => Math.floor(event.startsDay / 7) + 1 === week && exposed(event, company, state, content))
+          const realizedIds = hazards.flatMap(row => row.source.kind === 'HAZARD' ? [row.source.eventId] : [])
+          const outcomeIds = [...realizedIds, ...companySkips.map(skip => skip.eventId)]
+          const hazardDiagnosticErrors = Number(!Array.isArray(resolved.hazardSkips))
+            + scheduled.filter(event => outcomeIds.filter(id => id === event.id).length !== 1).length
+            + outcomeIds.filter(id => !scheduled.some(event => event.id === id)).length
+            + companySkips.filter(skip => skip.code === 'EARLY_PROTECTION' && week > content.risk!.hazards.earlyProtectionRounds).length
+          const cooldownViolations = companySkips.filter(skip => skip.code === 'COOLDOWN'
+            && (!Number.isSafeInteger(skip.lastMajorIncidentRound) || week - skip.lastMajorIncidentRound! < 0
+              || week - skip.lastMajorIncidentRound! >= content.risk!.hazards.majorEventCooldownRounds)).length
           const majorRounds = incidents.filter(row => row.source.kind !== 'CARD'
             && (row.lostVolumePacks > 0 || row.lostStockCostVnd > 0 || row.recoveryFeeVnd > 0)).map(row => Math.floor(row.startedDay / 7) + 1)
           // The engine can reserve cooldown even when realized demand/stock loss is zero.
@@ -130,6 +145,12 @@ export function runRiskExperiment(input: z.input<typeof optionsSchema>, base: Co
             failed: incoming.filter(row => row.outcome === 'FAILED').length, refunded: incoming.filter(row => row.outcome === 'REFUNDED').length,
             hazardOpportunities: opportunities.length, declaredHazards: opportunities.reduce((sum, row) => sum + row.occurrenceBps / 10000, 0),
             scheduledHazards: scheduled.length, hazards: hazards.length,
+            earlyProtectionSkips: companySkips.filter(skip => skip.code === 'EARLY_PROTECTION').length,
+            alreadyResolvedSkips: companySkips.filter(skip => skip.code === 'ALREADY_RESOLVED').length,
+            cooldownSkips: companySkips.filter(skip => skip.code === 'COOLDOWN').length,
+            activeIncidentSkips: companySkips.filter(skip => skip.code === 'ACTIVE_INCIDENT').length,
+            noVendorAppSkips: companySkips.filter(skip => skip.code === 'NO_VENDOR_APP').length,
+            hazardDiagnosticErrors, cooldownViolations,
             earlyProtectedExpected: opportunities.filter(() => week <= content.risk!.hazards.earlyProtectionRounds)
               .reduce((sum, row) => sum + row.occurrenceBps / 10000, 0),
             unrealizedHazards: scheduled.filter(event => !hazards.some(row => row.source.kind === 'HAZARD' && row.source.eventId === event.id)).length,
@@ -154,12 +175,13 @@ export function runRiskExperiment(input: z.input<typeof optionsSchema>, base: Co
     measurement: {
       targeting: 'Submitted NPC targets include FAILED and REFUNDED, not just successful incidents. Per-seat Wilson CI uses all NPC submissions as denominator; targetRatePerAttackerWeek includes NPC self-exclusion. Public rank and exact region/category overlap are recorded before resolve. Adjusted ratio is unavailable without production candidate scores/rank inputs and aggression tuning; no uniform-target null is substituted.',
       frequency: 'Hazards count actual per-company HAZARD histories (including zero damage), never global schedule entries. Scheduled/declared rates use opening company exposure to expanded versioned candidates. Declared occurrence probabilities are compared with scheduled company hits, not falsely equated to post-cooldown incident probability. CIs resample complete seeds (2000 percentile bootstrap replicates).',
-      protection: 'earlyProtectedExpected is suppressed probability mass, not observed RNG hits. Protection block share is 0 only if no exposed scheduled event went unrealized; otherwise null because shared round results discard hazard skip reasons. No rules before W4 means early protection is unexercised, not statistically proved.',
-      spacing: 'Per-company damaging CYBER/HAZARD histories plus lastMajorIncidentRound reservations; CARD excluded. Every adjacent pair is checked, including duplicate same-round major events. Missing gaps are null, not zero.',
+      protection: 'Nonpersisted resolveWeek.hazardSkips count each skip code per company-week. Realized means newly recorded HAZARD histories; ALREADY_RESOLVED is a separate outcome, not a new incident. Shares and marginal Wilson 95% CIs use exposed scheduled company-events as denominator; zero denominators or incomplete diagnostics give null. blockedByProtectionShare combines EARLY_PROTECTION and COOLDOWN only. earlyProtectedExpected is candidate probability mass, not observed blocks. Contracts require startsDay >= 21 and earlyProtectionRounds = 3, so valid schedules cannot exercise early protection; zero early blocks are not statistical proof and N04 remains UNMEASURED.',
+      spacing: 'Per-company damaging CYBER/HAZARD histories plus lastMajorIncidentRound reservations; CARD excluded. Every adjacent pair is checked, including duplicate same-round major events. COOLDOWN skips check 0 <= week - authoritative diagnostic lastMajorIncidentRound < declared spacing, including same-round reservations. Missing gaps are null, not zero.',
     },
     limits: [
       'utility-v2 never calls the card policy; utility-v3 also lacks approved aggression tuning/defense bands and previous-report/target access. A05 cannot be accepted from zero attacks.',
-      'No public engine read exposes scored candidate risk sets, authoritative per-attacker rank/overlap, or shared-round hazard skip reasons; request these from sim-core owner rather than reproducing private policy heuristics.',
+      'No public engine read exposes scored candidate risk sets or authoritative per-attacker rank/overlap; request these from sim-core owner rather than reproducing private policy heuristics.',
+      'Early protection cannot be exercised by valid current schedules: startsDay >= 21 and protection is literal 3 rounds. Forced diagnostic tests validate accounting only, not statistical protection proof. Wilson outcome intervals are marginal company-event diagnostics, not independence-adjusted gate evidence.',
       'Existing hazard rules cover industrial warehouses/region only. All-seat averages are diluted by seats outside that region; exposed-company and scheduled-rate diagnostics are separate from the GDD 1–1.5/2–3 match targets.',
       'Single-threaded; coordinator can shard disjoint --seed-from ranges. Shard CIs must be recomputed from combined rows, never averaged.',
       'A smoke run or one seat-count/duration arm does not close A05/N04; coordinator needs 2000 seeds in each required arm.',
@@ -180,8 +202,10 @@ export function summarizeRisk(rows: RiskRow[], weeks: 26 | 52, weeksExecuted: nu
     if (selected.length !== weeksExecuted || new Set(selected.map(row => row.week)).size !== weeksExecuted
       || selected.some(row => row.week < 1 || row.week > weeksExecuted)) throw new Error(`ERROR beta-risk-incomplete seed=${seed} week=${weeksExecuted}`)
   }
-  const sum = (selected: RiskRow[], field: 'targets' | 'hazards' | 'scheduledHazards' | 'declaredHazards' | 'earlyProtectedExpected' | 'unrealizedHazards' | 'earlyViolations' | 'spacingViolations') =>
-    selected.reduce((total, row) => total + row[field], 0)
+  const skipFields = ['earlyProtectionSkips', 'alreadyResolvedSkips', 'cooldownSkips', 'activeIncidentSkips', 'noVendorAppSkips'] as const
+  const diagnosticFields = [...skipFields, 'hazardDiagnosticErrors', 'cooldownViolations'] as const
+  const sum = (selected: RiskRow[], field: typeof diagnosticFields[number] | 'targets' | 'hazards' | 'scheduledHazards' | 'declaredHazards' | 'earlyProtectedExpected' | 'unrealizedHazards' | 'earlyViolations' | 'spacingViolations') =>
+    selected.reduce((total, row) => total + (row[field] ?? 0), 0)
   const targets = sum(rows, 'targets'), scheduled = sum(rows, 'scheduledHazards'), unrealized = sum(rows, 'unrealizedHazards')
   const gapValues = rows.flatMap(row => row.majorGaps ? row.majorGaps.split(';').map(Number) : [])
   const frequency = (selected: RiskRow[], label: string) => {
@@ -207,7 +231,19 @@ export function summarizeRisk(rows: RiskRow[], weeks: 26 | 52, weeksExecuted: nu
   const targetRange = weeks === 26 ? [1, 1.5] : [2, 3]
   const gddCI = exposedCompanies?.meanPerCompanyMatchCI95
   const spacingViolations = sum(rows, 'spacingViolations'), earlyViolations = sum(rows, 'earlyViolations')
-  const n04Measured = weeksExecuted === weeks && seeds.length >= 2000 && all.declaredRateInScheduledCI !== null && gddCI != null && !unrealized && gapValues.length > 0
+  const cooldownViolations = sum(rows, 'cooldownViolations')
+  const diagnosticErrors = sum(rows, 'hazardDiagnosticErrors') + rows.filter(row =>
+    ([...diagnosticFields, 'hazards', 'scheduledHazards', 'unrealizedHazards'] as const).some(field => !Number.isSafeInteger(row[field]) || row[field] < 0)
+    || row.hazards + skipFields.reduce((total, field) => total + row[field], 0) !== row.scheduledHazards
+    || skipFields.reduce((total, field) => total + row[field], 0) !== row.unrealizedHazards).length
+  const diagnosticsComplete = diagnosticErrors === 0
+  const earlyWindowExercised = rows.some(row => row.week <= 3 && row.scheduledHazards > 0)
+  const outcome = (count: number) => ({ companyEvents: count,
+    share: diagnosticsComplete && scheduled ? count / scheduled : null,
+    ci95: diagnosticsComplete ? wilson(count, scheduled) : null })
+  const blocked = outcome(sum(rows, 'earlyProtectionSkips') + sum(rows, 'cooldownSkips'))
+  const n04Measured = weeksExecuted === weeks && seeds.length >= 2000 && all.declaredRateInScheduledCI !== null
+    && gddCI != null && diagnosticsComplete && earlyWindowExercised && gapValues.length > 0
   return {
     seeds: seeds.length, seats: ids.length, weeks, weeksExecuted, companyWeeks: rows.length,
     a05: { status: 'UNMEASURED', targets, adjustedHumanVsNpcRatio: null, adjustedRatioCI95: null,
@@ -220,12 +256,15 @@ export function summarizeRisk(rows: RiskRow[], weeks: 26 | 52, weeksExecuted: nu
           succeeded: selected.reduce((total, row) => total + row.succeeded, 0), failed: selected.reduce((total, row) => total + row.failed, 0),
           refunded: selected.reduce((total, row) => total + row.refunded, 0) }
       }) },
-    n04: { status: spacingViolations || earlyViolations ? 'FAIL' : !n04Measured ? 'UNMEASURED'
+    n04: { status: spacingViolations || earlyViolations || cooldownViolations ? 'FAIL' : !n04Measured ? 'UNMEASURED'
       : all.declaredRateInScheduledCI && gddCI![0] <= targetRange[1] && gddCI![1] >= targetRange[0] ? 'PASS' : 'FAIL',
       all, exposedCompanies, declaredMatchTargetRange: targetRange,
-      protection: { scheduledExposedCompanyEvents: scheduled, unrealizedCompanyEvents: unrealized,
-        blockedByProtectionShare: unrealized ? null : scheduled ? 0 : null,
-        earlyBlockedExpected: sum(rows, 'earlyProtectedExpected'), earlyWindowExercised: rows.some(row => row.week <= 3 && row.hazardOpportunities > 0), earlyViolations },
+      protection: { scheduledExposedCompanyEvents: scheduled, unrealizedCompanyEvents: unrealized, diagnosticsComplete, diagnosticErrors,
+        realized: outcome(sum(rows, 'hazards')), earlyProtected: outcome(sum(rows, 'earlyProtectionSkips')),
+        cooldown: outcome(sum(rows, 'cooldownSkips')), activeIncident: outcome(sum(rows, 'activeIncidentSkips')),
+        noVendorApp: outcome(sum(rows, 'noVendorAppSkips')), alreadyResolved: outcome(sum(rows, 'alreadyResolvedSkips')),
+        blockedByProtectionShare: blocked.share, blockedByProtectionCI95: blocked.ci95,
+        earlyBlockedExpected: sum(rows, 'earlyProtectedExpected'), earlyWindowExercised, earlyViolations, cooldownViolations },
       majorSpacing: { gaps: gapValues.length, minGap: gapValues.length ? gapValues.reduce((min, gap) => Math.min(min, gap), Infinity) : null,
         medianGap: gapValues.length ? median(gapValues) : null, violations: spacingViolations } },
   }
