@@ -1,0 +1,272 @@
+{
+  "experiment": {
+    "name": "beta-tech-timing",
+    "weeks": 52,
+    "seeds": 20,
+    "seedFrom": 1,
+    "families": [
+      "dms",
+      "erp",
+      "scm",
+      "ai_forecast"
+    ]
+  },
+  "groups": [
+    {
+      "family": "dms",
+      "tier": 1,
+      "productId": "fpt_dms",
+      "arm": "focused",
+      "runs": 20,
+      "reached": 20,
+      "reachedWeekAmongSuccesses": {
+        "median": 10,
+        "p90": 10
+      },
+      "neverReachedShare": 0,
+      "abandonmentShare": 0,
+      "rerollCountUntilOutcome": {
+        "median": 3,
+        "p90": 4
+      },
+      "rerollCostVndUntilOutcome": {
+        "median": 15000000,
+        "p90": 20000000
+      },
+      "rerollCountUntilThreeStars": {
+        "median": 3,
+        "p90": 4
+      },
+      "rerollCostVndUntilThreeStars": {
+        "median": 15000000,
+        "p90": 20000000
+      }
+    },
+    {
+      "family": "dms",
+      "tier": 1,
+      "productId": "fpt_dms",
+      "arm": "unfocused",
+      "runs": 20,
+      "reached": 20,
+      "reachedWeekAmongSuccesses": {
+        "median": 10,
+        "p90": 11
+      },
+      "neverReachedShare": 0,
+      "abandonmentShare": 0,
+      "rerollCountUntilOutcome": {
+        "median": 5,
+        "p90": 8
+      },
+      "rerollCostVndUntilOutcome": {
+        "median": 25000000,
+        "p90": 40000000
+      },
+      "rerollCountUntilThreeStars": {
+        "median": 5,
+        "p90": 8
+      },
+      "rerollCostVndUntilThreeStars": {
+        "median": 25000000,
+        "p90": 40000000
+      }
+    },
+    {
+      "family": "erp",
+      "tier": 2,
+      "productId": "fpt_erp",
+      "arm": "focused",
+      "runs": 20,
+      "reached": 20,
+      "reachedWeekAmongSuccesses": {
+        "median": 10,
+        "p90": 10
+      },
+      "neverReachedShare": 0,
+      "abandonmentShare": 0,
+      "rerollCountUntilOutcome": {
+        "median": 3,
+        "p90": 6
+      },
+      "rerollCostVndUntilOutcome": {
+        "median": 15000000,
+        "p90": 30000000
+      },
+      "rerollCountUntilThreeStars": {
+        "median": 3,
+        "p90": 6
+      },
+      "rerollCostVndUntilThreeStars": {
+        "median": 15000000,
+        "p90": 30000000
+      }
+    },
+    {
+      "family": "erp",
+      "tier": 2,
+      "productId": "fpt_erp",
+      "arm": "unfocused",
+      "runs": 20,
+      "reached": 20,
+      "reachedWeekAmongSuccesses": {
+        "median": 11,
+        "p90": 15
+      },
+      "neverReachedShare": 0,
+      "abandonmentShare": 0,
+      "rerollCountUntilOutcome": {
+        "median": 13.5,
+        "p90": 24
+      },
+      "rerollCostVndUntilOutcome": {
+        "median": 67500000,
+        "p90": 120000000
+      },
+      "rerollCountUntilThreeStars": {
+        "median": 13.5,
+        "p90": 24
+      },
+      "rerollCostVndUntilThreeStars": {
+        "median": 67500000,
+        "p90": 120000000
+      }
+    },
+    {
+      "family": "scm",
+      "tier": 3,
+      "productId": "fpt_scm",
+      "arm": "focused",
+      "runs": 20,
+      "reached": 11,
+      "reachedWeekAmongSuccesses": {
+        "median": 10,
+        "p90": 13
+      },
+      "neverReachedShare": 0.45,
+      "abandonmentShare": 0.45,
+      "rerollCountUntilOutcome": {
+        "median": 27.5,
+        "p90": 49
+      },
+      "rerollCostVndUntilOutcome": {
+        "median": 137500000,
+        "p90": 245000000
+      },
+      "rerollCountUntilThreeStars": {
+        "median": 10,
+        "p90": 26
+      },
+      "rerollCostVndUntilThreeStars": {
+        "median": 50000000,
+        "p90": 130000000
+      }
+    },
+    {
+      "family": "scm",
+      "tier": 3,
+      "productId": "fpt_scm",
+      "arm": "unfocused",
+      "runs": 20,
+      "reached": 2,
+      "reachedWeekAmongSuccesses": {
+        "median": 12.5,
+        "p90": 13
+      },
+      "neverReachedShare": 0.9,
+      "abandonmentShare": 0.9,
+      "rerollCountUntilOutcome": {
+        "median": 40,
+        "p90": 49
+      },
+      "rerollCostVndUntilOutcome": {
+        "median": 200000000,
+        "p90": 245000000
+      },
+      "rerollCountUntilThreeStars": {
+        "median": 23.5,
+        "p90": 25
+      },
+      "rerollCostVndUntilThreeStars": {
+        "median": 117500000,
+        "p90": 125000000
+      }
+    },
+    {
+      "family": "ai_forecast",
+      "tier": 4,
+      "productId": "fpt_ai_forecast",
+      "arm": "focused",
+      "runs": 20,
+      "reached": 0,
+      "reachedWeekAmongSuccesses": {
+        "median": null,
+        "p90": null
+      },
+      "neverReachedShare": 1,
+      "abandonmentShare": 1,
+      "rerollCountUntilOutcome": {
+        "median": 25.5,
+        "p90": 41
+      },
+      "rerollCostVndUntilOutcome": {
+        "median": 127500000,
+        "p90": 205000000
+      },
+      "rerollCountUntilThreeStars": {
+        "median": null,
+        "p90": null
+      },
+      "rerollCostVndUntilThreeStars": {
+        "median": null,
+        "p90": null
+      }
+    },
+    {
+      "family": "ai_forecast",
+      "tier": 4,
+      "productId": "fpt_ai_forecast",
+      "arm": "unfocused",
+      "runs": 20,
+      "reached": 0,
+      "reachedWeekAmongSuccesses": {
+        "median": null,
+        "p90": null
+      },
+      "neverReachedShare": 1,
+      "abandonmentShare": 1,
+      "rerollCountUntilOutcome": {
+        "median": 25.5,
+        "p90": 41
+      },
+      "rerollCostVndUntilOutcome": {
+        "median": 127500000,
+        "p90": 205000000
+      },
+      "rerollCountUntilThreeStars": {
+        "median": null,
+        "p90": null
+      },
+      "rerollCostVndUntilThreeStars": {
+        "median": null,
+        "p90": null
+      }
+    }
+  ],
+  "elapsedMs": 2070230,
+  "extrapolated500SeedMs": 51755750,
+  "measurement": {
+    "buyer": "One player at industrial/C07, empty opening portfolio, no NPCs or replenishment; normal opening inventory sales, payroll, upkeep and shared weekly resolution. Stop observing at 3 stars, permanent abandonment, or week 52.",
+    "targets": "Lexicographically first enabled vendor SKU per family. Buy target and required equipment through live offers; ACTIVE first purchase uses direct buy when absent from shop. Required equipment bought to 1 star, never synthetic grants.",
+    "focus": "Focused arm sets target focus immediately after first ownership; unfocused never sets it. Same seed and initial shop. No locking; buy all needed live offers before rerolling; at most catalogue max rerolls/week. Skip searches blocked by tier/history/equipment/star gates.",
+    "budget": "Permanent abandonment before 3 stars if cash cannot cover any next required SKU purchase plus two current weekly payrolls (same reserve as baseline playerCommands). Rerolls preserve that reserve plus all next required purchases; if unaffordable, wait for free next-week shop. No income forecasts or cash injections.",
+    "timing": "Purchase-command week, not effect activation week. Median = middle/average middle; p90 = nearest rank ceil(0.9*n). Timing and untilThreeStars spend condition on successes only; null means no successes, never zero or week 53. neverReachedShare includes abandonment and week-52 censoring. UntilOutcome spend includes all failures and required equipment.",
+    "runtime": "Serial wall-clock measured around buyer runs and aggregation only; 500-seed estimate is linear for the same family selection, not an executed run."
+  },
+  "limits": [
+    "Cash-drawdown scripted buyer is not an operating-company balance, ROI, PvP, or optimal-policy experiment.",
+    "Default covers all four tiers and ACTIVE in tiers 1 and 2; no ACTIVE exists in tiers 3 or 4.",
+    "Family selections requiring unavailable fixed business exposure (including cloud, waf and anti_ddos) are rejected, not counted as abandonment.",
+    "No S19 PASS threshold is invented; small samples and success-conditioned percentiles require coordinator interpretation."
+  ]
+}
