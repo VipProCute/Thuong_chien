@@ -8,6 +8,8 @@ import { inviteCode, inviteHash, roomView } from '../rooms.ts'
 
 export function registerRooms(app: FastifyInstance, ctx: {
   deps: ServerDeps
+  loadContent: ServerDeps['loadContent']
+  contentDigest: (id: string) => string
   db: Db
   creations: ReturnType<typeof createLimiter>
   joinOwners: ReturnType<typeof createLimiter>
@@ -26,7 +28,7 @@ export function registerRooms(app: FastifyInstance, ctx: {
   heartbeat: (db: Db, id: string, companyId: string, now: number) => Promise<void>
   makeConfig: (id: string, version: string, mode: MatchConfig['mode'], content: Content, weeks?: MatchConfig['weeks']) => MatchConfig
 }) {
-  const { deps, db, creations, joinOwners, joinIps, joinGlobal, bad, failed, parseOwner, setOwner, newId, matchCount, MAX_MATCHES_PER_OWNER, Rollback, get, readPvp, heartbeat, makeConfig } = ctx
+  const { deps, loadContent, contentDigest, db, creations, joinOwners, joinIps, joinGlobal, bad, failed, parseOwner, setOwner, newId, matchCount, MAX_MATCHES_PER_OWNER, Rollback, get, readPvp, heartbeat, makeConfig } = ctx
 
   app.post('/api/rooms', async (req, reply) => {
     const body = CreateRoomRequestSchema.extend({ contentVersion: CreateRoomRequestSchema.shape.contentVersion.default('an-phu-beta') }).safeParse(req.body)
@@ -34,7 +36,7 @@ export function registerRooms(app: FastifyInstance, ctx: {
     if (!creations.hit(req.ip, deps.now())) return bad(reply, 429, 'MATCH_LIMIT', 'Match limit reached')
     const owner = parseOwner(req.headers.cookie) ?? newId()
     try {
-      deps.loadContent(body.data.contentVersion)
+      loadContent(body.data.contentVersion)
       const response = await db.tx(async t => {
         if (await matchCount(t, owner) >= MAX_MATCHES_PER_OWNER) throw new Rollback(() => bad(reply, 429, 'MATCH_LIMIT', 'Match limit reached'))
         const id = newId(), now = deps.now()
@@ -98,19 +100,20 @@ export function registerRooms(app: FastifyInstance, ctx: {
         const room = await t.get<any>('SELECT * FROM rooms WHERE match_id=?', p.data.id)
         if (!room || !owner || !await roomView(t, p.data.id, owner, deps.now())) throw new Rollback(() => bad(reply, 404, 'NOT_FOUND', 'Room not found'))
         if (room.host_owner_id !== owner) throw new Rollback(() => bad(reply, 403, 'NOT_HOST', 'Only the host can start'))
+        await get(t, p.data.id)
         if (room.status === 'SETUP') return roomView(t, p.data.id, owner, deps.now())
         if (room.status !== 'LOBBY') throw new Rollback(() => bad(reply, 409, 'ROOM_CLOSED', 'Room is closed'))
         const seats = await t.all<any>('SELECT * FROM room_seats WHERE match_id=? ORDER BY company_id', p.data.id)
-        const content = deps.loadContent(room.content_version), config = makeConfig(p.data.id, room.content_version, 'PVP', content, room.weeks ?? 12)
+        const content = loadContent(room.content_version), config = makeConfig(p.data.id, room.content_version, 'PVP', content, room.weeks ?? 12)
         const players: Pick<Company, 'id' | 'name' | 'profile'>[] = seats.map(seat => ({ id: seat.company_id, name: seat.display_name, profile: 'PLAYER' }))
         const profiles = ['COST_LEADER', 'COVERAGE_BUILDER', 'DIGITAL_OPTIMIZER'] as const
         const names = ['Nhà bán giá tốt', 'Nhà phân phối phủ rộng', 'Nhà vận hành tối ưu']
         for (let i = 0; players.length < 8; i++) players.push({ id: `npc_${i + 1}`, name: `${names[i % 3]} ${i + 1}`, profile: profiles[i % 3]! })
         const state = deps.engine.createInitialState(config, content, players)
-        await t.run('INSERT INTO matches(id,owner_id,config_json,state_json,version,phase,round,deadline,updated_at) VALUES(?,?,?,?,?,?,?,?,?)', p.data.id, owner, JSON.stringify(config), JSON.stringify(state), state.version, state.phase, state.round, state.phaseDeadline, deps.now())
+        await t.run('INSERT INTO matches(id,owner_id,config_json,state_json,version,phase,round,deadline,updated_at,content_digest) VALUES(?,?,?,?,?,?,?,?,?,?)', p.data.id, owner, JSON.stringify(config), JSON.stringify(state), state.version, state.phase, state.round, state.phaseDeadline, deps.now(), contentDigest(state.contentVersion))
         await t.run("UPDATE rooms SET status='SETUP' WHERE match_id=?", p.data.id)
         return roomView(t, p.data.id, owner, deps.now())
       })
-    } catch (e) { if (e instanceof Rollback) return e.respond(); return bad(reply, 500, 'START_FAILED', 'Could not start the room') }
+    } catch (e) { if (e instanceof Rollback) return e.respond(); return failed(app, reply, 500, 'START_FAILED', 'Could not start the room', e) }
   })
 }

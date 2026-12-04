@@ -23,6 +23,7 @@ const rerollMessage = 'Lượt đổi cửa hàng đã chốt; phải giữ nguy
 
 export function registerRounds(app: FastifyInstance, ctx: {
   deps: ServerDeps
+  loadContent: ServerDeps['loadContent']
   db: Db
   bad: (reply: any, status: number, code: string, message: string) => any
   failed: (app: FastifyInstance, reply: any, status: number, code: string, message: string, err: unknown) => any
@@ -45,7 +46,7 @@ export function registerRounds(app: FastifyInstance, ctx: {
   pveCommands: (db: Db, state: MatchState) => Promise<Command[]>
   lazyFinish: (db: Db, row: any) => Promise<MatchState>
 }) {
-  const { deps, db, bad, failed, Rollback, owned, get, result, verifySavedResult, parseState, projection,
+  const { deps, loadContent, db, bad, failed, Rollback, owned, get, result, verifySavedResult, parseState, projection,
     updateState, finish, companyFor, pvpSeats, privateReport, finishPvp, heartbeat, advanceReport,
     readPvp, pveCommands, lazyFinish } = ctx
 
@@ -92,7 +93,7 @@ export function registerRounds(app: FastifyInstance, ctx: {
           // Commit any deadline resolution before returning a phase/version error.
           if (state.phase !== 'PREPARE' || state.round !== p.data.n) return () => bad(reply, 409, 'WRONG_PHASE', 'Match is not preparing this round')
           if (state.version !== b.data.expectedVersion) return () => bad(reply, 409, 'VERSION_CONFLICT', 'State version has changed')
-          const finalized = await finish(t, row, state, deps.loadContent(state.contentVersion), await pveCommands(t, state))
+          const finalized = await finish(t, row, state, loadContent(state.contentVersion), await pveCommands(t, state))
           state = finalized.state; report = finalized.report
         }
         const out = ReadyResponseSchema.parse({ state: await projection(t, state, JSON.parse(row.config_json)), report }) // before COMMIT: a bad response aborts the round
@@ -180,7 +181,7 @@ export function registerRounds(app: FastifyInstance, ctx: {
         if (state.phase !== 'PREPARE' || state.round !== p.data.n) return () => bad(reply, 409, 'WRONG_PHASE', 'Draft is not for the current prepare round')
         const saved = await t.get<{ draft_json: string }>('SELECT draft_json FROM drafts WHERE match_id=? AND round=? AND company_id=?', p.data.id, p.data.n, companyId)
         const commands = saved ? PutDraftRequestSchema.parse(JSON.parse(saved.draft_json).draft).commands : []
-        const content = deps.loadContent(state.contentVersion)
+        const content = loadContent(state.contentVersion)
         const checked = deps.engine.validateCommands(state, companyId, commands, content, cfg)
         const preview = previewSectorDraft(previewTechDraft(state, cfg, content, companyId, checked.accepted), cfg, content, companyId, checked.accepted)
         // A draft equipment change must not unlock private history before it is committed.
@@ -222,7 +223,7 @@ export function registerRounds(app: FastifyInstance, ctx: {
           if (b.data.expectedVersion !== state.version) throw new Rollback(() => bad(reply, 409, 'VERSION_CONFLICT', 'State version has changed'))
           const committed: Command[] = prev ? JSON.parse(prev.draft_json).response.accepted : []
           if (!keepsRerolls(committed, b.data.commands)) throw new Rollback(() => bad(reply, 409, 'REROLL_COMMITTED', rerollMessage))
-          const checked = deps.engine.validateCommands(state, companyId, b.data.commands, deps.loadContent(state.contentVersion), JSON.parse(currentRow.config_json))
+          const checked = deps.engine.validateCommands(state, companyId, b.data.commands, loadContent(state.contentVersion), JSON.parse(currentRow.config_json))
           if (!keepsRerolls(committed, checked.accepted.map(row => row.command))) throw new Rollback(() => bad(reply, 409, 'REROLL_COMMITTED', rerollMessage))
           if (await expire()) return () => bad(reply, 409, 'WRONG_PHASE', 'Draft is not for the current prepare round')
           await heartbeat(t, p.data.id, companyId, deps.now())
@@ -246,7 +247,7 @@ export function registerRounds(app: FastifyInstance, ctx: {
         if (b.data.expectedVersion !== state.version) return () => bad(reply, 409, 'VERSION_CONFLICT', 'State version has changed')
         const committed: Command[] = prev ? JSON.parse(prev.draft_json).response.accepted : []
         if (!keepsRerolls(committed, b.data.commands)) return () => bad(reply, 409, 'REROLL_COMMITTED', rerollMessage)
-        const checked = deps.engine.validateCommands(state, companyId, b.data.commands, deps.loadContent(state.contentVersion), JSON.parse(currentRow.config_json))
+        const checked = deps.engine.validateCommands(state, companyId, b.data.commands, loadContent(state.contentVersion), JSON.parse(currentRow.config_json))
         if (!keepsRerolls(committed, checked.accepted.map(row => row.command))) return () => bad(reply, 409, 'REROLL_COMMITTED', rerollMessage)
         const response = PutDraftResponseSchema.parse({ draft: b.data, version: state.version + 1, accepted: checked.accepted.map(c => c.command), rejected: checked.rejected })
         const next = { ...state, version: state.version + 1 }

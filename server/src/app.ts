@@ -57,8 +57,11 @@ const DEFAULT_NPC_MODEL = 'utility-v2'
 // On for new matches since gate G3 passed (T61, 2026-11-28); saves without the field stay off.
 const DEFAULT_EVENTS = 'on'
 
+class ContentChanged extends Error {}
+const contentChanged = (reply: any) => bad(reply, 409, 'CONTENT_CHANGED', 'Nội dung trận đã thay đổi sau bản cập nhật; hãy tạo trận mới.')
 const bad = (reply: any, status: number, code: string, message: string) => reply.code(status).send({ error: { code, message } })
 const failed = (app: FastifyInstance, reply: any, status: number, code: string, message: string, err: unknown) => {
+  if (err instanceof ContentChanged) return contentChanged(reply)
   app.log.error({ err, code }, 'Request failed')
   return bad(reply, status, code, message)
 }
@@ -69,6 +72,18 @@ class Rollback {
 }
 const newId = () => randomBytes(16).toString('hex')
 export function buildServer(deps: ServerDeps): FastifyInstance {
+  const contents = new Map<string, { content: Content; digest: string }>()
+  const loadContent = (id: string): Content => {
+    if (!contents.has(id)) {
+      const content = structuredClone(deps.loadContent(id))
+      contents.set(id, { content, digest: stateDigest(content) })
+    }
+    return contents.get(id)!.content
+  }
+  const contentDigest = (id: string): string => {
+    loadContent(id)
+    return contents.get(id)!.digest
+  }
   const production = process.env.NODE_ENV === 'production'
   let publicUrl: URL
   try {
@@ -109,6 +124,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     return bad(reply, 403, 'BAD_ORIGIN', 'Origin not allowed')
   })
   app.setErrorHandler((err, _req, reply) => {
+    if (err instanceof ContentChanged) return contentChanged(reply)
     const error = err as { code?: string; validation?: unknown }
     const invalid = !!error.validation || !!error.code?.startsWith('FST_ERR_CTP_')
     app.log.error({ invalid }, 'Request error')
@@ -143,7 +159,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         if (!existing.has(column.split(' ')[0]!)) await db.exec(`ALTER TABLE ${table} ADD COLUMN ${postgres ? 'IF NOT EXISTS ' : ''}${column}`)
       }
     }
-    await addColumns('matches', [`updated_at ${integer} NOT NULL DEFAULT 0`])
+    await addColumns('matches', [`updated_at ${integer} NOT NULL DEFAULT 0`, 'content_digest TEXT'])
     await addColumns('room_seats', ['setup_pick_json TEXT', `ready_round ${integer}`, 'ready_key TEXT', 'ready_payload TEXT', `ack_round ${integer}`])
     await db.run(`INSERT INTO ready_requests SELECT match_id,ready_round,company_id,ready_key,ready_payload FROM room_seats
       WHERE ready_round IS NOT NULL AND ready_key IS NOT NULL AND ready_payload IS NOT NULL
@@ -158,7 +174,22 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     }
     await (db.dialect === 'postgres' ? db.tx(initialize) : initialize(db))
   })
-  const get = (db: Db, id: string) => db.get<any>('SELECT * FROM matches WHERE id=?', id)
+  // All existing-match loads pass here before a route can mutate state or renew presence.
+  const get = async (db: Db, id: string) => {
+    const row = await db.get<any>('SELECT * FROM matches WHERE id=?', id)
+    if (!row) return row
+    const state: MatchState = JSON.parse(row.state_json)
+    const digest = contentDigest(state.contentVersion)
+    if (row.content_digest != null && row.content_digest !== digest) throw new ContentChanged()
+    if (row.content_digest == null) {
+      // One idempotent statement: no transaction (and no global writer lock) on every read.
+      await db.run('UPDATE matches SET content_digest=? WHERE id=? AND content_digest IS NULL', digest, id)
+      row.content_digest = digest
+      // Legacy pinning must be observable even with the error-only production logger.
+      console.warn('Legacy match content digest backfilled', { matchId: id, contentVersion: state.contentVersion })
+    }
+    return row
+  }
   const result = (db: Db, id: string, round: number) => db.get<any>('SELECT * FROM round_results WHERE match_id=? AND round=?', id, round)
   const verifySavedResult = (saved: any) => {
     if (saved?.state_digest == null) return
@@ -167,7 +198,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   }
   const parseState = (row: any): MatchState => JSON.parse(row.state_json)
   const projection = async (db: Db, state: MatchState, cfg: MatchConfig, companyId = state.companies[0]!.id) => {
-    const content = deps.loadContent(state.contentVersion)
+    const content = loadContent(state.contentVersion)
     const own = state.companies.find(company => company.id === companyId)!
     const signals = cfg.mode === 'PVP' && state.phase === 'SETUP'
       ? state.companies.map(c => ({ companyId: c.id, name: c.name, regionId: null, categoryId: null, observedPrices: [], marketShareBps: null, activeOutletCount: 0 }))
@@ -220,11 +251,11 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     })
   }
   const owned = async (req: any, reply: any, id: string) => {
-    const row = await get(db, id), owner = parseOwner(req.headers.cookie)
+    const row = await db.get<any>('SELECT * FROM matches WHERE id=?', id), owner = parseOwner(req.headers.cookie)
     const member = owner && JSON.parse(row?.config_json ?? '{}').mode === 'PVP'
       ? await db.get('SELECT company_id FROM room_seats WHERE match_id=? AND owner_id=?', id, owner) : undefined
     if (!row || !owner || (JSON.parse(row.config_json).mode === 'PVP' ? !member : row.owner_id !== owner)) { bad(reply, 404, 'NOT_FOUND', 'Match not found'); return undefined }
-    return row
+    return get(db, id)
   }
   const updateState = async (db: Db, state: MatchState) => {
     if ((state.phase === 'PREPARE') !== (state.phaseDeadline !== null)) throw new Error('Only PREPARE has a server deadline')
@@ -274,7 +305,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     return saved ? WeeklyReportSchema.parse(JSON.parse(saved.report_json)) : null
   }
   const finishPvp = async (db: Db, row: any, state: MatchState, now: number) => {
-    const cfg: MatchConfig = JSON.parse(row.config_json), content = deps.loadContent(state.contentVersion)
+    const cfg: MatchConfig = JSON.parse(row.config_json), content = loadContent(state.contentVersion)
     const seats = await pvpSeats(db, state, now)
     const inputs = lockedInputs(seats, now, state.phaseDeadline!)
     let commands = deps.engine.roundCommands(state, cfg, content, inputs.humans, new Set(inputs.npcCompanyIds))
@@ -306,7 +337,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   const finalizeSetup = async (db: Db, row: any, state: MatchState, now: number) => {
     const seats = await db.all<any>('SELECT * FROM room_seats WHERE match_id=?', state.matchId)
     if (seats.some(seat => isConnected(seat.last_seen_at, now) && !seat.setup_pick_json)) return state
-    const cfg: MatchConfig = JSON.parse(row.config_json), content = deps.loadContent(state.contentVersion)
+    const cfg: MatchConfig = JSON.parse(row.config_json), content = loadContent(state.contentVersion)
     const picks = new Map<string, { regionId: string; categoryId: string }>()
     for (const seat of seats) if (seat.setup_pick_json) picks.set(seat.company_id, JSON.parse(seat.setup_pick_json))
     const next = deps.engine.startMatch(state, deps.engine.setupPicks(state, cfg, content, picks), content, now + cfg.prepareSeconds * 1000)
@@ -344,7 +375,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   const lazyFinish = async (db: Db, row: any) => {
     const state = parseState(row)
     if (state.phase === 'PREPARE' && state.phaseDeadline !== null && deps.now() >= state.phaseDeadline) {
-      return (await finish(db, row, state, deps.loadContent(state.contentVersion), await pveCommands(db, state))).state
+      return (await finish(db, row, state, loadContent(state.contentVersion), await pveCommands(db, state))).state
     }
     return state
   }
@@ -374,9 +405,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       return bad(reply, 503, 'NOT_READY', 'Database unavailable')
     } finally { clearTimeout(timer) }
   })
-  registerMatches(app, { deps, db, creations, MAX_MATCHES_PER_OWNER, Rollback, bad, failed, parseOwner, newId, matchCount, makeConfig, projection, setOwner, owned, get, parseState, companyFor, heartbeat, finalizeSetup, updateState, readPvp, lazyFinish })
-  registerRooms(app, { deps, db, creations, joinOwners, joinIps, joinGlobal, bad, failed, parseOwner, setOwner, newId, matchCount, MAX_MATCHES_PER_OWNER, Rollback, get, readPvp, heartbeat, makeConfig })
-  registerRounds(app, { deps, db, bad, failed, Rollback, owned, get, result, verifySavedResult, parseState, projection, updateState, finish, companyFor, pvpSeats, privateReport, finishPvp, heartbeat, advanceReport, readPvp, pveCommands, lazyFinish })
+  registerMatches(app, { deps, loadContent, contentDigest, db, creations, MAX_MATCHES_PER_OWNER, Rollback, bad, failed, parseOwner, newId, matchCount, makeConfig, projection, setOwner, owned, get, parseState, companyFor, heartbeat, finalizeSetup, updateState, readPvp, lazyFinish })
+  registerRooms(app, { deps, loadContent, contentDigest, db, creations, joinOwners, joinIps, joinGlobal, bad, failed, parseOwner, setOwner, newId, matchCount, MAX_MATCHES_PER_OWNER, Rollback, get, readPvp, heartbeat, makeConfig })
+  registerRounds(app, { deps, loadContent, db, bad, failed, Rollback, owned, get, result, verifySavedResult, parseState, projection, updateState, finish, companyFor, pvpSeats, privateReport, finishPvp, heartbeat, advanceReport, readPvp, pveCommands, lazyFinish })
   app.addHook('onClose', async () => { await db.close() })
   registerDev(app, { deps, bad, failed })
   const webDist = deps.webDistPath ?? fileURLToPath(new URL('../../apps/web/dist/', import.meta.url))
