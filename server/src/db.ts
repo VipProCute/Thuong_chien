@@ -71,7 +71,8 @@ export function postgresSql(sql: string): string {
 
 export function postgresDb(connectionString: string): Db {
   types.setTypeParser(20, Number) // Epoch ms and COUNT(*) fit within JS safe integers.
-  const pool = new Pool({ connectionString })
+  const pool = new Pool({ connectionString, connectionTimeoutMillis: 2_000 })
+  pool.on('error', () => { console.error('Database pool connection failed') })
 
   function bind(connection: Pool | PoolClient): Db {
     const scoped: Db = {

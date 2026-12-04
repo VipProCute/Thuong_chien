@@ -1,4 +1,9 @@
 import Fastify, { type FastifyInstance } from 'fastify'
+import { createReadStream, existsSync } from 'node:fs'
+import { realpath, stat } from 'node:fs/promises'
+import { extname, isAbsolute, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import type { Writable } from 'node:stream'
 import { registerDev } from './routes/dev.ts'
 import { registerAuth } from './routes/auth.ts'
 import { registerRooms } from './routes/rooms.ts'
@@ -35,11 +40,13 @@ export interface ServerDeps {
   /** Dev-only plan simulator: the /api/dev/plan route exists only when devTools is true and runPlan is given. */
   devTools?: boolean
   runPlan?: (request: PlanRequest, content: Content) => PlanResult | Promise<PlanResult>
-  /** Browser origins allowed to mutate besides the API's own host (the web app behind a proxy or rewrite). */
+  /** Additional trusted browser origins besides publicUrl (Vite in development). */
   allowedOrigins?: string[]
   mailer?: Mailer
   publicUrl?: string
   trustProxy?: boolean | number
+  webDistPath?: string
+  logStream?: Writable
 }
 
 const MAX_MATCHES_PER_OWNER = 20 // shortcut: no time window; replace with real rate limiting when the server is public
@@ -79,7 +86,22 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   const parseOwner = (header: unknown) => typeof header === 'string'
     ? new RegExp(`(?:^|;\\s*)${cookieName}=([0-9a-f]{32})(?=;|$)`).exec(header)?.[1] : undefined
   const trustProxy = deps.trustProxy
-  const app = Fastify({ trustProxy: typeof trustProxy === 'number' ? (_address, hop) => hop < trustProxy : trustProxy })
+  const app = Fastify({
+    trustProxy: typeof trustProxy === 'number' ? (_address, hop) => hop < trustProxy : trustProxy,
+    logger: production && (!process.env.VITEST || deps.logStream) ? {
+      level: 'error',
+      ...(deps.logStream ? { stream: deps.logStream } : {}),
+      // Error messages/stacks and request URLs can contain credentials or one-time tokens.
+      serializers: { err: () => ({ type: 'Error', message: '[redacted]', stack: '[redacted]' }), req: req => ({ method: req.method }), res: res => ({ statusCode: res.statusCode }) },
+      redact: { paths: ['cookie', 'authorization', 'headers', 'body', 'email', 'text', 'token', 'url', 'databaseUrl', 'connectionString', 'DATABASE_URL', 'req.headers', 'req.url', 'req.body', 'res.headers'], remove: true },
+    } : false,
+  })
+  app.addHook('onSend', async (req, reply, payload) => {
+    const path = req.url.split('?')[0]!
+    const publicContent = req.method === 'GET' && /^\/api\/matches\/[^/]+\/content$/.test(path) && reply.statusCode === 200
+    if ((path === '/api' || path.startsWith('/api/')) && !publicContent) reply.header('Cache-Control', 'private, no-store')
+    return payload
+  })
   app.addHook('onRequest', async (req, reply) => {
     if (!req.url.startsWith('/api/') || !['POST', 'PUT', 'DELETE'].includes(req.method) || req.headers.origin === undefined) return
     // Missing Origin is allowed for non-browser clients; browser origins must be explicitly trusted.
@@ -227,7 +249,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     let out
     try { out = run(deps.engine.roundCommands(state, cfg, content, commands)) } catch (e) {
       if (!commands.length) throw e
-      app.log.error(e, 'resolve failed, retrying the round with only committed rerolls (E12)') // never refund committed rerolls
+      app.log.error({ err: e }, 'resolve failed, retrying the round with only committed rerolls (E12)') // never refund committed rerolls
       out = run(deps.engine.validateCommands(state, state.companies[0]!.id, commands, content, cfg).accepted
         .filter(row => row.command.type === 'REROLL_SHOP'))
       out.report = WeeklyReportSchema.parse({ ...out.report, commandsDropped: true })
@@ -338,11 +360,58 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   }
 
   registerAuth(app, { deps, db, bad, purgeExpiredOpportunistically, parseNonce, parseSession, parseOwner, nonceCookieName, sessionCookieName, production, publicUrl, newId, setOwner })
-  app.get('/api/health', async () => ({ ok: true })) // Render health check (render.yaml)
+  app.get('/api/health', async () => ({ ok: true }))
+  let probe: Promise<unknown> | undefined
+  app.get('/api/ready', async (_req, reply) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      // Share a stalled probe so repeated checks cannot exhaust the pool/SQLite queue.
+      probe ??= db.get('SELECT 1 AS ok').then(value => { probe = undefined; return value }, error => { probe = undefined; throw error })
+      await Promise.race([probe, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Readiness timeout')), 2_000) })])
+      return { ok: true }
+    } catch {
+      app.log.error('Database readiness probe failed')
+      return bad(reply, 503, 'NOT_READY', 'Database unavailable')
+    } finally { clearTimeout(timer) }
+  })
   registerMatches(app, { deps, db, creations, MAX_MATCHES_PER_OWNER, Rollback, bad, failed, parseOwner, newId, matchCount, makeConfig, projection, setOwner, owned, get, parseState, companyFor, heartbeat, finalizeSetup, updateState, readPvp, lazyFinish })
   registerRooms(app, { deps, db, creations, joinOwners, joinIps, joinGlobal, bad, failed, parseOwner, setOwner, newId, matchCount, MAX_MATCHES_PER_OWNER, Rollback, get, readPvp, heartbeat, makeConfig })
   registerRounds(app, { deps, db, bad, failed, Rollback, owned, get, result, verifySavedResult, parseState, projection, updateState, finish, companyFor, pvpSeats, privateReport, finishPvp, heartbeat, advanceReport, readPvp, pveCommands, lazyFinish })
   app.addHook('onClose', async () => { await db.close() })
   registerDev(app, { deps, bad, failed })
+  const webDist = deps.webDistPath ?? fileURLToPath(new URL('../../apps/web/dist/', import.meta.url))
+  if (existsSync(webDist)) {
+    const mime: Record<string, string> = {
+      '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+      '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+      '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff': 'font/woff', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
+    }
+    app.setNotFoundHandler(async (req, reply) => {
+      const notFound = () => bad(reply, 404, 'NOT_FOUND', 'Route not found')
+      let path: string
+      try { path = decodeURIComponent(req.url.split('?')[0]!) } catch { return notFound() }
+      if (path === '/api' || path.startsWith('/api/') || !['GET', 'HEAD'].includes(req.method)
+        || path.includes('\\') || path.includes('\0') || path.split('/').some(part => part.startsWith('.'))) return notFound()
+      try {
+        const root = await realpath(webDist)
+        let file = resolve(root, `.${path}`)
+        try {
+          if (!(await stat(file)).isFile()) file = resolve(root, 'index.html')
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT' && (error as NodeJS.ErrnoException).code !== 'ENOTDIR') throw error
+          if (extname(path)) return notFound()
+          file = resolve(root, 'index.html')
+        }
+        file = await realpath(file)
+        const within = relative(root, file)
+        if (within.startsWith('..') || isAbsolute(within)) return notFound()
+        reply.header('Cache-Control', 'no-cache').header('X-Content-Type-Options', 'nosniff')
+        return reply.type(mime[extname(file)] ?? 'application/octet-stream').send(createReadStream(file))
+      } catch (error) {
+        if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) return notFound()
+        throw error
+      }
+    })
+  }
   return app
 }

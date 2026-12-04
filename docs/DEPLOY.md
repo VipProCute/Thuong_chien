@@ -1,25 +1,55 @@
 # Deploying on Render
 
-The `render.yaml` Blueprint creates a `tc-api` Node web service and a `tc-db` PostgreSQL database in Singapore, plus a `tc-web` static site. The API's health check uses `/api/health`.
+## Status and topology
 
-The API service sets `NODE_VERSION=25`, `NODE_ENV=production`, `HOST=0.0.0.0`, and `DATABASE_URL` from the database's internal connection string. The static site rewrites `/api/*` to the API service and sends other paths to `/index.html` for SPA routing. Serving the web app and API through the same origin is required for the HttpOnly, SameSite=Lax owner cookie to work reliably.
+This is deployment preparation, not approval or evidence of a successful deployment. See [R21](reviews/r21-deploy-readiness.md) and the [release runbook](RUNBOOK.md). The T330 Blueprint must ship with the matching server implementation and verification; changing config/docs alone does not close the runtime findings or authorize provisioning.
 
-To deploy later, connect the repository in the Render dashboard and create a Blueprint from `render.yaml`. The repository is not on GitHub yet, so deployment is not being run now.
+The `render.yaml` Blueprint defines **one Node web service, `tc-api`**, and a `tc-db` PostgreSQL database in Singapore. That web service must serve both `apps/web/dist` and `/api` on the same public HTTPS origin. There is no separate static site, static-site rewrite or cross-origin API redirect. Use the actual Render-assigned hostname or approved custom domain; the service name is not a hostname guarantee.
+
+The build command is exactly:
+
+```sh
+npm ci --include=dev && npm run build -w apps/web
+```
+
+Dev dependencies are required for the Vite build even with `NODE_ENV=production`. The start command remains `node server/src/main.ts`; workspace packages expose TypeScript source, so this does not require a separate server transpilation step. Only serve the SPA when `apps/web/dist` exists; local development keeps Vite and its development API proxy. Browser navigation should fall back to the built SPA, but unknown `/api/*` must remain JSON 404 responses, never HTML. Authenticated/owner-specific API responses must use `Cache-Control: private, no-store`; do not introduce proxy/CDN caching for `/api/*`.
+
+## Environment and startup contract
+
+The Blueprint pins `NODE_VERSION=25.0.0`, `NODE_ENV=production`, `HOST=0.0.0.0`, and `DATABASE_URL` from the database's internal connection string. Render supplies `PORT`. This exact Node pin preserves the current simulation runtime; R21 S8's unsupported-runtime concern remains open pending a coordinator-approved maintained runtime and replay evidence.
+
+Set `TC_PUBLIC_URL` to the final HTTPS origin of this **same web service**, without credentials, path, query or fragment. It is independently allowed for browser mutations; leave `TC_ALLOWED_ORIGINS` unset unless additional exact trusted origins are genuinely needed. Do not add wildcard origins. The Blueprint sets `TC_TRUST_PROXY=1` for one trusted hop; verify the real forwarded-header chain is sanitized and direct access cannot bypass that assumption before relying on per-IP limits.
+
+The T330 production startup contract is to refuse a missing, empty or whitespace-only `DATABASE_URL` **before creating directories or opening SQLite**, and to refuse `TC_DEV_TOOLS=1` or `--dev-tools`. Never enable either dev-tools opt-in on Render. Confirm these protections in the matching server tests before release. Production cookies use `__Host-` names, Secure, HttpOnly, SameSite=Lax and no Domain; keep browser/API traffic same-origin.
 
 ## PostgreSQL
 
-Render creates `tc-db` on `basic-256mb`, the smallest paid PostgreSQL plan, and wires its connection string into `tc-api` as `DATABASE_URL`. The API no longer needs a persistent disk or `TC_DB_PATH` on Render. Backup availability and retention are those of the selected Render database plan; this application does not manage backups. Check the plan's backup/restore options in Render before go-live.
+The Blueprint selects `basic-256mb` for `tc-db` and wires its connection string into `tc-api`. No persistent disk or `TC_DB_PATH` is needed on Render. The API plan, actual cost, storage budget and database backup retention still need owner review in Render; no free tier, price or retention entitlement is promised here. Start with one API instance: process-local rate limits and startup initialization are not proven safe for a fleet.
 
-When `DATABASE_URL` is set, the server uses PostgreSQL and creates/migrates its tables on startup. Writer transactions take a shared PostgreSQL advisory lock, serializing game updates across API instances. Existing SQLite saves are not copied automatically; use a fresh database or arrange a separate data migration before switching an existing deployment.
+With PostgreSQL selected, the server creates/migrates tables on startup. Writer transactions use a shared PostgreSQL advisory lock; that does **not** establish serialized concurrent schema initialization (R21 S10). Existing SQLite saves are not copied automatically; use a fresh staging database or arrange a separately approved migration before switching an existing deployment.
 
-Local development stays on SQLite when `DATABASE_URL` is unset, using `TC_DB_PATH` or `server/data/game.sqlite`. To test PostgreSQL, set `TC_TEST_PG_URL` to a disposable test database URL and run `npm test -w server`. The test user needs permission to create/drop schemas; each test uses its own schema and cleans it up. Without that variable, PostgreSQL integration tests are skipped, while the placeholder converter test still runs.
+Local non-production development stays on SQLite when `DATABASE_URL` is unset, using `TC_DB_PATH` or `server/data/game.sqlite`. For real PostgreSQL verification, obtain approval for an isolated disposable database, supply `TC_TEST_PG_URL` securely, then run:
+
+```sh
+npm test -w server -- --no-file-parallelism
+```
+
+The test user needs permission to create/drop schemas; tests create isolated schemas and clean them up. Without `TC_TEST_PG_URL`, real PostgreSQL cases skip: a green suite with skips is **not** a PostgreSQL integration pass. Record both the `Test Files` and `Tests` summary lines. See the runbook for the remaining staging, restore and rollback gates.
 
 ## Email login
 
-Email magic-link login is implemented and optional for playing; PvE and PvP do not require an account. To enable it in production, create a Resend account, verify a sending domain (or use Resend's test sender for testing), and create an API key. In the Render dashboard for `tc-api`, set `RESEND_API_KEY` to that key, `MAIL_FROM` to an allowed sender address, and `TC_PUBLIC_URL` to the public HTTPS web origin used to build login links. Production startup refuses to run without a valid HTTPS `TC_PUBLIC_URL`, the mail API key, and sender address. Put keys only in the Render dashboard, never in the repository. Resend's test sender has recipient restrictions, so use a verified domain for real users.
+Email magic-link login is optional for playing; PvE and PvP do not require an account. Production startup nevertheless requires a valid HTTPS `TC_PUBLIC_URL`, `RESEND_API_KEY` and `MAIL_FROM`. Create a Resend account, verify a sending domain, and configure the key and authorized sender only in the `tc-api` environment. Resend's test sender has recipient restrictions; it is not a general Beta sender.
 
-A login request emails a one-time link. In local development, the console mailer prints the link in the server log; treat it as a secret and use test addresses only. Opening the link shows a confirmation page; the user must press **Xác nhận đăng nhập** in the same browser that requested the link. A different browser is refused. The link expires after 15 minutes.
+A login request sends a one-time link requiring explicit confirmation in the same browser that requested it; another browser is refused. The link expires after 15 minutes. Local development prints links in the server log: treat them as secrets and use test addresses only. R21 S6's URL/history/infrastructure-log handling remains outside T330; a sanitized application logger alone does not close it. Session logout also does not revoke the independent owner capability; do not promise shared-device game-access revocation.
 
+## Health, logging and shutdown contract
 
-## Dev tools
-The tester plan route (`?tester=1` in the web app) is off unless `TC_DEV_TOOLS=1` is set or the server is started with `--dev-tools` (the local `npm run dev -w server` script does this). Never set either on the Render service. In production the owner cookie is `__Host-owner` (Secure, HttpOnly, no Domain); Render sets `TC_TRUST_PROXY=1` to trust one proxy hop for per-IP limits; enable it only where the immediate proxy sanitizes forwarded headers and direct clients cannot bypass it.
+Render's health check is `/api/ready`: the server must share one outstanding `SELECT 1` probe across readiness requests, responding within **2 seconds** with non-2xx on failure or timeout. PostgreSQL connection acquisition also has a two-second timeout. `/api/health` remains cheap process liveness (`{"ok":true}`), not a database check. Neither endpoint proves email delivery or full gameplay health.
+
+T330's production Fastify logger is error-only, with error messages/stacks redacted and a request serializer exposing only the method; there are no ordinary access logs. Pool/rollback errors use constant sanitized stderr messages. Do not log cookies, authorization, database URLs, query tokens, email bodies or raw provider/database errors. Verify application output and Render edge/proxy logs separately; application sanitization cannot guarantee infrastructure never records a sensitive URL.
+
+SIGTERM/SIGINT must use one bounded shutdown path that calls `app.close()` to stop accepting requests, drain Fastify work and close the database, exiting on completion or force-exiting after **10 seconds**. Forced termination can interrupt work. Unawaited mail sends are **not guaranteed to drain**, even if the provider timeout is also ten seconds; a successful login-request response is not delivery evidence.
+
+## Release gate
+
+After explicit owner authorization, validate the final Blueprint in Render, review plans/cost/retention, and provision isolated staging first. Do not use production as a rehearsal target. Follow [RUNBOOK.md](RUNBOOK.md) and retain the open/skipped R21 issues listed there. No clean Linux install/start, Render staging, real PostgreSQL, email, restore or rollback result is claimed by this document. Keep `.env` files, connection strings, keys and dumps out of the repository; ignore rules are only a guardrail.

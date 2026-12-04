@@ -3,9 +3,9 @@ services:
     name: tc-api
     runtime: node
     region: singapore
-    buildCommand: npm ci
+    buildCommand: npm ci --include=dev && npm run build -w apps/web
     startCommand: node server/src/main.ts
-    healthCheckPath: /api/health
+    healthCheckPath: /api/ready
     envVars:
       - key: NODE_VERSION
         value: "25.0.0"  # same as .node-version: float exp/log in the market model must match across machines (finding #16)
@@ -19,26 +19,12 @@ services:
           property: connectionString
       - key: TC_TRUST_PROXY
         value: "1"
-      - key: TC_ALLOWED_ORIGINS
-        value: https://tc-web.onrender.com
       - key: RESEND_API_KEY
         sync: false
       - key: MAIL_FROM
         sync: false
       - key: TC_PUBLIC_URL
         sync: false
-
-  - type: static
-    name: tc-web
-    buildCommand: npm ci && npm run build -w apps/web
-    staticPublishPath: apps/web/dist
-    routes:
-      - type: rewrite
-        source: /api/*
-        destination: https://tc-api.onrender.com/api/*
-      - type: rewrite
-        source: /*
-        destination: /index.html
 
 databases:
   - name: tc-db

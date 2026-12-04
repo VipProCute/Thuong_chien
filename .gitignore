@@ -9,3 +9,7 @@ logs/
 *.blend1
 server/data/
 results/
+.env
+.env.*
+!.env.example
+*.dump
