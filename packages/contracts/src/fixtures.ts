@@ -226,7 +226,7 @@ export const fixtureBetaMatchState: MatchState = {
   ...inventoryCaseState,
   contentVersion: fixtureBetaContent.contentVersion,
   marketMemory: fixtureBetaMarketMemory,
-  scoring: fixtureBetaScoring,
+  scoring: { ...fixtureBetaScoring, weeks: [] },
   techState: { profile: 'S3', durationWeeks: 52, companies: [{
     companyId: 'company_player', capacityLevel: 1, capacityUpgradeWeek: 0, everOwnedActiveFamilies: [], products: [],
     shop: { week: 1, rerollsUsed: 0, lockedForWeek: null, focusProductId: null, focusMisses: 0, offers: [

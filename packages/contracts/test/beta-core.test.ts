@@ -172,14 +172,15 @@ it('typed pantry, deferral, debits and loyalty are private and reject malformed 
 })
 
 it('scoring inputs cover every week and company, with local-supply denominator seed=1 week=52', () => {
-  expect(MatchStateSchema.parse({ ...initial, scoring: fixtureBetaScoring }).scoring).toEqual(fixtureBetaScoring)
+  const completed = { ...initial, phase: 'REPORT' as const, phaseDeadline: null }
+  expect(MatchStateSchema.parse({ ...completed, scoring: fixtureBetaScoring }).scoring).toEqual(fixtureBetaScoring)
   const weeks = Array.from({ length: 52 }, (_, i) => ({ ...fixtureBetaScoring.weeks[0], round: i + 1 }))
-  expect(MatchStateSchema.parse({ ...initial, round: 52, scoring: { ...fixtureBetaScoring, weeks } }).scoring?.weeks).toHaveLength(52)
+  expect(MatchStateSchema.parse({ ...completed, round: 52, scoring: { ...fixtureBetaScoring, weeks } }).scoring?.weeks).toHaveLength(52)
   for (const patch of [
     { companies: [] }, { companies: [...fixtureBetaScoring.companies, ...fixtureBetaScoring.companies] },
     { companies: [{ ...fixtureBetaScoring.companies[0], companyId: 'missing' }] }, { weeks: [] },
     { weeks: [{ ...fixtureBetaScoring.weeks[0], round: 2 }] }, { weeks: [fixtureBetaScoring.weeks[0], fixtureBetaScoring.weeks[0]] },
-  ]) expect(MatchStateSchema.safeParse({ ...initial, scoring: { ...fixtureBetaScoring, ...patch } }).success).toBe(false)
+  ]) expect(MatchStateSchema.safeParse({ ...completed, scoring: { ...fixtureBetaScoring, ...patch } }).success).toBe(false)
   for (const patch of [
     { totalMarketSellOutVnd: 479_999 }, { companies: [{ ...metrics, mandatoryOpexVnd: -1 }] },
     { companies: [{ ...metrics, operatingCashFlowVnd: 0.5 }] }, { companies: [{ ...metrics, debtServiceDueVnd: Number.MAX_SAFE_INTEGER + 1 }] },
@@ -187,10 +188,10 @@ it('scoring inputs cover every week and company, with local-supply denominator s
   ]) expect(ScoringWeekSchema.safeParse({ ...fixtureBetaScoring.weeks[0], ...patch }).success).toBe(false)
   expect(ScoringWeekSchema.safeParse({ round: 1, totalMarketSellOutVnd: Number.MAX_SAFE_INTEGER,
     companies: [metrics, { ...metrics, companyId: 'npc', shelfValueSold: Number.MAX_SAFE_INTEGER }] }).success).toBe(false)
-  const stateWithRival = { ...initial, companies: [company, { ...company, id: 'npc' }], scoring: fixtureBetaScoring }
+  const stateWithRival = { ...completed, companies: [company, { ...company, id: 'npc' }], scoring: fixtureBetaScoring }
   expect(MatchStateSchema.safeParse(stateWithRival).success).toBe(false)
-  expect(MatchStateSchema.safeParse({ ...initial, companies: [company, company], scoring: fixtureBetaScoring }).success).toBe(false)
-  expect(MatchStateSchema.safeParse({ ...initial, scoring: { ...fixtureBetaScoring, weeks: [{ ...fixtureBetaScoring.weeks[0], companies: [{ ...metrics, companyId: 'npc' }] }] } }).success).toBe(false)
+  expect(MatchStateSchema.safeParse({ ...completed, companies: [company, company], scoring: fixtureBetaScoring }).success).toBe(false)
+  expect(MatchStateSchema.safeParse({ ...completed, scoring: { ...fixtureBetaScoring, weeks: [{ ...fixtureBetaScoring.weeks[0], companies: [{ ...metrics, companyId: 'npc' }] }] } }).success).toBe(false)
   for (const patch of [{ insolvent: 'yes' }, { otherLiabilitiesVnd: -1 }, { technologyInvestmentVnd: 1.5 }]) {
     expect(ScoringCompanySchema.safeParse({ ...fixtureBetaScoring.companies[0], ...patch }).success).toBe(false)
   }

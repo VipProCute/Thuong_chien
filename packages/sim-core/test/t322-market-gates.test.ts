@@ -244,7 +244,7 @@ describe('T322 command-driven Beta market gates', () => {
       const switched = resolve(next, draft, config, content)
       expect(resolve(prepare(saved(first.state), 2), draft, config, content)).toEqual(switched)
       check(switched)
-      expect(() => saved(prepare(switched.state, 3))).toThrow('Scoring requires every completed week in order')
+      expect(saved(prepare(switched.state, 3)).scoring!.weeks).toHaveLength(2)
       const rule = content.sector!.rules.find(row => row.kind === kind)!
       expect(switched.ledger.filter(row => row.cause === 'sector.switch')).toHaveLength(1)
       const project = switched.state.sectorState!.companies[0]!.activeProject!
@@ -271,8 +271,7 @@ describe('T322 command-driven Beta market gates', () => {
     }
   }, 120_000)
 
-  // Repro: resolve a Beta pivot in W2, advance REPORT to PREPARE W3, then schema-parse JSON: scoring has two weeks, schema requires three.
-  it.todo('M05 ERROR serialize next PREPARE during a pivot without rejecting completed scoring history seed=322 week=3')
+  // M05 save regression (pivot W2 → PREPARE W3 JSON round-trip) lives in t324-scoring-history.test.ts.
 
   it('M11 ERROR unsold wholesale never earns final share and Beta uses the approved v2 ranking override seed=322 week=12', () => {
     const shortConfig = { ...config, weeks: 12 as const }

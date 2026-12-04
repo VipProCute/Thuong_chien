@@ -28,6 +28,7 @@ it('ERROR legacy fixtures, an-phu-m1 and legacy command order parse unchanged se
 it('ERROR Beta content and match-state fixtures parse with every optional section seed=1 week=1', () => {
   expect(ContentSchema.parse(clone(fixtureBetaContent))).toEqual(fixtureBetaContent)
   expect(MatchStateSchema.parse(clone(state))).toEqual(state)
+  expect(state).toMatchObject({ round: 1, phase: 'PREPARE', scoring: { weeks: [] } })
   for (const key of ['tech', 'channels', 'risk', 'sector', 'research', 'finance', 'onlineReach'] as const) expect(fixtureBetaContent[key], key).toBeDefined()
   for (const key of ['techState', 'channelsState', 'riskState', 'sectorState', 'researchState', 'financeState'] as const) expect(state[key], key).toBeDefined()
 })
