@@ -244,7 +244,7 @@ describe('magic-link auth routes', () => {
     for (const publicUrl of ['', 'http://game.example', 'not a url']) {
       const result = spawnSync(process.execPath, ['src/main.ts'], {
         cwd: process.cwd(), encoding: 'utf8', timeout: 10_000,
-        env: { ...process.env, NODE_ENV: 'production', TC_PUBLIC_URL: publicUrl, TC_DB_PATH: ':memory:', DATABASE_URL: '', RESEND_API_KEY: 'test', MAIL_FROM: 'test@example.com', PORT: '0' },
+        env: { ...process.env, NODE_ENV: 'production', TC_PUBLIC_URL: publicUrl, TC_DB_PATH: ':memory:', DATABASE_URL: 'postgres://unused:unused@127.0.0.1:1/unused', RESEND_API_KEY: 'test', MAIL_FROM: 'test@example.com', PORT: '0' },
       })
       expect(result.status).not.toBe(0)
       expect(result.error).toBeUndefined()

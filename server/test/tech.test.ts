@@ -158,7 +158,7 @@ it('buys, rerolls and sells in a preview without mutating cash/board; saves and 
     }
     const preview = await h.app.inject({ method: 'GET', url: `${url}/preview`, headers: { cookie } })
     expect(preview.statusCode).toBe(200)
-    expect(preview.headers['cache-control']).toBe('no-store')
+    expect(preview.headers['cache-control']).toBe('private, no-store')
     const projected = GetStateResponseSchema.parse(preview.json()).state
     expect(projected.company.cash).toBe(expectedCash)
     expect(projected.tech!.company).toEqual(expectedTech)

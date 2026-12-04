@@ -16,6 +16,7 @@ vi.mock('pg', () => ({
     query = fake.query
     connect = fake.connect
     end = fake.end
+    on = vi.fn()
   },
   types: { setTypeParser: vi.fn() },
 }))
