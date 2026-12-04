@@ -179,10 +179,11 @@ export default function Channels(p: ChannelsProps) {
             ['Hoàn hàng', `Hàng về kho sau khi trừ phí xử lý ${money(channel.fulfilment.returnHandlingPerOrderVnd)}`],
             ...(channel.kind === 'D2C' ? [['Thu hộ (COD)', `về sau khi giao ${channel.cod.settlementDaysAfterDelivery ?? 'đang đo'} ngày; tỷ lệ từ chối: ${channel.cod.refusalBps == null ? unknown : pct(channel.cod.refusalBps)}`] as [string, string]] : [['Khách thấy', 'số đơn và đánh giá'] as [string, string]]),
           ]} />
+          {channel.kind === 'D2C' && active && p.activeStars.CRM < 1 && <Notice title="Hiệu ứng giữ khách không hoạt động" warn>Web riêng vẫn hoạt động và chịu phí; cần CRM 1★ để dùng hiệu ứng giữ khách.</Notice>}
           <Action id={`online-${channel.kind}`} reason={reason} switchOn={channel.kind === 'MARKETPLACE' ? !!active : undefined} onClick={() => p.onCommand({ type: active ? 'CLOSE_ONLINE_CHANNEL' : 'OPEN_ONLINE_CHANNEL', kind: channel.kind })}>{active ? `Tắt ${channel.kind === 'MARKETPLACE' ? 'bán trên sàn' : 'web riêng'} (nháp)` : channel.kind === 'MARKETPLACE' ? 'Bán trên sàn' : `Mở web riêng · ${money(channel.setupVnd)}`}</Action>
         </Panel>
       })}</div>
-      <Panel title="Sản phẩm bán online" sub="Đơn nhỏ lỗ vì cước cố định trên mỗi đơn; quy cách lớn mới hợp kênh này.">
+      <Panel title="Sản phẩm bán online" sub="Đơn nhỏ có thể lỗ vì cước cố định trên mỗi đơn; cân nhắc quy cách lớn.">
         <label className="tc-field"><span className="tc-field__label">Kênh đặt giá online</span><select className="tc-select" aria-label="Kênh đặt giá online" value={p.priceKind} onChange={event => { if (event.target.value === 'MARKETPLACE' || event.target.value === 'D2C') p.onPriceKindChange(event.target.value) }}><option value="MARKETPLACE">Sàn · Chợ Mạng Sen</option><option value="D2C">Web riêng</option></select></label>
         {!p.products.length ? <p role="status">Chưa có sản phẩm bán online.</p> : <DataTable caption="Sản phẩm bán online" headers={['Sản phẩm', 'Bán online', 'Giá kệ GT', 'Giá online', 'Ghi chú']} rows={p.products.map(product => {
           const eligibility = content.onlineSkuEligibility.find(row => row.skuId === product.skuId)
@@ -215,6 +216,7 @@ export default function Channels(p: ChannelsProps) {
         ['Đang giao online', p.inventory.inTransitPacks == null ? unknown : `${count(p.inventory.inTransitPacks)} gói`], ['Hàng hoàn chờ xử lý', p.inventory.returnsPacks == null ? unknown : `${count(p.inventory.returnsPacks)} gói`], ['Giữ chỗ mở cửa hàng', money(p.inventory.reservedVnd)],
       ]} /><p className="tc-card__sub">Doanh thu chuỗi riêng ghi khi khách trả tiền: giá bán lẻ và giá vốn cùng lúc. Sell-out online tính vào thị phần đúng một lần.</p></Panel></div>
       <Panel title="Đơn online và đối soát">{orders.length ? <DataTable caption="Đơn online và đối soát" headers={['Đơn', 'Kênh', 'Trạng thái', 'Doanh thu ghi sổ', 'Phí và cước', 'Đã về', 'Chờ về', 'Ngày đối soát']} rows={orders.map(order => [order.id, channelNames[order.kind], orderStatuses[order.status], money(order.recognizedRevenueVnd), money(sumVnd(Object.values(order.fees))), order.status === 'DELIVERED' && order.settlement ? money(sumVnd([order.settlement.amountVnd, -order.settlement.outstandingVnd])) : '—', order.settlement ? money(order.settlement.outstandingVnd) : '—', order.settlement ? `Ngày ${order.settlement.dueDay}` : 'Chưa đối soát'])} /> : <p role="status">Chưa có đơn online hoặc khoản đối soát.</p>}</Panel>
+      {orders.filter(order => order.status === 'DELIVERED' && sumVnd(Object.values(order.fees)) > order.grossVnd).map(order => <Notice key={order.id} title={`Đơn ${order.id} lỗ trước giá vốn`} warn>Phí và cước {money(sumVnd(Object.values(order.fees)))} vượt giá trị đơn {money(order.grossVnd)}; riêng cước người bán chịu {money(order.fees.sellerShippingVnd)}.</Notice>)}
       {draftPanel}
     </>}
   </div>

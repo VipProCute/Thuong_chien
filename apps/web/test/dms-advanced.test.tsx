@@ -108,6 +108,48 @@ it.each([0, 1, 2, 3] as const)('renders each command only at its actual enabled 
   }
   expect((html.match(/tc-locked__chip/g) ?? []).length).toBe(DMS_ADVANCED_CONTROLS.filter(row => row.stars > stars && row.type !== 'RUN_PROMOTION' && row.type !== 'RUN_MARKETING').length)
 })
+it('S04 renders DMS 2★ campaign actions enabled and every 3★ control locked', () => {
+  const args = input({ state: state(2) })
+  const term = { id: 'offer-a', txId: 'tx-a', kind: 'PROMOTION' as const, regionId: args.state.company.regionId!, skuId: scope.skuId, segment: null, costVnd: 100, dailyProspects: 50, durationDays: 7 }
+  args.content = PublicContentSchema.parse({ ...content, operations: { ...content.operations, dms: { expansionTerms: [], exclusiveTerms: [], campaignTerms: [term, { ...term, id: 'offer-b', txId: 'tx-b', kind: 'MARKETING' }] } } })
+  const html = render(args)
+  for (const spec of DMS_ADVANCED_CONTROLS.filter(row => row.stars === 3)) {
+    const section = html.split(`data-dms-command="${spec.type}"`)[1]!.split('</section>')[0]!
+    expect(section).toContain('Cần DMS 3★')
+    expect(section).not.toContain('Thêm vào nháp ·')
+  }
+  for (const label of ['khuyến mãi', 'tiếp thị']) {
+    const button = html.match(new RegExp(`<button[^>]*>Chạy · ${label}`))?.[0]
+    expect(button).toBeDefined()
+    expect(button).not.toContain('disabled')
+  }
+  expect(html).toContain('Thêm vào nháp · Giá theo khu')
+  expect(html).toContain('Thêm vào nháp · Chiết khấu điểm bán')
+  const screen = renderToStaticMarkup(<DmsScreen view={{ state: args.state }} content={args.content} companyId={args.state.company.id} draft={args.draft}
+    report={null} focusClusterId={null} navigate={vi.fn()} refresh={vi.fn()} dmsAdvancedSync={args.sync} />)
+  expect(screen).toContain('Chỉ số giá chung · cả ngành')
+  expect(screen).toContain('Preset giá')
+})
+
+it('S05 renders retained commitments and suspended policies with downgrade price fallback', () => {
+  const args = input({ state: state(1) })
+  const saved = owner()
+  saved.autoPrices![0]!.enabled = false
+  saved.competitorRules![0]!.enabled = false
+  saved.autoExpand!.enabled = false
+  saved.campaigns = [{ id: 'campaign-retained', txId: 'campaign-tx', kind: 'PROMOTION', regionId: scope.regionId, skuId: scope.skuId, segment: null, costVnd: 100, dailyProspects: 1, durationDays: 20, committedDay: 60, endDay: 80 }]
+  saved.exclusives = [{ id: 'exclusive-retained', txId: 'exclusive-tx', companyId: saved.companyId, outletId: scope.outletId, skuId: scope.skuId, costVnd: 200, durationDays: 20, committedDay: 60, endDay: 80 }]
+  args.state = GetStateResponseSchema.parse({ state: { ...args.state, dms: DmsStateSchema.parse(saved) } }).state
+  const html = render(args)
+  expect(html).toContain('Chiến dịch đã cam kết')
+  expect(html).toContain('Tạm dừng khi hạ sao')
+  expect(html).toContain('exclusive-retained')
+  expect(html).toContain('ngày 60–80')
+  expect(html.match(/Thiết lập đã lưu được giữ lại nhưng không hoạt động/g)).toHaveLength(4)
+  expect(html).toContain('nếu không dùng giá SKU khi DMS đang hoạt động, rồi giá chung')
+  expect(html).toContain('đơn đã ký giữ giá đã ký')
+})
+
 it('renders scoped offers and adds the authoritative campaign command', () => {
   const args = input()
   const term = { id: 'offer-a', txId: 'tx-a', kind: 'PROMOTION' as const, regionId: args.state.company.regionId!, skuId: scope.skuId, segment: null, costVnd: 700_000, dailyProspects: 50, durationDays: 7 }

@@ -81,6 +81,23 @@ afterEach(({ task }) => {
   vi.unstubAllGlobals(); vi.restoreAllMocks(); resetHooks()
 })
 
+it('S07 three-star HRMS leaves unconfigured automation and delegation off', () => {
+  const state = ownerState()
+  state.hrms = HrmsStateSchema.parse({ companyId, groups: [], wagePolicies: [],
+    advanced: { policies: [], churnRemainders: [], lastSettledWeek: 0 },
+    leadership: { budgets: [], autoHire: [], allocations: [], delegations: [], lastAutomatedWeek: 0 } })
+  const args = input({ state: GetStateResponseSchema.parse({ state }).state })
+  const props = { view: { state: args.state }, content, companyId, draft: args.draft, report: null, focusClusterId: null, navigate: vi.fn(), refresh: vi.fn().mockResolvedValue(undefined), hrmsAdvancedSync: args.sync }
+  const html = renderToStaticMarkup(<HrmsScreen {...props} />)
+  expect(html).toContain('không tự tuyển hoặc điều chuyển chỉ vì được trang bị')
+  for (const type of ['SET_AUTO_HIRE', 'SET_AUTO_ALLOCATION', 'SET_HRMS_DELEGATION']) {
+    const section = html.split(`data-hrms-command="${type}"`)[1]!.split('</section>')[0]!
+    expect(section).toContain('<option value="false" selected="">')
+    expect(section).toContain('<fieldset disabled="" class="tc-hrms-advanced__fields"')
+  }
+  expect(args.draft.add).not.toHaveBeenCalled()
+})
+
 it.each(cases)('submits the exact contract payload through the real form and shared draft: $type', command => {
   const args = input(); const p = hrmsAdvancedProps(args)
   const initial = hrmsAdvancedDefault(command.type, args.state, content, null, scope)

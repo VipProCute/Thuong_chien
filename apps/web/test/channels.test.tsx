@@ -153,6 +153,38 @@ describe('channels fixtures and complete screen states', () => {
     if (state === 'order-delivered') { expect(text(orders)).toContain('120.000đ'); expect(text(orders)).toContain('86.400đ') }
     if (state === 'order-returned') expect(text(orders)).toContain('0đ')
   })
+  it('O02 renders both opening gates and a surviving D2C after CRM removal', () => {
+    for (const family of ['DMS', 'CRM'] as const) {
+      const p = props('d2c-ready'); p.activeStars[family] = 0
+      const html = renderToStaticMarkup(draw(p))
+      expect(html).toContain(`Cần ${family} 1★`)
+      expect(html).toContain('disabled')
+      locked(draw(p), 'online-D2C', `Cần ${family} 1★`)
+    }
+    const p = props('d2c-open'); p.activeStars.CRM = 0
+    const html = renderToStaticMarkup(draw(p))
+    expect(html).toContain('Đang bán')
+    expect(html).toContain('Cố định mỗi tuần')
+    expect(html).toContain('Phí thanh toán')
+    expect(html).toContain('Hiệu ứng giữ khách không hoạt động')
+    expect(html).toContain('Web riêng vẫn hoạt động và chịu phí')
+    expect(action(draw(p), 'online-D2C').props.disabled).not.toBe(true)
+  })
+  it('O03 renders freight loss on a delivered small order and online exclusions', () => {
+    const p = props('order-delivered', { view: 'erp' })
+    const order = p.owner!.onlineOrders[0]!
+    order.lines[0]!.qty = 1; order.lines[0]!.unitPriceVnd = 7000
+    order.grossVnd = 7000; order.recognizedRevenueVnd = 7000
+    order.fees.platformVnd = 0; order.fees.sellerShippingVnd = 12000
+    order.settlement = { dueDay: 58, amountVnd: 0, outstandingVnd: 0 }
+    expect(OwnerChannelStateSchema.safeParse(p.owner).success).toBe(true)
+    const html = renderToStaticMarkup(draw(p))
+    expect(html).toContain(`Đơn ${order.id} lỗ trước giá vốn`)
+    expect(html).toContain('12.000đ')
+    expect(html).toContain('7.000đ')
+    const dms = renderToStaticMarkup(draw({ ...p, view: 'dms' }))
+    for (const label of ['Hàng mát (C06)', 'Hàng đông lạnh (C14)', 'Hàng tươi (C15)', 'bảo quản lạnh hoặc tươi', 'Mua dùng ngay (nước uống tại chỗ, mì ly giữa ca)', 'độ phủ 0']) expect(dms).toContain(label)
+  })
   it('no-orders is explicitly empty rather than inventing a settlement', () => {
     expect(text(draw(props('no-orders', { view: 'erp' })))).toContain('Chưa có đơn online hoặc khoản đối soát.')
     expect(text(draw(props('no-orders', { view: 'dms' })))).toContain('0 đơn')

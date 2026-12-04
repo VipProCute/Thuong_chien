@@ -252,7 +252,7 @@ export default function ErpAdvanced(p: ErpAdvancedProps) {
       {ERP_ADVANCED_COMMANDS.map(row => row.type === 'BUY_ERP_ASSET' ? <WarehouseAssets key={row.type} p={p} /> : <ErpAdvancedForm key={row.type} type={row.type} p={p} />)}
       <section className="tc-erp-advanced__control" aria-label="Chính sách mua hàng tự động">
         <h3 className="tc-card__title">Chính sách mua hàng tự động</h3>
-        {!p.enabled('erp.auto_po') ? <Locked feature="ERP" stars={3}><Button>Chính sách mua hàng tự động</Button></Locked> : <>
+        {!p.enabled('erp.auto_po') ? <><p className="tc-card__sub" role="status">Tự đặt PO đang tạm dừng vì ERP 3★ không hoạt động. Các quy tắc đã lưu không tự mua hàng.</p><Locked feature="ERP" stars={3}><Button>Chính sách mua hàng tự động</Button></Locked></> : <>
           <p className="tc-card__sub">Chỉ xem chính sách đã lưu. Chờ đủ MOQ là quy tắc máy chủ, không phải tùy chọn có thể tắt. Lệnh bổ sung theo SKU ở trên không đổi nguồn cung hoặc hạn trả trong chính sách này.</p>
           {!autoPo ? <EmptyState title="Chưa có chính sách mua hàng tự động" /> : <dl className="tc-kv">
             <dt>Tự đặt PO</dt><dd>{autoPo.enabled ? 'Bật' : 'Tắt'}</dd>

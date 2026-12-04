@@ -156,6 +156,25 @@ describe('ERP advanced contract commands', () => {
 })
 
 describe('ERP feature gates and owner values', () => {
+  it('S06 unequipped ERP retains PO and supplier debt and shows auto purchasing suspended', () => {
+    const p = erpScreenProps()
+    const state = p.view.state
+    state.tech!.company.products[0]!.equipped = false
+    for (const flag of state.tech!.features) if (flag.feature.startsWith('erp.') && flag.feature !== 'erp.manual') flag.enabled = false
+    state.erp = structuredClone(erpOwnerSlice)
+    state.purchaseOrders = [{ id: 'po-s06', companyId: state.company.id, supplierId: 'noodle_supplier', skuId: 'noodle_cup', qty: 10, unitCostVnd: 1000, placedDay: 60, etaDay: 70, payableId: null }]
+    state.payables = [{ id: 'debt-s06', companyId: state.company.id, supplierId: 'noodle_supplier', purchaseOrderId: 'po-s06', amountVnd: 123456, outstandingVnd: 123456, dueDay: 70 }]
+    p.view = GetStateResponseSchema.parse({ state })
+    const html = renderToStaticMarkup(<ErpScreen {...p} erpAdvancedSync={erpInput().sync} />)
+    expect(html).toContain('po-s06')
+    expect(html).toContain('Phải trả nhà cung cấp')
+    expect(html).toContain('123.456')
+    expect(html).toContain('Tự đặt PO đang tạm dừng')
+    expect(html).toContain('Khoản đến hạn được trả tự động từ tiền mặt, không cần ERP.')
+    const auto = html.split('data-erp-command="SET_REPLENISHMENT"')[1]!.split('</section>')[0]!
+    expect(auto).toContain('Cần ERP 3★')
+    expect(auto).not.toContain('<form')
+  })
   it.each([0, 1, 2, 3] as const)('renders only controls enabled by the %i-star owner features', stars => {
     const input = erpInput({ state: erpOwnerFixture(stars) }); const p = erpAdvancedProps(input); const html = render(input)
     for (const spec of ERP_ADVANCED_COMMANDS) {

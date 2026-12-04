@@ -153,7 +153,7 @@ export default function ErpScreen({ view, content, draft, report, onOpenTech, er
       ]} /></Card>
       <Card title="Phải trả nhà cung cấp" actions={<span className="tc-card__sub"><Money value={payables} /></span>}><DataTable<PayableRow> caption="Khoản phải trả theo nhà cung cấp" rows={state.payables} rowKey={row => row.id} empty={<p className="tc-card__sub">Không có khoản phải trả.</p>} columns={[
         { key: 'supplierId', header: 'Nhà cung cấp', render: row => nameSupplier(row.supplierId) }, { key: 'outstandingVnd', header: 'Số tiền', align: 'right', render: row => <Money value={row.outstandingVnd} /> }, { key: 'dueDay', header: 'Hạn trả', render: row => dueBadge(row.dueDay) },
-      ]} /></Card>
+      ]} /><p className="tc-card__sub">Khoản đến hạn được trả tự động từ tiền mặt, không cần ERP.</p></Card>
     </aside></div>
   </div>
 }

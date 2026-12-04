@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TechContentSchema, TechFeatureSchema, TechOwnerProjectionSchema, type TechCompanyState, type TechContent, type TechOwnedProduct, type TechOwnerProjection, type TechShopState } from '@tc/contracts'
 import { betaTech } from '../../../packages/content/src/beta-tech.ts'
+import { resolveTechEquipment } from '../../../packages/sim-core/src/tech/equipment.ts'
 import TechShop, { TechDraftCash, TechShopShortcut, type TechEstimate, type TechShopProps } from '../src/screens/tech-shop/index.tsx'
 import { Action, paid, ratioVnd, totalVnd } from '../src/screens/tech-shop/presentation.tsx'
 import { renderHooks, resetHooks } from './hook-runtime.ts'
@@ -85,6 +86,38 @@ const fullBench = () => ['vnpt_wms', 'vnpt_tms', 'vnpt_crm', 'vnpt_camera_ai', '
 const estimate = (extra: Partial<TechEstimate> = {}): TechEstimate => ({ status: 'ready', historyWeeks: 4, impacts: [{ app: 'DMS', from: 'Hao hụt 10%', to: 'Hao hụt 8%', note: 'Chỉ phần hao hụt quan sát' }, { app: 'ERP', to: 'Phí theo danh mục', note: 'Không dự báo tương lai' }, { app: 'HRMS', from: 'Thủ công', to: 'Không thay đổi', note: 'Không quy nhân sự thành tiền' }], baseline: { label: 'Hao hụt quan sát', valueVnd: 10_000_000 }, directSavingVnd: 2_000_000, upkeepVnd: 500_000, netSavingVnd: 1_500_000, paybackWeeks: 10, ...extra })
 afterEach(({ task }) => { if (task.result?.state === 'fail') console.error(`ERROR ${task.name} week=10`); resetHooks(); vi.unstubAllGlobals() })
 
+describe('vendor gate render evidence', () => {
+  const keys = [...new Set(content.families.flatMap(f => f.kind === 'PASSIVE' ? f.stars.flatMap(s => s.effects.map(e => e.scope)) : [])),
+    'variable_admin', 'recurring_it', 'sales', 'digital_infrastructure', 'ordinary_infra_incidents',
+    'controllable_collection_delay', 'facility_investment', 'countered_cyber_loss', 'marketing_prospects', 'prospective_outlets']
+  function resolved(ids: string[], missing: string[] = [], bench: string[] = []) {
+    const owner = projection([...ids.map(id => owned(id, true)), ...bench.map(id => owned(id))], 40, { capacityLevel: 6, capacityUpgradeWeek: 36 })
+    owner.vendors = resolveTechEquipment({ company: owner.company, content, durationWeeks: 52, applicabilityKeys: keys.filter(k => !missing.includes(k)), historyWeeks: 9 }).vendors
+    return owner
+  }
+  it('V02 renders the recomputed security vendor tier with no web and a duplicate family on the bench', () => {
+    const owner = resolved(['bkav_edr', 'bkav_backup_dr', 'bkav_waf', 'bkav_anti_ddos', 'bkav_soc_siem'], ['web', 'digital_orders'], ['viettel_edr'])
+    expect(owner.vendors.find(v => v.vendorId === 'bkav')).toMatchObject({ count: 3, activeThreshold: 3 })
+    const tree = draw(props({ owner, week: 40, initialView: 'bench' }))
+    const synergy = text(panel(tree, 'Hiệp lực nhà cung cấp'))
+    expect(synergy).toContain('3 SKU')
+    expect(synergy).toContain('Mốc 5')
+    expect(synergy).toContain('Cần thêm 2 SKU đủ điều kiện')
+    const steps = elements(panel(tree, 'Hiệp lực nhà cung cấp'), n => n.type === 'div' && typeof n.props.className === 'string' && n.props.className.split(' ').includes('tc-step'))
+    const tier5 = steps.find(n => text(n).includes('Mốc 5 · Thiệt hại sự cố số còn lại'))!
+    expect(text(tier5)).toContain('Cần thêm 2 SKU đủ điều kiện')
+    expect(tier5.props.className).not.toContain('tc-step--reached')
+  })
+  it('V03 renders missing Forecast, credit and marketing scope as conditional vendor effects', () => {
+    const owner = resolved(['fpt_dms', 'fpt_erp', 'misa_hrms', 'misa_rpa', 'misa_bi', 'vng_crm', 'vng_dwh', 'vng_cloud'], ['controllable_collection_delay', 'marketing_prospects'])
+    const synergy = text(panel(draw(props({ owner, week: 40, initialView: 'bench' })), 'Hiệp lực nhà cung cấp'))
+    expect(synergy).toContain('Cần Forecast đang hoạt động và đủ lịch sử')
+    expect(synergy).toContain('bán tiền mặt không có tác dụng')
+    expect(synergy).toContain('khi có chi tiêu tiếp thị và khách hàng tiềm năng')
+    expect(synergy).toContain('Chưa đủ điều kiện theo máy chủ')
+  })
+})
+
 describe('tech shop states and mockup sections', () => {
   it('uses complete schema-valid Beta content and owner fixtures', () => {
     expect(TechContentSchema.parse(content).products).toHaveLength(76)
@@ -132,7 +165,7 @@ describe('tech shop states and mockup sections', () => {
     const tree = draw(props({ owner: sold }))
     expect(text(tree)).toContain('Đã mua hết 5 sản phẩm.')
     for (let i = 0; i < 5; i++) disabled(tree, `shop-sold-${i}`, 'Đã bán')
-    expect(text(tree)).toContain('Ô này không tự đầy lại trong vòng.')
+    expect(text(tree)).toContain('Ô này không tự đầy lại trong vòng; sẽ được làm mới vào tuần sau.')
   })
   it('fails closed for an offer with missing catalogue data and supports retry', () => {
     const p = props({ content: { ...content, products: content.products.filter(p => p.id !== 'viettel_dms') } })
@@ -280,7 +313,7 @@ describe('owned equipment, bench, capacity and focus', () => {
   it('renders equipped/bench facts, empty slots, synergy ladder and capacity panel', () => {
     const owner = projection([owned('viettel_dms', true, 2), owned('viettel_wms', true), owned('viettel_tms', true), owned('vnpt_wms')])
     const tree = draw(props({ owner, initialView: 'bench', weeklyFeeVnd: 1_710_000 }))
-    for (const label of ['Đang trang bị (3/4)', 'Tổng đã trả', '45 tr', '18 tr', 'Hàng chờ · 1/8', 'Hiệp lực nhà cung cấp', 'Năng lực CNTT', 'Phí gốc 1,8 tr, phí ròng theo dự toán', '1,7 tr', '✓ Đang áp dụng', 'Cần thêm 2 SKU đủ điều kiện', '1 SKU trong hàng chờ không tính vào hiệp lực.']) expect(text(tree)).toContain(label)
+    for (const label of ['Đang trang bị (3/4)', 'Tổng đã trả', '45 tr', '18 tr', 'Hàng chờ · 1/8', 'Hiệp lực nhà cung cấp', 'Năng lực CNTT', 'Phí gốc 1,8 tr, phí ròng theo dự toán', '1,7 tr', '✓ Đạt mốc · hiệu ứng phụ thuộc điều kiện', 'Cần thêm 2 SKU đủ điều kiện', '1 SKU trong hàng chờ không tính vào hiệp lực.']) expect(text(tree)).toContain(label)
     expect(one(tree, n => n.props['aria-label'] === '3 trên 4 ô trang bị')).toBeDefined()
     expect(elements(tree, n => n.props.className === 'tc-slot tc-slot--empty')).toHaveLength(1)
     expect(text(panel(tree, 'Năng lực CNTT'))).toContain('Cấp 2 · 6 ô · 50 tr · mua một lần')
@@ -525,6 +558,60 @@ describe('detail, observed estimates and local navigation', () => {
     expect(text(tree)).toContain('Chưa có gì để xem')
     click(button(panel(tree, 'Chi tiết công nghệ'), 'Đến cửa hàng'))
     expect(text(draw(p))).toContain('ERP · Shop công nghệ')
+  })
+})
+
+describe('W17 tech shop gate render evidence', () => {
+  it('S01 renders a 2P WMS upgrade and one equipped stack after purchase', () => {
+    const offer: TechShopState['offers'][number] = { offerId: 'wms-upgrade', slot: 2, generatedWeek: 10, refreshIndex: 0, status: 'AVAILABLE', productId: 'viettel_wms', targetStars: 2, priceVnd: 40_000_000 }
+    const offers = projection([owned('viettel_wms', true)]).company.shop.offers
+    offers[1] = offer
+    const before = draw(props({ owner: projection([owned('viettel_wms', true)], 10, {}, { offers }) }))
+    const card = offerCard(before, 2)
+    expect(html(card)).toContain('Nâng cấp 1★ → 2★')
+    expect(text(card)).toContain('40 tr')
+    expect(text(card)).toContain('2 × 20 tr giá gốc')
+    resetHooks()
+    const after = draw(props({ owner: projection([owned('viettel_wms', true, 2)]), initialView: 'effects', initialProductId: 'viettel_wms' }))
+    const dialog = one(after, n => n.props.role === 'dialog')
+    expect(text(dialog)).toContain('Bản 2★ đang dùng làm gì')
+    expect(text(dialog)).toContain('Hao hụt xử lý −35%')
+    expect(text(panel(dialog, 'Hiệp lực nhà cung cấp'))).toContain('1 SKU đủ điều kiện')
+    expect(html(after)).toContain('Tre Xanh WMS')
+    expect(text(after)).toContain('60 tr')
+  })
+  it('S08 renders only the effective passive level with caps and no active controls', () => {
+    const tree = draw(props({ owner: projection([owned('viettel_wms', true, 3)]), initialView: 'effects', initialProductId: 'viettel_wms' }))
+    const dialog = one(tree, n => n.props.role === 'dialog')
+    const effective = one(dialog, n => n.type === 'section' && text(n).includes('Bản 3★ đang dùng làm gì'))
+    expect(html(effective)).toContain('Hao hụt xử lý −65%')
+    expect(text(effective)).not.toContain('Hao hụt xử lý −35%')
+    expect(text(effective)).toContain('Giới hạn hiệu ứng: 75%')
+    expect(text(effective)).toContain('Sao cao thay sao thấp, không cộng dồn hiệu ứng')
+    expect(text(effective)).toContain('không có màn hình riêng')
+    expect(elements(effective, n => n.type === 'button' || n.type === 'input' || n.type === 'select')).toHaveLength(0)
+  })
+  it('S11 renders locked unsold and sold slots and the following unlocked refill', () => {
+    const original = projection().company.shop.offers
+    const sold: TechShopState['offers'][number] = { offerId: 'sold-wms', slot: 2, generatedWeek: 10, refreshIndex: 0, status: 'SOLD', productId: 'viettel_wms', targetStars: 1, priceVnd: 20_000_000 }
+    const offers = original.map((offer, i) => i === 1 ? sold : offer)
+    const tree = draw(props({ owner: projection([], 10, {}, { offers, lockedForWeek: 11 }) }))
+    expect(html(offerCard(tree, 1))).toContain('Giữ sang vòng sau')
+    expect(text(offerCard(tree, 2))).toContain('sẽ được làm mới vào tuần sau')
+    disabled(tree, 'shop-sold-wms', 'Đã bán')
+    expect(text(tree)).toContain('Đã khóa · giữ tới tuần 11')
+    resetHooks()
+    const refilled: TechShopState['offers'][number] = { ...sold, offerId: 'refilled-wms', generatedWeek: 11, status: 'AVAILABLE' }
+    const next = draw(props({ week: 11, owner: projection([], 11, {}, { offers: offers.map((offer, i) => i === 1 ? refilled : offer) }) }))
+    expect(action(next, 'shop-offer-1').props.disabled).toBe(false)
+    expect(action(next, 'shop-refilled-wms').props.disabled).toBe(false)
+    expect(action(next, 'lock').props['aria-pressed']).toBe(false)
+  })
+  it('S15 disables Cloud equip at capacity without promising extra slots', () => {
+    const tree = draw(props({ owner: projection([...fullEquipment(), owned('vnpt_cloud')]), initialView: 'bench' }))
+    expect(html(tree)).toContain('4/4')
+    disabled(tree, 'bench-equip-vnpt_cloud', 'Đã hết ô trang bị')
+    expect(text(panel(tree, 'Năng lực CNTT'))).toContain('Cloud không tự thêm ô.')
   })
 })
 
