@@ -33,7 +33,12 @@ export function DmsAdvancedForm({ initial, p }: { initial: DmsAdvancedCommand; p
   const rejections = p.rejections.filter(row => row.command.type === initial.type)
   return <section className="tc-dms-advanced__control" data-dms-command={initial.type} aria-labelledby={`${id}-title`}>
     <h3 className="tc-cluster__name" id={`${id}-title`}>{spec.label}</h3>
-    {!enabled ? <Locked feature="DMS" stars={spec.stars}><Button>{spec.label}</Button></Locked> : <form className="tc-stack tc-stack--sm" onSubmit={event => {
+    {!enabled ? <><Locked feature="DMS" stars={spec.stars}><Button>{spec.label}</Button></Locked>
+      {((initial.type === 'SET_SEGMENT_PRICE' && p.owner?.segmentPrices?.length)
+        || (initial.type === 'SET_DMS_AUTO_PRICE' && p.owner?.autoPrices?.length)
+        || (initial.type === 'SET_COMPETITOR_RULE' && p.owner?.competitorRules?.length)
+        || (initial.type === 'SET_DMS_AUTO_EXPAND' && p.owner?.autoExpand)) && <p className="tc-card__sub">Thiết lập đã lưu được giữ lại nhưng không hoạt động khi thiếu DMS 3★. Chính sách tự động cần được bật lại sau khi nâng sao.</p>}
+    </> : <form className="tc-stack tc-stack--sm" onSubmit={event => {
       event.preventDefault()
       if (disabled) return
       try {
@@ -134,6 +139,7 @@ export default function DmsAdvanced(p: DmsAdvancedProps) {
       {p.lockedReason && <p className="tc-card__sub" role="status"><Icon name="lock" /> {p.lockedReason}</p>}
       {!owner && <p className="tc-card__sub">Máy chủ chưa gửi trạng thái DMS. Các ô bên dưới là mặc định nhập lệnh, không phải chính sách đã lưu: số lượng, chiết khấu và ngân sách 0; tự động hóa tắt; giá lấy từ giá SKU hoặc giá tham chiếu công khai.</p>}
       {owner && <p className="tc-card__sub">Giá trị từ trạng thái DMS của bạn; mục chưa có chính sách dùng mặc định nhập lệnh, tự động hóa tắt.</p>}
+      {owner && !p.enabled('SET_SEGMENT_PRICE') && <p className="tc-card__sub">Khi thiếu DMS 3★, giá phân khúc và định giá tự động không áp dụng. Giá dùng giá theo khu nếu DMS 2★ đang hoạt động và có giá khu; nếu không dùng giá SKU khi DMS đang hoạt động, rồi giá chung. Chiết khấu hợp lệ chỉ áp dụng khi DMS đang hoạt động; đơn đã ký giữ giá đã ký.</p>}
       <div className="tc-dms-advanced__scope">
         <Select label="Khu áp dụng DMS" value={scope.regionId} options={regions} disabled={Boolean(p.disabledReason)} onChange={regionId => setSelection(old => ({ ...old, regionId }))} />
         <Select label="SKU áp dụng DMS" value={scope.skuId} options={skus} disabled={Boolean(p.disabledReason)} onChange={skuId => setSelection(old => ({ ...old, skuId }))} />

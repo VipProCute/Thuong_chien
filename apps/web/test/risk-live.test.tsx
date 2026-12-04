@@ -69,6 +69,42 @@ it.each(['incidents', 'insurance', 'report'] as const)('renders populated and em
   args.state.risk!.insurance.claims = []
   expect(draw()).toContain(view === 'insurance' ? 'Chưa có yêu cầu' : view === 'incidents' ? 'Chưa có sự cố nào' : 'Bạn chưa dùng thẻ tuần này')
 })
+it('A06 renders traced public identity and the attacker fine and conditional two-week dealer penalty', () => {
+  const args = input()
+  const draw = () => renderHooks(() => renderToStaticMarkup(<RiskScreen {...riskProps(args).props} initialView="report" />))
+  const play = args.state.risk!.outgoingCards[0]!
+  Object.assign(play, { outcome: 'SUCCEEDED', traced: true })
+  args.state.risk!.traceNotices = [{ round: 10, attackerCompanyId: 'rival-d', cardId: 'data_lock' }]
+  RiskOwnerProjectionSchema.parse(args.state.risk)
+  const result = draw()
+  expect(result).toContain('Public rival-d bị truy vết')
+  expect(result).toContain('Bạn bị truy vết; mức phạt 18 tr cho hệ thống, phần chưa trả ghi phải trả')
+  expect(result).toContain('đại lý giảm đặt hàng trong 2 tuần tiếp theo')
+  resetHooks()
+  args.state.risk!.traceNotices.push({ round: 10, attackerCompanyId: companyId, cardId: 'channel_jam' })
+  expect(draw()).toContain('Bạn bị truy vết khi dùng')
+  resetHooks()
+  args.state.risk!.traceNotices[0]!.round = 8
+  expect(draw()).toContain('Public rival-d bị truy vết')
+  resetHooks()
+  args.state.round = 11
+  expect(draw()).not.toContain('Public rival-d bị truy vết')
+  resetHooks()
+  args.state.round = 10
+  play.outcome = 'FAILED'
+  expect(draw()).toContain('Thẻ thất bại không làm giảm tin cậy đại lý')
+})
+it('A06 leaves an untraced attacker unnamed in public news', () => {
+  const args = input()
+  args.state.risk!.traceNotices = []
+  args.state.risk!.warnings = []
+  RiskOwnerProjectionSchema.parse(args.state.risk)
+  const result = renderHooks(() => renderToStaticMarkup(<RiskScreen {...riskProps(args).props} initialView="report" />))
+  expect(result).toContain('Bạn không bị truy vết')
+  expect(result).toContain('Bên tấn công chưa rõ')
+  expect(result).toContain('Chưa có bản tin tuần')
+  expect(result).not.toContain('Public rival-d bị truy vết')
+})
 it('shows risk-off explicitly, empty states honestly, and does not add any commands in legacy matches', () => {
   const args = input(); delete args.state.risk
   expect(html(args)).toContain('Rủi ro không hoạt động trong trận này')
