@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { CommandSchema, ContentSchema, DraftSchema, ErpCommandSchema, TechCompanyStateSchema, TechOwnedProductSchema, fixtureContentMini, fixtureMatchConfig,
   type Command, type MatchState, type TechCompanyState, type TechEffect, type TechFamily } from '@tc/contracts'
-import { betaTech } from '../../content/src/beta-tech.ts'
+import { betaTech, betaTechS3 } from '../../content/src/beta-tech.ts'
 import { betaRisk } from '../../content/src/beta-risk.ts'
+import { anPhuBeta } from '../../content/src/an-phu-beta.ts'
 import { resolveTechEquipment, equipTechInventory, techEquipmentCosts } from '../src/tech/equipment.ts'
 import { applyPlatformEffects } from '../src/tech/platform.ts'
 import { createInitialState, startMatch } from '../src/setup.ts'
@@ -109,8 +110,165 @@ describe('V04', () => {
     })
     expect(techEquipmentCosts({ ...request, content: catalogue }, 10000).variableAdminVnd).toBe(5500)
   })
-  // Incomplete proof: the 9-product week=40 quote above yields 9215 admin and 6750 infrastructure from synthetic 10000 bases; current contracts/content expose no corresponding shared-round expense bases. GDD §6.3 keeps CMC inactive until buckets exist; obtain approved bases before an actual ledger fixture, not an asserted runtime arithmetic defect.
-  it.todo('V04 ERROR shared-round ledger bills distinct discounted admin infrastructure and recurring IT bases week=40')
+  const config = { ...fixtureMatchConfig, seed: 11, weeks: 52 as const, stateRules: 'v2' as const }
+  const content = ContentSchema.parse({ ...fixtureContentMini, tech: betaTech,
+    channels: { ...anPhuBeta.channels, retailSites: [], onlineSkuEligibility: [] } })
+  const ids = ['viettel_dms', 'viettel_erp', 'viettel_hrms', 'viettel_wms', 'viettel_tms',
+    'cmc_anti_ddos', 'cmc_waf', 'misa_crm', 'misa_bi']
+  const resolve = makeResolveWeek(marketModels)
+  const upgrade: Command = { type: 'UPGRADE_IT_CAPACITY' }
+  function opening(data = content, products = ids) {
+    const state = startMatch(createInitialState(config, data, [{ id: 'a', name: 'A', profile: 'PLAYER' }]),
+      [{ companyId: 'a', regionId: 'industrial', categoryId: 'C07' }], data, 30000)
+    state.round = 40; state.gtOrders = []
+    state.techState!.companies = [company(products, 5)]
+    state.channelsState!.companies[0].onlineChannels = [{ companyId: 'a', kind: 'D2C', status: 'OPEN',
+      openedWeek: 38, activationWeek: 39, closedWeek: null }]
+    const cost = state.techState!.companies[0].products.flatMap(row => row.purchasePaymentsVnd).reduce((sum, vnd) => sum + vnd, 0)
+    state.ledgerBalances[0].balances.tech_asset = cost
+    state.ledgerBalances[0].balances.equity -= cost
+    return state
+  }
+  function play(state: MatchState, draft: Command[], data = content) {
+    const before = JSON.stringify(state)
+    const checked = validateCommands(state, 'a', draft, data, config)
+    expect(checked.rejected, 'ERROR V04 commands seed=11 week=40').toEqual([])
+    const locked = { ...state, phase: 'LOCKED' as const, phaseDeadline: null }
+    const result = resolve(locked, checked.accepted, config, data)
+    expect(JSON.stringify(resolve(JSON.parse(JSON.stringify(locked)), checked.accepted, config, data)),
+      'ERROR V04 resume seed=11 week=40').toBe(JSON.stringify(result))
+    expect(result.ledger.every(isBalanced), 'ERROR V04 ledger seed=11 week=40').toBe(true)
+    expect(new Set(result.ledger.map(row => row.txId)).size).toBe(result.ledger.length)
+    expect(result.state.ledgerBalances[0].balances.cash).toBe(result.state.companies[0].cash)
+    expect(MatchStateSchema.parse(JSON.parse(JSON.stringify(result.state)))).toEqual(result.state)
+    expect(JSON.stringify(state)).toBe(before)
+    return result
+  }
+  const debit = (result: ReturnType<typeof play>, cause: string, account = 'tech_fees') => result.ledger
+    .filter(row => row.cause.startsWith(cause)).flatMap(row => row.lines)
+    .filter(line => line.account === account).reduce((sum, line) => sum + line.debit, 0)
+  const gross = (state: MatchState, data = content) => state.techState!.companies[0].products.filter(row => row.equipped)
+    .reduce((sum, row) => sum + data.tech!.families.find(family => family.id === row.familyId)!.stars[row.stars - 1]!.weeklyFeeVnd, 0)
+
+  it('V04 ERROR shared-round ledger bills distinct discounted admin infrastructure and recurring IT bases seed=11 week=40', () => {
+    const state = opening(), billed = play(state, [upgrade, { type: 'REROLL_SHOP' }])
+    const equipment = techEffects({ seed: 11, content: betaTech, durationWeeks: 52,
+      business: { company: state.companies[0], content, channels: state.channelsState!.companies[0] } }, state.techState!.companies[0])
+    expect(equipment.vendors.find(row => row.vendorId === 'viettel')).toMatchObject({ count: 5, activeThreshold: 5 })
+    expect(equipment.vendors.find(row => row.vendorId === 'cmc')).toMatchObject({ count: 2, activeThreshold: 2 })
+    expect(equipment.vendors.find(row => row.vendorId === 'misa')!.effects.map(effect => effect.metric)).toEqual(['admin_cost'])
+    expect(equipment.vendors.flatMap(row => row.effects).filter(effect => effect.metric === 'admin_cost')).toHaveLength(2)
+    expect(debit(billed, 'Tech upkeep ')).toBe(Number(BigInt(gross(state)) * 9000n / 10000n))
+    for (const owned of state.techState!.companies[0].products) {
+      const base = betaTech.families.find(row => row.id === owned.familyId)!.stars[0].weeklyFeeVnd
+      expect(billed.ledger.find(row => row.cause === `Tech upkeep ${owned.productId}`)!.lines).toEqual([
+        { account: 'tech_fees', debit: base * 9 / 10, credit: 0 }, { account: 'cash', debit: 0, credit: base * 9 / 10 },
+      ])
+    }
+    expect(debit(billed, 'IT capacity level 6')).toBe(315_000_000)
+    expect(billed.ledger.filter(row => row.cause === 'IT capacity level 6')).toHaveLength(1)
+    expect(billed.ledger.filter(row => row.cause.startsWith('Tech upkeep '))).toHaveLength(ids.length)
+    expect(debit(billed, 'Làm mới cửa hàng công nghệ')).toBe(5_000_000)
+    expect(debit(billed, 'Online weekly fixed fee', 'channel_fees')).toBe(2_000_000)
+    const noDiscounts = structuredClone(content)
+    noDiscounts.tech!.vendors.forEach(vendor => vendor.thresholds.forEach(tier => { tier.enabled = false }))
+    const control = play(state, [upgrade, { type: 'REROLL_SHOP' }], noDiscounts)
+    expect(debit(control, 'Tech upkeep ')).toBe(gross(state))
+    expect(debit(control, 'IT capacity level 6')).toBe(350_000_000)
+    expect(debit(control, 'Làm mới cửa hàng công nghệ')).toBe(5_000_000)
+    expect(debit(billed, 'Trả lương tuần', 'wages')).toBe(debit(control, 'Trả lương tuần', 'wages'))
+    expect(debit(billed, 'Tiền thuê kho tuần', 'rent')).toBe(debit(control, 'Tiền thuê kho tuần', 'rent'))
+    expect(control.state.companies[0].cash - billed.state.companies[0].cash)
+      .toBe(-(gross(state) - debit(billed, 'Tech upkeep ') + 35_000_000))
+    expect(debit(billed, '', 'tech_fees')).toBe(debit(billed, 'Tech upkeep ') + 315_000_000 + 5_000_000)
+    const noAdmin = structuredClone(content)
+    noAdmin.tech!.vendors.forEach(vendor => vendor.thresholds.forEach(tier => {
+      tier.effects.filter(effect => effect.metric === 'admin_cost').forEach(effect => { effect.value = 0 })
+    }))
+    expect(JSON.stringify(play(state, [upgrade, { type: 'REROLL_SHOP' }], noAdmin))).toBe(JSON.stringify(billed))
+  })
+
+  it('V04 ERROR shared-round neither IT nor infrastructure vendor leaves original debits and replay seed=11 week=40', () => {
+    const state = opening(content, ['vnpt_dms', 'fpt_erp', 'vnpt_hrms', 'vnpt_wms', 'vnpt_tms',
+      'bkav_anti_ddos', 'bkav_waf', 'misa_crm', 'misa_bi'])
+    const result = play(state, [upgrade, { type: 'REROLL_SHOP' }])
+    expect(debit(result, 'Tech upkeep ')).toBe(gross(state))
+    expect(debit(result, 'IT capacity level 6')).toBe(350_000_000)
+    const noCostEffects = structuredClone(content)
+    noCostEffects.tech!.vendors.filter(row => ['viettel', 'cmc'].includes(row.id))
+      .forEach(vendor => vendor.thresholds.forEach(tier => { tier.enabled = false }))
+    expect(JSON.stringify(play(state, [upgrade, { type: 'REROLL_SHOP' }], noCostEffects))).toBe(JSON.stringify(result))
+  })
+
+  it('V04 ERROR legacy S3 keeps original capacity debit and upkeep seed=11 week=40', () => {
+    const data = { ...content, tech: betaTechS3 }
+    const state = opening(data, ['viettel_dms', 'viettel_erp', 'viettel_hrms'])
+    state.techState!.companies[0].capacityLevel = 2
+    const result = play(state, [upgrade], data)
+    expect(result.ledger.find(row => row.cause === 'IT capacity level 3')!.lines).toEqual([
+      { account: 'tech_fees', debit: 90_000_000, credit: 0 }, { account: 'cash', debit: 0, credit: 90_000_000 },
+    ])
+    expect(debit(result, 'Tech upkeep ')).toBe(1_330_000)
+  })
+
+  it('V04 ERROR shared-round inactive infrastructure scope cannot discount capacity or recurring IT seed=11 week=40', () => {
+    const state = opening()
+    state.channelsState!.companies[0].onlineChannels = []
+    const result = play(state, [upgrade])
+    expect(debit(result, 'IT capacity level 6')).toBe(350_000_000)
+    expect(debit(result, 'Tech upkeep ')).toBe(Number(BigInt(gross(state)) * 9000n / 10000n))
+  })
+
+  it('V04 ERROR shared-round IT reduction excludes technology acquisition and star upgrades seed=11 week=40', () => {
+    const state = opening()
+    state.techState!.companies[0].shop.offers[0] = { offerId: 'upgrade_dms', slot: 1, generatedWeek: 40,
+      refreshIndex: 0, status: 'AVAILABLE', productId: 'viettel_dms', targetStars: 2, priceVnd: 30_000_000 }
+    state.techState!.companies[0].shop.offers[1] = { offerId: 'buy_camera', slot: 2, generatedWeek: 40,
+      refreshIndex: 0, status: 'AVAILABLE', productId: 'viettel_camera_ai', targetStars: 1, priceVnd: 20_000_000 }
+    const result = play(state, [{ type: 'BUY_OFFER', offerId: 'upgrade_dms', equip: true },
+      { type: 'BUY_OFFER', offerId: 'buy_camera', equip: true }])
+    expect(debit(result, 'Mua công nghệ ', 'tech_asset')).toBe(50_000_000)
+    expect(result.state.techState!.companies[0].products.find(row => row.productId === 'viettel_dms')!.purchasePaymentsVnd)
+      .toEqual([15_000_000, 30_000_000])
+    expect(debit(result, 'Tech upkeep ')).toBe(Number(BigInt(gross(state) + 400_000 + 300_000) * 9000n / 10000n))
+    expect(result.ledger.some(row => row.cause.startsWith('IT capacity level '))).toBe(false)
+  })
+
+  it.each([false, true])('V04 ERROR shared-round Cloud and CMC multiply once then cap capped=%s seed=11 week=40', capped => {
+    const data = structuredClone(content)
+    if (capped) {
+      data.tech!.vendors.find(row => row.id === 'cmc')!.thresholds.forEach(tier => {
+        tier.effects.filter(effect => effect.metric === 'infra_cost').forEach(effect => { effect.value = 4500 })
+      })
+      data.tech!.families.find(row => row.id === 'cloud')!.stars.forEach(star => {
+        if ('effects' in star) star.effects[0].value = 4500
+      })
+      data.tech!.vendors.find(row => row.id === 'viettel')!.thresholds.forEach(tier => {
+        tier.effects.filter(effect => effect.metric === 'it_fee').forEach(effect => { effect.value = 4500 })
+      })
+    }
+    data.tech!.families.find(row => row.id === 'dms')!.stars[0].weeklyFeeVnd = 400_003
+    const state = opening(data, ids.map(id => id === 'cmc_waf' ? 'cmc_cloud' : id))
+    const cloud = state.techState!.companies[0].products.find(row => row.familyId === 'cloud')!
+    cloud.stars = 3; cloud.purchasePaymentsVnd.push(50_000_000, 75_000_000)
+    state.ledgerBalances[0].balances.tech_asset! += 125_000_000
+    state.ledgerBalances[0].balances.equity -= 125_000_000
+    const result = play(state, [upgrade], data)
+    expect(debit(result, 'IT capacity level 6')).toBe(capped ? 192_500_000 : 236_250_000)
+    expect(debit(result, 'Tech upkeep ')).toBe(Number(BigInt(gross(state, data)) * (capped ? 5500n : 9000n) / 10000n))
+  })
+
+  it('V04 ERROR shared-round capacity affordability uses the discounted debit and refuses repeat seed=11 week=40', () => {
+    const state = opening()
+    const delta = state.companies[0].cash - 345_000_000
+    state.companies[0].cash -= delta
+    state.ledgerBalances[0].balances.cash -= delta
+    state.ledgerBalances[0].balances.equity += delta
+    expect(play(state, [upgrade]).state.techState!.companies[0].capacityLevel).toBe(6)
+    const checked = validateCommands(state, 'a', [upgrade, upgrade], content, config)
+    expect(checked.accepted.map(row => row.command)).toEqual([upgrade])
+    expect(checked.rejected).toHaveLength(1)
+  })
 })
 
 describe('V05', () => {

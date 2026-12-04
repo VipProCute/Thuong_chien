@@ -54,6 +54,22 @@ describe('IT capacity upgrades', () => {
     expect(() => upgradeItCapacity({ ...base, company: company([], 40, 6, 36), cashVnd: 1e9 })).toThrow('maximum')
     expect(() => upgradeItCapacity({ ...base, company: company([], 5), cashVnd: 1.5 })).toThrow()
   })
+  it('ERROR infrastructure quote and debit floor once ignore IT fees validate effects and cap seed=11 week=5', () => {
+    const infra = betaTech.vendors.find(row => row.id === 'cmc')!.thresholds[0]!.effects[0]!
+    const itFee = betaTech.vendors.find(row => row.id === 'viettel')!.thresholds[0]!.effects[0]!
+    const input = { ...base, company: company([], 5), effects: [{ ...infra, value: 1 }, { ...infra, value: 1 }, itFee] }
+    const costVnd = 49_990_000
+    expect(quoteItCapacityUpgrade(input)!.costVnd).toBe(costVnd)
+    const result = upgradeItCapacity({ ...input, cashVnd: costVnd })
+    expect(result).toMatchObject({ cashVnd: 0, costVnd, entry: { cause: 'IT capacity level 2', lines: [
+      { account: 'tech_fees', debit: costVnd, credit: 0 }, { account: 'cash', debit: 0, credit: costVnd },
+    ] } })
+    expect(() => upgradeItCapacity({ ...input, cashVnd: costVnd - 1 })).toThrow('Insufficient')
+    expect(quoteItCapacityUpgrade({ ...input, effects: [{ ...infra, value: 4500 }, { ...infra, value: 4500 }] })!.costVnd).toBe(27_500_000)
+    expect(quoteItCapacityUpgrade({ ...input, effects: [itFee] })!.costVnd).toBe(50_000_000)
+    expect(() => quoteItCapacityUpgrade({ ...input, effects: [{ ...infra, value: -1 }] })).toThrow()
+    expect(() => quoteItCapacityUpgrade({ ...input, effects: [{ ...infra, scope: 'recurring_it' }] })).toThrow()
+  })
   it('caps S3 at level 3', () => {
     expect(quoteItCapacityUpgrade({ ...base, content: betaTechS3, company: company([], 30, 3, 17) })).toBeNull()
   })
