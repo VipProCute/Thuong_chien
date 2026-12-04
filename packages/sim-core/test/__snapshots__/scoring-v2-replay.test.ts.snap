@@ -1,0 +1,101 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`ERROR scoring-v1-replay an-phu-beta seed=316 week=12 1`] = `
+{
+  "finalResult": {
+    "rankings": [
+      {
+        "cashCoverageBps": 20000,
+        "companyId": "a",
+        "componentsBps": {
+          "equity": 3920,
+          "marketShare": 0,
+          "profit": 0,
+          "resilience": 15000,
+        },
+        "cumulativeProfitVnd": -125179868,
+        "debtServiceBps": 10000,
+        "debtServiceDue4WeeksVnd": 0,
+        "equityVnd": 392086500,
+        "insolvent": false,
+        "lastFourWeekShareBps": 0,
+        "mandatoryOpex4WeeksVnd": 44400000,
+        "operatingCashFlow4WeeksVnd": -44400000,
+        "rank": 1,
+        "scoreBps": 3264,
+        "technologyLiquidationVnd": 0,
+        "tieBreakReason": "COMPANY_ID",
+        "weightedPartsBps": {
+          "equity": 1764,
+          "marketShare": 0,
+          "profit": 0,
+          "resilience": 1500,
+        },
+      },
+      {
+        "cashCoverageBps": 20000,
+        "companyId": "b",
+        "componentsBps": {
+          "equity": 3920,
+          "marketShare": 0,
+          "profit": 0,
+          "resilience": 15000,
+        },
+        "cumulativeProfitVnd": -125179868,
+        "debtServiceBps": 10000,
+        "debtServiceDue4WeeksVnd": 0,
+        "equityVnd": 392086500,
+        "insolvent": false,
+        "lastFourWeekShareBps": 0,
+        "mandatoryOpex4WeeksVnd": 44400000,
+        "operatingCashFlow4WeeksVnd": -44400000,
+        "rank": 2,
+        "scoreBps": 3264,
+        "technologyLiquidationVnd": 0,
+        "tieBreakReason": null,
+        "weightedPartsBps": {
+          "equity": 1764,
+          "marketShare": 0,
+          "profit": 0,
+          "resilience": 1500,
+        },
+      },
+    ],
+    "round": 12,
+  },
+  "hashes": [
+    "7df06242",
+    "39291895",
+    "7a9a0f69",
+    "608945ef",
+    "a5716e27",
+    "907337f0",
+    "b14563af",
+    "b04e44e3",
+    "bf3cbe00",
+    "9b2dabf4",
+    "c77a5ee2",
+    "6f4a2b5b",
+  ],
+}
+`;
+
+exports[`ERROR scoring-v1-replay an-phu-m1 seed=316 week=12 1`] = `
+{
+  "finalResult": undefined,
+  "hashes": [
+    "ac8f8f24",
+    "30f2925e",
+    "54da16e7",
+    "5be625d8",
+    "754bf938",
+    "fd252c21",
+    "7f6fbd6a",
+    "cb7fc1c5",
+    "47c9229f",
+    "9afbbdd7",
+    "d92feaa3",
+    "0a72b857",
+  ],
+}
+`;

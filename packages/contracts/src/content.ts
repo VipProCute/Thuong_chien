@@ -15,6 +15,15 @@ export const ScoringTargetsSchema = z.strictObject({
   equityVnd: MoneyVndSchema.positive(), cumulativeProfitVnd: MoneyVndSchema.positive(), marketShareBps: BpsSchema.positive(),
 })
 export type ScoringTargets = z.infer<typeof ScoringTargetsSchema>
+export const ScoringV2Schema = z.strictObject({
+  costOfCapitalBps: z.number().int().min(0).max(5000),
+  seatPar: z.array(z.strictObject({
+    regionId: RegionIdSchema, categoryId: CategoryIdSchema, occupancy: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    profitVnd: MoneyVndSchema.positive(),
+  })),
+}).refine(scoring => new Set(scoring.seatPar.map(row => `${row.regionId}|${row.categoryId}|${row.occupancy}`)).size === scoring.seatPar.length,
+  { message: 'Duplicate scoring v2 seat par' })
+export type ScoringV2 = z.infer<typeof ScoringV2Schema>
 export const PointSchema = z.strictObject({ x: z.number().int().min(0).max(100_000), y: z.number().int().min(0).max(100_000) })
 const PublicLevelSchema = z.enum(['LOW', 'MID', 'HIGH'])
 const TraitLevelSchema = z.number().int().min(0).max(100)
@@ -169,6 +178,7 @@ export const ContentSchema = z.strictObject({
   startingInventory: z.array(z.strictObject({ skuId: SkuIdSchema, qty: QtySchema, unitCostVnd: MoneyVndSchema, expiryDay: QtySchema.positive() })),
   market: MarketParamsSchema.optional(),
   scoringTargets: ScoringTargetsSchema.optional(),
+  scoringV2: ScoringV2Schema.optional(),
   /** Logistics cost per pack delivered to an outlet; missing = 300 (the pre-0.4 engine constant). */
   logisticsPerPackVnd: MoneyVndSchema.max(1_000_000).optional(),
   // Optional output types preserve legacy in-memory constructors; Zod still applies these defaults on parse.
@@ -203,6 +213,22 @@ export const ContentSchema = z.strictObject({
   const clusters = new Map(content.clusters.map(value => [value.id, value]))
   const categories = new Set(content.categories.map(value => value.id))
   const skus = new Set(content.skus.map(value => value.id))
+  if (content.scoringV2) {
+    // V2 rankings retain legacy components, which still need frozen scenario targets.
+    if (!content.scoringTargets) fail('Scoring v2 requires scoringTargets')
+    const pars = new Set(content.scoringV2.seatPar.map(row => `${row.regionId}|${row.categoryId}|${row.occupancy}`))
+    for (const row of content.scoringV2.seatPar) {
+      if (!regions.has(row.regionId) || !categories.has(row.categoryId)) fail('Unknown scoring v2 seat par region or category')
+    }
+    for (const region of content.regions) {
+      for (const category of content.categories) {
+        if (!seatAvailable(content, region.id, category.id)) continue
+        for (const occupancy of [1, 2, 3]) {
+          if (!pars.has(`${region.id}|${category.id}|${occupancy}`)) fail(`Missing scoring v2 seat par ${region.id}/${category.id}/${occupancy}`)
+        }
+      }
+    }
+  }
   for (const key of ['seasons', 'events'] as const) {
     for (const item of content[key] ?? []) {
       for (const regionId of item.scope.regionIds ?? []) if (!regions.has(regionId)) fail(`Unknown ${key} region`)
@@ -343,13 +369,15 @@ export type Cluster = z.infer<typeof ClusterSchema>
 export type Sku = z.infer<typeof SkuSchema>
 
 // Shared by engine, server, harness and web setup: a seat needs at least one outlet that accepts the category's storage.
-export const sectorOutletAccepts = (outlet: Content['outlets'][number], category: Pick<Content['categories'][number], 'storage'>) =>
+export const sectorOutletAccepts = (outlet: z.infer<typeof OutletSchema>, category: Pick<z.infer<typeof CategorySchema>, 'storage'>) =>
   outlet.storageCapabilities ? outlet.storageCapabilities[category.storage] : outlet.storage === category.storage
 
 export const SEAT_UNAVAILABLE_REASON = 'Khu này chưa có điểm bán nhận hàng cần bảo quản phù hợp.'
 
 /** Public outlet facts suffice for setup; existing signed sites are checked separately on a switch. */
-export function seatAvailable(content: Pick<Content, 'regions' | 'categories' | 'clusters' | 'outlets'>,
+export function seatAvailable(content: {
+  regions: Region[], categories: z.infer<typeof CategorySchema>[], clusters: Cluster[], outlets: Outlet[],
+},
   regionId: string, categoryId: string): boolean {
   const category = content.categories.find(row => row.id === categoryId)
   if (!category || !content.regions.some(row => row.id === regionId && row.open)) return false

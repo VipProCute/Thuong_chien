@@ -1,10 +1,11 @@
 import { z } from 'zod'
 import {
-  MatchStateSchema, ScoringCompanySchema, ScoringTargetsSchema, ScoringWeekSchema,
-  type MatchState, type RankedCompany, type ScoreParts, type ScoringCompany, type ScoringTargets, type ScoringWeek, type TieBreakReason,
+  MatchStateSchema, MoneyVndSchema, ScoringCompanySchema, ScoringTargetsSchema, ScoringV2Schema, ScoringWeekSchema,
+  type MatchState, type RankedCompany, type ScoreParts, type ScoreV2Parts, type ScoringCompany, type ScoringTargets, type ScoringV2, type ScoringWeek, type TieBreakReason,
 } from '@tc/contracts'
 
 export const SCORING_WEIGHTS_BPS = Object.freeze({ equity: 4500, profit: 3000, marketShare: 1500, resilience: 1000 })
+export const SCORING_V2_WEIGHTS_BPS = Object.freeze({ profitVsPar: 5000, seatShare: 2000, capital: 1500, resilience: 1500 })
 
 export type FinalScoringInput = {
   state: MatchState
@@ -12,12 +13,17 @@ export type FinalScoringInput = {
   companies: ScoringCompany[]
   /** Complete, explicit rows for every company/week, including zero-activity weeks. */
   weeks: ScoringWeek[]
+  /** Missing = exact v1 scoring; v2 uses frozen content, never live opponents' profits. */
+  scoringV2?: ScoringV2
+  startingCashVnd?: number
 }
 
 const InputSchema = z.strictObject({
   state: MatchStateSchema, targets: ScoringTargetsSchema,
   companies: z.array(ScoringCompanySchema).min(1).max(8), weeks: z.array(ScoringWeekSchema).min(1).max(52),
-})
+  scoringV2: ScoringV2Schema.optional(), startingCashVnd: MoneyVndSchema.optional(),
+}).refine(input => !input.scoringV2 || input.startingCashVnd !== undefined,
+  { message: 'Scoring v2 requires starting cash' })
 
 function checked(value: bigint): number {
   if (value < BigInt(Number.MIN_SAFE_INTEGER) || value > BigInt(Number.MAX_SAFE_INTEGER)) {
@@ -30,7 +36,7 @@ function sum(values: number[]): number {
   return checked(values.reduce((total, value) => total + BigInt(value), 0n))
 }
 
-function ratioBps(value: number, target: number): number {
+function ratioBps(value: number | bigint, target: number | bigint): number {
   const ratio = BigInt(value) * 10000n / BigInt(target)
   return Number(ratio < 0n ? 0n : ratio > 20000n ? 20000n : ratio)
 }
@@ -42,9 +48,47 @@ function requireCompanyRows(rows: { companyId: string }[], companyIds: Set<strin
   }
 }
 
-/** Pure GDD §8.3 scorer. Targets are mandatory frozen scenario data, never inferred from opponents. */
+function v2Components(row: RankedCompany, weeks: ScoringWeek[], config: ScoringV2, startingCashVnd: number): NonNullable<RankedCompany['v2']> {
+  let parAnnualSum = 0n, shareNumerator = 0n, shareDenominator = 1n, tradingWeeks = 0n
+  for (const week of weeks) {
+    const own = week.companies.find(company => company.companyId === row.companyId)!
+    if (!own.regionId || !own.categoryId) throw new Error(`Missing scoring v2 seat for ${row.companyId} week ${week.round}`)
+    const seat = week.companies.filter(company => company.regionId === own.regionId && company.categoryId === own.categoryId)
+    const occupancy = Math.min(seat.length, 3)
+    const par = config.seatPar.find(par => par.regionId === own.regionId && par.categoryId === own.categoryId && par.occupancy === occupancy)
+    if (!par) throw new Error(`Missing scoring v2 par for ${own.regionId}/${own.categoryId} occupancy ${occupancy}`)
+    parAnnualSum += BigInt(par.profitVnd)
+    const sold = seat.reduce((sum, company) => sum + BigInt(company.shelfValueSold), 0n)
+    if (sold === 0n) continue
+    shareNumerator = shareNumerator * sold + BigInt(own.shelfValueSold) * BigInt(seat.length) * shareDenominator
+    shareDenominator *= sold
+    tradingWeeks++
+  }
+  const profitVsParBps = ratioBps(BigInt(row.cumulativeProfitVnd) * 52n, parAnnualSum)
+  const seatShareBps = tradingWeeks === 0n ? 0 : ratioBps(shareNumerator, shareDenominator * tradingWeeks)
+  const start = BigInt(startingCashVnd), costWeeks = BigInt(config.costOfCapitalBps) * BigInt(weeks.length)
+  // Keep fractional par and average capital exact; truncate only displayed VND and final bps.
+  const evaDenominator = 2n * 10000n * 52n
+  const evaNumerator = BigInt(row.cumulativeProfitVnd) * evaDenominator - (start + BigInt(Math.max(0, row.equityVnd))) * costWeeks
+  const parEvaNumerator = parAnnualSum * evaDenominator - (start * 104n + parAnnualSum) * costWeeks
+  const componentsBps: ScoreV2Parts = {
+    profitVsPar: profitVsParBps, seatShare: seatShareBps,
+    capital: parEvaNumerator <= 0n ? (evaNumerator > 0n ? 20000 : 0) : ratioBps(evaNumerator * 52n, parEvaNumerator),
+    resilience: row.componentsBps.resilience,
+  }
+  const weightedPartsBps = { ...componentsBps }
+  for (const part of Object.keys(componentsBps) as (keyof ScoreV2Parts)[]) {
+    weightedPartsBps[part] = Number(BigInt(componentsBps[part]) * BigInt(SCORING_V2_WEIGHTS_BPS[part]) / 10000n)
+  }
+  const tier = row.insolvent ? 'D' : profitVsParBps >= 11000 ? 'S' : profitVsParBps >= 10300 ? 'A'
+    : profitVsParBps >= 9700 ? 'B' : profitVsParBps >= 9000 ? 'C' : 'D'
+  return { tier, parProfitVnd: checked(parAnnualSum / 52n), profitVsParBps, seatShareBps,
+    evaVnd: checked(evaNumerator / evaDenominator), componentsBps, weightedPartsBps }
+}
+
+/** Pure GDD §8.3 scorer; optional frozen v2 content opts into the PO-approved seat-par composite. */
 export function scoreFinalMatch(input: FinalScoringInput): RankedCompany[] {
-  const { state, targets, companies, weeks } = InputSchema.parse(input)
+  const { state, targets, companies, weeks, scoringV2, startingCashVnd } = InputSchema.parse(input)
   if (state.phase !== 'FINISHED') throw new Error('Scoring requires a finished match')
   const companyIds = new Set(state.companies.map(company => company.id))
   if (companyIds.size !== state.companies.length) throw new Error('Duplicate match company')
@@ -107,6 +151,10 @@ export function scoreFinalMatch(input: FinalScoringInput): RankedCompany[] {
       scoreBps: sum(Object.values(weightedPartsBps)), tieBreakReason: null,
     }
   })
+  if (scoringV2) for (const row of ranked) {
+    row.v2 = v2Components(row, weeks, scoringV2, startingCashVnd!)
+    row.scoreBps = sum(Object.values(row.v2.weightedPartsBps))
+  }
   function compare(a: RankedCompany, b: RankedCompany): { order: number; reason: TieBreakReason | null } {
     if (a.insolvent !== b.insolvent) return { order: a.insolvent ? 1 : -1, reason: 'INSOLVENCY' }
     if (a.scoreBps !== b.scoreBps) return { order: a.scoreBps > b.scoreBps ? -1 : 1, reason: null }

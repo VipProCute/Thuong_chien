@@ -1,0 +1,29 @@
+import { expect, it } from 'vitest'
+import { loadContent } from '@tc/content'
+import { MatchStateSchema, WeeklyReportSchema, fixtureMatchConfig } from '@tc/contracts'
+import { resolveWeek } from '../src/round.ts'
+import { createInitialState, startMatch } from '../src/setup.ts'
+
+// Captured before T316a changes: legacy content must preserve every weekly hash and the full final ranking.
+it.each(['an-phu-m1', 'an-phu-beta'])('ERROR scoring-v1-replay %s seed=316 week=12', version => {
+  const content = loadContent(version)
+  expect(content).not.toHaveProperty('scoringV2')
+  const config = { ...fixtureMatchConfig, contentVersion: content.contentVersion, seed: 316,
+    marketModel: version === 'an-phu-m1' ? 'logit-v1' : 'logit-v3', stateRules: 'v2' as const }
+  const companies = [{ id: 'a', name: 'A', profile: 'PLAYER' as const }, { id: 'b', name: 'B', profile: 'PLAYER' as const }]
+  let state = startMatch(createInitialState(config, content, companies), companies.map(company => ({
+    companyId: company.id, regionId: 'industrial', categoryId: 'C01',
+  })), content, 30_000)
+  const hashes: string[] = []
+  let finalResult
+  for (let round = 1; round <= 12; round++) {
+    const input = { ...state, round, phase: 'PREPARE' as const, phaseDeadline: 30_000 }
+    const result = resolveWeek(input, [], config, content)
+    state = MatchStateSchema.parse(JSON.parse(JSON.stringify(result.state)))
+    const report = WeeklyReportSchema.parse(JSON.parse(JSON.stringify(result.report)))
+    hashes.push(result.stateHash)
+    finalResult = report.finalResult
+    expect(state.scoring?.weeks.every(week => week.companies.every(row => !('regionId' in row) && !('categoryId' in row))) ?? true).toBe(true)
+  }
+  expect({ hashes, finalResult }).toMatchSnapshot()
+}, 60_000)

@@ -28,6 +28,14 @@ const ScoreBpsSchema = z.number().int().min(0).max(20_000)
 export const ScorePartsSchema = z.strictObject({
   equity: ScoreBpsSchema, profit: ScoreBpsSchema, marketShare: ScoreBpsSchema, resilience: ScoreBpsSchema,
 })
+export const ScoreV2PartsSchema = z.strictObject({
+  profitVsPar: ScoreBpsSchema, seatShare: ScoreBpsSchema, capital: ScoreBpsSchema, resilience: ScoreBpsSchema,
+})
+export const RankedCompanyV2Schema = z.strictObject({
+  tier: z.enum(['S', 'A', 'B', 'C', 'D']), parProfitVnd: MoneyVndSchema,
+  profitVsParBps: ScoreBpsSchema, seatShareBps: ScoreBpsSchema, evaVnd: SignedMoneyVndSchema,
+  componentsBps: ScoreV2PartsSchema, weightedPartsBps: ScoreV2PartsSchema,
+})
 export const TieBreakReasonSchema = z.enum(['INSOLVENCY', 'EQUITY', 'CASH_COVERAGE', 'COMPANY_ID'])
 export const RankedCompanySchema = z.strictObject({
   rank: z.number().int().min(1).max(8), companyId: CompanyIdSchema, insolvent: z.boolean(),
@@ -38,7 +46,8 @@ export const RankedCompanySchema = z.strictObject({
   componentsBps: ScorePartsSchema, weightedPartsBps: ScorePartsSchema, scoreBps: ScoreBpsSchema,
   /** Why this row outranks the next when score alone does not decide; last row = null. */
   tieBreakReason: TieBreakReasonSchema.nullable(),
-}).refine(row => row.scoreBps === Object.values(row.weightedPartsBps).reduce((sum, value) => sum + value, 0),
+  v2: RankedCompanyV2Schema.optional(),
+}).refine(row => row.scoreBps === Object.values(row.v2?.weightedPartsBps ?? row.weightedPartsBps).reduce((sum, value) => sum + value, 0),
   { message: 'Score must equal weighted parts' })
 export const FinalRankedResultSchema = z.strictObject({
   round: RoundSchema, rankings: z.array(RankedCompanySchema).min(1).max(8),
@@ -50,6 +59,8 @@ export const FinalRankedResultSchema = z.strictObject({
   }
 })
 export type ScoreParts = z.infer<typeof ScorePartsSchema>
+export type ScoreV2Parts = z.infer<typeof ScoreV2PartsSchema>
+export type RankedCompanyV2 = z.infer<typeof RankedCompanyV2Schema>
 export type TieBreakReason = z.infer<typeof TieBreakReasonSchema>
 export type RankedCompany = z.infer<typeof RankedCompanySchema>
 export type FinalRankedResult = z.infer<typeof FinalRankedResultSchema>

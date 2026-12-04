@@ -1458,8 +1458,9 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
   if (state.riskState) RiskMatchStateSchema.parse(state.riskState)
   if (state.channelsState || state.financeState || state.riskState) state.ledgerBalances = state.ledgerBalances.map(row => LedgerBalancesSchema.parse(row))
   state.version = checked(state.version + 1); state.phase = state.round === config.weeks ? 'FINISHED' : 'REPORT'; state.phaseDeadline = null
-  // Scenario targets switch scoring on (Beta content); inputs come from this week's ledger and totals only.
+  // Frozen content switches scoring on; inputs come from this week's ledger, seats and totals only.
   let week: ScoringWeek | undefined, finalResult: FinalRankedResult | undefined
+  if (content.scoringV2 && !content.scoringTargets) throw new Error('Scoring v2 requires scoring targets')
   if (content.scoringTargets) {
     const balance = (companyId: string, account: 'tech_asset' | 'fixed_asset' | 'loan') => state.ledgerBalances.find(b => b.companyId === companyId)?.balances[account] ?? 0
     const previous = state.scoring
@@ -1467,7 +1468,9 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
       companies: state.companies.map(company => {
         const own = lines(company.id), entries = ledger.filter(e => e.companyId === company.id
           && !e.lines.some(l => ['loan', 'interest', 'tech_asset', 'fixed_asset'].includes(l.account)))
+        if (content.scoringV2 && (!company.regionId || !company.categoryId)) throw new Error(`Missing scoring v2 seat for ${company.id}`)
         return { companyId: company.id, shelfValueSold: soldValue(company.id), netProfitVnd: profitOf(company.id),
+          ...(content.scoringV2 ? { regionId: company.regionId!, categoryId: company.categoryId! } : {}),
           mandatoryOpexVnd: own.filter(l => MANDATORY_OPEX_ACCOUNTS.includes(l.account)).reduce((s, l) => checked(s + l.debit),
             checked((fixedChannelOpex.get(company.id) ?? 0) + (mandatoryTechUpkeep.get(company.id) ?? 0))),
           operatingCashFlowVnd: signed(entries.flatMap(e => e.lines).filter(l => l.account === 'cash').reduce((s, l) => s + l.debit - l.credit, 0)),
@@ -1484,7 +1487,9 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
             && loan.outstandingPrincipalVnd + loan.outstandingInterestVnd > 0) ?? false) })),
       weeks: [...previous?.weeks ?? [], week],
     }
-    if (state.phase === 'FINISHED') finalResult = { round: state.round, rankings: scoreFinalMatch({ state, targets: content.scoringTargets, companies: state.scoring.companies, weeks: state.scoring.weeks }) }
+    if (state.phase === 'FINISHED') finalResult = { round: state.round, rankings: scoreFinalMatch({ state, targets: content.scoringTargets,
+      companies: state.scoring.companies, weeks: state.scoring.weeks,
+      ...(content.scoringV2 ? { scoringV2: content.scoringV2, startingCashVnd: content.startingCashVnd } : {}) }) }
   }
   if (content.channels) for (const [companyId, data] of reportData) {
     const own = ledger.filter(item => item.companyId === companyId)

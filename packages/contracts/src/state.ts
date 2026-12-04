@@ -180,7 +180,11 @@ export const ScoringCompanySchema = z.strictObject({
 })
 export const ScoringWeekSchema = z.strictObject({
   round: RoundSchema, totalMarketSellOutVnd: MoneyVndSchema,
-  companies: z.array(CompanyScoringMetricsSchema.extend({ companyId: CompanyIdSchema, shelfValueSold: MoneyVndSchema })).min(1).max(8),
+  companies: z.array(CompanyScoringMetricsSchema.extend({
+    companyId: CompanyIdSchema, shelfValueSold: MoneyVndSchema,
+    regionId: RegionIdSchema.optional(), categoryId: CategoryIdSchema.optional(),
+  }).refine(row => (row.regionId === undefined) === (row.categoryId === undefined),
+    { message: 'Scoring seat requires both regionId and categoryId' })).min(1).max(8),
 }).superRefine((week, ctx) => {
   if (new Set(week.companies.map(row => row.companyId)).size !== week.companies.length) {
     ctx.addIssue({ code: 'custom', message: 'Duplicate scoring company' })
