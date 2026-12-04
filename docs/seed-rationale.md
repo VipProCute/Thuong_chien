@@ -1783,7 +1783,7 @@ Existing callers to preserve: `ContentSchema` and `fixtureBetaContent`, card res
 |---|---|---|
 | `outletMarkupBps` | C01-C10 fragment; C11 2000, C12 2000, C13 2000, C14 2000, C15 2500, C16 1800, C17 1800, C18 2500, C19 2000, C20 1800 | V02 §3 category fallback. F11 #10 stores C12-03 `outletMarkupBps=2500` on the SKU, producing 224000 x 1.25 = 280000 VND rather than 268800; everyday biscuits/candy retain 2000. No other SKU differs explicitly from its category markup in V01/V02. V3 reorder consumes the override; initial setup shelf generation must also prefer it (request below). |
 | `noBuyWeightBps` | C01 12000, C06 10000, C07 2500, C16 2500 (M1 tuned); every other category 2500 | Key `noBuyWeightC02toC05C07toC20`: 2500 is M1's T56 starting value (w0 = 0.25, 20 percent no-buy at reference price), the only value with a written reason. |
-| `supplierBetaBps` | C01 30000, C07 10000 (M1 tuned); all others 25000 | V02 section 1 neutral value, extended to C02-C05 and C08-C10 (key `supplierBetaC02toC05C08toC10`). |
+| `supplierBetaBps` | C01–C20: 60000 (β = 6) | T262g supersedes Beta's inherited C01 30000 / C07 10000 / others 25000; common two-seller contribution guard, game assumption **to measure** (`supplierBetaAllCategories`). See the T262g derivation below; M1 remains unchanged. |
 | `substitution` (same / other outlet / defer / abandon) | C01 55/30/5/10, C07 45/31/15/9, C06 40/30/10/20, C16 40/35/20/5 percent (GDD 4.13); `maxDeferralDays` 7 | The four rows are the GDD's. Other categories take the row of their closest seeded analogue (C02 from C01; C03, C04, C05, C08-C13 from C07; C14, C15 from C06; C17-C20 from C16). C07 is the only row with a literature source. `maxDeferralDays` = 7 (one simulated week) has no source. Key `stockoutBranchesOutsideFourSeedCategoriesAndDeferralDays`. |
 | `pantry` | C01 1 week, C07 2 weeks, C16 3 weeks, capacity = weeks x residential weekly units, decay 0; C06 off; no other category | GDD 4.13 gives only the labels medium / high / very high / off. The week counts are an ordinal reading of those labels. Key `pantryNumbersAndUnlabelledCategories`. |
 | `regions.*.storeChoiceLambdaBps` | industrial 8000, residential 6000 (GDD 4.13); new regions 7000 | New regions use the mean of the two GDD values. `distancePenaltyBps` 0 (no distance effect). Key `storeChoiceLambdaNewRegionsAndDistancePenalty`. |
@@ -2051,3 +2051,103 @@ The equal cost-value opening target remains **17,280,000 VND**, set by unchanged
 The content audit test pins central-market C19's current nominal weekly S/L/wipe pack opportunities **304/319.2/760**, **16,000 VND** per-household weekly envelope, local supply **21/7 packs per SKU/day** in `ct_market_gate`/`ct_old_street` at **80%** of reference shelf price, and **12 compatible ambient outlets** with **12,000-pack / 320M VND** shelf/credit limits each. Opening inventory **56/59/142 packs** occupies **2,018 of 24,000 units**; the maximum isolated supplier MOQ costs **1,425,600 VND** against **500M VND** opening cash. These are verified content arithmetic, not observed resolved-week receipts, stock, sales or evidence that later cash/space cannot bind. The supplier costs, frequencies, footprints, eligibility, budgets, local supply, public profiles and every other region's C19 values remain unchanged.
 
 **To measure, not a new assumption value:** the first binding step in the actual PO → receipt → warehouse → GT order/delivery → shelf → sell-out path. Harness ownership must first expose weekly/SKU/cluster flow from the same simulation; exact unmet and daily binding constraints need a runner/model diagnostic rather than invention from annual pack totals or stockout-day counts. No export wiring, version bump, dependency, M1/golden edit or whole-matrix acceptance is implied.
+
+## Beta: T262g supplier switching — content candidate, not measured acceptance
+
+**2026-12-04.** R20 §§4–6 recommends firm substitution rather than a global consumer-β/no-buy increase. `supplierBetaAllCategories` marks **every value below as a game assumption, to measure**. Research anchors §§2/4/“Not found” contain no measured Vietnamese supplier-switching or category elasticity. There is no empirical basis for category-specific differentiation, so use one rule, including supply-censored C01/C03/C06/C07/C15. No-buy, consumer β, markup, local supply, prices, procurement, inventory and capacity are unchanged.
+
+### Derivation: an outlet's order, not a consumer demand curve
+
+`market/reorder.ts:86–99,116–143` deduplicates by **outlet/SKU/company** and rejects conflicting prices from the same company. Equal-price **different companies remain separate suppliers**; there is no distinct-price-class normalization in this split. Anchored weights from `allocation.ts:55–59,122–133` are, away from clamps/quantization, `w_i = (p_i / reference)^(-b)`, `b = supplierBetaBps / 10000`. Reference cancels in normalized shares of the same SKU. `allocate` uses whole-pack largest remainders; seeded rotation resolves equal remainders. Cheap offers reserve first, then receive unused credit in a second pass; the following assumes credit non-binding and holds the requested outlet/SKU quantity fixed.
+
+For **N eligible suppliers at that same outlet/SKU**, not merely N firms somewhere in the region, competitors at list and own price `a × list`:
+
+```text
+s(a) = a^(-b) / (N - 1 + a^(-b)) = 1 / (1 + (N - 1) a^b)
+s(1) = 1/N
+r_N(a) = s(a)/s(1) = N / (1 + (N - 1) a^b)
+share loss = 1 - r_N(a)
+local ε_share(a) = d ln(s)/d ln(a) = -b (1 - s(a))
+local ε_share(1) = -b (N - 1)/N
+finite log ε = ln(r_N(a))/ln(a)
+midpoint arc E = ((r_N(a)-1)/(r_N(a)+1)) × ((a+1)/(a-1))
+```
+
+The table's elasticity uses **R20's midpoint arc convention**, now over p100→p110, not its older p95→p110 interval. Quantity is requested own GT **sell-in share**, not measured consumer sell-out. Loss is relative to the seller's original share, not percentage points of the entire order. Figures are rounded; the content regression checks the formulas against actual integer v3 reorder requests, all 20 categories, 2/4 sellers, p100/p105/p110, duplicate offers and the monopoly control.
+
+| supplierBetaBps | N | Share loss at +5% | Share loss at +10% | Arc E100→110 |
+|---:|---:|---:|---:|---:|
+| 10000 (old C07) | 2 | 2.4% | 4.8% | −0.51 |
+| 10000 | 4 | 3.6% | 7.0% | −0.76 |
+| 25000 (old default) | 2 | 6.1% | 11.9% | −1.32 |
+| 25000 | 4 | 8.9% | 16.8% | −1.92 |
+| 30000 (old C01) | 2 | 7.3% | 14.2% | −1.60 |
+| 30000 | 4 | 10.6% | 19.9% | −2.32 |
+| **60000 (candidate)** | **2** | **14.5%** | **27.8%** | **−3.40** |
+| **60000 (candidate)** | **4** | **20.3%** | **36.7%** | **−4.71** |
+
+For β6 the finite **log** elasticities are approximately **−3.42 / −4.79**, while the p100 **local** derivatives are **−3 / −4.5**, for N=2/4 respectively. These are different statistics; do not call the local derivative a measured +10% elasticity.
+
+**Exact band limitation:** one category coefficient cannot put the fixed-order +10% arc inside −3.5…−4.5 for both 2 and 4 sellers. N=2 needs `r ≤ 5/7`, hence `b ≥ ln(9/5)/ln(1.1)`; N=4 needs `r ≥ 11/17`, hence `b ≤ ln(19/11)/ln(1.1)`. The former lower bound exceeds the latter upper bound. β6 is a deliberate near-band compromise prioritizing the brief's **27% contribution profit guard**, not an assertion that both elasticity gates pass. The existing schema permits only one β per category, not one per competitor count. A tighter common realized band requires measured order/consumer responses or a separately approved model/content design, not invented category evidence.
+
+### Per-category values
+
+Every row is **game assumption, to measure**. Rule **G** = β6: the smallest whole-number β that makes the fixed-order two-seller +10% contribution fall at `m = .27`; four-seller contribution also falls. No exception for R20's supply-censored categories. Shared sensitivity is intentional, not a claim of identical measured demand.
+
+| Category | Old supplierBetaBps | Candidate supplierBetaBps | Reason/status |
+|---|---:|---:|---|
+| C01 | 30000 | 60000 | G; supply-censored, to measure |
+| C02 | 25000 | 60000 | G; to measure |
+| C03 | 25000 | 60000 | G; supply-censored, to measure |
+| C04 | 25000 | 60000 | G; to measure |
+| C05 | 25000 | 60000 | G; to measure |
+| C06 | 25000 | 60000 | G; supply-censored, to measure |
+| C07 | 10000 | 60000 | G; supply-censored, to measure |
+| C08 | 25000 | 60000 | G; to measure |
+| C09 | 25000 | 60000 | G; to measure |
+| C10 | 25000 | 60000 | G; R20 over-elastic guard, to measure |
+| C11 | 25000 | 60000 | G; motivating contribution assumption, to measure |
+| C12 | 25000 | 60000 | G; gift consumer override unchanged, to measure |
+| C13 | 25000 | 60000 | G; to measure |
+| C14 | 25000 | 60000 | G; to measure |
+| C15 | 25000 | 60000 | G; supply-censored, to measure |
+| C16 | 25000 | 60000 | G; pantry unchanged, to measure |
+| C17 | 25000 | 60000 | G; to measure |
+| C18 | 25000 | 60000 | G; pack/price-grid caveat, to measure |
+| C19 | 25000 | 60000 | G; weak-seat ruling unchanged, to measure |
+| C20 | 25000 | 60000 | G; pack/mix caveat, to measure |
+
+### Consumer response: what can and cannot be combined
+
+If realized firm quantity could be written `Q_F(a) = D(a) s(a)` with a common outlet total `D`, its finite quantity ratio would be `r_Q = r_D × r_N`, and **log** elasticities would add. Midpoint arcs do **not** add. R20 does **not** measure a category elasticity that can be inserted here: the residential-C11 ratio `(4.59/4.72)/1.10 ≈ .8841`, arc ≈ −1.29, is a **fixed-mix firm illustration** using sell-in revenue versus sell-out quantities, not an identified consumer/category response. Adding −1.29 to this supplier elasticity would double-count or assume an unmeasured decomposition.
+
+For smooth all-inside repricing, R20 gives `ε_category = −β_consumer × λ × P_no-buy`, with **no-buy probability**, not the configured weight. Its value is unmeasured. The profit predictions below conservatively use `r_D = 1`; if outlet orders fall without a supply/mix regime change, multiply ratios rather than add arcs. Actual orders are lagged functions of realized recent sales; wallets, stock, retries, expiry, shelf price rounding and pending quote vintages break the simple factorization.
+
+Consumer `choice.ts:204–241,345–374` **does** pool equal place/variant/price offers and normalize by distinct price classes. A tied→distinct price move can change consumer attribution discontinuously (R20 §4). Supplier β does not fix this; a four-seller **request-share** forecast must not be relabeled a four-seller sell-out forecast.
+
+**Monopoly:** N=1 gives `s(a)=r_1(a)=1` and `ε_share=0` at every positive price. Changing β leaves an isolated supplier's reorder quantity and quote unchanged, including binding room/credit when inputs are otherwise identical. Consumer price response, quote lag and supply feedback remain today's behavior; supplier β cannot cure a lone-seller p110 win. Local retailers do not count as another wholesale supplier offer in this equation. A seat with four companies but only one eligible offer at each outlet is still this control.
+
+### Profit predictions (conditional arithmetic, not matches)
+
+Let `R100 = p Q100`, `m = (p-v)/p`, fixed operating cost `F`, and assume fixed SKU mix, unit variable cost and fixed costs with proportional price pass-through. Then:
+
+```text
+Π100 = m R100 - F
+Π110 = (m + .10) R100 × r_Q - F
+ΔΠ = R100 × ((m + .10) r_Q - m)
+contribution ratio = r_Q × (m + .10)/m
+```
+
+At `m=.27`, contribution falls if `r_Q ≤ 27/37 ≈ .72973` (at least **27.03%** fewer packs), not simply if arc magnitude exceeds 1. β6 gives `r_2=.721615`, `r_4=.633444`; contribution changes are **−1.11% / −13.19%**. The fixed-order two-seller guard requires `b ≥ ln(47/27)/ln(1.1)`; β5 fails and β6 passes. This is a **finite-step** test; R20's local `1/m≈3.70` threshold is not a finite arc cutoff.
+
+| Seat/treatment | Supplier setup | Conditional p100→p110 profit prediction |
+|---|---|---|
+| residential-C11, historical utility-v3/service2 setup | Actual same-outlet overlap not supplied by the strength summary | **No identifiable new absolute forecast.** If lone supplier, β changes nothing: retain the historical **715M→981M (+266M)** as the unchanged control expectation, not a new measurement. If shared, the controlled predictions below apply only under their stated assumptions. |
+| residential-C11, controlled **2 sellers** | All same outlet/SKU offers initially at list, one reprices; `r_D=1`, `m=.27` | **ΔΠ = −0.00300245 × R100** (−0.300M per 100M baseline revenue). For a **synthetic** 4.72B revenue / 715M profit baseline, **715M→700.8M (−14.2M)**. |
+| industrial-C11, controlled **4 sellers** | Same overlap and fixed-order assumptions; `m=.27` | **ΔΠ = −0.0356256 × R100** (−3.563M per 100M baseline revenue). No measured industrial-C11 revenue/profit pair is inferred here. If normalized to the **same synthetic** 4.72B / 715M baseline, **715M→546.8M (−168.2M)**. |
+
+The synthetic controls deliberately share a baseline to isolate N; adding competitors does **not** preserve the actual solo firm's revenue/profit. For N=1 and `r_D=1` the same static formula would give 1187M, **not** the historical 981M: that difference is why the historical consumer/supply response cannot be silently removed. Neither synthetic value forecasts the actual strength match without its overlap, SKU/cost and flow traces.
+
+**Limits and handoff:** the profit guard is not universal across categories or supplier profiles. At β6, two sellers need `m ≥ .2592`, four need `m ≥ .1728`; thinner contributions can still make p110 profitable. Supply censoring can mask the requested-share loss entirely; consumer attribution and competitors' delivery capacity can change it. No-buy is not changed to force a claim of universal success. Coordinator must measure stationary own sell-in, sell-out/per-use quantities, COGS and profit with frozen service2/utility-v3 profiles, actual overlap and lone/2/4-supplier controls (including residential-C11, C10, supply-censored categories), before accepting elasticity, interior-optimum or NPC-strength gates. No experiment/match command is part of this patch; the requested package test command retains its pre-existing smoke tests.
+
+**Replay/ownership:** this is an unaccepted Beta content candidate only. No schema, engine, harness, M1, package/content-version, golden or new export edit. Coordinator must preserve the prior Beta snapshot for old saves and approve version/hash routing before deployment; this mutable `an-phu-beta` loader alone cannot guarantee old Beta replay. `betaToMeasure.supplierBetaAllCategories` replaces the narrower C02–C05/C08–C10 assumption key, whose old rationale row is superseded above.

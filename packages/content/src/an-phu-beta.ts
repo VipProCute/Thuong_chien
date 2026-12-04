@@ -152,7 +152,8 @@ const analogue: Record<string, string> = {
   C14: 'C06', C15: 'C06', C17: 'C16', C18: 'C16', C19: 'C16', C20: 'C16',
 }
 const noBuy: Record<string, number> = { C01: 12_000, C06: 10_000 }
-const supplierBeta: Record<string, number> = { C01: 30_000, C07: 10_000 }
+// T262g: common switching assumption, to measure; two-seller contribution guard, not consumer demand beta.
+const supplierBeta = 60_000
 const markups2: Record<string, number> = { C11: 2000, C12: 2000, C13: 2000, C14: 2000, C15: 2500, C16: 1800, C17: 1800, C18: 2500, C19: 2000, C20: 1800 }
 const pantryWeeks: Record<string, number> = { C01: 1, C07: 2, C16: 3 } // GDD labels medium / high / very high; C06 is off
 const market = MarketParamsSchema.parse({
@@ -162,7 +163,7 @@ const market = MarketParamsSchema.parse({
     return {
       categoryId,
       outletMarkupBps: ind1.marketCategoryOverrides.find(row => row.categoryId === categoryId)?.outletMarkupBps ?? markups2[categoryId],
-      noBuyWeightBps: noBuy[categoryId] ?? 2500, supplierBetaBps: supplierBeta[categoryId] ?? 25_000,
+      noBuyWeightBps: noBuy[categoryId] ?? 2500, supplierBetaBps: supplierBeta,
       substitution: { sameOutletBps, otherOutletBps, deferBps, abandonBps, maxDeferralDays: 7 },
       ...(maxWeeks ? { pantry: { maxWeeks, capacityUnitsPerHousehold: maxWeeks * demandUnits(categoryId, 1), weeklyDecayBps: 0 } } : {}),
     }
@@ -279,7 +280,7 @@ export const betaToMeasure: Record<string, 'to measure'> = {
   ...techToMeasure, ...riskToMeasure, ...operationsToMeasure, ...riskSetupToMeasure, ...sectorSetupToMeasure,
   walletFlexibleHeadroomAndMaxTransaction: 'to measure',
   noBuyWeightC02toC05C07toC20: 'to measure',
-  supplierBetaC02toC05C08toC10: 'to measure',
+  supplierBetaAllCategories: 'to measure',
   stockoutBranchesOutsideFourSeedCategoriesAndDeferralDays: 'to measure',
   pantryNumbersAndUnlabelledCategories: 'to measure',
   storeChoiceLambdaNewRegionsAndDistancePenalty: 'to measure',
