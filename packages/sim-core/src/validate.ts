@@ -1,7 +1,7 @@
 import {
   ChannelCommandSchemas, CommandSchema, CompanyChannelStateSchema, CompanyFinanceStateSchema, CompanySchema, FinanceContentSchema,
   IdSchema, LedgerEntrySchema, MoneyVndSchema, QtySchema, RoundSchema, type Command, type Company, type CompanyFinanceState, type Content,
-  type ChannelCommand, type CompanyChannelState, type FinanceCommand, type LedgerEntry, type MatchConfig, type MatchState, type PurchaseOrder, type ValidateCommands,
+  type ChannelCommand, type CompanyChannelState, type FinanceCommand, type LedgerEntry, type MatchConfig, type MatchState, type PurchaseOrder, type TechEffect, type ValidateCommands,
 } from '@tc/contracts'
 import { eventSchedule, modifiersFor } from './events/index.ts'
 import { canPlaceSectorPurchaseOrder, lockSectorSwitch, sectorLockInput, type SectorRoundTerms } from './sector.ts'
@@ -12,7 +12,8 @@ import type { RiskRoundOperationsSchema } from '../../contracts/src/risk.ts'
 import type { z } from 'zod'
 import { chargeWeeklyPremium, setInventoryInsurance } from './risk/insurance.ts'
 import { applyTechCommand, isTechCommand, techEffects } from './tech/lifecycle.ts'
-import { accrueErpLoanInterest, allocateErpAutoBudget, borrowErpLoan, erpSpendableCash, planErpPurchases, planErpSourceMix, refinanceErpLoan, repayErpLoan, reserveErpBudget, setErpBudgets, setErpCreditLimits, signErpSupplyContract } from './tech/erp.ts'
+import { reducedTechCost } from './tech/equipment.ts'
+import { accrueErpLoanInterest, allocateErpAutoBudget, borrowErpLoan, buyErpWarehouseAsset, erpSpendableCash, planErpPurchases, planErpSourceMix, refinanceErpLoan, repayErpLoan, reserveErpBudget, setErpBudgets, setErpCreditLimits, signErpSupplyContract } from './tech/erp.ts'
 import { ErpStateSchema, type ErpCommandSchemas, type ErpState } from '../../contracts/src/operations.ts'
 import { applyDmsCommands, validateDmsCommands, type DmsInput } from './tech/dms.ts'
 import { applyHrmsDraft, createHrmsState, type HrmsContext, type HrmsDraftResult } from './tech/hrms.ts'
@@ -339,7 +340,7 @@ export function applyErpCommand(input: {
   state: Pick<MatchState, 'purchaseOrders' | 'payables'>; company: Company; erp?: ErpState; finance?: CompanyFinanceState;
   command: ErpCommand; content: Content; activeErpStars: 1 | 2 | 3 | null; week: number; id: string; cashVnd: bigint;
   purchaseCategoryId?: string; supplierCostBps?: number; supplierLeadTimeBps?: number; enforceWarehouseCapacity?: boolean
-  purchaseCashReservedVnd?: bigint
+  purchaseCashReservedVnd?: bigint; facilityEffects?: TechEffect[]
 }): { company: Company; erp: ErpState; finance?: CompanyFinanceState; purchaseOrders: PurchaseOrder[];
   entries: LedgerEntry[]; reservedPurchaseCashVnd: number } {
   const command = CommandSchema.parse(input.command)
@@ -367,8 +368,21 @@ export function applyErpCommand(input: {
       erp.budget = setErpBudgets({ activeErpStars: input.activeErpStars, budget, limits: command.limits,
         availableVnd: erpCommandCash(budgetCash, input.activeErpStars, erp) })
       break
-    case 'BUY_ERP_ASSET':
-      throw new ErpCommandError('Chưa có chào bán tài sản kho trong nội dung')
+    case 'BUY_ERP_ASSET': {
+      if (!input.content.erpAssetOffers?.length) throw new ErpCommandError('Chưa có chào bán tài sản kho trong nội dung')
+      const offer = input.content.erpAssetOffers.find(row => row.offerId === command.offerId)
+      if (!offer || offer.regionId && offer.regionId !== company.regionId) throw new ErpCommandError('Không tìm thấy chào bán tài sản kho phù hợp')
+      const discounts = (input.facilityEffects ?? []).filter(effect =>
+        effect.metric === 'facility_expansion_cost' && effect.scope === 'facility_investment')
+      const costVnd = reducedTechCost(offer.costVnd, discounts, input.content.tech?.rules.caps.costReductionBps ?? 0)
+      if (costVnd > available) throw new ErpCommandError('Không đủ tiền sau khi giữ lại nghĩa vụ đã ký và sàn tiền mặt')
+      if (erp.budget) erp.budget = reserveErpBudget({ budget: erp.budget, departmentId: 'assets', amountVnd: costVnd })
+      const result = buyErpWarehouseAsset({ company, activeErpStars: input.activeErpStars, assets: erp.assets ?? [],
+        assetId: input.id, offer: { id: offer.offerId, purchasePriceVnd: costVnd, warehouseCapacityUnits: offer.warehouseCapacityUnits },
+        capacityNextDay: true, txId: input.id, week: input.week, day: 1 })
+      company = result.company; erp.assets = result.assets; entries = result.entries
+      break
+    }
     case 'SET_ERP_INVESTMENT_PLAN': {
       if (command.enabled || command.schedule.length) throw new ErpCommandError('Chưa có chào bán tài sản kho để lập kế hoạch đầu tư')
       erp.policies = { ...erp.policies, investmentPlan: { enabled: false, maxSpendVnd: command.maxSpendVnd, schedule: [] } }
@@ -483,7 +497,8 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
     business: { company, content, channels: activeChannels },
     research: state.researchState && content.research ? { state: state.researchState, content: content.research } : undefined,
   } : undefined
-  const effectiveProducts = (tech && techCtx ? techEffects(techCtx, tech).activeProducts : []).filter(row =>
+  const equipment = tech && techCtx ? techEffects(techCtx, tech) : undefined
+  const effectiveProducts = (equipment?.activeProducts ?? []).filter(row =>
     !riskManualMode(state, companyId, (state.round - 1) * 7 + 1) || !['dms', 'erp', 'hrms'].includes(row.familyId))
   const activeErpStars = effectiveProducts.find(row => row.familyId === 'erp')?.stars ?? null
   const activeDmsStars = effectiveProducts.find(row => row.familyId === 'dms')?.stars ?? null
@@ -588,7 +603,7 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
         const step = applyErpCommand({ state: { purchaseOrders, payables: state.payables }, company: draftCompany!,
           erp: erp && { ...erp, ...(budget ? { budget } : {}) }, finance, command, content, activeErpStars, purchaseCategoryId,
           week: state.round, id: `erp_${state.round}_${state.companies.indexOf(company)}_${accepted.length}`, cashVnd: cash,
-          purchaseCashReservedVnd: purchaseCashReserved,
+          purchaseCashReservedVnd: purchaseCashReserved, facilityEffects: equipment?.vendors.flatMap(row => row.effects),
           supplierCostBps: modifier?.supplierCostBps, supplierLeadTimeBps: modifier?.leadTimeBps,
           enforceWarehouseCapacity: config?.stateRules === 'v2' })
         cash += BigInt(step.company.cash) - BigInt(draftCompany!.cash) - BigInt(step.reservedPurchaseCashVnd)

@@ -163,6 +163,10 @@ export type Season = z.infer<typeof SeasonSchema>
 export type EventPhase = z.infer<typeof EventPhaseSchema>
 export type MarketEvent = z.infer<typeof MarketEventSchema>
 export type EventRules = z.infer<typeof EventRulesSchema>
+export const ErpAssetOfferSchema = z.strictObject({
+  offerId: IdSchema, regionId: RegionIdSchema.optional(), costVnd: MoneyVndSchema.positive(),
+  warehouseCapacityUnits: QtySchema.positive(), resaleBps: BpsSchema.max(9999),
+})
 export const ContentSchema = z.strictObject({
   contentVersion: ContentVersionSchema,
   map: z.strictObject({ id: IdSchema, name: z.string().min(1).max(120), version: QtySchema.positive(), width: QtySchema.positive(), height: QtySchema.positive() }),
@@ -171,6 +175,8 @@ export const ContentSchema = z.strictObject({
   cohorts: z.array(CohortSchema).min(1), roles: z.array(RoleContentSchema).length(3),
   startingCashVnd: MoneyVndSchema,
   startingWarehouseCapacityUnits: QtySchema.positive(),
+  /** Absent keeps warehouse purchases disabled for legacy content. */
+  erpAssetOffers: z.array(ErpAssetOfferSchema).max(100).optional(),
   startingOutletCount: QtySchema.positive(),
   /** Opt-in GT cold-start cover; absent preserves one-pack trials and historical replay. */
   openingGtCoverDays: z.number().int().min(1).max(14).optional(),
@@ -210,6 +216,10 @@ export const ContentSchema = z.strictObject({
   unique((content.scenarioStarts ?? []).map(String), 'scenarioStarts')
   unique(content.roles.map(value => value.role), 'roles')
   const regions = new Map(content.regions.map(value => [value.id, value]))
+  unique((content.erpAssetOffers ?? []).map(row => row.offerId), 'ERP asset offers')
+  for (const offer of content.erpAssetOffers ?? []) {
+    if (offer.regionId && !regions.has(offer.regionId)) fail('Unknown ERP asset offer region')
+  }
   const clusters = new Map(content.clusters.map(value => [value.id, value]))
   const categories = new Set(content.categories.map(value => value.id))
   const skus = new Set(content.skus.map(value => value.id))
