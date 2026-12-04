@@ -37,6 +37,7 @@ Source of truth for choices the GDD leaves open. Gap ids refer to `gaps.md`.
 - Disruption-card spend cap = **10 % of start-of-round cash** (GDD §7.5 wording wins over the earlier brief's "opening cash").
 - Shields and ineligible targets are never shown individually: the target picker shows only legal targets plus a count of the rest.
 - Forecast horizon 3 weeks; DWH 1/2/3★ = 4/12/52-week windows, with the free "previous week" view without DWH.
+- **T326 / A06 (2026-12-05):** optional top-level `Content.traceTrustPenaltyBps` seeds Beta at **2000 bps**, game assumption **to measure**; successful traced cards reduce only the attacker's allocated GT reorder packs by 20% (whole-pack floor, no redistribution) in weeks +1/+2, derived from existing resolution history with no new state; failed/untraced/refunded cards cause no dealer penalty, existing fines/notices stay unchanged, household choice is untouched and absent/zero content retains legacy replay.
 - Insurance enrolment starts the week after purchase; deductible and ceiling stay "đang đo" until risk content lands.
 - Visible vendor and marketplace names are fictional everywhere (Vạn Tín, Lục Hà, Mộc Lam, Bắc Đẩu, Chợ Mạng Sen…); the UI port of screens 11–13 (T222/T223) must replace the real names those mockups still show.
 

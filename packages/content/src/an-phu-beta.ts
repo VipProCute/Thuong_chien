@@ -256,7 +256,7 @@ const base = {
   scoringV2: { costOfCapitalBps: 1000, seatPar: betaSeatPar },
   logisticsPerPackVnd: anPhuM1.logisticsPerPackVnd,
   scenarioStarts: anPhuM1.scenarioStarts, modifierClampBps: anPhuM1.modifierClampBps, seasons, events, eventRules: anPhuM1.eventRules,
-  tech: betaTech, risk: betaRisk,
+  tech: betaTech, risk: betaRisk, traceTrustPenaltyBps: 2000,
   sector: {
     // Near switch = same storage and same network; the buyer group is the network (GDD 4.7 example C01 -> C02).
     profiles: sectorProfiles.map(([storageGroupId, outletNetworkId, categoryId]) => ({ categoryId, storageGroupId, outletNetworkId, primaryBuyerGroupId: outletNetworkId })),

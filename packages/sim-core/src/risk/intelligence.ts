@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import {
   CompanyIdSchema, RiskCounterWindowSchema, RiskMatchStateSchema,
-  type RiskCardResolutionSchema, type RiskContent, type RiskMatchState,
+  type Content, type RiskCardResolutionSchema, type RiskContent, type RiskMatchState,
 } from '@tc/contracts'
 import { createRng, seedFor } from '../rng/index.ts'
 import {
@@ -97,7 +97,16 @@ export function traceNotices(stateInput: RiskMatchState, throughRound: number) {
     .map(play => ({ round: play.round, attackerCompanyId: play.attackerCompanyId, cardId: play.cardId }))
 }
 
-/** Agents' trust is reduced for `trustPenaltyRounds` rounds after the traced play. Magnitude is "to measure"; this only gates the window. */
+/** Dealer order modifiers are derived from history, never persisted or applied to household choice. */
+export function traceReorderMultipliers(state: RiskMatchState | undefined, round: number, content: Content): Record<string, number> | undefined {
+  const { risk, traceTrustPenaltyBps } = content
+  if (!state || !risk || !traceTrustPenaltyBps) return undefined
+  return Object.fromEntries(state.cardResolutions.filter(play => play.outcome === 'SUCCEEDED' && play.traced
+    && round > play.round && round <= play.round + risk.disruption.trace.trustPenaltyRounds)
+    .map(play => [play.attackerCompanyId, 10000 - traceTrustPenaltyBps]))
+}
+
+/** Trace window only, including failed attempts; applied dealer penalties use traceReorderMultipliers. */
 export function trustPenaltyActive(state: RiskMatchState, attackerCompanyId: string, round: number, content: RiskContent): boolean {
   return state.cardResolutions.some(play => play.traced && play.attackerCompanyId === attackerCompanyId
     && round > play.round && round <= play.round + content.disruption.trace.trustPenaltyRounds)

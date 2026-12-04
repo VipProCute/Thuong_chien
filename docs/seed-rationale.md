@@ -1679,7 +1679,8 @@ Paths use catalogue ids instead of array indices; other arrays use zero-based in
 | `betaRisk.disruption.trace.socBpsByStar.1` | `5000` | GDD §7.5, §15:1539 — target SOC at second star. |
 | `betaRisk.disruption.trace.socBpsByStar.2` | `7000` | GDD §7.5, §15:1539 — target SOC at third star. |
 | `betaRisk.disruption.trace.fineMultiplier` | `3` | GDD §7.5, §15:1539 — card-cost multiplier paid to system, not victim. |
-| `betaRisk.disruption.trace.trustPenaltyRounds` | `2` | GDD §7.5, §15:1539 — trust penalty duration, magnitude unresolved. |
+| `betaRisk.disruption.trace.trustPenaltyRounds` | `2` | GDD §7.5, §15:1539 — dealer penalty applies in weeks +1/+2 after a successful traced card; T326 rules out failed-card trust penalties. |
+| `anPhuBeta.traceTrustPenaltyBps` | `2000` | T326 coordinator ruling: −20% GT reorder packs is a visible but non-blocking dealer-confidence cost for two weeks; game assumption **to measure**, not shopper loyalty or measured elasticity. |
 | `betaRisk.cyber.totalWeeklyBaseHazardBps` | `15` | GDD §7.3–7.4, §15:1527 — TOTAL hazard per exposed company-week, never per threat. |
 | `betaRisk.cyber.exposureMultiplierBps.0` | `5000` | GDD §7.3 — lower exposure multiplier bound. |
 | `betaRisk.cyber.exposureMultiplierBps.1` | `20000` | GDD §7.3 — upper exposure multiplier bound. |
@@ -1747,7 +1748,7 @@ Every entry below is exported in `riskToMeasure` with the literal value `to meas
 | `riskToMeasure.cyberExposureFunctionAndEligibleThreatWeights` | `to measure` | GDD §7.3 gives bounds, not exposure function or allocation weights. |
 | `riskToMeasure.cyberOutageFeesAndImpactDistribution` | `to measure` | GDD §7.3 ordinary outage description does not quantify per-threat losses/fees. |
 | `riskToMeasure.publicDefenseBandThresholds` | `to measure` | GDD §7.5 thin/medium/thick count/star cutoffs absent. |
-| `riskToMeasure.traceTrustPenaltyMagnitude` | `to measure` | GDD §7.5 specifies duration but not trust decrement. |
+| `riskToMeasure.traceTrustPenaltyMagnitude` | `to measure` | T326 seeds optional top-level `Content.traceTrustPenaltyBps = 2000` in an-phu-beta; duration comes from GDD §7.5. GT supplier orders are multiplied by 8000/10000 after normal allocation/caps, floored to whole packs, without reallocating withheld packs; absent/zero field preserves legacy behavior. Magnitude still needs calibration. |
 | `riskToMeasure.npcAggressionDefenseBandAndCashBufferFunctions` | `to measure` | GDD §7.5 supplies a score shape but no numeric policy functions. |
 | `riskToMeasure.insuranceAverageInventorySampling` | `to measure` | GDD §8.4 does not choose averaging samples; existing contracts floor integer premium/payout calculations. |
 | `riskToMeasure.insuranceDeductibleVnd` | `to measure` | S4 decision/GDD §8.4 leave deductible unresolved, not zero. |

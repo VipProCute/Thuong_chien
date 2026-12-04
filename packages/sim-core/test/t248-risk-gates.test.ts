@@ -156,7 +156,7 @@ describe('A06', () => {
       expect(notices[0].text).not.toContain('bkav')
       expect(WeeklyReportSchema.safeParse(report).success).toBe(true)
     }
-    // shortcut: window only; dealer-trust state/seam and penalty magnitude need coordinator approval.
+    // Applied dealer reorders are covered separately by t326-trace-trust.test.ts.
     for (const round of [8, 9, 10, 11]) {
       if (round > 8) hit = play(JSON.parse(JSON.stringify(hit.state)), round)
       expect(trustPenaltyActive(hit.state.riskState!, 'a', round, betaRisk)).toBe(round === 9 || round === 10)
