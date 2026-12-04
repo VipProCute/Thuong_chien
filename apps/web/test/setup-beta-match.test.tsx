@@ -5,6 +5,7 @@ import { fixtureInventoryCase, PublicContentSchema, StartMatchRequestSchema, typ
 import { anPhuBeta } from '../../../packages/content/src/an-phu-beta.ts'
 import { anPhuM1 } from '../../../packages/content/src/an-phu-m1.ts'
 import { publicContent } from '../../../packages/content/src/public.ts'
+import { SEAT_UNAVAILABLE_REASON } from '@tc/contracts'
 import type { SetupBetaProps } from '../src/screens/setup-beta/index.tsx'
 import type { ScreenProps } from '../src/screens/types.ts'
 import { setupBetaFacts } from '../src/screens/setup-beta/selectors.ts'
@@ -103,19 +104,21 @@ describe('Beta setup public-content adapter', () => {
 
   it('derives fit, storage facts and locks from content, including explicit false flags and missing capabilities', () => {
     const facts = setupBetaFacts(betaContent)
-    expect(facts.industryLocks.industrial.C14).toContain('tủ đông')
-    expect(facts.industryLocks.suburban.C06).toContain('tủ lạnh')
-    expect(facts.industryLocks.suburban.C14).toContain('tủ đông')
+    expect(SEAT_UNAVAILABLE_REASON).toBe('Khu này chưa có điểm bán nhận hàng cần bảo quản phù hợp.')
+    expect(facts.industryLocks.industrial.C14).toBe(SEAT_UNAVAILABLE_REASON)
+    expect(facts.industryLocks.suburban.C06).toBe(SEAT_UNAVAILABLE_REASON)
+    expect(facts.industryLocks.suburban.C14).toBe(SEAT_UNAVAILABLE_REASON)
     expect(facts.industryLocks.new_urban.C14).toBeUndefined()
     expect(facts.industryLocks.industrial.C06).toBeUndefined()
     expect(facts.industryLocks.industrial.C15).toBeUndefined()
     expect(facts.regionDetails.industrial.storage?.find(row => row.label === 'Tủ đông')).toMatchObject({ value: '0/12 điểm', percent: 0 })
     const content = structuredClone(betaContent)
     content.outlets = content.outlets.map(outlet => ({ ...outlet, storage: 'chilled', storageCapabilities: { ambient: true, chilled: true, frozen: false, fresh: false } }))
-    expect(setupBetaFacts(content).industryLocks.industrial.C15).toContain('bảo quản tươi')
+    expect(setupBetaFacts(content).industryLocks.industrial.C15).toBe(SEAT_UNAVAILABLE_REASON)
     content.outlets = content.outlets.map(({ storageCapabilities: _flags, ...outlet }) => outlet)
     expect(setupBetaFacts(content).industryLocks.industrial.C06).toBeUndefined()
-    expect(setupBetaFacts(content).industryLocks.industrial.C14).toContain('tủ đông')
+    expect(setupBetaFacts(content).industryLocks.industrial.C14).toBe(SEAT_UNAVAILABLE_REASON)
+    expect(setupBetaFacts(content).industryLocks.industrial.C07).toBe(SEAT_UNAVAILABLE_REASON)
     content.outlets = []
     expect(setupBetaFacts(content).regionDetails.industrial.storage?.every(row => row.percent === 0)).toBe(true)
   })
@@ -123,13 +126,28 @@ describe('Beta setup public-content adapter', () => {
   it('cannot submit a storage-locked, closed-region or unknown industry even if its callback is called directly', () => {
     draw()
     for (const pick of [{ regionId: 'industrial', categoryId: 'C14' }, { regionId: 'suburban', categoryId: 'C06' },
-      { regionId: 'industrial', categoryId: 'unknown' }, { regionId: 'unknown', categoryId: 'C07' }]) mocks.beta!.onConfirm(pick)
+      { regionId: 'suburban', categoryId: 'C14' }, { regionId: 'industrial', categoryId: 'unknown' },
+      { regionId: 'unknown', categoryId: 'C07' }]) mocks.beta!.onConfirm(pick)
     expect(mocks.fetch).not.toHaveBeenCalled()
     const p = props()
     p.content = { ...betaContent, regions: betaContent.regions.map(region => ({ ...region, open: false })) }
     renderHooks(() => renderToStaticMarkup(createElement(SetupBetaScreen, p)))
     confirm()
     expect(mocks.fetch).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { regionId: 'industrial', categoryId: 'C14' },
+    { regionId: 'suburban', categoryId: 'C06' },
+    { regionId: 'suburban', categoryId: 'C14' },
+  ])('never posts a locked seat from the page keyboard shortcut: $regionId/$categoryId', pick => {
+    Object.assign(mocks.state!.company, pick)
+    expect(draw()).toContain(SEAT_UNAVAILABLE_REASON)
+    const onKeyDown = vi.mocked(window.addEventListener).mock.calls.find(call => call[0] === 'keydown')![1] as (event: KeyboardEvent) => void
+    onKeyDown({ key: 'Enter', defaultPrevented: false, repeat: false, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false,
+      target: null, isComposing: false, preventDefault: vi.fn() } as unknown as KeyboardEvent)
+    expect(mocks.fetch).not.toHaveBeenCalled()
+    expect(mocks.refresh).not.toHaveBeenCalled()
   })
 
   it('posts the existing pick payload, refreshes, and prevents double submits and editing while pending', async () => {

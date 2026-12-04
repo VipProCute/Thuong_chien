@@ -1,6 +1,7 @@
 import { CommandSchema, MAX_COMMAND_QTY, mulDivFloor, type Command, type Company, type Content, type MatchConfig, type MatchState, type Rng } from '@tc/contracts'
 import { availableCash } from '../validate.ts'
 import { newsBelief } from './news.ts'
+import { seatAvailable } from '../sector.ts'
 
 // T261 Modal round 2: 300 iterations × 25 seeds, energy 0.0001; pre-T114/T115 logit-v2, current-engine strength to re-measure.
 export const NPC_PARAMS = {
@@ -44,6 +45,8 @@ export function pickUtilitySetup(state: MatchState, companyId: string, content: 
   paramsFor: (profile: NpcProfile) => NpcParameters = legacyNpcParams) {
   const profile = state.companies.find(company => company.id === companyId)?.profile ?? 'COST_LEADER'
   const params = paramsFor(profile === 'PLAYER' ? 'COST_LEADER' : profile)
+  const storageGate = content.sectorSetup || content.outlets.some(outlet => outlet.storageCapabilities !== undefined)
+  // Filter after scoring to retain the RNG draws and scores of every still-offered seat.
   const candidates = content.regions.filter(region => region.open).flatMap(region => content.categories.map(category => {
     const clusters = new Set(content.clusters.filter(cluster => cluster.regionId === region.id).map(cluster => cluster.id))
     const outlets = content.outlets.filter(outlet => clusters.has(outlet.clusterId) && outlet.storage === category.storage)
@@ -59,7 +62,8 @@ export function pickUtilitySetup(state: MatchState, companyId: string, content: 
       + params.setupMarginWeight * margin + params.setupCreditWeight * credit - params.setupRentWeight * region.weeklyRentVnd
       + (params.setupNoise > 0 ? (rng.nextU32() / 0x1_0000_0000 - 0.5) * params.setupNoise : 0)
     return { regionId: region.id, categoryId: category.id, score }
-  }))
+  })).filter(candidate => !storageGate
+    || seatAvailable(content, candidate.regionId, candidate.categoryId))
   if (!candidates.length) throw new Error('No open NPC setup')
   // User rule 2026-11-30: a company alone in its seat gets a rival first; then seats below two companies; the crowd term ranks within the pool.
   const count = (candidate: { regionId: string; categoryId: string }) => taken?.get(`${candidate.regionId}|${candidate.categoryId}`) ?? 0

@@ -74,6 +74,30 @@ describe('T260 Beta experiment definitions and boundaries', () => {
     expect(eligibleSeats(noCold).every(seat => base.categories.find(category => category.id === seat.categoryId)!.storage === 'ambient')).toBe(true)
   })
 
+  it('ERROR beta-seat-availability seed=none week=0: excludes exactly the three unsupported Beta seats and leaves all other seats in order', () => {
+    const excluded = new Set(['industrial-C14', 'suburban-C06', 'suburban-C14'])
+    const matrix = base.regions.filter(region => region.open).flatMap(region => base.categories.map(category =>
+      ({ id: `${region.id}-${category.id}`, regionId: region.id, categoryId: category.id })))
+    const seats = eligibleSeats(base)
+    expect(seats).toHaveLength(97)
+    expect(matrix.filter(seat => !seats.some(candidate => candidate.id === seat.id)).map(seat => seat.id)).toEqual([...excluded])
+    expect(seats).toEqual(matrix.filter(seat => !excluded.has(seat.id)))
+    for (const id of excluded) {
+      const unavailable = matrix.find(seat => seat.id === id)!
+      expect(() => runBetaExperiment({ ...price, seats: [unavailable] }, base, metadata, { testWeeks: 1 })).toThrow('Invalid Beta experiment')
+    }
+  })
+
+  it('ERROR beta-seat-any-outlet seed=none week=0: includes compatible outlets beyond the starting prefix and ignores the starting count', () => {
+    const cluster = base.clusters[0], category = base.categories.find(row => row.storage === 'chilled')!
+    const ambient = { ...base.outlets[0], clusterId: cluster.id, storage: 'ambient' as const,
+      storageCapabilities: { ambient: true, chilled: false, frozen: false, fresh: false } }
+    const content = { ...base, startingOutletCount: 1, outlets: [{ ...ambient, id: 'a' },
+      { ...ambient, id: 'z', storage: 'chilled' as const, storageCapabilities: { ...ambient.storageCapabilities, chilled: true } }] }
+    expect(eligibleSeats(content)).toContainEqual({ id: `${cluster.regionId}-${category.id}`, regionId: cluster.regionId, categoryId: category.id })
+    expect(eligibleSeats({ ...base, startingOutletCount: base.outlets.length + 1 })).toEqual(eligibleSeats(base))
+  })
+
   it('ERROR beta-content seed=1 week=0: removes all event/risk content without mutating or inventing an economy', () => {
     const saved = structuredClone(base)
     expect(ContentSchema.safeParse(content).success).toBe(true)

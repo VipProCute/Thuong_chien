@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { loadContent } from '@tc/content'
 import { ContentSchema, SeedSchema, type Content } from '@tc/contracts'
 import { createInitialState, resolveWeek, roundCommands, setupPicks, startMatch } from '@tc/sim-core'
+import { seatAvailable, SEAT_UNAVAILABLE_REASON } from '@tc/contracts'
 import { checkInvariants } from '../invariants.ts'
 import { BETA_PRESET, matchConfig, type MatchResult } from '../match.ts'
 import { experimentContent, playerPolicy, profiles, safeSum, weeklyRows, type BetaMetadata, type Seat } from './beta-common.ts'
@@ -15,14 +16,14 @@ const optionsSchema = z.strictObject({
 }).refine(value => value.seedFrom + value.seeds - 1 <= 0xffff_ffff, 'Seed range exceeds uint32')
 export type CoverageExperiment = { name: 'beta-coverage'; weeks: 52; seeds: number[]; seats: Seat[] }
 export type CoverageRow = {
-  seat: string; regionId: string; categoryId: string; seed: number; weeksCompleted: number
+  seat: string; regionId: string; categoryId: string; seed: number; status: 'offered' | 'not offered'; reason: string; weeksCompleted: number
   crash: string; invariantFailures: string[]; bankruptWeek: number | null
   revenueVnd: number; profitVnd: number; endingCashVnd: number; packsSold: number; stockoutDays: number
 }
 type Job = { seed: number; seat: Seat }
 
 function allSeats(content: Content): Seat[] {
-  // Do not filter by storage eligibility: an unplayable seat is a coverage failure, not an omitted job.
+  // Keep unavailable seats in the matrix as "not offered", without simulating them.
   return content.regions.filter(region => region.open).flatMap(region => content.categories.map(category =>
     ({ id: `${region.id}-${category.id}`, regionId: region.id, categoryId: category.id })))
 }
@@ -71,11 +72,15 @@ function simulate(job: Job, content: Content, weeks: number): { match: MatchResu
 }
 
 export function runCoverageJob(job: Job, content: Content, weeks: number): CoverageRow {
-  const { match, crash } = simulate(job, content, weeks)
+  const available = seatAvailable(content, job.seat.regionId, job.seat.categoryId)
   const row: CoverageRow = { seat: job.seat.id, regionId: job.seat.regionId, categoryId: job.seat.categoryId, seed: job.seed,
-    weeksCompleted: match.reports.length, crash, invariantFailures: [], bankruptWeek: null,
-    revenueVnd: 0, profitVnd: 0, packsSold: 0, stockoutDays: 0,
-    endingCashVnd: match.states.at(-1)?.companies.find(company => company.profile === 'PLAYER')?.cash ?? content.startingCashVnd }
+    status: available ? 'offered' : 'not offered', reason: available ? '' : SEAT_UNAVAILABLE_REASON,
+    weeksCompleted: 0, crash: '', invariantFailures: [], bankruptWeek: null,
+    revenueVnd: 0, profitVnd: 0, packsSold: 0, stockoutDays: 0, endingCashVnd: content.startingCashVnd }
+  if (!available) return row
+  const { match, crash } = simulate(job, content, weeks)
+  row.weeksCompleted = match.reports.length; row.crash = crash
+  row.endingCashVnd = match.states.at(-1)?.companies.find(company => company.profile === 'PLAYER')?.cash ?? content.startingCashVnd
   try { if (match.states.length) row.invariantFailures.push(...checkInvariants(match)) }
   catch (error) { row.invariantFailures.push(`ERROR beta-coverage-invariants seed=${job.seed} week=${match.reports.length}: ${String(error)}`) }
   let week = 0
@@ -174,16 +179,20 @@ export async function runCoverageExperiment(experiment: CoverageExperiment, base
       bankruptcy: 'First player week with canonical sticky scoring insolvency; null = none.',
       sales: 'Player GT shelf sell-out packs, not wholesale stock-in; stockoutDays is the sum of ownStockoutDays (0..7 per week).',
       money: 'Player ledger revenue/profit summed over completed weeks; ending cash from the last completed state.',
-      failures: 'Crash, incomplete duration, invariant failure, player bankruptcy or zero player sell-out. Every requested seed/seat produces one row.' },
+      failures: 'Offered seats only: crash, incomplete duration, invariant failure, player bankruptcy or zero player sell-out. Every requested seed/seat produces one row.',
+      availability: 'Shared seatAvailable checks any compatible outlet in the region, not the starting outlet prefix. Unavailable seats are not offered with a reason, never simulated or counted as failures; their numeric fields are unmeasured placeholders.' },
     limits: ['No-tech service2 p100-c14; NPCs use the Beta preset. Events/seasons/risks are off, as in the other Beta baseline experiments.',
       'Partial seat batches and testWeeks are diagnostics, not full 52-week matrix acceptance. Invariants include NPCs; economic viability metrics cover the pinned player.'] } }
 }
 
 export function summary(rows: CoverageRow[], expectedWeeks = 52): string {
-  const failures = rows.filter(row => row.crash || row.weeksCompleted !== expectedWeeks || row.invariantFailures.length || row.bankruptWeek !== null || row.packsSold === 0)
-  return [`Beta coverage: ${rows.length > 0 && failures.length === 0 ? 'PASS' : 'FAIL'} (${rows.length} seat-seed jobs; ${failures.length} failures; ${expectedWeeks} weeks required)`,
-    'Seat | seed | weeks | invariant failures | bankrupt week | revenue VND | profit VND | ending cash VND | packs sold | stockout days | crash',
-    ...rows.map(row => `${row.seat} | ${row.seed} | ${row.weeksCompleted} | ${row.invariantFailures.length} | ${row.bankruptWeek ?? 'none'} | ${row.revenueVnd} | ${row.profitVnd} | ${row.endingCashVnd} | ${row.packsSold} | ${row.stockoutDays} | ${row.crash}`),
+  const offered = rows.filter(row => row.status !== 'not offered')
+  const failures = offered.filter(row => row.crash || row.weeksCompleted !== expectedWeeks || row.invariantFailures.length || row.bankruptWeek !== null || row.packsSold === 0)
+  const result = rows.length > 0 && offered.length === 0 ? 'NOT OFFERED' : offered.length > 0 && failures.length === 0 ? 'PASS' : 'FAIL'
+  return [`Beta coverage: ${result} (${rows.length} seat-seed jobs; ${rows.length - offered.length} not offered; ${failures.length} failures; ${expectedWeeks} weeks required)`,
+    'Seat | seed | status | reason | weeks | invariant failures | bankrupt week | revenue VND | profit VND | ending cash VND | packs sold | stockout days | crash',
+    ...rows.map(row => row.status === 'not offered' ? `${row.seat} | ${row.seed} | not offered | ${row.reason} | ${Array(9).fill('n/a').join(' | ')}`
+      : `${row.seat} | ${row.seed} | offered | ${row.reason} | ${row.weeksCompleted} | ${row.invariantFailures.length} | ${row.bankruptWeek ?? 'none'} | ${row.revenueVnd} | ${row.profitVnd} | ${row.endingCashVnd} | ${row.packsSold} | ${row.stockoutDays} | ${row.crash}`),
     ...rows.flatMap(row => row.invariantFailures.map(error => `${row.seat}: ${error}`))].join('\n')
 }
 

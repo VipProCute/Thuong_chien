@@ -1,13 +1,14 @@
 import type { Content, MatchState, Rng } from '@tc/contracts'
+import { seatAvailable, sectorOutletAccepts } from '../sector.ts'
 
 /** Public opportunity proxy, not a forecast of hidden household demand. */
 export function publicSeatContribution(content: Content, regionId: string, categoryId: string) {
   const region = content.regions.find(row => row.id === regionId)
   const category = content.categories.find(row => row.id === categoryId)
-  if (!region || !category) return null
+  if (!region || !category || !seatAvailable(content, regionId, categoryId)) return null
   const clusters = new Set(content.clusters.filter(row => row.regionId === regionId).map(row => row.id))
   const regional = content.outlets.filter(row => clusters.has(row.clusterId))
-  const outlets = regional.filter(row => row.storageCapabilities ? row.storageCapabilities[category.storage] : row.storage === category.storage)
+  const outlets = regional.filter(row => sectorOutletAccepts(row, category))
   const skus = content.skus.filter(row => row.categoryId === categoryId)
   if (outlets.length < content.startingOutletCount || !skus.length) return null
   // shortcut: ordinal fit × public households proxies audience; replace when public eligible-audience facts are contracted.

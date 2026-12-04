@@ -5,6 +5,7 @@ import { loadContent } from '@tc/content'
 import type { Content, RankedCompany } from '@tc/contracts'
 import * as core from '@tc/sim-core'
 import { publicSeatContribution as v3Contribution } from '../../sim-core/src/npc/utility-v3-setup.ts'
+import { seatAvailable } from '@tc/contracts'
 import { createExperiment as strengthExperiment } from '../src/experiments/beta-npc-strength.ts'
 import { createExperiment as balanceExperiment } from '../src/experiments/beta-balance.ts'
 import { playerSeatSummary, runBetaExperiment, toBetaCsv, weeklyRows, type BetaRow } from '../src/experiments/beta-common.ts'
@@ -53,9 +54,20 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs() })
 it('ERROR beta-public-score seed=none week=0: picks the top v3 public score across all Beta seats', () => {
   const scores = base.regions.filter(row => row.open).flatMap(region => base.categories.flatMap(category => {
     const score = v3Contribution(base, region.id, category.id)
-    return score === null ? [] : [{ id: `${region.id}-${category.id}`, score }]
+    return score === null || !seatAvailable(base, region.id, category.id) ? [] : [{ id: `${region.id}-${category.id}`, score }]
   })).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
   expect(publicBestSeat(base).id).toBe(scores[0].id)
+})
+
+it('ERROR beta-public-unavailable seed=none week=0: never scores the three unavailable seats, even if their proxy would win', () => {
+  const excluded = new Set(['industrial-C14', 'suburban-C06', 'suburban-C14'])
+  const score = vi.spyOn(core, 'publicSeatContribution').mockImplementation((_content, regionId, categoryId) =>
+    excluded.has(`${regionId}-${categoryId}`) ? Number.MAX_SAFE_INTEGER : 1)
+  const expected = base.regions.filter(region => region.open).flatMap(region => base.categories
+    .map(category => `${region.id}-${category.id}`)).filter(id => !excluded.has(id))
+  expect(publicBestSeat(base).id).toBe([...expected].sort()[0])
+  expect(score.mock.calls.map(([, regionId, categoryId]) => `${regionId}-${categoryId}`)).toEqual(expected)
+  expect(score).toHaveBeenCalledTimes(97)
 })
 
 it('ERROR beta-public-poison seed=none week=0: ties by seat id, excludes closed/ineligible seats and never reads hidden fields', () => {

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { Content } from '@tc/contracts'
 import { publicSeatContribution } from '@tc/sim-core'
+import { seatAvailable } from '@tc/contracts'
 import type { Seat } from './beta-common.ts'
 
 export const PlayerSeatSchema = z.enum(['fixed', 'public-best'])
@@ -10,6 +11,7 @@ export type PlayerSeat = z.infer<typeof PlayerSeatSchema>
 export function publicBestSeat(content: Content): Seat {
   let best: (Seat & { score: number }) | undefined
   for (const region of content.regions.filter(row => row.open)) for (const category of content.categories) {
+    if (!seatAvailable(content, region.id, category.id)) continue
     const score = publicSeatContribution(content, region.id, category.id)
     if (score === null) continue
     const id = `${region.id}-${category.id}`

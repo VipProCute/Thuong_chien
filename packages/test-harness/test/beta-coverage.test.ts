@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { loadContent } from '@tc/content'
 import * as core from '@tc/sim-core'
+import { SEAT_UNAVAILABLE_REASON } from '@tc/contracts'
 import * as invariants from '../src/invariants.ts'
 import { BETA_PRESET } from '../src/match.ts'
 import coverage, { createExperiment, runCoverageExperiment, summary, toCoverageCsv, type CoverageRow } from '../src/experiments/beta-coverage.ts'
@@ -86,7 +87,7 @@ it('ERROR beta-coverage-crash seed=1 week=1: records a crashed seat and continue
   expect(summary(rows, 1)).toContain(error)
 }, 30_000)
 
-const good: CoverageRow = { seat: 'industrial-C01', regionId: 'industrial', categoryId: 'C01', seed: 1, weeksCompleted: 52,
+const good: CoverageRow = { seat: 'industrial-C01', regionId: 'industrial', categoryId: 'C01', seed: 1, status: 'offered', reason: '', weeksCompleted: 52,
   crash: '', invariantFailures: [], bankruptWeek: null, revenueVnd: 100, profitVnd: -10, endingCashVnd: 90, packsSold: 5, stockoutDays: 7 }
 
 it('ERROR beta-coverage-summary seed=1 week=1..52: each required failure blocks PASS and CSV retains quoted evidence', () => {
@@ -100,6 +101,34 @@ it('ERROR beta-coverage-summary seed=1 week=1..52: each required failure blocks 
   expect(csv).toContain('"[""ERROR test seed=1 week=1""]"')
   expect(() => toCoverageCsv([])).toThrow('No coverage rows')
 })
+
+it('ERROR beta-coverage-not-offered seed=1 week=0: retains all three unavailable seats without simulation, invariants or failures in serial and workers', async () => {
+  const unavailable = new Set(['industrial-C14', 'suburban-C06', 'suburban-C14'])
+  const experiment = { ...coverage, seats: coverage.seats.filter(seat => unavailable.has(seat.id)) }
+  const initialize = vi.spyOn(core, 'createInitialState'), resolve = vi.spyOn(core, 'resolveWeek')
+  const checks = vi.spyOn(invariants, 'checkInvariants')
+  const serial = await runCoverageExperiment(experiment, base, metadata, { testWeeks: 1 })
+  expect(serial.rows.map(row => row.seat)).toEqual([...unavailable])
+  for (const row of serial.rows) expect(row).toMatchObject({ status: 'not offered', reason: SEAT_UNAVAILABLE_REASON,
+    weeksCompleted: 0, crash: '', invariantFailures: [], bankruptWeek: null, packsSold: 0 })
+  expect(initialize).not.toHaveBeenCalled()
+  expect(resolve).not.toHaveBeenCalled()
+  expect(checks).not.toHaveBeenCalled()
+  const text = summary([good, ...serial.rows])
+  expect(text).toContain('PASS (4 seat-seed jobs; 3 not offered; 0 failures')
+  for (const id of unavailable) expect(text).toContain(`${id} | 1 | not offered | ${SEAT_UNAVAILABLE_REASON}`)
+  expect(summary(serial.rows)).toContain('NOT OFFERED (3 seat-seed jobs; 3 not offered; 0 failures')
+  expect(summary(serial.rows)).not.toContain('FAIL')
+  expect(summary([{ ...good, packsSold: 0 }, ...serial.rows])).toContain('1 failures')
+  const csv = toCoverageCsv([good, ...serial.rows])
+  expect(csv.split('\n')[0]).toContain('status,reason')
+  expect(csv).toContain(`"not offered","${SEAT_UNAVAILABLE_REASON}"`)
+  expect(serial.manifest).toMatchObject({ matrixSeats: 100, seats: experiment.seats })
+  vi.stubEnv('TC_THREADS', '2')
+  const parallel = await runCoverageExperiment(experiment, base, metadata, { testWeeks: 1 })
+  expect(parallel.rows).toEqual(serial.rows)
+  expect(toCoverageCsv(parallel.rows)).toBe(toCoverageCsv(serial.rows))
+}, 30_000)
 
 it('ERROR beta-coverage-validation seed=1 week=0: rejects invalid runtime definitions and thread counts before running', async () => {
   for (const experiment of [{ ...selected, seeds: [1, 1] }, { ...selected, seats: [...selected.seats, selected.seats[0]] },
