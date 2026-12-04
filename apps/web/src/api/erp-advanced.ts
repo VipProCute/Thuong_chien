@@ -16,7 +16,7 @@ export const ERP_ADVANCED_COMMANDS = [
   { type: 'SET_ERP_CASH_FLOOR', feature: 'erp.cash_floor', stars: 3, label: 'Sàn tiền mặt' },
   { type: 'SET_ERP_AUTO_BUDGET', feature: 'erp.auto_budget', stars: 3, label: 'Tự chia ngân sách' },
 ] as const
-export type ErpAdvancedType = typeof ERP_ADVANCED_COMMANDS[number]['type']
+export type ErpAdvancedType = typeof ERP_ADVANCED_COMMANDS[number]['type'] | 'SELL_ERP_ASSET'
 export type ErpAdvancedCommand = Extract<Command, { type: ErpAdvancedType }>
 type Feature = TechOwnerProjection['features'][number]['feature']
 export type ErpAdvancedSync = {
@@ -27,10 +27,10 @@ export type ErpAdvancedSync = {
 
 export function isErpAdvancedCommand(command: unknown): command is ErpAdvancedCommand {
   const parsed = CommandSchema.safeParse(command)
-  return parsed.success && ERP_ADVANCED_COMMANDS.some(row => row.type === parsed.data.type)
+  return parsed.success && (parsed.data.type === 'SELL_ERP_ASSET' || ERP_ADVANCED_COMMANDS.some(row => row.type === parsed.data.type))
 }
 export function erpAdvancedLabel(command: ErpAdvancedCommand, content: PublicContent): string {
-  const label = ERP_ADVANCED_COMMANDS.find(row => row.type === command.type)!.label
+  const label = command.type === 'SELL_ERP_ASSET' ? 'Bán lại tài sản kho' : ERP_ADVANCED_COMMANDS.find(row => row.type === command.type)!.label
   const money = (value: number) => `${value.toLocaleString('vi-VN')}đ`
   const sku = 'skuId' in command ? content.skus.find(row => row.id === command.skuId)?.name ?? command.skuId : ''
   switch (command.type) {
@@ -41,6 +41,7 @@ export function erpAdvancedLabel(command: ErpAdvancedCommand, content: PublicCon
     case 'SET_REPLENISHMENT': return `${label} · ${sku} · tối thiểu ${command.minQty} · mục tiêu ${command.targetQty} · trần ${money(command.maxSpendVnd)}`
     case 'SET_ERP_BUDGET': return `${label} · ${command.limits.map(row => `${row.departmentId}: ${money(row.limitVnd)}`).join(', ') || 'Xóa hạn mức'}`
     case 'BUY_ERP_ASSET': return `${label} · ${command.offerId}`
+    case 'SELL_ERP_ASSET': return `${label} · ${command.assetId}`
     case 'SIGN_ERP_CONTRACT': return `${label} · ${sku} · ${content.suppliers.find(row => row.id === command.supplierId)?.name ?? command.supplierId} · ${command.deliveries.map(row => `ngày ${row.placedDay}: ${row.qty} gói · hạn trả ${row.paymentTermDays} ngày`).join(', ')}`
     case 'SET_ERP_SOURCE_MIX': return `${label} · ${sku} · ${command.qty} gói · ${command.sources.map(row => `${content.suppliers.find(supplier => supplier.id === row.supplierId)?.name ?? row.supplierId}: ${row.shareBps} bps · hạn trả ${row.paymentTermDays} ngày`).join(', ')}`
     case 'SET_ERP_INVESTMENT_PLAN': return `${label} · ${command.enabled ? 'Bật' : 'Tắt'} · trần ${money(command.maxSpendVnd)} · ${command.schedule.map(row => `${row.offerId}: ngày ${row.day}`).join(', ') || 'Không có lịch'}`
@@ -73,14 +74,14 @@ export function erpAdvancedProps({ state, content, draft, sync }: {
   const enabled = (feature: Feature) => current.tech?.features.some(flag => flag.feature === feature && flag.enabled) ?? false
   const canUndo = !lockedReason && !sync.pending && (draft.canUndo ?? draft.commands.length > 0)
   return {
-    state: current, content, owner, enabled, lockedReason, disabledReason, error, pending: sync.pending,
+    state: current, originalState: state, previewValidated: current === sync.preview && sync.preview !== null, content, owner, enabled, lockedReason, disabledReason, error, pending: sync.pending,
     commandCount: draft.commands.length, drafts: draft.commands.filter(isErpAdvancedCommand),
     rejections: sync.rejected.filter(row => isErpAdvancedCommand(row.command)), canUndo, onRetry: sync.onRetry,
     onCommand(command: unknown) {
       const parsed = CommandSchema.safeParse(command)
       if (disabledReason || draft.commands.length >= 50 || !parsed.success || !isErpAdvancedCommand(parsed.data)) return false
-      const spec = ERP_ADVANCED_COMMANDS.find(row => row.type === parsed.data.type)!
-      if (!enabled(spec.feature)) return false
+      const spec = ERP_ADVANCED_COMMANDS.find(row => row.type === parsed.data.type)
+      if (parsed.data.type !== 'SELL_ERP_ASSET' && (!spec || !enabled(spec.feature))) return false
       draft.add(parsed.data)
       return true
     },
@@ -112,6 +113,7 @@ export function erpAdvancedFormCommand(type: ErpAdvancedType, form: FormData): E
     case 'SET_REPLENISHMENT': return CommandSchema.parse({ type, skuId: text('skuId'), minQty: number('minQty'), targetQty: number('targetQty'), maxSpendVnd: number('maxSpendVnd') }) as ErpAdvancedCommand
     case 'SET_ERP_BUDGET': return CommandSchema.parse({ type, limits: rows(['departmentId', 'limitVnd'], ['limitVnd']) }) as ErpAdvancedCommand
     case 'BUY_ERP_ASSET': return CommandSchema.parse({ type, offerId: text('offerId') }) as ErpAdvancedCommand
+    case 'SELL_ERP_ASSET': return CommandSchema.parse({ type, assetId: text('assetId') }) as ErpAdvancedCommand
     case 'SIGN_ERP_CONTRACT': return CommandSchema.parse({ type, supplierId: text('supplierId'), skuId: text('skuId'), deliveries: rows(['placedDay', 'qty', 'paymentTermDays'], ['placedDay', 'qty', 'paymentTermDays']) }) as ErpAdvancedCommand
     case 'SET_ERP_SOURCE_MIX': return CommandSchema.parse({ type, skuId: text('skuId'), qty: number('qty'), sources: rows(['supplierId', 'shareBps', 'paymentTermDays'], ['shareBps', 'paymentTermDays']) }) as ErpAdvancedCommand
     case 'SET_ERP_INVESTMENT_PLAN': return CommandSchema.parse({ type, enabled: enabled(), maxSpendVnd: number('maxSpendVnd'), schedule: rows(['offerId', 'day'], ['day']) }) as ErpAdvancedCommand

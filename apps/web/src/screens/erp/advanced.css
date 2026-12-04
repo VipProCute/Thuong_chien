@@ -10,6 +10,9 @@
 .tc-erp-advanced__rows { grid-column: 1 / -1; margin-bottom: var(--tc-space-3); }
 .tc-erp-advanced__row { min-width: 0; padding: var(--tc-space-3); background: var(--tc-surface-2); border: 1px solid var(--tc-border); border-radius: var(--tc-radius-control); }
 .tc-erp-advanced__term { display: block; }
+.tc-erp-advanced__asset-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: var(--tc-space-3); }
+.tc-erp-advanced__asset { min-width: 0; padding: var(--tc-space-3); border: 1px solid var(--tc-border); border-radius: var(--tc-radius-control); background: var(--tc-surface-2); overflow-wrap: anywhere; }
+.tc-erp-advanced__asset h4, .tc-erp-advanced__asset p { margin: 0 0 var(--tc-space-3); }
 .tc-erp-advanced :is(li, dt, dd) { min-width: 0; overflow-wrap: anywhere; }
 .tc-erp-advanced__error { color: var(--tc-danger); background: var(--tc-danger-soft); padding: var(--tc-space-3); border-radius: var(--tc-radius-control); overflow-wrap: anywhere; }
 .tc-erp-advanced .tc-draft { margin: 0; padding: 0; list-style: none; }

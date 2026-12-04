@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CommandSchema, GetStateResponseSchema, TechOwnerProjectionSchema, fixtureInventoryCase, type Command } from '@tc/contracts'
 import { ERP_ADVANCED_COMMANDS, erpAdvancedFormCommand, erpAdvancedProps, type ErpAdvancedCommand } from '../../api/erp-advanced.ts'
 import { reduceDraft } from '../../api/draft.ts'
-import ErpAdvanced, { ErpAdvancedForm } from './advanced.tsx'
+import ErpAdvanced, { ErpAdvancedForm, WarehouseAssets } from './advanced.tsx'
 import ErpScreen from './index.tsx'
 import { erpInput, erpOperationCommands, erpOwnerFixture, erpOwnerSlice, erpScreenProps } from './advanced.fixture.ts'
 
@@ -51,6 +51,7 @@ describe('ERP advanced contract commands', () => {
       })
     }
     function Capture() {
+      if (command.type === 'SELL_ERP_ASSET' || command.type === 'BUY_ERP_ASSET') throw new Error('Warehouse actions use cards')
       const tree = ErpAdvancedForm({ type: command.type, p: erpAdvancedProps(input) })
       visit(tree)
       return tree
@@ -88,7 +89,8 @@ describe('ERP advanced contract commands', () => {
   it('shows empty asset content without a submit button or invented offer economics', () => {
     const input = erpInput(); const html = render(input)
     expect(html).not.toContain('Chưa có lệnh trong hợp đồng')
-    for (const type of ['BUY_ERP_ASSET', 'SET_ERP_INVESTMENT_PLAN']) {
+    expect(html).toContain('Chưa có gói kho cho khu vực này')
+    for (const type of ['SET_ERP_INVESTMENT_PLAN']) {
       const section = html.split(`data-erp-command="${type}"`)[1]!.split('</section>')[0]!
       expect(section).toContain('Chưa có gói trong nội dung trận này')
       expect(section).not.toContain('<button')
@@ -96,7 +98,7 @@ describe('ERP advanced contract commands', () => {
     }
     expect(html).toContain('Chờ đủ MOQ là quy tắc máy chủ')
     expect(html).toContain('không mua vượt mục tiêu để đủ MOQ')
-    expect(html).toContain('Chưa có danh mục đề nghị tài sản công khai')
+    expect(html).toContain('Chưa có dữ liệu tài sản kho')
     expect(input.draft.add).not.toHaveBeenCalled()
   })
   it('validates ERP row shapes, duplicate ids and exact bps totals without deciding affordability', () => {
@@ -158,6 +160,7 @@ describe('ERP feature gates and owner values', () => {
     const input = erpInput({ state: erpOwnerFixture(stars) }); const p = erpAdvancedProps(input); const html = render(input)
     for (const spec of ERP_ADVANCED_COMMANDS) {
       const section = html.split(`data-erp-command="${spec.type}"`)[1]!.split('</section>')[0]!
+      if (spec.type === 'BUY_ERP_ASSET') { if (stars < 2) expect(section).toContain('Cần ERP 2★'); continue }
       if (stars >= spec.stars) expect(section).toContain('<form')
       else { expect(section).not.toContain('<form'); expect(section).toContain(`Cần ERP ${spec.stars}★`); expect(section).toContain('aria-describedby=') }
     }
@@ -254,6 +257,73 @@ describe('ERP feature gates and owner values', () => {
     delete input.state.finance; html = render(input)
     expect(html).toContain('Máy chủ chưa gửi sổ vay của bạn')
     expect(html).toContain('0 là mặc định nhập lệnh, không phải hạn mức hiện tại')
+  })
+})
+
+describe('Warehouse purchase and resale', () => {
+  function inputWithAssets(stars: 0 | 2 = 2) {
+    const input = erpInput({ state: erpOwnerFixture(stars) })
+    input.state.erp = structuredClone(erpOwnerSlice)
+    input.content = { ...input.content, erpAssetOffers: [
+      { offerId: 'old-offer', costVnd: 30_000_000, warehouseCapacityUnits: 1700, resaleBps: 5000 },
+      { offerId: 'other-region', regionId: 'coastal', costVnd: 1, warehouseCapacityUnits: 1, resaleBps: 0 },
+    ] }
+    return input
+  }
+  function action(input: ReturnType<typeof inputWithAssets>, label: string) {
+    let found: { disabled?: boolean; onClick?: () => void } | undefined
+    function visit(node: ReactNode) {
+      Children.forEach(node, child => {
+        if (!isValidElement<{ children?: ReactNode; disabled?: boolean; onClick?: () => void; 'aria-label'?: string }>(child)) return
+        if (child.props['aria-label'] === label) found = child.props
+        visit(child.props.children)
+      })
+    }
+    visit(WarehouseAssets({ p: erpAdvancedProps(input) }))
+    return found!
+  }
+  it('renders regional offers and sends buy and sale through the shared draft with undo', () => {
+    const input = inputWithAssets(); const html = render(input)
+    expect(html).toContain('Kho mở rộng +1.700 đơn vị'); expect(html).not.toContain('other-region')
+    expect(html).toContain('Có hiệu lực từ ngày hôm sau'); expect(html).toContain('13.700')
+    expect(html).toContain('14,5 tr')
+    action(input, 'Mua kho mở rộng 1.700 đơn vị').onClick!()
+    expect(input.draft.add).toHaveBeenLastCalledWith({ type: 'BUY_ERP_ASSET', offerId: 'old-offer' })
+    action(input, 'Bán lại kho mở rộng 1.700 đơn vị mua ngày 7').onClick!()
+    expect(input.draft.add).toHaveBeenLastCalledWith({ type: 'SELL_ERP_ASSET', assetId: 'warehouse-0' })
+    let store = { commands: [] as Command[], history: [] as Command[][], idempotencyKey: 'initial' }
+    store = reduceDraft(store, { type: 'add', command: { type: 'BUY_ERP_ASSET', offerId: 'old-offer' } })
+    store = reduceDraft(store, { type: 'undo' }); expect(store.commands).toEqual([])
+  })
+  it('locks buy below two stars but allows eligible sales', () => {
+    const input = inputWithAssets(0); const html = render(input)
+    expect(html).toContain('Cần ERP 2★'); expect(action(input, 'Mua kho mở rộng 1.700 đơn vị').disabled).toBe(true)
+    expect(action(input, 'Bán lại kho mở rộng 1.700 đơn vị mua ngày 7').disabled).toBe(false)
+    action(input, 'Bán lại kho mở rộng 1.700 đơn vị mua ngày 7').onClick!()
+    expect(input.draft.add).toHaveBeenCalledWith({ type: 'SELL_ERP_ASSET', assetId: 'warehouse-0' })
+  })
+  it('explains same-week and insufficient-capacity sale restrictions', () => {
+    const input = inputWithAssets(); input.state.erp!.assets![0]!.purchasedDay = 64
+    expect(render(input)).toContain('Chỉ bán được tài sản mua từ tuần trước')
+    expect(action(input, 'Bán lại kho mở rộng 1.700 đơn vị mua ngày 64').disabled).toBe(true)
+    input.state.erp!.assets![0]!.purchasedDay = 7; input.state.company.warehouseCapacityUnits = 100
+    expect(render(input)).toContain('Sức chứa còn lại không đủ cho tồn kho')
+    expect(action(input, 'Bán lại kho mở rộng 1.700 đơn vị mua ngày 7').disabled).toBe(true)
+    input.state.company.warehouseCapacityUnits = 1700
+    const sku = input.content.skus[0]!
+    input.state.inventoryLots = [{ id: 'stock', skuId: sku.id, owner: { kind: 'COMPANY', companyId: input.state.company.id }, location: { kind: 'WAREHOUSE', companyId: input.state.company.id, regionId: input.state.company.regionId! }, supplierCompanyId: null, qty: 1, unitCostVnd: 1, costRemainderVnd: 0, receivedDay: 0, expiryDay: 100 }]
+    expect(action(input, 'Bán lại kho mở rộng 1.700 đơn vị mua ngày 7').disabled).toBe(true)
+  })
+  it('shows server preview cost and blocks actions while pending', () => {
+    const input = inputWithAssets(); const preview = structuredClone(input.state)
+    preview.erp!.assets!.push({ ...preview.erp!.assets![0]!, id: 'z-new-asset', costVnd: 20_000_000, purchasedDay: 64 })
+    input.draft.commands = [{ type: 'BUY_ERP_ASSET', offerId: 'old-offer' }]
+    input.sync.preview = preview
+    expect(render(input)).toContain('Giá mua đã xác thực')
+    expect(render(input)).toContain('20 tr')
+    input.sync.pending = true
+    expect(action(input, 'Mua kho mở rộng 1.700 đơn vị').disabled).toBe(true)
+    expect(action(input, 'Bán lại kho mở rộng 1.700 đơn vị mua ngày 7').disabled).toBe(true)
   })
 })
 

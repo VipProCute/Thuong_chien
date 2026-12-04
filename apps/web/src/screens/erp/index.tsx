@@ -125,7 +125,7 @@ export default function ErpScreen({ view, content, draft, report, onOpenTech, er
           </article>)}
         </div>
       </section>}
-      {state.tech ? <ErpAdvanced {...erpAdvancedProps({ state, content, draft, sync: erpAdvancedSync ?? {
+      {state.tech || state.erp?.assets?.length ? <ErpAdvanced {...erpAdvancedProps({ state, content, draft, sync: erpAdvancedSync ?? {
         preview: null, pending: draft.status === 'saving', error: null, rejected: [],
         lockedReason: 'Chưa kết nối kiểm tra nháp ERP nâng cao; các điều khiển tạm khóa.', onRetry: () => { void refresh().catch(() => {}) },
       } })} /> : <Card title="Quy tắc bổ sung hàng (tự động)" subtitle="Tự đặt PO theo mức tối thiểu và mục tiêu mở khi có ERP 3★. Hiện bạn nhập hàng thủ công bằng PO ở trên.">
