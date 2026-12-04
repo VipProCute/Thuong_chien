@@ -7,7 +7,7 @@ import { makeResolveWeek } from '../src/round.ts'
 import { marketModels } from '../src/market/index.ts'
 
 // Resolve hazard weeks directly; cumulative match scoring is outside this regression.
-const content = ContentSchema.parse({ ...anPhuBeta, scoringTargets: undefined, riskSetup: { ...anPhuBeta.riskSetup,
+const content = ContentSchema.parse({ ...anPhuBeta, scoringTargets: undefined, scoringV2: undefined, riskSetup: { ...anPhuBeta.riskSetup,
   settings: { disruptionEnabled: false, cyberEnabled: false, hazardsEnabled: true, peace: false },
   scheduleRules: [5, 31].map(round => ({ id: `scope_flood_${round}`, hazardId: 'warehouse_flood', round,
     durationDays: 1, occurrenceBps: 10000, scope: 'WAREHOUSE', regionId: 'industrial' })),
