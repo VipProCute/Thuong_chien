@@ -16,7 +16,7 @@ Dev dependencies are required for the Vite build even with `NODE_ENV=production`
 
 ## Environment and startup contract
 
-The Blueprint pins `NODE_VERSION=25.0.0`, `NODE_ENV=production`, `HOST=0.0.0.0`, and `DATABASE_URL` from the database's internal connection string. Render supplies `PORT`. This exact Node pin preserves the current simulation runtime; R21 S8's unsupported-runtime concern remains open pending a coordinator-approved maintained runtime and replay evidence.
+The Blueprint pins `NODE_VERSION=26.14.0` (Active LTS), `NODE_ENV=production`, `HOST=0.0.0.0`, and `DATABASE_URL` from the database's internal connection string. Render supplies `PORT`. R21 S8 closed: the coordinator moved from 25.0.0 to the maintained 26.14.0 LTS after replay evidence (Kaggle run `tc-node26-6da290d` (2026-12-05): typecheck and every suite incl. golden hashes passed on 26.14.0; only the timing test beta-coverage-weekly timed out). Bump only to a later 26.x LTS after the same Kaggle run (`run_kaggle.py push --node <version>`).
 
 Set `TC_PUBLIC_URL` to the final HTTPS origin of this **same web service**, without credentials, path, query or fragment. It is independently allowed for browser mutations; leave `TC_ALLOWED_ORIGINS` unset unless additional exact trusted origins are genuinely needed. Do not add wildcard origins. The Blueprint sets `TC_TRUST_PROXY=1` for one trusted hop; verify the real forwarded-header chain is sanitized and direct access cannot bypass that assumption before relying on per-IP limits.
 

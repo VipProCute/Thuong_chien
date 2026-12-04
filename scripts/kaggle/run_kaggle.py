@@ -5,7 +5,7 @@
     python scripts/kaggle/run_kaggle.py fetch  --label seat-par [--ref <sha>] --out <dir>
 
 Pushes a PRIVATE script notebook `tc-<label>-<sha>` that clones $TC_REF (must already be on GitHub) from the repo,
-installs Node 25.0.0, runs `npm ci`, runs the command and leaves run.log + results/ in its output.
+installs Node 26.14.0 (or --node), runs `npm ci`, runs the command and leaves run.log + results/ in its output.
 Needs the Kaggle CLI and the owner's token in ~/.kaggle/access_token.
 shortcut: clones without auth, so the repo must be public; if it goes private, read a GITHUB_TOKEN Kaggle secret.
 Kaggle's free tier is the budget: nothing here can spend money.
@@ -17,7 +17,7 @@ import subprocess
 import sys
 import tempfile
 
-NODE = "25.0.0"
+NODE = "26.14.0"
 REPO = "https://github.com/VipProCute/Thuong_chien.git"
 KERNEL = r'''
 import os, subprocess, time

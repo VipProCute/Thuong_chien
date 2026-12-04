@@ -8,7 +8,7 @@ Set values on the single Render web service, `tc-api`; never commit credentials.
 
 | Variable | Required? | Example shape | If missing or wrong |
 |---|---|---|---|
-| `NODE_VERSION` | Yes, for reproducibility | `25.0.0` | A different runtime can change simulation results; Blueprint pins the version. R21 S8's unsupported-runtime exception remains unresolved. |
+| `NODE_VERSION` | Yes, for reproducibility | `26.14.0` | A different runtime can change simulation results; Blueprint pins the version. Change it only after a full Kaggle run on the new version (`run_kaggle.py push --node`). |
 | `NODE_ENV` | Yes on Render | `production` | Without it production cookie, origin, database and mail safeguards are not enabled. |
 | `HOST` | Yes on Render | `0.0.0.0` | Default `127.0.0.1` may make the service unreachable. |
 | `PORT` | Render supplies it | `10000` | Wrong port prevents Render reaching the service; locally defaults to `8787`. |
@@ -25,7 +25,7 @@ Set values on the single Render web service, `tc-api`; never commit credentials.
 
 1. **Owner:** after explicit authorization for staging, connect the reviewed repository/ref to Render and validate `render.yaml` before provisioning. It defines **one Node web service, `tc-api`, plus managed Postgres `tc-db` in Singapore**. There is no static service, API rewrite or cross-origin redirect. Review the API/database plans, actual cost, storage and backup retention; the API plan and price are not pinned here. Start with one API instance while R21 S10 and process-local rate-limit limits remain open.
 2. **Owner:** create a Resend key and verify the sender domain. Set `RESEND_API_KEY`, `MAIL_FROM` and `TC_PUBLIC_URL` on `tc-api`, using its actual public HTTPS origin or approved custom domain. Do not assume the service name guarantees a hostname. Leave `TC_ALLOWED_ORIGINS` unset unless additional exact trusted origins are necessary. Confirm the single trusted proxy hop before relying on `TC_TRUST_PROXY=1`.
-3. **Owner:** confirm `DATABASE_URL` is linked to the intended isolated managed database, `NODE_VERSION=25.0.0`, and the service uses the exact build command below and `node server/src/main.ts` as its start command. Dev dependencies are needed for Vite even in production. Render's health check must be `/api/ready`.
+3. **Owner:** confirm `DATABASE_URL` is linked to the intended isolated managed database, `NODE_VERSION=26.14.0`, and the service uses the exact build command below and `node server/src/main.ts` as its start command. Dev dependencies are needed for Vite even in production. Render's health check must be `/api/ready`.
 
    ```sh
    npm ci --include=dev && npm run build -w apps/web
@@ -125,7 +125,7 @@ Preserve [R21](reviews/r21-deploy-readiness.md) as the original review, not a re
 The following findings are explicitly skipped, not fixed or waived by T330/T335:
 
 - **S6:** login secrets in URLs/history/referrers and infrastructure logs need authentication/web-owner work.
-- **S8:** maintained Node runtime selection needs coordinator approval and deterministic replay evidence; the exact `25.0.0` pin remains an unsupported-runtime exception, not a recommended production security baseline.
+- **S8:** closed. Pinned to Node 26.14.0 Active LTS after replay evidence (Kaggle run `tc-node26-6da290d` (2026-12-05): typecheck and every suite incl. golden hashes passed on 26.14.0; only the timing test beta-coverage-weekly timed out).
 - **S10:** concurrent startup/schema initialization is not serialized; do not infer multi-instance safety from sequential starts.
 - **S11:** legacy account-owner collisions need an approved reconciliation policy and migration verification.
 - **S12:** address cooldown across mail-window rollover needs authentication-owner work.

@@ -8,7 +8,7 @@ services:
     healthCheckPath: /api/ready
     envVars:
       - key: NODE_VERSION
-        value: "25.0.0"  # same as .node-version: float exp/log in the market model must match across machines (finding #16)
+        value: "26.14.0"  # same as .node-version: float exp/log in the market model must match across machines (finding #16)
       - key: NODE_ENV
         value: production
       - key: HOST
