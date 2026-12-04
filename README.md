@@ -65,6 +65,8 @@ Bản mẫu thiết kế (mockup HTML/CSS) chạy riêng bằng `npx vite docs/d
 
 Không bật dev tools trên môi trường production; xem [hướng dẫn triển khai](docs/DEPLOY.md) để cấu hình email và các biến trên.
 
+Xem [runbook phát hành](docs/RUNBOOK.md) để chuẩn bị Render, sao lưu và diễn tập staging.
+
 ## Kiểm thử và thí nghiệm
 
 - `npm test -w <pkg>` — chạy test workspace bị ảnh hưởng, ví dụ `npm test -w server`.
