@@ -6,8 +6,8 @@ import { createInitialState, startMatch } from '../src/setup.ts'
 
 // Captured before T316a changes: legacy content must preserve every weekly hash and the full final ranking.
 it.each(['an-phu-m1', 'an-phu-beta'])('ERROR scoring-v1-replay %s seed=316 week=12', version => {
-  const content = loadContent(version)
-  expect(content).not.toHaveProperty('scoringV2')
+  // Beta now ships scoringV2 (seat par); stripping it must give back the exact v1 replay.
+  const { scoringV2: _v2, ...content } = loadContent(version)
   const config = { ...fixtureMatchConfig, contentVersion: content.contentVersion, seed: 316,
     marketModel: version === 'an-phu-m1' ? 'logit-v1' : 'logit-v3', stateRules: 'v2' as const }
   const companies = [{ id: 'a', name: 'A', profile: 'PLAYER' as const }, { id: 'b', name: 'B', profile: 'PLAYER' as const }]
