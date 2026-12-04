@@ -159,6 +159,47 @@ describe('season 52 fixtures and mockup sections', () => {
     const p = props(); p.summary.result!.rankings = [ranked('a', 1, { scoreBps: 20000, componentsBps: { equity: 20000, profit: 20000, marketShare: 20000, resilience: 20000 }, weightedPartsBps: { equity: 9000, profit: 6000, marketShare: 3000, resilience: 2000 } })]
     expect(html(p)).toContain('Điểm cuối: 200 / 200')
   })
+  it.each(['S', 'A', 'B', 'C', 'D'] as const)('renders the server v2 tier %s, ratio and weighted parts with keyboard-accessible names', tier => {
+    const p = props()
+    p.summary.result!.rankings = [ranked('a', 1, { scoreBps: 11425, v2: {
+      tier, parProfitVnd: 200000000, profitVsParBps: 11025, seatShareBps: 7500, evaVnd: 180000000,
+      componentsBps: { profitVsPar: 11000, seatShare: 12000, capital: 9000, resilience: 14500 },
+      weightedPartsBps: { profitVsPar: 5500, seatShare: 2400, capital: 1350, resilience: 2175 },
+    } })]
+    expect(FinalRankedResultSchema.safeParse(p.summary.result).success).toBe(true)
+    const tree = screen(p), text = renderToStaticMarkup(tree)
+    const badge = elements(tree, n => n.props['aria-label'] === `Hạng ${tier}`)[0]!
+    expect(badge.props.role).toBe('img')
+    expect(badge.props.tabIndex).toBe(0)
+    expect(renderToStaticMarkup(classElements(tree, 's52-rank__total')[0]!)).toContain(`>${tier}</span>`)
+    expect(text).toContain('Lợi nhuận / điểm chuẩn: <strong>110,25%</strong>')
+    expect(text).toContain('Điểm cuối: 114,25 / 200')
+    expect(renderToStaticMarkup(classElements(tree, 's52-rank__total')[0]!)).toContain('114,25')
+    expect(renderToStaticMarkup(classElements(tree, 'tc-kpi')[3]!)).toContain('>145</span>')
+    expect(text).toContain('Cấu thành điểm: Lợi nhuận so chuẩn 55, Thị phần trong ghế 24, Hiệu quả vốn 13,5, Sức chống chịu 21,75; tổng 114,25 trên 200')
+    expect(classElements(tree, 's52-seg').map(n => n.props.style.width)).toEqual(['27.5%', '12%', '6.75%', '10.875%'])
+    for (const [label, weight, score] of [['Lợi nhuận so chuẩn', 50, '55'], ['Thị phần trong ghế', 20, '24'], ['Hiệu quả vốn', 15, '13,5'], ['Sức chống chịu', 15, '21,75']]) {
+      const part = elements(tree, n => n.props.role === 'group' && n.props['aria-label']?.startsWith(`${label}, đã nhân trọng số ${weight}%: ${score};`))[0]!
+      expect(part.props.tabIndex).toBe(0)
+    }
+    expect(text).not.toContain('45% vốn chủ')
+    expect(text).not.toContain('Lãi lũy kế, đã nhân trọng số')
+  })
+  it('retains the v1 breakdown without tier or par and labels mixed-version rows individually', () => {
+    const p = props()
+    const legacy = html(p)
+    expect(legacy).toContain('45% vốn chủ + 30% lãi lũy kế + 15% thị phần + 10% chống chịu')
+    expect(legacy).not.toContain('s52-tier')
+    expect(legacy).not.toContain('Lợi nhuận / điểm chuẩn')
+    p.summary.result!.rankings[0]!.v2 = { tier: 'B', parProfitVnd: 200000000, profitVsParBps: 10000, seatShareBps: 5000, evaVnd: 180000000,
+      componentsBps: { profitVsPar: 10000, seatShare: 10000, capital: 10000, resilience: 10000 },
+      weightedPartsBps: { profitVsPar: 5000, seatShare: 2000, capital: 1500, resilience: 1500 } }
+    const tree = screen(p), rows = classElements(tree, 's52-rank__row')
+    expect(classElements(tree, 's52-rank--mixed')).toHaveLength(1)
+    expect(renderToStaticMarkup(rows[0]!)).toContain('Lợi nhuận so chuẩn')
+    expect(renderToStaticMarkup(rows[1]!)).toContain('Vốn chủ, đã nhân trọng số 45%')
+    expect(classElements(tree, 's52-tier')).toHaveLength(1)
+  })
   it('renders chart zero, all-negative, extreme and missing-median data without invalid geometry', () => {
     for (const value of [0, -30000000, Number.MAX_SAFE_INTEGER, Number.MIN_SAFE_INTEGER]) {
       const p = props(); p.summary.quarterlyProfit = [{ quarter: 'Q1', profitVnd: value }]

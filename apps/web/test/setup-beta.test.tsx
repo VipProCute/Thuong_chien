@@ -5,7 +5,7 @@ import { fixtureContentMini } from '@tc/contracts'
 import { anPhuBeta } from '../../../packages/content/src/an-phu-beta.ts'
 import { publicContent } from '../../../packages/content/src/public.ts'
 import { SEAT_UNAVAILABLE_REASON } from '@tc/contracts'
-import { setupBetaFacts } from '../src/screens/setup-beta/selectors.ts'
+import { setupBetaFacts, setupSeatPar } from '../src/screens/setup-beta/selectors.ts'
 import { renderHooks, resetHooks } from './hook-runtime.ts'
 import SetupBeta, { type SetupBetaProps } from '../src/screens/setup-beta/index.tsx'
 
@@ -139,6 +139,90 @@ describe('Beta setup mockup sections', () => {
     for (const status of ['ready', 'loading', 'error'] as const) {
       expect(html(draw({ ...p, status }))).not.toMatch(/Viettel|VNPT|MISA|FPT|SAP|Oracle|Shopee|Lazada/i)
     }
+  })
+})
+
+describe('Beta setup scoring v2 seat par', () => {
+  const explanation = 'Hạng cuối trận so lợi nhuận của bạn với điểm chuẩn của đúng ghế này, không so tuyệt đối giữa các ngành'
+  const scoringV2: NonNullable<SetupBetaProps['content']['scoringV2']> = {
+    costOfCapitalBps: 1000,
+    seatPar: [
+      { regionId: 'residential', categoryId: 'C07', occupancy: 2, profitVnd: 700_000_000 },
+      { regionId: 'industrial', categoryId: 'C01', occupancy: 1, profitVnd: 400_000_000 },
+      { regionId: 'industrial', categoryId: 'C07', occupancy: 3, profitVnd: 600_000_000 },
+      { regionId: 'residential', categoryId: 'C07', occupancy: 3, profitVnd: 500_000_000 },
+      { regionId: 'industrial', categoryId: 'C07', occupancy: 1, profitVnd: 1_800_000_000 },
+      { regionId: 'residential', categoryId: 'C07', occupancy: 1, profitVnd: 1_200_000_000 },
+      { regionId: 'industrial', categoryId: 'C07', occupancy: 2, profitVnd: 900_000_000 },
+    ],
+  }
+  const parBlock = (tree: ReactNode, categoryId = 'C07') => elements(tree, node => node.props.id === `setup-test-${categoryId}-par`)[0]!
+  const parValues = (tree: ReactNode, categoryId = 'C07') => elements(parBlock(tree, categoryId), node => node.props.className === 'tcb-seat-par__row').map(text)
+
+  it('keeps v1 cards unchanged with no par or explanation', () => {
+    const p = props()
+    delete p.content.scoringV2
+    const tree = draw(p)
+    expect(html(tree)).not.toContain('Điểm chuẩn ghế')
+    expect(html(tree)).not.toContain(explanation)
+    expect(radio(tree, 'C07').props['aria-describedby']).toBe('setup-test-C07-meta')
+  })
+
+  it('matches region, category and occupancy rather than content order and exposes the exact explanation', () => {
+    const p = props()
+    p.content.scoringV2 = scoringV2
+    let tree = draw(p)
+    expect(setupSeatPar(p.content, 'industrial', 'C07')).toEqual([
+      { occupancy: 1, profitVnd: 1_800_000_000 }, { occupancy: 2, profitVnd: 900_000_000 }, { occupancy: 3, profitVnd: 600_000_000 },
+    ])
+    expect(parValues(tree)).toEqual(['1 công ty 1,8 tỷ', '2 công ty 900 tr', '3 công ty 600 tr'])
+    expect(parValues(tree, 'C01')).toEqual(['1 công ty 400 tr', '2 công ty Chưa có dữ liệu', '3 công ty Chưa có dữ liệu'])
+    expect(text(parBlock(tree))).toContain('Điểm chuẩn ghế')
+    expect(text(parBlock(tree))).toContain(explanation)
+    expect(radio(tree, 'C07').props['aria-labelledby']).toBe('setup-test-C07-name')
+    expect(radio(tree, 'C07').props['aria-describedby'].split(' ')).toContain('setup-test-C07-par')
+    p.selectedRegionId = 'residential'
+    tree = draw(p)
+    expect(parValues(tree)).toEqual(['1 công ty 1,2 tỷ', '2 công ty 700 tr', '3 công ty 500 tr'])
+    expect(text(parBlock(tree))).not.toContain('900 tr')
+    expect(p.onSelectIndustry).not.toHaveBeenCalled()
+  })
+
+  it('does not invent a seat before selecting a region or show par during loading and errors', () => {
+    const p = props()
+    p.content.scoringV2 = scoringV2
+    expect(setupSeatPar({}, 'industrial', 'C07')).toBeUndefined()
+    expect(setupSeatPar(p.content, null, 'C07')).toBeUndefined()
+    for (const override of [{ selectedRegionId: null }, { selectedRegionId: 'unknown' }, { status: 'loading' as const }, { status: 'error' as const }]) {
+      expect(html(draw({ ...p, ...override }))).not.toContain('Điểm chuẩn ghế')
+    }
+  })
+
+  it('preserves disabled seats, reasons and blocked actions even with par present', () => {
+    const p = props()
+    p.selectedIndustryId = 'C14'
+    p.content.scoringV2 = { ...scoringV2, seatPar: [
+      ...scoringV2.seatPar,
+      ...([1, 2, 3] as const).map(occupancy => ({ regionId: 'industrial', categoryId: 'C14', occupancy, profitVnd: 300_000_000 })),
+    ] }
+    let tree = draw(p)
+    expect(parValues(tree, 'C14')).toEqual(['1 công ty 300 tr', '2 công ty 300 tr', '3 công ty 300 tr'])
+    const frozen = radio(tree, 'C14')
+    expect(frozen.props.disabled).toBe(true)
+    expect(frozen.props['aria-disabled']).toBe(true)
+    expect(frozen.props.checked).toBe(false)
+    expect(frozen.props['aria-describedby'].split(' ')).toEqual(['setup-test-C14-meta', 'setup-test-C14-par', 'setup-test-C14-reason'])
+    expect(html(tree)).toContain(SEAT_UNAVAILABLE_REASON)
+    expect(button(tree, 'Sẵn sàng').props.disabled).toBe(true)
+    frozen.props.onChange()
+    button(tree, 'Sẵn sàng').props.onClick()
+    expect(p.onSelectIndustry).not.toHaveBeenCalled()
+    expect(p.onConfirm).not.toHaveBeenCalled()
+    p.content.scoringV2 = scoringV2
+    tree = draw(p)
+    expect(parValues(tree, 'C14')).toEqual(['1 công ty Chưa có dữ liệu', '2 công ty Chưa có dữ liệu', '3 công ty Chưa có dữ liệu'])
+    expect(radio(tree, 'C14').props.disabled).toBe(true)
+    expect(html(tree)).not.toMatch(/undefined|NaN/)
   })
 })
 

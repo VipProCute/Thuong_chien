@@ -1,4 +1,4 @@
-// Dev-only visual harness: ?state=ready|loading|error|unfinished|empty|blocked|late  &dialog=1  &w=26
+// Dev-only visual harness: ?state=ready|loading|error|unfinished|empty|blocked|late  &dialog=1  &w=26  &scoring=v2
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { IconSprite } from '@tc/ui'
@@ -34,6 +34,17 @@ function Harness() {
       impacts: [{ label: 'Tồn kho mì', text: 'Kệ cũ vẫn bán nốt.', icon: 'box', status: 'Bán nốt', tone: 'warn' }, { label: 'Đơn đặt hàng (PO)', text: 'PO đã ký vẫn nhận và thanh toán.', icon: 'truck', status: 'Giữ nguyên', tone: 'ok' }, { label: 'Công nợ và phải thu', text: 'Không xóa nợ.', icon: 'cash', status: 'Giữ nguyên', tone: 'ok' }, { label: 'Điểm bán, kho', text: 'Chỉ bán ở điểm có năng lực bảo quản phù hợp.', icon: 'store', status: 'Cần xử lý', tone: 'warn' }, { label: 'Nhân sự', text: 'Không đổi.', icon: 'users', status: 'Giữ nguyên', tone: 'ok' }, { label: 'Uy tín', text: 'Tối đa 15%.', icon: 'trend', status: 'Giảm', tone: 'info' }] },
     onRetrySummary: noop, onViewCalendar: noop, onViewReport: noop, onNewMatch: noop, onSelectSector: setSel, onOpenSwitch: () => setDialog(true), onCloseSwitch: () => setDialog(false),
     onRetrySwitch: noop, onConfirmSwitch: () => setDialog(false), onUndoSwitch: noop, onViewSwitchDetails: noop, onStaySector: noop, onOpenDms: noop, onOpenErp: noop,
+  }
+  if (q.get('scoring') === 'v2' && p.summary.result) {
+    const tiers = ['S', 'A', 'B', 'C', 'D'] as const
+    p.summary.result.rankings = p.summary.result.rankings.map((row, i) => {
+      const score = [11200, 10500, 10000, 9500, 8900, 8500, 8000, 0][i]!
+      return { ...row, scoreBps: score, cumulativeProfitVnd: score * 20000,
+        v2: { tier: tiers[Math.min(i, 4)]!, parProfitVnd: 200000000, profitVsParBps: score, seatShareBps: 5000, evaVnd: 180000000,
+          componentsBps: { profitVsPar: score, seatShare: score, capital: score, resilience: score },
+          weightedPartsBps: { profitVsPar: score * .5, seatShare: score * .2, capital: score * .15, resilience: score * .15 } },
+      }
+    })
   }
   return <Season52 {...p} />
 }

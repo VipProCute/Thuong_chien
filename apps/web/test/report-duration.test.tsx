@@ -134,6 +134,35 @@ describe('T257a live ranked summary', () => {
     expect(mocks.getReport).not.toHaveBeenCalled()
   })
 
+  it.each(['owner', 'report', 'loaded'] as const)('renders v2 tiers and parts through the %s final-result path', async source => {
+    const p = finishedProps(), result = p.view.state.finalResult!
+    const row = result.rankings.find(row => row.companyId === p.companyId)!
+    row.scoreBps = 10875
+    row.v2 = { tier: 'A', parProfitVnd: 480000000, profitVsParBps: 10416, seatShareBps: 6000, evaVnd: 450000000,
+      componentsBps: { profitVsPar: 10500, seatShare: 11000, capital: 9500, resilience: 13333 },
+      weightedPartsBps: { profitVsPar: 5250, seatShare: 2200, capital: 1425, resilience: 2000 } }
+    expect(FinalRankedResultSchema.safeParse(result).success).toBe(true)
+    if (source !== 'owner') {
+      delete p.view.state.finalResult
+      if (source === 'report') p.report!.finalResult = result
+      else mocks.getReport.mockResolvedValue({ report: { ...report(52), finalResult: result } })
+    }
+    if (source === 'loaded') {
+      expect(screen(p).html).toContain('Đang tải bảng xếp hạng cuối trận…')
+      await vi.waitFor(() => expect(screen(p).html).toContain('aria-label="Hạng A"'))
+    }
+    const html = screen(p).html
+    expect(html).toContain('aria-label="Hạng A"')
+    expect(html).toContain('Lợi nhuận / điểm chuẩn: <strong>104,16%</strong>')
+    expect(html).toContain('Điểm cuối: 108,75 / 200')
+    expect(html).toContain('Cấu thành điểm: Lợi nhuận so chuẩn 52,5, Thị phần trong ghế 22, Hiệu quả vốn 14,25, Sức chống chịu 20; tổng 108,75 trên 200')
+    expect(html).toContain('aria-label="Lợi nhuận so chuẩn, đã nhân trọng số 50%: 52,5; điểm thành phần 105 trên 200"')
+    expect(html).toContain('aria-label="Thị phần trong ghế, đã nhân trọng số 20%: 22;')
+    expect(html).toContain('aria-label="Hiệu quả vốn, đã nhân trọng số 15%: 14,25;')
+    expect(html).toContain('aria-label="Sức chống chịu, đã nhân trọng số 15%: 20;')
+    if (source !== 'loaded') expect(mocks.getReport).not.toHaveBeenCalled()
+  })
+
   it('shows report seasons and only that report’s visible news, not the current owner news', () => {
     const p = props(25, 52)
     p.view.state.startWeekOfYear = 50

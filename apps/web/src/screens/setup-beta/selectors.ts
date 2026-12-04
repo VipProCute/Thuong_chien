@@ -12,6 +12,14 @@ const industryGroups: Record<string, SetupBetaProps['industryDetails'][string]['
 ])
 const storageLabels = { ambient: 'Khô thường', chilled: 'Tủ lạnh', frozen: 'Tủ đông', fresh: 'Bảo quản tươi' }
 
+export function setupSeatPar(content: Pick<PublicContent, 'scoringV2'>, regionId: string | null, categoryId: string) {
+  if (!content.scoringV2 || !regionId) return undefined
+  return ([1, 2, 3] as const).map(occupancy => ({
+    occupancy,
+    profitVnd: content.scoringV2?.seatPar.find(row => row.regionId === regionId && row.categoryId === categoryId && row.occupancy === occupancy)?.profitVnd,
+  }))
+}
+
 export function setupBetaFacts(content: PublicContent) {
   const industryDetails: SetupBetaProps['industryDetails'] = Object.fromEntries(content.categories.map(category => [category.id, {
     group: industryGroups[category.id], storage: category.storage,
