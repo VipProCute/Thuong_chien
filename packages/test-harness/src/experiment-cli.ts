@@ -24,7 +24,7 @@ try {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: { seeds: { type: 'string' }, weeks: { type: 'string' }, 'output-dir': { type: 'string' },
     'seed-from': { type: 'string' }, seats: { type: 'string' }, 'seat-from': { type: 'string' }, player: { type: 'string' },
     'npc-model': { type: 'string' }, 'holdout-from': { type: 'string' }, threads: { type: 'string' },
-    arms: { type: 'string' }, 'rotate-profiles': { type: 'boolean' }, 'player-seat': { type: 'string' } } })
+    arms: { type: 'string' }, 'rotate-profiles': { type: 'boolean' }, 'player-seat': { type: 'string' }, weekly: { type: 'boolean' } } })
   const [name] = z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/)).length(1).parse(positionals)
   const seedCount = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().positive().safe()).optional().parse(values.seeds)
   const weeks = z.string().regex(/^\d+$/).transform(Number).optional().parse(values.weeks)
@@ -35,6 +35,7 @@ try {
   } else process.env.TC_THREADS ??= String((await import('node:os')).availableParallelism())
   const betaNames = ['beta-price-response', 'beta-balance', 'beta-npc-strength', 'beta-tech-value', 'beta-coverage']
   const isBeta = betaNames.includes(name), isCoverage = name === 'beta-coverage'
+  if (values.weekly !== undefined && !isCoverage) throw new Error('--weekly applies to beta-coverage only')
   const selection = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().nonnegative().safe()).optional()
   const seedFrom = selection.parse(values['seed-from']), seats = selection.parse(values.seats), seatFrom = selection.parse(values['seat-from'])
   if (!isBeta && [seedFrom, seats, seatFrom].some(value => value !== undefined)) throw new Error('--seed-from/--seats/--seat-from require a registered Beta experiment')
@@ -64,7 +65,7 @@ try {
   const result = isCoverage ? await (async () => {
     const coverage = await import('./experiments/beta-coverage.ts')
     const result = await coverage.runCoverageExperiment(experiment as import('./experiments/beta-coverage.ts').CoverageExperiment,
-      loadContent('an-phu-beta'), metadata)
+      loadContent('an-phu-beta'), metadata, { weekly: values.weekly })
     return { ...result, csv: coverage.toCoverageCsv(result.rows), renderSummary: () => coverage.summary(result.rows) }
   })() : isBeta ? await (async () => {
     const { runBetaExperiment, toBetaCsv } = await import('./experiments/beta-common.ts')
@@ -80,6 +81,7 @@ try {
   const csv = result.csv
   await mkdir(directory, { recursive: true })
   await writeFile(join(directory, 'rows.csv'), csv)
+  if ('weeklyCsv' in result && result.weeklyCsv !== undefined) await writeFile(join(directory, 'weekly.csv'), result.weeklyCsv)
   await writeFile(join(directory, 'manifest.json'), JSON.stringify(result.manifest, null, 2) + '\n')
   console.log(result.renderSummary())
   console.log(`Results: ${directory} (${result.manifest.elapsedMs} ms)`)

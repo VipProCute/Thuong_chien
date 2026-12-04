@@ -1,5 +1,8 @@
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { loadContent } from '@tc/content'
 import * as core from '@tc/sim-core'
@@ -86,6 +89,63 @@ it('ERROR beta-coverage-crash seed=1 week=1: records a crashed seat and continue
   expect(summary(rows, 1)).toContain('2 failures')
   expect(summary(rows, 1)).toContain(error)
 }, 30_000)
+
+it('ERROR beta-coverage-weekly seed=1 week=1..2: --weekly writes two pinned seats and reconciles weekly money with annual totals', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'beta-coverage-weekly-'))
+  const argv = process.argv, exitCode = process.exitCode
+  const run = vi.fn((...args: Parameters<typeof runCoverageExperiment>) => runCoverageExperiment(args[0], args[1], args[2],
+    { ...args[3], testWeeks: 2 }))
+  vi.doMock('../src/experiments/beta-coverage.ts', async importOriginal => ({
+    ...await importOriginal<typeof import('../src/experiments/beta-coverage.ts')>(), runCoverageExperiment: run,
+  }))
+  const checks = vi.spyOn(invariants, 'checkInvariants')
+  try {
+    process.argv = [process.execPath, fileURLToPath(new URL('../src/experiment-cli.ts', import.meta.url)),
+      'beta-coverage', '--weekly', '--seats', '2', '--threads', '1', '--output-dir', directory]
+    await import('../src/experiment-cli.ts')
+    expect(process.exitCode).toBe(exitCode)
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(run.mock.calls[0][3]).toEqual({ weekly: true })
+    expect((await readdir(directory)).sort()).toEqual(['manifest.json', 'rows.csv', 'weekly.csv'])
+    const lines = (await readFile(join(directory, 'weekly.csv'), 'utf8')).trimEnd().split('\n')
+    expect(lines[0]).toBe('seat,seed,week,cashVnd,warehousePacks,gtPacksDelivered,shelfPacks,packsSold,ownStockoutDays,revenueVnd,profitVnd')
+    expect(lines).toHaveLength(1 + 2 * 2)
+    const weekly = lines.slice(1).map(line => Object.fromEntries(line.split(',').map((value, index) =>
+      [lines[0].split(',')[index], index === 0 ? JSON.parse(value) : Number(JSON.parse(value))])))
+    const result = await run.mock.results[0].value
+    expect(await readFile(join(directory, 'rows.csv'), 'utf8')).toBe(toCoverageCsv(result.rows))
+    for (const [index, annual] of result.rows.entries()) {
+      expect(annual.crash).toBe('')
+      const weeks = weekly.filter(row => row.seat === annual.seat && row.seed === annual.seed)
+      expect(weeks.map(row => row.week)).toEqual([1, 2])
+      for (const key of ['revenueVnd', 'profitVnd'] as const) {
+        expect(weeks.reduce((sum, row) => sum + row[key], 0)).toBe(annual[key])
+      }
+      const match = checks.mock.calls[index][0]
+      for (const row of weeks) {
+        const report = match.reports[row.week - 1], state = match.states[row.week]
+        expect(row).toMatchObject({ cashVnd: report.kpi.cash, ownStockoutDays: report.ownStockoutDays,
+          gtPacksDelivered: report.clusterSku.reduce((sum, row) => sum + row.delivered, 0),
+          packsSold: report.clusterSku.reduce((sum, row) => sum + row.shelfSold, 0),
+          warehousePacks: state.inventoryLots.filter(lot => lot.location.kind === 'WAREHOUSE'
+            && lot.location.companyId === report.companyId).reduce((sum, lot) => sum + lot.qty, 0),
+          shelfPacks: state.inventoryLots.filter(lot => lot.location.kind === 'SHELF'
+            && lot.supplierCompanyId === report.companyId).reduce((sum, lot) => sum + lot.qty, 0) })
+      }
+    }
+    vi.stubEnv('TC_THREADS', '2')
+    const parallel = await runCoverageExperiment(selected, base, metadata, { weekly: true, testWeeks: 2 })
+    expect(parallel.rows).toEqual(result.rows)
+    expect(parallel.weeklyCsv).toBe(result.weeklyCsv)
+    const invalid = spawnSync(process.execPath, [process.argv[1], 'beta-balance', '--weekly'], { encoding: 'utf8', timeout: 30_000 })
+    expect(invalid.status).toBe(1)
+    expect(invalid.stderr).toContain('--weekly applies to beta-coverage only')
+  } finally {
+    process.argv = argv; process.exitCode = exitCode
+    vi.doUnmock('../src/experiments/beta-coverage.ts')
+    await rm(directory, { recursive: true, force: true })
+  }
+}, 120_000)
 
 const good: CoverageRow = { seat: 'industrial-C01', regionId: 'industrial', categoryId: 'C01', seed: 1, status: 'offered', reason: '', weeksCompleted: 52,
   crash: '', invariantFailures: [], bankruptWeek: null, revenueVnd: 100, profitVnd: -10, endingCashVnd: 90, packsSold: 5, stockoutDays: 7 }
