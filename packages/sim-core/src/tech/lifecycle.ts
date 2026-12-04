@@ -3,7 +3,8 @@ import { CompanyChannelStateSchema, CompanySchema, ContentSchema, MoneyVndSchema
 import type { Command, Company, CompanyChannelState, Content, LedgerEntry, ResearchContent, ResearchMatchState, TechCommand, TechCompanyState, TechContent, TechMatchState } from '@tc/contracts'
 import { advanceTechShop, createTechShop, lockTechShop, quoteDirectActivePurchase, quoteTechShopOffer, reconcileTechShop, rerollTechShop, setTechShopFocus, settleTechShopOffer, type TechShopInput } from './shop.ts'
 import { purchaseTechInventory, sellTechInventory, unequipTechInventory, type TechInventoryUpdate } from './inventory.ts'
-import { equipTechInventory, resolveTechEquipment, type TechEquipmentResolution } from './equipment.ts'
+import { equipTechInventory, reducedTechCost, resolveTechEquipment, type TechEquipmentResolution } from './equipment.ts'
+import { resolvePlatformEffects } from './platform.ts'
 import { upgradeItCapacity } from './capacity.ts'
 import { billTechUpkeep, isTechSuspended, payTechArrears, reactivateTechProducts } from './maintenance.ts'
 import { getResearchOwnerView } from './data.ts'
@@ -158,7 +159,12 @@ export function applyTechCommand(ctx: TechContext, company: TechCompanyState, co
     }
     case 'UNEQUIP_TECH': step = { company: withProducts({ products: unequipTechInventory(company, command.productId), everOwnedActiveFamilies: company.everOwnedActiveFamilies }), cashVnd, postings: [] }; break
     case 'UPGRADE_IT_CAPACITY': {
-      const upgraded = upgradeItCapacity({ ...base, cashVnd })
+      const equipment = { ...base, applicabilityKeys: input.applicabilityKeys, historyWeeks: input.historyWeeks }
+      const effects = ctx.business && ctx.content.profile === 'BETA' ? [
+        ...resolveTechEquipment(equipment).vendors.flatMap(vendor => vendor.effects),
+        ...resolvePlatformEffects(equipment),
+      ] : []
+      const upgraded = upgradeItCapacity({ ...base, cashVnd, effects })
       step = { company: upgraded.company, cashVnd: upgraded.cashVnd, postings: [{ cause: upgraded.entry.cause, lines: upgraded.entry.lines }] }
       break
     }
@@ -173,22 +179,15 @@ export function applyTechCommand(ctx: TechContext, company: TechCompanyState, co
 
 function upkeepFees(ctx: TechContext, company: TechCompanyState): Record<string, number> {
   const effects = techEffects(ctx, company).vendors.flatMap(vendor => vendor.effects).filter(effect => effect.metric === 'it_fee')
-  let numerator = 1n, denominator = 1n
-  const cap = Math.min(ctx.content.rules.caps.costReductionBps, ...effects.map(effect => effect.cap))
-  for (const effect of effects) { numerator *= BigInt(10_000 - effect.value); denominator *= 10_000n }
-  if (numerator * 10_000n < BigInt(10_000 - cap) * denominator) {
-    numerator = BigInt(10_000 - cap); denominator = 10_000n
-  }
-  let gross = 0n, previous = 0n
+  let gross = 0n, previous = 0
   const fees: Record<string, number> = {}
   for (const owned of company.products) {
     if (!owned.equipped || isTechSuspended(owned, company.shop.week) || owned.lastUpkeepWeek >= company.shop.week) continue
     const family = ctx.content.families.find(row => row.id === owned.familyId)!
     gross += BigInt(family.stars[owned.stars - 1]!.weeklyFeeVnd)
-    MoneyVndSchema.parse(Number(gross))
     // Prefix differences allocate the single final-VND rounding in stable billing order, without losing a VND per license.
-    const total = gross * numerator / denominator
-    fees[owned.productId] = Number(total - previous)
+    const total = reducedTechCost(MoneyVndSchema.parse(Number(gross)), effects, ctx.content.rules.caps.costReductionBps)
+    fees[owned.productId] = total - previous
     previous = total
   }
   return fees

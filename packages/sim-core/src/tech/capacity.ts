@@ -1,7 +1,8 @@
 import {
-  LedgerEntrySchema, MoneyVndSchema, TechCompanyStateSchema, TechContentSchema, TechMatchStateSchema,
-  type LedgerEntry, type TechCompanyState, type TechContent, type TechMatchState,
+  LedgerEntrySchema, MoneyVndSchema, TechCompanyStateSchema, TechContentSchema, TechEffectSchema, TechMatchStateSchema,
+  type LedgerEntry, type TechCompanyState, type TechContent, type TechEffect, type TechMatchState,
 } from '@tc/contracts'
+import { reducedTechCost } from './equipment.ts'
 
 export type TechCapacityInput = {
   company: TechCompanyState
@@ -21,20 +22,22 @@ export function readTechCompany(input: TechCapacityInput) {
 }
 
 /** Next-level quote, or null at the profile's top level. Unlock weeks are absolute (same for 12/26/52). */
-export function quoteItCapacityUpgrade(input: TechCapacityInput) {
+export function quoteItCapacityUpgrade(input: TechCapacityInput & { effects?: TechEffect[] }) {
   const { company, content } = readTechCompany(input)
+  const effects = TechEffectSchema.array().max(56).parse(input.effects ?? []).filter(effect => effect.metric === 'infra_cost')
   const top = content.profile === 'S3' ? 3 : 6
   if (company.capacityLevel >= top) return null
   const index = company.capacityLevel - 1
   return {
     fromLevel: company.capacityLevel, toLevel: company.capacityLevel + 1,
-    costVnd: content.rules.capacityUpgradeCostsVnd[index]!, unlockWeek: content.rules.capacityUnlockWeeks[index]!,
+    costVnd: reducedTechCost(content.rules.capacityUpgradeCostsVnd[index]!, effects, content.rules.caps.costReductionBps),
+    unlockWeek: content.rules.capacityUnlockWeeks[index]!,
     slots: content.rules.capacitySlots[index + 1]!,
   }
 }
 
 /** One level per week, gated by its unlock week; the caller persists company, cash and entry atomically. */
-export function upgradeItCapacity(input: TechCapacityInput & { cashVnd: number }): {
+export function upgradeItCapacity(input: TechCapacityInput & { cashVnd: number; effects?: TechEffect[] }): {
   company: TechCompanyState; cashVnd: number; costVnd: number; entry: LedgerEntry
 } {
   const cashVnd = MoneyVndSchema.parse(input.cashVnd)
