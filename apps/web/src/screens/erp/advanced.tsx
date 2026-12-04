@@ -48,7 +48,7 @@ function DepartmentFields({ p, shares = false }: { p: ErpAdvancedProps; shares?:
   }}</Rows>
 }
 
-export function ErpAdvancedForm({ type, p }: { type: ErpAdvancedType; p: ErpAdvancedProps }) {
+export function ErpAdvancedForm({ type, p }: { type: Exclude<ErpAdvancedType, 'SELL_ERP_ASSET' | 'BUY_ERP_ASSET'>; p: ErpAdvancedProps }) {
   const id = useId()
   const [selection, setSelection] = useState({ skuId: '', supplierId: '', offerId: '', loanId: '' })
   const [invalid, setInvalid] = useState(false)
@@ -75,7 +75,7 @@ export function ErpAdvancedForm({ type, p }: { type: ErpAdvancedType; p: ErpAdva
       : type === 'REPAY_LOAN' && !loan ? 'Không có khoản vay còn dư nợ.'
         : type === 'PLACE_CREDIT_PO' && (!skuId || !supplierId) ? 'Chưa có nguồn cung trả chậm cho SKU trong ngành này.'
           : type === 'SET_REPLENISHMENT' && !skuId ? 'Chưa có SKU trong ngành này.'
-            : type === 'BUY_ERP_ASSET' || type === 'SET_ERP_INVESTMENT_PLAN' || (type === 'REFINANCE_ERP_LOAN' && !offer) ? 'Chưa có gói trong nội dung trận này'
+            : type === 'SET_ERP_INVESTMENT_PLAN' || (type === 'REFINANCE_ERP_LOAN' && !offer) ? 'Chưa có gói trong nội dung trận này'
               : type === 'REFINANCE_ERP_LOAN' && !state.finance ? 'Máy chủ chưa gửi sổ vay của bạn; chưa thể chọn khoản để tái cấp vốn.'
                 : type === 'REFINANCE_ERP_LOAN' && !loan ? 'Không có khoản vay còn dư nợ.'
                   : (type === 'SIGN_ERP_CONTRACT' || type === 'SET_ERP_SOURCE_MIX') && (!skuId || !supplierId) ? 'Chưa có nguồn cung cho SKU trong ngành này.' : undefined
@@ -116,11 +116,6 @@ export function ErpAdvancedForm({ type, p }: { type: ErpAdvancedType; p: ErpAdva
       fields = <DepartmentFields p={p} />
       hint = 'Hạn mức và khoản giữ chỗ từ state.erp. Có thể thêm hoặc xóa phòng ban; server kiểm tra tiền và nghĩa vụ đã ký.'
       values = p.owner?.budget
-      break
-    case 'BUY_ERP_ASSET':
-      fields = !p.owner?.assets?.length ? <EmptyState title={p.owner?.assets ? 'Chưa có tài sản kho' : 'Chưa có dữ liệu tài sản kho'} />
-        : <ul className="tc-stack">{p.owner.assets.map(asset => <li key={asset.id}>{asset.id} · <Money value={asset.costVnd} /> · {asset.warehouseCapacityUnits.toLocaleString('vi-VN')} đơn vị · ngày mua {asset.purchasedDay}</li>)}</ul>
-      hint = 'Tài sản đã mua từ state.erp. Chưa có danh mục đề nghị tài sản công khai; không tự đặt giá hoặc sức chứa.'
       break
     case 'SIGN_ERP_CONTRACT':
       fields = <>{select('skuId', 'SKU hợp đồng', skuId, skus)}{select('supplierId', 'Nguồn cung hợp đồng', supplierId, supplierOptions)}
@@ -193,6 +188,58 @@ export function ErpAdvancedForm({ type, p }: { type: ErpAdvancedType; p: ErpAdva
 }
 
 
+export function WarehouseAssets({ p }: { p: ErpAdvancedProps }) {
+  const { state, content, owner } = p
+  const offers = (content.erpAssetOffers ?? []).filter(offer => !offer.regionId || offer.regionId === state.company.regionId)
+  const lots = state.inventoryLots.filter(lot => lot.location.kind === 'WAREHOUSE' && lot.location.companyId === state.company.id)
+  const stock = lots.reduce<bigint | null>((total, lot) => {
+    const sku = content.skus.find(row => row.id === lot.skuId)
+    return total === null || !sku ? null : total + BigInt(lot.qty) * BigInt(sku.pack.capacityUnits)
+  }, 0n)
+  const disabled = p.disabledReason ?? (p.commandCount >= 50 ? 'Bản nháp đã đủ 50 lệnh.' : undefined)
+  const oldIds = new Set(p.originalState.erp?.assets?.map(asset => asset.id) ?? [])
+  const previewAssets = p.previewValidated ? owner?.assets?.filter(asset => !oldIds.has(asset.id)) ?? [] : []
+  return <>
+    <section className="tc-erp-advanced__control" data-erp-command="BUY_ERP_ASSET" aria-labelledby="warehouse-buy-title">
+      <h3 className="tc-card__title" id="warehouse-buy-title">Mua tài sản kho</h3>
+      <p className="tc-card__sub">Có hiệu lực từ ngày hôm sau. Sức chứa hiện tại: {state.company.warehouseCapacityUnits.toLocaleString('vi-VN')} đơn vị.</p>
+      {!p.enabled('erp.asset_buy') && <p className="tc-card__sub" id="warehouse-buy-lock">Cần ERP 2★ để mua tài sản kho.</p>}
+      {disabled && <p className="tc-card__sub" role="status" id="warehouse-buy-disabled">{disabled}</p>}
+      {!offers.length ? <EmptyState title="Chưa có gói kho cho khu vực này" /> : <div className="tc-erp-advanced__asset-grid">{offers.map(offer => {
+        const buys = p.drafts.filter(command => command.type === 'BUY_ERP_ASSET' && command.offerId === offer.offerId).length
+        const rejected = p.rejections.filter(row => row.command.type === 'BUY_ERP_ASSET' && row.command.offerId === offer.offerId).length
+        const prices = previewAssets.filter(asset => asset.offerId === offer.offerId).slice(0, Math.max(0, buys - rejected)).map(asset => asset.costVnd)
+        return <article className="tc-erp-advanced__asset" key={offer.offerId}>
+          <h4>Kho mở rộng +{offer.warehouseCapacityUnits.toLocaleString('vi-VN')} đơn vị</h4><p>Thêm {offer.warehouseCapacityUnits.toLocaleString('vi-VN')} đơn vị · Sau khi mua: {(state.company.warehouseCapacityUnits + offer.warehouseCapacityUnits).toLocaleString('vi-VN')} đơn vị</p>
+          <p>Giá niêm yết: <Money value={offer.costVnd} /> · Giá thực tế do máy chủ quyết định.</p>
+          {prices.map((price, index) => <p key={index}>Giá mua đã xác thực {prices.length > 1 ? `${index + 1}: ` : ': '}<Money value={price} /></p>)}
+          <Button disabled={Boolean(disabled) || !p.enabled('erp.asset_buy')} aria-label={`Mua kho mở rộng ${offer.warehouseCapacityUnits.toLocaleString('vi-VN')} đơn vị`} aria-describedby={[!p.enabled('erp.asset_buy') && 'warehouse-buy-lock', disabled && 'warehouse-buy-disabled'].filter(Boolean).join(' ') || undefined} onClick={() => p.onCommand({ type: 'BUY_ERP_ASSET', offerId: offer.offerId })}>Mua</Button>
+        </article>
+      })}</div>}
+      {p.rejections.filter(row => row.command.type === 'BUY_ERP_ASSET').map((row, index) => <p className="tc-erp-advanced__error" role="alert" key={index}>Server từ chối · {row.reason}</p>)}
+    </section>
+    <section className="tc-erp-advanced__control" data-erp-command="SELL_ERP_ASSET" aria-labelledby="warehouse-sell-title">
+      <h3 className="tc-card__title" id="warehouse-sell-title">Tài sản kho sở hữu</h3>
+      <p className="tc-card__sub">Bán lại không cần ERP 2★. Máy chủ kiểm tra lại sức chứa và tồn kho.</p>
+      {!owner?.assets?.length ? <EmptyState title={owner?.assets ? 'Chưa có tài sản kho' : 'Chưa có dữ liệu tài sản kho'} /> : <div className="tc-erp-advanced__asset-grid">{owner.assets.map(asset => {
+        const offer = content.erpAssetOffers?.find(row => row.offerId === asset.offerId)
+        const reason = asset.purchasedDay >= (state.round - 1) * 7 + 1 ? 'Chỉ bán được tài sản mua từ tuần trước.'
+          : !offer ? 'Chưa có điều khoản bán lại cho tài sản này.'
+            : stock === null ? 'Thiếu dữ liệu SKU để kiểm tra tồn kho.'
+              : BigInt(state.company.warehouseCapacityUnits) - BigInt(asset.warehouseCapacityUnits) < stock ? 'Sức chứa còn lại không đủ cho tồn kho.' : disabled
+        return <article className="tc-erp-advanced__asset" key={asset.id}>
+          <h4>Kho mở rộng +{asset.warehouseCapacityUnits.toLocaleString('vi-VN')} đơn vị</h4><p>{asset.warehouseCapacityUnits.toLocaleString('vi-VN')} đơn vị · ngày mua {asset.purchasedDay}</p>
+          <p>Giá đã trả: <Money value={asset.costVnd} /></p>
+          <p>Hoàn lại: {offer ? <Money value={Number(BigInt(asset.costVnd) * BigInt(offer.resaleBps) / 10000n)} /> : 'Chưa có dữ liệu'}</p>
+          <Button disabled={Boolean(reason)} aria-label={`Bán lại kho mở rộng ${asset.warehouseCapacityUnits.toLocaleString('vi-VN')} đơn vị mua ngày ${asset.purchasedDay}`} aria-describedby={reason ? `sell-reason-${asset.id}` : undefined} onClick={() => p.onCommand({ type: 'SELL_ERP_ASSET', assetId: asset.id })}>Bán lại</Button>
+          {reason && <p className="tc-card__sub" id={`sell-reason-${asset.id}`}>{reason}</p>}
+        </article>
+      })}</div>}
+      {p.rejections.filter(row => row.command.type === 'SELL_ERP_ASSET').map((row, index) => <p className="tc-erp-advanced__error" role="alert" key={index}>Server từ chối · {row.reason}</p>)}
+    </section>
+  </>
+}
+
 export default function ErpAdvanced(p: ErpAdvancedProps) {
   const { owner } = p
   const autoPo = owner?.policies?.autoPo
@@ -202,7 +249,7 @@ export default function ErpAdvanced(p: ErpAdvancedProps) {
       {p.error && <ErrorState title="Không thể xác thực bản nháp ERP" text={p.error} onRetry={p.onRetry} />}
       {p.lockedReason && <p className="tc-card__sub" role="status">{p.lockedReason}</p>}
       <p className="tc-card__sub">{owner ? 'Giá trị từ trạng thái ERP của bạn; mục chưa có chính sách dùng mặc định nhập lệnh.' : 'Máy chủ chưa gửi trạng thái ERP. Ngân sách và tài sản chưa biết; ô số 0, mã trống và tự động hóa tắt chỉ là mặc định hiển thị, không phải dữ liệu đã lưu.'}</p>
-      {ERP_ADVANCED_COMMANDS.map(row => <ErpAdvancedForm key={row.type} type={row.type} p={p} />)}
+      {ERP_ADVANCED_COMMANDS.map(row => row.type === 'BUY_ERP_ASSET' ? <WarehouseAssets key={row.type} p={p} /> : <ErpAdvancedForm key={row.type} type={row.type} p={p} />)}
       <section className="tc-erp-advanced__control" aria-label="Chính sách mua hàng tự động">
         <h3 className="tc-card__title">Chính sách mua hàng tự động</h3>
         {!p.enabled('erp.auto_po') ? <Locked feature="ERP" stars={3}><Button>Chính sách mua hàng tự động</Button></Locked> : <>

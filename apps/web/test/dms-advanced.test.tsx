@@ -5,7 +5,7 @@ import { CommandSchema, DmsStateSchema, GetStateResponseSchema, PublicContentSch
   fixtureBetaContent, fixtureBetaMatchState, type Command, type DmsState } from '@tc/contracts'
 import { DMS_ADVANCED_CONTROLS, dmsAdvancedDefault, dmsAdvancedFormCommand, dmsAdvancedProps,
   type DmsAdvancedCommand, type DmsAdvancedScope } from '../src/api/dms-advanced.ts'
-import DmsAdvanced, { DmsAdvancedForm } from '../src/screens/dms/advanced.tsx'
+import DmsAdvanced, { Campaigns, DmsAdvancedForm } from '../src/screens/dms/advanced.tsx'
 import DmsScreen from '../src/screens/dms/index.tsx'
 import { reduceDraft } from '../src/api/draft.ts'
 
@@ -94,18 +94,67 @@ it.each(commands)('builds the form payload and sends the exact validated shared-
   expect(args.draft.add).toHaveBeenCalledExactlyOnceWith(expected)
   vi.unstubAllGlobals()
   const html = render(args)
-  expect(html).toContain(`data-dms-command="${expected.type}"`)
-  expect(html).toContain(`Thêm vào nháp · ${DMS_ADVANCED_CONTROLS.find(row => row.type === expected.type)!.label}`)
+  if (expected.type !== 'RUN_PROMOTION' && expected.type !== 'RUN_MARKETING') {
+    expect(html).toContain(`data-dms-command="${expected.type}"`)
+    expect(html).toContain(`Thêm vào nháp · ${DMS_ADVANCED_CONTROLS.find(row => row.type === expected.type)!.label}`)
+  }
 })
 it.each([0, 1, 2, 3] as const)('renders each command only at its actual enabled tier: %i stars', stars => {
   const args = input({ state: state(stars) })
   const html = render(args)
   for (const spec of DMS_ADVANCED_CONTROLS) {
-    expect(html.includes(`Thêm vào nháp · ${spec.label}`)).toBe(spec.stars <= stars)
+    if (spec.type !== 'RUN_PROMOTION' && spec.type !== 'RUN_MARKETING') expect(html.includes(`Thêm vào nháp · ${spec.label}`)).toBe(spec.stars <= stars)
     expect(dmsAdvancedProps(args).onCommand(commands.find(command => command.type === spec.type)!)).toBe(spec.stars <= stars)
   }
-  expect((html.match(/tc-locked__chip/g) ?? []).length).toBe(DMS_ADVANCED_CONTROLS.filter(row => row.stars > stars).length)
+  expect((html.match(/tc-locked__chip/g) ?? []).length).toBe(DMS_ADVANCED_CONTROLS.filter(row => row.stars > stars && row.type !== 'RUN_PROMOTION' && row.type !== 'RUN_MARKETING').length)
 })
+it('renders scoped offers and adds the authoritative campaign command', () => {
+  const args = input()
+  const term = { id: 'offer-a', txId: 'tx-a', kind: 'PROMOTION' as const, regionId: args.state.company.regionId!, skuId: scope.skuId, segment: null, costVnd: 700_000, dailyProspects: 50, durationDays: 7 }
+  args.content = { ...content, operations: { ...content.operations, dms: { expansionTerms: [], exclusiveTerms: [], campaignTerms: [term, { ...term, id: 'elsewhere', regionId: 'other' }] } } }
+  args.state.company.cash = 1_000_000
+  const p = dmsAdvancedProps(args)
+  const html = render(args)
+  expect(html).toContain('50 khách hàng tiềm năng/ngày')
+  expect(html).toContain('700.000')
+  expect(html).not.toContain('elsewhere')
+  const tree = Campaigns({ p })
+  const grid = Children.toArray(tree.props.children).find(node => isValidElement<{ className?: string }>(node) && node.props.className === 'tc-dms-advanced__grid')
+  if (!isValidElement<{ children: React.ReactNode }>(grid)) throw new Error('missing campaign grid')
+  const article = Children.toArray(grid.props.children)[0]
+  if (!isValidElement<{ children: React.ReactNode }>(article)) throw new Error('missing campaign')
+  const button = Children.toArray(article.props.children).find(node => isValidElement<{ onClick?: unknown }>(node) && typeof node.props.onClick === 'function')
+  if (!isValidElement<{ onClick(): void }>(button)) throw new Error('missing action')
+  button.props.onClick()
+  expect(args.draft.add).toHaveBeenCalledWith({ type: 'RUN_PROMOTION', campaignId: term.id, budgetVnd: term.costVnd })
+  args.draft.commands = [{ type: 'RUN_PROMOTION', campaignId: term.id, budgetVnd: term.costVnd }]
+  expect(render(args)).toContain('Chiến dịch đã có trong bản nháp')
+  args.draft.commands = []
+  args.sync.preview = structuredClone(args.state)
+  args.sync.preview.company.cash = 0
+  expect(render(args)).toContain('Không đủ tiền mặt sau các lệnh nháp')
+  args.sync.preview = null
+  Object.assign(args.state, { dms: { ...owner(), targetSegment: 'PREMIUM', campaigns: [] } })
+  expect(render(args)).toContain('Chưa có đề nghị chiến dịch')
+  args.state.dms!.targetSegment = null
+  args.state.dms!.campaigns = [{ ...term, committedDay: 60, endDay: 67 }]
+  expect(render(args)).toContain('Chiến dịch đã mua')
+  args.state = state(1)
+  expect(render(args)).toContain('Cần DMS 2★ để chạy chiến dịch')
+})
+
+it('shows only own campaign status and dates, including suspension and expiry', () => {
+  const args = input()
+  const campaign = { id: 'own', txId: 'own-tx', kind: 'MARKETING' as const, regionId: scope.regionId, skuId: scope.skuId, segment: 'PREMIUM' as const, costVnd: 100, dailyProspects: 1, durationDays: 20, committedDay: 60, endDay: 80 }
+  Object.assign(args.state, { dms: { ...owner(), campaigns: [campaign] } })
+  expect(render(args)).toContain('Đang chạy')
+  expect(render(args)).toContain('Bắt đầu ngày 60 · Kết thúc trước ngày 80')
+  args.state.tech!.features.forEach(flag => { if (flag.feature === 'dms.marketing') flag.enabled = false })
+  expect(render(args)).toContain('Tạm dừng khi hạ sao')
+  args.state.round = 13
+  expect(render(args)).toContain('Đã hết hạn')
+})
+
 it('uses feature flags, not product ownership or inferred stars, including suspended products', () => {
   const args = input()
   args.state.tech!.features.forEach(flag => { if (flag.feature.startsWith('dms.') && flag.feature !== 'dms.basic') flag.enabled = false })

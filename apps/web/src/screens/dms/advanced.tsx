@@ -5,7 +5,8 @@ import { DMS_ADVANCED_CONTROLS, dmsAdvancedDefault, dmsAdvancedFormCommand, dmsA
   type DmsAdvancedCommand, type DmsAdvancedProps, type DmsAdvancedScope } from '../../api/dms-advanced.ts'
 import './advanced.css'
 
-const segments = [{ id: 'BUDGET', name: 'Tiết kiệm' }, { id: 'BALANCED', name: 'Cân bằng' }, { id: 'PREMIUM', name: 'Cao cấp' }]
+const segments = [{ id: 'BUDGET', name: 'Bình dân' }, { id: 'BALANCED', name: 'Trung bình' }, { id: 'PREMIUM', name: 'Cao cấp' }]
+const segmentName = (segment: string | null) => segments.find(row => row.id === segment)?.name ?? 'Tất cả'
 const fields: Record<string, string> = {
   discountBps: 'Chiết khấu (bps)', priceVnd: 'Giá (VND)', segment: 'Phân khúc', enabled: 'Tự động hóa',
   priceBps: 'Hệ số giá (bps)', minPriceVnd: 'Giá tối thiểu (VND)', maxPriceVnd: 'Giá tối đa (VND)',
@@ -53,7 +54,7 @@ export function DmsAdvancedForm({ initial, p }: { initial: DmsAdvancedCommand; p
             if (key === 'regionIds' && initial.type === 'SET_DMS_AUTO_EXPAND') return <fieldset key={key} className="tc-dms-advanced__regions"><legend className="tc-field__label">Khu tự động mở rộng · chọn ít nhất một</legend>
               {content.regions.filter(row => row.open || initial.regionIds.includes(row.id)).map(row => <label key={row.id}><input type="checkbox" name="regionIds" value={row.id} defaultChecked={initial.regionIds.includes(row.id)} />{row.name}</label>)}
             </fieldset>
-            const options = key === 'segment' ? [{ id: '', name: 'Không chọn phân khúc' }, ...segments]
+            const options = key === 'segment' ? [{ id: '', name: 'Tất cả' }, ...segments]
               : key === 'enabled' ? [{ id: 'false', name: 'Tắt' }, { id: 'true', name: 'Bật' }]
                 : key === 'rivalCompanyId' ? state.competitors.map(row => ({ id: row.companyId, name: row.name })) : null
             return <label className="tc-field" key={key}><span className="tc-field__label">{fields[key]}</span>
@@ -76,6 +77,42 @@ export function DmsAdvancedForm({ initial, p }: { initial: DmsAdvancedCommand; p
       {invalid && <p className="tc-dms-advanced__error" role="alert">Chưa thêm lệnh: kiểm tra số nguyên không âm, mã đề nghị và giới hạn giá tối thiểu ≤ tối đa; chọn ít nhất một khu cho tự động mở rộng.</p>}
     </form>}
     {rejections.map((row, index) => <p className="tc-dms-advanced__error" role="alert" key={index}><strong>Server từ chối · {isDmsAdvancedCommand(row.command) ? dmsAdvancedLabel(row.command) : spec.label}</strong><br />{row.reason}</p>)}
+  </section>
+}
+
+export function Campaigns({ p }: { p: DmsAdvancedProps }) {
+  const { content, state, owner } = p
+  const target = owner?.targetSegment ?? null
+  const skus = content.skus.filter(row => row.categoryId === state.company.categoryId)
+  const offers = (content.operations?.dms?.campaignTerms ?? []).filter(row => row.regionId === state.company.regionId
+    && skus.some(sku => sku.id === row.skuId) && (!target || row.segment === target))
+  const day = (state.round - 1) * 7 + 1
+  return <section className="tc-stack tc-stack--sm" aria-label="Chiến dịch DMS">
+    <h3 className="tc-cluster__name">Chiến dịch khuyến mãi và tiếp thị</h3>
+    {!offers.length && <EmptyState title="Chưa có đề nghị chiến dịch" text="Không có chiến dịch phù hợp với khu, SKU và phân khúc hiện tại." />}
+    <div className="tc-dms-advanced__grid">{offers.map(offer => {
+      const type = offer.kind === 'PROMOTION' ? 'RUN_PROMOTION' : 'RUN_MARKETING'
+      const pending = p.drafts.some(command => (command.type === 'RUN_PROMOTION' || command.type === 'RUN_MARKETING') && command.campaignId === offer.id)
+      const reason = !p.enabled(type) ? 'Cần DMS 2★ để chạy chiến dịch.'
+        : p.disabledReason ?? (p.draftFull ? 'Bản nháp đã đủ 50 lệnh.'
+          : pending ? 'Chiến dịch đã có trong bản nháp.'
+            : owner?.campaigns?.some(row => row.id === offer.id) ? 'Chiến dịch đã mua.'
+              : offer.segment !== target ? 'Chọn phân khúc mục tiêu phù hợp trước khi chạy.'
+                : offer.costVnd > state.company.cash ? 'Không đủ tiền mặt sau các lệnh nháp.' : '')
+      return <article className="tc-dms-advanced__control" key={offer.id}>
+        <h4 className="tc-cluster__name">{offer.kind === 'PROMOTION' ? 'Khuyến mãi' : 'Tiếp thị'} · {skus.find(row => row.id === offer.skuId)?.name}</h4>
+        <p className="tc-card__sub">Phân khúc: {segmentName(offer.segment)} · {offer.durationDays} ngày · {offer.dailyProspects.toLocaleString('vi-VN')} khách hàng tiềm năng/ngày</p>
+        <p>Chi phí: <Money value={offer.costVnd} /></p>
+        <Button disabled={Boolean(reason)} aria-describedby={reason ? `campaign-reason-${offer.id}` : undefined} onClick={() => p.onCommand({ type, campaignId: offer.id, budgetVnd: offer.costVnd })}>Chạy · {offer.kind === 'PROMOTION' ? 'khuyến mãi' : 'tiếp thị'} · {skus.find(row => row.id === offer.skuId)?.name} · {segmentName(offer.segment)}</Button>
+        {reason && <p className="tc-card__sub" id={`campaign-reason-${offer.id}`}>{reason}</p>}
+      </article>
+    })}</div>
+    {p.rejections.filter(row => row.command.type === 'RUN_PROMOTION' || row.command.type === 'RUN_MARKETING').map((row, index) => <p className="tc-dms-advanced__error" role="alert" key={index}><strong>Server từ chối chiến dịch</strong><br />{row.reason}</p>)}
+    <h3 className="tc-cluster__name">Chiến dịch đã cam kết</h3>
+    {owner?.campaigns?.length ? <ul className="tc-draft">{owner.campaigns.map(row => <li className="tc-draft__item" key={row.id}><span>
+      {row.kind === 'PROMOTION' ? 'Khuyến mãi' : 'Tiếp thị'} · {content.skus.find(sku => sku.id === row.skuId)?.name ?? 'SKU không còn trong danh mục'} · {segmentName(row.segment)} · <Money value={row.costVnd} /><br />
+      {p.drafts.some(command => (command.type === 'RUN_PROMOTION' || command.type === 'RUN_MARKETING') && command.campaignId === row.id) ? 'Đang chờ chốt nháp' : day >= row.endDay ? 'Đã hết hạn' : !p.enabled(row.kind === 'PROMOTION' ? 'RUN_PROMOTION' : 'RUN_MARKETING') ? 'Tạm dừng khi hạ sao' : day < row.committedDay ? 'Chờ bắt đầu' : 'Đang chạy'} · Bắt đầu ngày {row.committedDay} · Kết thúc trước ngày {row.endDay}
+    </span></li>)}</ul> : <p className="tc-card__sub">Chưa có chiến dịch đã cam kết.</p>}
   </section>
 }
 
@@ -104,11 +141,12 @@ export default function DmsAdvanced(p: DmsAdvancedProps) {
         <Select label="Phân khúc cho giá riêng" value={scope.segment} options={segments} disabled={Boolean(p.disabledReason)} onChange={segment => setSelection(old => ({ ...old, segment: segment as DmsAdvancedScope['segment'] }))} />
       </div>
       {!skus.length && <EmptyState title="Chưa có SKU trong ngành" text="Các lệnh không cần SKU vẫn có thể cấu hình khi được mở khóa." />}
-      <div className="tc-dms-advanced__grid">{DMS_ADVANCED_CONTROLS.map(spec => {
+      <Campaigns p={p} />
+      <div className="tc-dms-advanced__grid">{DMS_ADVANCED_CONTROLS.filter(spec => spec.type !== 'RUN_PROMOTION' && spec.type !== 'RUN_MARKETING').map(spec => {
         const initial = dmsAdvancedDefault(spec.type, state, content, owner, scope)
         return <DmsAdvancedForm key={JSON.stringify(initial)} initial={initial} p={p} />
       })}</div>
-      {Boolean(owner?.campaigns?.length || owner?.exclusives?.length) && <section aria-label="Cam kết DMS đã ký"><h3 className="tc-cluster__name">Cam kết đã ký · giữ nguyên khi mất sao</h3><ul className="tc-draft">{[...(owner?.campaigns ?? []), ...(owner?.exclusives ?? [])].map(row => <li className="tc-draft__item" key={row.id}><span>{row.id} · <Money value={row.costVnd} /> · ngày {row.committedDay}–{row.endDay}</span></li>)}</ul></section>}
+      {Boolean(owner?.exclusives?.length) && <section aria-label="Cam kết DMS đã ký"><h3 className="tc-cluster__name">Cam kết độc quyền đã ký · giữ nguyên khi mất sao</h3><ul className="tc-draft">{(owner?.exclusives ?? []).map(row => <li className="tc-draft__item" key={row.id}><span>{row.id} · <Money value={row.costVnd} /> · ngày {row.committedDay}–{row.endDay}</span></li>)}</ul></section>}
       <section aria-label="Bản nháp DMS nâng cao" className="tc-stack tc-stack--sm">
         <h3 className="tc-cluster__name">Nháp DMS nâng cao · {p.drafts.length} lệnh</h3>
         {p.drafts.length ? <ol className="tc-draft">{p.drafts.map((command, index) => <li className="tc-draft__item" key={index}><span>{dmsAdvancedLabel(command)}</span></li>)}</ol>
