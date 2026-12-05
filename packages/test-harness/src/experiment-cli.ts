@@ -19,6 +19,7 @@ registerHooks({
   },
 })
 
+if (process.argv[2] === 'beta-channels') await (await import('./experiments/beta-channels.ts')).runCli(); else
 if (process.argv[2] === 'beta-risk') await (await import('./experiments/beta-risk.ts')).runCli(); else
 if (!await (await import('./experiments/beta-tech-timing.ts')).runCliIfSelected())
 try {
