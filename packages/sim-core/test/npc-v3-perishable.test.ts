@@ -207,13 +207,13 @@ describe('utility-v3 perishable supply', () => {
     expect(decide(state, content)).toEqual(commands)
   })
 
-  it('ERROR 365-day command bytes match the pre-T312 policy for all profiles seed=7 week=2', () => {
+  it('ERROR 365-day command bytes match the T343 policy for all profiles seed=7 week=2', () => {
     const bytes = profiles.flatMap(profile => [1, 7, 23].flatMap(seed => [0, 1, 2].map(scenario => {
       const { state, content } = fixture(365, profile)
       if (scenario) stock(state, scenario === 1 ? 600 : 300, 365)
       if (scenario === 2) pending(state, 2000, 20)
       return JSON.stringify(decide(state, content, seed))
     })))
-    expect(createHash('sha256').update(bytes.join('\n')).digest('hex')).toBe('beb17f5403cf34f03a24bc858d171a9680e307ce4f91220b65db5b52c70b707c')
+    expect(createHash('sha256').update(bytes.join('\n')).digest('hex')).toBe('fbc70ff9e5fbac6bd150617b50ab91cf82b9a62679fda07432c0ff5ba09e7432')
   })
 })
