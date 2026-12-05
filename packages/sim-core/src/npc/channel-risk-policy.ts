@@ -1,24 +1,22 @@
 import { z } from 'zod'
 import {
-  BpsSchema, CommandSchema, CompanyProfileSchema, MoneyVndSchema, OwnerMatchStateSchema, PublicContentSchema,
+  CommandSchema, MoneyVndSchema, OwnerMatchStateSchema, PublicContentSchema,
   RiskPublicTargetSchema, WeeklyReportSchema, mulDivFloor,
   type Command, type CommandValidationResult, type OnlineChannelKind, type Rng, type RiskContent,
 } from '@tc/contracts'
 import type { legalTargets } from '../risk/intelligence.ts'
 import { npcParams } from './utility-v2.ts'
 
-const Profile = CompanyProfileSchema.exclude(['PLAYER'])
 const InputSchema = z.strictObject({
   state: OwnerMatchStateSchema, content: PublicContentSchema,
   previousReport: WeeklyReportSchema.optional(),
   baseCommands: z.array(CommandSchema).max(50),
   // Authoritative headroom AFTER baseCommands and all mandatory obligations, not opening cash.
   cashHeadroomVnd: MoneyVndSchema,
-  // To measure (GDD §7.5/B-8): no invented aggression thresholds or defense-band coefficients.
-  cardTuning: z.strictObject({
-    costThresholdBps: z.record(Profile, MoneyVndSchema.positive().nullable()),
-    defenseDamageBps: z.strictObject({ thin: BpsSchema, medium: BpsSchema, thick: BpsSchema }),
-  }).optional(),
+  cardObservation: z.strictObject({ round: z.number().int().min(1).max(52),
+    shelfValueSold: MoneyVndSchema, marketShareBps: z.number().int().min(0).max(10_000) }).optional(),
+  cardTuning: PublicContentSchema.shape.npcCardTuning.unwrap()
+    .partial({ cashBufferWeeks: true, tieBreak: true, defenseBandThresholds: true }).optional(),
 })
 const TargetPickerSchema = z.strictObject({
   targets: z.array(z.strictObject({ companyId: RiskPublicTargetSchema.shape.companyId,
@@ -40,11 +38,12 @@ const checkedMoney = (value: bigint) => {
 
 /** Public/owner inputs only; returns additions to baseCommands, with no registry or round side effects. */
 export function decideChannelRiskCommands(input: NpcChannelRiskInput, rng: Rng, access: NpcChannelRiskAccess): Command[] {
-  const { state, content, previousReport, baseCommands, cashHeadroomVnd, cardTuning } = InputSchema.parse(input)
+  const { state, content, previousReport, baseCommands, cashHeadroomVnd, cardTuning, cardObservation } = InputSchema.parse(input)
   const company = state.company
   if (state.phase !== 'PREPARE' || company.profile === 'PLAYER' || !company.regionId || !company.categoryId) return []
   if (previousReport && (previousReport.companyId !== company.id || previousReport.matchId !== state.matchId
     || previousReport.round !== state.round - 1)) throw new Error('NPC report must be its own previous week')
+  if (cardObservation && cardObservation.round !== state.round - 1) throw new Error('NPC card observation must be its own previous week')
   if (state.contentVersion !== content.contentVersion) throw new Error('NPC content version mismatch')
   const commands: Command[] = []
   const safetyWeeks = BigInt(npcParams(company.profile).safetyWeeks)
@@ -133,26 +132,29 @@ export function decideChannelRiskCommands(input: NpcChannelRiskInput, rng: Rng, 
       offer({ type: 'SET_INVENTORY_INSURANCE', enabled: true }, premium)
     }
     const threshold = cardTuning?.costThresholdBps[company.profile]
-    if (threshold == null || !cardTuning || !previousReport?.kpi.marketShareBps || risk.settings.peace
+    const share = cardObservation?.marketShareBps ?? previousReport?.kpi.marketShareBps
+    const sold = cardObservation?.shelfValueSold ?? previousReport?.shelfValueSold
+    const cardCash = remaining - BigInt(Math.max(0, (cardTuning?.cashBufferWeeks ?? 0) - Number(safetyWeeks))) * checkedMoney(fixed)
+    if (threshold == null || !cardTuning || !share || sold == null || risk.settings.peace
       || !risk.settings.disruptionEnabled || state.round < content.risk.disruption.enabledFromRound
       || (risk.lastCardRound !== null && state.round - risk.lastCardRound < content.risk.disruption.attackerCooldownRounds)
       || baseCommands.some(command => command.type === 'PLAY_DISRUPTION_CARD')) return commands
     const choices: { command: Command; cost: number; score: bigint }[] = []
     for (const card of [...content.risk.cards].sort(byId)) {
-      if (BigInt(card.costVnd) > remaining || card.costVnd > mulDivFloor(company.cash, content.risk.disruption.attackerSpendCapBpsOfOpeningCash, 10_000)) continue
+      if (BigInt(card.costVnd) > cardCash || card.costVnd > mulDivFloor(company.cash, content.risk.disruption.attackerSpendCapBpsOfOpeningCash, 10_000)) continue
       for (const target of TargetPickerSchema.parse(access.legalTargets(card.id)).targets) {
         const rival = state.competitors.find(row => row.companyId === target.companyId)
         if (!rival?.marketShareBps || rival.regionId !== company.regionId || rival.categoryId !== company.categoryId) continue
         // GDD §7.5: estimate from public shares and OUR observed sell-out, never a rival's ledger or future RNG.
-        const revenue = checkedMoney(BigInt(previousReport.shelfValueSold) * BigInt(rival.marketShareBps) / BigInt(previousReport.kpi.marketShareBps))
+        const revenue = checkedMoney(BigInt(sold) * BigInt(rival.marketShareBps) / BigInt(share))
         const cut = 'throughputCutBps' in card ? card.throughputCutBps : 'capacityCutBps' in card ? card.capacityCutBps : 10_000
         const volumeBps = Math.min(content.risk.disruption.impactCapBpsOfAffectedWeeklyVolume, Math.floor(cut * card.days / 7))
         const damage = revenue * BigInt(volumeBps) * BigInt(content.risk.disruption.baseSuccessBps)
           * BigInt(cardTuning.defenseDamageBps[target.defenseBand]) / 10_000n ** 3n
         if (damage * 10_000n <= BigInt(card.costVnd) * BigInt(threshold)) continue
-        const ownRank = 1 + state.competitors.filter(other => (other.marketShareBps ?? 0) > previousReport.kpi.marketShareBps!).length
+        const ownRank = 1 + state.competitors.filter(other => (other.marketShareBps ?? 0) > share).length
         const rivalRank = 1 + state.competitors.filter(other => (other.marketShareBps ?? 0) > rival.marketShareBps!).length
-          + (previousReport.kpi.marketShareBps > rival.marketShareBps ? 1 : 0)
+          + (share > rival.marketShareBps ? 1 : 0)
         choices.push({ command: { type: 'PLAY_DISRUPTION_CARD', cardId: card.id, targetCompanyId: target.companyId }, cost: card.costVnd,
           score: damage * BigInt(1 + Math.abs(ownRank - rivalRank)) })
       }
