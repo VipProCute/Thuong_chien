@@ -1,0 +1,210 @@
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { loadContent } from '@tc/content'
+import { ContentSchema, type Content } from '@tc/contracts'
+import * as common from '../src/experiments/beta-common.ts'
+import { createExperiment as techExperiment } from '../src/experiments/beta-tech-value.ts'
+import {
+  ablateContent, arms, contentHash, createExperiment, parseCli, runAblationExperiment, summary, summarizeAblation,
+  type AblationArm,
+} from '../src/experiments/beta-ablation.ts'
+
+const content = common.experimentContent(loadContent('an-phu-beta'))
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs() })
+
+function fixture(seed = 1, deltas = [300, -300, 100, 100, 100], seat = 'seat-a', shift = 0, baseScore = 1000): common.BetaRow[] {
+  return arms.flatMap((arm, armIndex) => Array.from({ length: 52 }, (_, index): common.BetaRow => {
+    const delta = arm === 'base' ? 0 : deltas[armIndex - 1]
+    return { arm, seed, sampleSeat: seat, profileShift: shift, week: index + 1, companyId: 'player', profile: 'PLAYER',
+      regionId: 'industrial', categoryId: 'C01', priceIndexBps: 10000, gtPacksSold: 0,
+      revenueVnd: 1000, profitVnd: index ? 0 : 1000 + delta * 10, cashVnd: 5000,
+      marginBps: '', fillBps: '', fillWeightPacks: 0, bankrupt: 0, unpaidWages: 0,
+      techInvestmentVnd: 0, techFeesVnd: 0, ownedTech: 0, equippedTech: 0,
+      marketplaceRevenueVnd: '', d2cRevenueVnd: '', ownedStoreRevenueVnd: '', finalRank: '', stateHash: 'fixture',
+      ...(index === 51 ? { scoreBps: baseScore + delta, tier: 'A', v2ProfitScoreBps: baseScore + delta,
+        v2SeatShareScoreBps: 0, v2CapitalScoreBps: 0, v2ResilienceScoreBps: 0 } : {}) }
+  }))
+}
+
+function restored(arm: AblationArm, changed: Content): Content {
+  const copy = structuredClone(changed)
+  if (arm === 'no-wms' || arm === 'no-tms') {
+    const id = arm === 'no-wms' ? 'wms' : 'tms'
+    const original = content.tech!.families.find(row => row.id === id)!
+    const family = copy.tech!.families.find(row => row.id === id)!
+    if (original.kind !== 'PASSIVE' || family.kind !== 'PASSIVE') throw new Error('ERROR passive fixture seed=none week=0')
+    family.stars.forEach((star, i) => star.effects.forEach((effect, j) => { effect.value = original.stars[i]!.effects[j].value }))
+  } else if (arm === 'no-synergy') {
+    copy.tech!.vendors.forEach((vendor, i) => vendor.thresholds.forEach((tier, j) => tier.effects.forEach((effect, k) => {
+      effect.value = content.tech!.vendors[i].thresholds[j].effects[k].value
+    })))
+  } else if (arm === 'no-pantry') {
+    copy.market!.categories.forEach((row, i) => { if (row.pantry) row.pantry.maxWeeks = content.market!.categories[i].pantry!.maxWeeks })
+  } else if (arm === 'no-reallocation') {
+    copy.market!.categories.forEach((row, i) => {
+      if (row.substitution) for (const field of ['sameOutletBps', 'otherOutletBps', 'abandonBps'] as const) {
+        row.substitution[field] = content.market!.categories[i].substitution![field]
+      }
+    })
+  }
+  return copy
+}
+
+const group = (rows: common.BetaRow[], arm: AblationArm, seat = 'ALL') => summarizeAblation(rows).groups.find(row => row.arm === arm && row.seat === seat)!
+
+describe('T354 one-mechanism-off ablations', () => {
+  it('ERROR baseline seed=1..2 week=0: exact tech-value seats, seeds, flags and tech policy; no extra treatment controls', () => {
+    const experiment = createExperiment(), tech = techExperiment()
+    expect(experiment).toMatchObject({ weeks: 52, seeds: tech.seeds, seats: tech.seats, preset: tech.preset, events: 'off', risks: 'off' })
+    expect(experiment.arms).toEqual(arms.map(id => ({ ...tech.arms.find(arm => arm.id === 'tech'), id })))
+    expect(contentHash(ablateContent(content, 'base'))).toBe(contentHash(content))
+  })
+
+  it.each(arms.slice(1))('ERROR content isolation %s seed=none week=0: only declared neutral fields change and input stays immutable', arm => {
+    const originalHash = contentHash(content), changed = ablateContent(content, arm)
+    expect(contentHash(changed)).not.toBe(originalHash)
+    expect(ContentSchema.parse(changed)).toEqual(changed)
+    expect(contentHash(restored(arm, changed))).toBe(originalHash)
+    expect(contentHash(content)).toBe(originalHash)
+    expect(contentHash(common.experimentContent(changed))).toBe(contentHash(changed))
+    if (arm === 'no-wms' || arm === 'no-tms') {
+      const family = changed.tech!.families.find(row => row.id === (arm === 'no-wms' ? 'wms' : 'tms'))!
+      expect(family.kind === 'PASSIVE' && family.stars.every(star => star.effects.every(effect => effect.value === 0))).toBe(true)
+    } else if (arm === 'no-synergy') {
+      expect(changed.tech!.vendors.every(vendor => vendor.thresholds.every(tier => tier.effects.every(effect => effect.value === 0)))).toBe(true)
+    } else if (arm === 'no-pantry') {
+      expect(changed.market!.categories.filter(row => row.pantry).every(row => row.pantry!.maxWeeks === 0)).toBe(true)
+    } else {
+      changed.market!.categories.forEach((row, i) => {
+        const before = content.market!.categories[i].substitution!, after = row.substitution!
+        expect(after).toEqual({ ...before, sameOutletBps: 0, otherOutletBps: 0,
+          abandonBps: before.abandonBps + before.sameOutletBps + before.otherOutletBps })
+      })
+    }
+  })
+
+  it.each(['no-wms', 'no-tms', 'no-synergy', 'no-pantry', 'no-reallocation'] as const)(
+    'ERROR missing switch %s seed=none week=0: fail explicitly instead of silently measuring an unchanged arm', arm => {
+      const missing = structuredClone(content)
+      if (arm === 'no-wms' || arm === 'no-tms' || arm === 'no-synergy') delete missing.tech
+      else delete missing.market
+      expect(() => ablateContent(missing, arm)).toThrow(/Missing ablation content switch:/)
+    })
+
+  it('ERROR summary seed=1..3 week=1..52: paired signed deltas, mean/median, ties, Wilson and sum of absolute gaps', () => {
+    const rows = [...fixture(1), ...fixture(2, [0, 0, 0, 0, 0]), ...fixture(3, [-100, 100, -100, -100, -100])]
+    const wms = group(rows, 'no-wms')
+    expect(wms.scoreBps.median).toBe(1000)
+    expect(wms.scoreBps.mean).toBeCloseTo(1066.6666667)
+    expect(wms.scoreDeltaBps).toMatchObject({ median: 0, positive: 1, negative: 1, ties: 1, positiveShare: 1 / 3 })
+    expect(wms.scoreDeltaBps.mean).toBeCloseTo(200 / 3)
+    expect(wms.profitDeltaVnd).toMatchObject({ median: 0, positive: 1, negative: 1, ties: 1 })
+    expect(wms.profitDeltaVnd.mean).toBeCloseTo(2000 / 3)
+    expect(wms.scoreDeltaBps.signWilson95![0]).toBeCloseTo(0.0615, 4)
+    expect(wms.scoreDeltaBps.signWilson95![1]).toBeCloseTo(0.7923, 4)
+    expect(wms.profitDeltaVnd.signWilson95).toEqual(wms.scoreDeltaBps.signWilson95)
+    expect(wms.absoluteScoreChangePct?.median).toBe(10)
+    expect(wms.shareOfSummedAbsoluteDelta).toBeCloseTo(400 / 1400)
+    expect(wms).toMatchObject({ scoreRule: 'PASS', dominanceRule: 'PASS' })
+    expect(summarizeAblation(rows)).toMatchObject({ scoreRule: 'PASS', dominanceRule: 'PASS' })
+    expect(group(rows, 'base')).toMatchObject({ scoreDeltaBps: { median: 0, mean: 0, ties: 3 }, shareOfSummedAbsoluteDelta: 0, scoreRule: 'CONTROL' })
+    expect(summary(rows)).toContain('B-4 >2% score rule: PASS; no mechanism >50% of summed absolute score delta: PASS.')
+    expect(summary(rows)).toContain('ALL pools correlated seats/shifts')
+  })
+
+  it('ERROR grouping seed=1 week=52: seat/seed/shift pairing and input order cannot borrow a different baseline', () => {
+    const rows = [...fixture(), ...fixture(1, [30, 40, 50, 60, 70], 'seat-a', 1, 2000),
+      ...fixture(1, [40, 50, 60, 70, 80], 'seat-b', 0, 3000), ...fixture(1, [40, 50, 60, 70, 80], 'seat-b', 1, 3000)]
+    const result = summarizeAblation(rows)
+    expect(summarizeAblation([...rows].reverse())).toEqual({ ...result, pairs: [...result.pairs].reverse() })
+    expect(result.pairs.find(row => row.arm === 'no-wms' && row.profileShift === 1)).toMatchObject({ baseScoreBps: 2000, scoreDeltaBps: 30, absoluteScoreChangePct: 1.5 })
+    expect(group(rows, 'no-wms', 'seat-b').scoreDeltaBps.mean).toBe(40)
+    expect(group(rows, 'no-wms').pairs).toBe(4)
+  })
+
+  it('ERROR thresholds seed=1 week=52: >2% is strict and exactly half is allowed; dominance uses score not profit', () => {
+    expect(group(fixture(1, [20, 30, 30, 30, 30]), 'no-wms').scoreRule).toBe('FAIL')
+    expect(group(fixture(1, [21, 30, 30, 30, 30]), 'no-wms').scoreRule).toBe('PASS')
+    const equal = fixture(1, [100, 50, 25, 15, 10]).map(row => row.arm === 'no-wms' ? { ...row, profitVnd: 0 } : row)
+    expect(group(equal, 'no-wms')).toMatchObject({ shareOfSummedAbsoluteDelta: 0.5, dominanceRule: 'PASS' })
+    expect(group(fixture(1, [101, 50, 25, 15, 10]), 'no-wms').dominanceRule).toBe('FAIL')
+    const unchanged = summarizeAblation(fixture(1, [0, 0, 0, 0, 0]))
+    expect(unchanged).toMatchObject({ scoreRule: 'FAIL', dominanceRule: 'FAIL' })
+    expect(group(fixture(1, [0, 0, 0, 0, 0], 'seat-a', 0, 0), 'no-wms')).toMatchObject({ absoluteScoreChangePct: null, scoreRule: 'UNMEASURED' })
+  })
+
+  it('ERROR validation seed=1 week=1..52: incomplete/duplicate/non-v2/unknown data and unsafe money never produce PASS', () => {
+    const rows = fixture()
+    for (const invalid of [[], rows.slice(1), [...rows, rows[0]], rows.filter(row => row.arm !== 'no-wms'),
+      rows.map(row => row.arm === 'base' ? { ...row, tier: undefined } : row),
+      rows.map(row => row.arm === 'no-wms' ? { ...row, arm: 'other' } : row),
+      rows.map(row => row.week === 52 ? { ...row, v2CapitalScoreBps: undefined } : row),
+      rows.map(row => row.week === 52 ? { ...row, v2CapitalScoreBps: 1 } : row),
+      rows.map(row => ({ ...row, week: 1.5 })), rows.map(row => ({ ...row, profitVnd: Number.MAX_SAFE_INTEGER }))]) {
+      expect(() => summarizeAblation(invalid)).toThrow()
+    }
+    expect(() => summarizeAblation(rows.map(row => ({ ...row, profitVnd: 0.5 })))).toThrow()
+  })
+
+  it('ERROR missing player cohort seed=2 week=1..52: NPC rows cannot hide a missing player seed or seat', () => {
+    const missingSeed = fixture(2).map(row => ({ ...row, profile: 'BALANCED' }))
+    expect(() => summarizeAblation([...fixture(), ...missingSeed])).toThrow(/ERROR beta-missing-pair.*seed=2/)
+    const missingSeat = fixture(1, undefined, 'seat-b').map(row => ({ ...row, profile: 'BALANCED' }))
+    expect(() => summarizeAblation([...fixture(), ...missingSeat])).toThrow(/ERROR beta-missing-pair seat=seat-b/)
+  })
+
+  it('ERROR large batch seed=1..100 week=1..52: appends rows without spreading them into function arguments', () => {
+    const batch = Array<common.BetaRow>(166_400).fill(fixture()[0])
+    vi.spyOn(common, 'runBetaExperiment').mockReturnValue({ rows: batch, manifest: {} as common.BetaManifest })
+    const result = runAblationExperiment(createExperiment({ seeds: 100, seats: 4 }), content,
+      { gitCommit: 'fixture', contractsVersion: 'test', startedAt: '2026-12-05T00:00:00.000Z' })
+    expect(result.rows).toHaveLength(batch.length * arms.length)
+    expect(result.rows[0]).toBe(batch[0])
+    expect(result.rows.at(-1)).toBe(batch.at(-1))
+  })
+
+  it('ERROR CLI seed=7..8 week=0: parses seed/seat ranges, 52 weeks, output and explicit/default threads', () => {
+    vi.stubEnv('TC_THREADS', undefined)
+    expect(parseCli(['beta-ablation']).threads).toBe(2)
+    const parsed = parseCli(['beta-ablation', '--seeds', '2', '--seed-from', '7', '--seats', '1', '--seat-from', '2',
+      '--threads', '3', '--weeks', '52', '--output-dir', 'results/isolated'])
+    expect(parsed).toMatchObject({ threads: 3, outputDir: 'results/isolated', experiment: { seeds: [7, 8], seats: [techExperiment({ seats: 3 }).seats[2]] } })
+    vi.stubEnv('TC_THREADS', '4')
+    expect(parseCli(['beta-ablation']).threads).toBe(4)
+  })
+
+  it.each([['--seeds', '0'], ['--seeds', '1.5'], ['--seeds', '10001'], ['--seed-from', '4294967295', '--seeds', '2'],
+    ['--seats', '0'], ['--seat-from', '100'], ['--threads', '0'], ['--threads', 'NaN'], ['--weeks', '12'],
+    ['--player', 'baseline'], ['--output-dir', '']])('ERROR invalid CLI %j seed=none week=0: rejects unsupported flags/ranges', (...flags) => {
+    expect(() => parseCli(['beta-ablation', ...flags])).toThrow()
+  })
+
+  it('ERROR dispatch seed=none week=0: registered CLI rejects invalid threads before running matches', () => {
+    const result = spawnSync(process.execPath, [fileURLToPath(new URL('../src/experiment-cli.ts', import.meta.url)), 'beta-ablation', '--threads', '0'],
+      { encoding: 'utf8', timeout: 30_000 })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('ERROR experiment:')
+    expect(result.stderr).not.toContain('ERR_MODULE_NOT_FOUND')
+    expect(result.stdout).not.toContain('job ')
+  }, 30_000)
+
+  it('ERROR runner seed=1 week=1: canonical runner receives each content variant with identical policy and preserves manifests', () => {
+    const call = vi.spyOn(common, 'runBetaExperiment').mockImplementation((experiment, base, metadata) => ({
+      rows: fixture().filter(row => row.arm === experiment.arms[0].id),
+      manifest: { ...metadata, name: experiment.name, contentSha256: contentHash(common.experimentContent(base)) } as common.BetaManifest,
+    }))
+    const experiment = createExperiment({ seeds: 1, seats: 1 })
+    const metadata = { gitCommit: 'fixture', contractsVersion: 'test', startedAt: '2026-12-05T00:00:00.000Z' }
+    const result = runAblationExperiment(experiment, content, metadata, { testWeeks: 1 })
+    expect(call).toHaveBeenCalledTimes(6)
+    call.mock.calls.forEach(([received, base, receivedMetadata, options], index) => {
+      expect(received).toEqual({ ...experiment, arms: [experiment.arms[index]] })
+      expect(contentHash(base)).toBe(contentHash(ablateContent(content, arms[index])))
+      expect(receivedMetadata).toEqual(metadata)
+      expect(options).toEqual({ testWeeks: 1 })
+      expect(result.manifest.armManifests[index]).toMatchObject({ arm: arms[index], contentSha256: contentHash(base) })
+    })
+    expect(result.rows).toHaveLength(6 * 52)
+  })
+})
