@@ -253,7 +253,8 @@ describe('NPC public tech policy', () => {
     const view = input(company(), [estimate('viettel_dms', 10_000_000, 10_000_000, 10_000_000)])
     const commands = decideNpcTechCommands(ctx, view)
     expect(commands).toEqual([{ type: 'BUY_DIRECT_ACTIVE', productId: 'viettel_dms', equip: true }])
-    expect(replay(view, commands).cashVnd).toBe(81_250_000)
+    expect(replay(view, commands).cashVnd).toBe(view.cashVnd
+      - family('viettel_dms').basePriceVnd * betaTech.rules.directFirstActivePriceBps / 10_000)
   })
 
   it('ERROR tech-prerequisites seed=11 week=10: no purchase/reroll for unavailable forecasts, disabled content or unopened tiers', () => {

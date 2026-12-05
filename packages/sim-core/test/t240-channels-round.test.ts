@@ -331,7 +331,9 @@ describe('T240b2 site contests and reservations', () => {
     const { content, state } = siteReady()
     const company = state.companies[0]
     const reserved = BigInt(company.cash) - availableCash(state, company)
-    company.cash = Number(reserved) + 25_000_000
+    const directPrice = content.tech!.families.find(row => row.id === 'hrms')!.basePriceVnd
+      * content.tech!.rules.directFirstActivePriceBps / 10_000
+    company.cash = Number(reserved) + content.channels!.retailSites[0].openingCostVnd + directPrice - 1
     const buy: Command = { type: 'BUY_DIRECT_ACTIVE', productId: 'viettel_hrms', equip: true }
     expect(validateCommands(state, 'player', [bid('a'), buy], content, config).accepted.map(row => row.command.type)).toEqual(['OPEN_RETAIL_SITE'])
     expect(validateCommands(state, 'player', [buy, bid('a')], content, config).accepted.map(row => row.command.type)).toEqual(['BUY_DIRECT_ACTIVE'])

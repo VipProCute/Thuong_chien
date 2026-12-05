@@ -229,3 +229,357 @@ python scripts/kaggle/run_kaggle.py push --ref MERGED_SHA --label t346-value --c
 Keep all three arms, identical seeds and seats; report uncertainty per seat
 and distinguish tier-1 portfolio payback from whole-plan payback. Twenty seeds
 are a confirmation-stage handoff, not automatic full Beta acceptance.
+
+## T353 — report-driven live-effect policy (2026-12-05)
+
+This section supersedes the T346 purchase/control policy above; the historical
+T346 measurements are unchanged. Public catalogue economics and the owner's
+current state plus immediately preceding own match report are the only decision
+inputs. Missing, stale, other-match and other-owner reports cannot justify a
+purchase. No competitor report, future RNG, new engine effect or content tuning
+is used.
+
+- **WMS:** requires seven-day delivered packs to reach reconstructed warehouse
+  pick capacity and overdue own GT orders backed by usable matching warehouse
+  stock. Backlog is capped per SKU by available stock, excluding expired and
+  future lots. Buy/upgrade only when projected incremental contribution covers
+  acquisition plus marginal upkeep over the remaining productive weeks; effects
+  and upgrade deltas come from the catalogue, not a hard-coded buff.
+- **TMS:** eligible cost is own GT delivered packs × the published variable
+  freight rate (legacy absent-rate fallback 300 VND/pack, matching the engine).
+  Savings must exceed acquisition plus marginal upkeep. The meaningful-share
+  threshold is therefore break-even, not an invented fixed cost-share bps:
+  `freight / observed total cost > (price / weeksLeft + marginal weekly fee) /
+  (observed total cost × marginal freight reduction)`. Fixed logistics, retail
+  and online costs do not count as GT freight. Zero eligible deliveries never
+  justify TMS.
+- **HRMS:** no isolated 1-star holding. The full arm buys 1 star only for an
+  affordable, positive-return 2-star warehouse-training path, includes the
+  follow-up purchase/upkeep and training cost, and focuses that exact product.
+  Opening HRMS2 trains one worker only while picking binds, accounting for
+  training downtime and incremental skill; it never trains every role by
+  default or retrains an already-skilled first eligible worker for a different
+  later worker. No expert/manager prerequisites are fabricated.
+- **DMS:** at most one compatible expansion, with sales left at home, enough
+  picking headroom and positive expected contribution after expansion cost and
+  lead time. Buying the app also has to cover its price/upkeep. Exclusives are
+  skipped because own aggregate reports cannot price displaced rival sales;
+  acquiring DMS3 solely to sign an unpriced exclusive is not justified.
+- **ERP:** uses opening supplier-credit permissions for the same funded
+  service2 orders, repairs an existing binding ERP2 purchasing budget **before**
+  the orders, and sets an ERP3 floor including fixed obligations, existing
+  equipped fees and two payrolls. New ERP is skipped: receivables are tied-up
+  cash, not proof of incremental profit from supplier credit. Existing ERP
+  permissions remain usable; extra DMS/ERP stars are not bought for unpriced
+  controls. A second auto-PO at the same weekly
+  review would duplicate service2's already funded inventory position, so no
+  redundant replenishment automation is configured.
+- **Reserve:** pending/new operating POs, due payables, fixed obligations,
+  equipped fees, marginal new upkeep and two payrolls (including funded hires)
+  are protected before discretionary purchases/training/expansion. Supplier
+  credit does not become extra technology-spending cash. Authoritative tech
+  transitions and combined command validation remain mandatory; no rerolls,
+  borrowing for tech, vendor swaps or same-draft entitlement use.
+- **Skipped families:** no security products for this risks-off trial; no inert
+  CRM/other catalogue families just to fill slots. The isolated `tech1` arm
+  remains tier-1/1-star only and cannot buy HRMS for its unavailable 2-star
+  training. WMS/TMS/HRMS upgrades are benefit-gated rather than the previous
+  blanket policy-level week-10 delay; authoritative shop/star gates still apply.
+
+Expected contribution is a one-week run-rate projection, not guaranteed demand
+or causal per-family ROI. Warehouse staffing is reconstructed from current own
+workforce/training, not a historical staff snapshot. Freight/margin projections
+use the published unmodified rate and cheapest public supplier cost; this smoke
+has events/risks off, so it does not validate event-specific freight/capacity
+modifiers, churn forecasts or every region/industry. The reserve prevents
+tech from consuming the protected funds, not insolvency from arbitrary later
+operating losses.
+
+### T353 verification
+
+```text
+npm test -w @tc/test-harness -- test/tech-player.test.ts test/beta-tech-value.test.ts
+Test Files  2 passed (2)
+     Tests  66 passed (66)
+
+npm run typecheck
+exit 0 (all workspaces)
+
+npm run typecheck -w @tc/test-harness
+exit 0
+```
+
+Initial targeted runs exposed fixture problems (preloaded GT orders, missing
+business applicability, unreconciled inventory ledger and skipped research
+rounds), all repaired before the passing result. Typecheck initially found
+optional-module/union narrowing errors in the tests; the successful all-workspace
+rerun and final package check above include those corrections. No full harness,
+slow suite, golden regeneration or large experiment was run.
+
+### T353 one-seed smoke
+
+Completed the required command at the default **two threads**, exit **0**:
+
+```sh
+npm run experiment -w packages/test-harness -- beta-tech-value --seeds 1
+```
+
+**12 matches**, seed **1**, four scheduled seats × three arms, 52 weeks each;
+elapsed **2,076,450 ms** (34.6 minutes). All arms retain price index 10000 and
+cover 14 days. Effective configuration is STANDARD_PVE, logit-v3 / utility-v2 /
+stateRules v2 / neutral / integer, events/risks off, no profile rotation.
+
+Artifacts: `packages/test-harness/results/beta-tech-value/{rows.csv,manifest.json}`.
+Started **2026-12-05T06:11:02.953Z**, Node **v25.0.0**, contracts **0.12.10**,
+base checkout **6301a2e plus the uncommitted T353 changes**. Content SHA-256
+`63ccbffc19c1aa9e0c3c6af0ad6c38bc3e8665bc32d655aba8669e650915d27f`.
+Source/artifact SHA-256 snapshots:
+
+| File | SHA-256 |
+|---|---|
+| `src/tech-player.ts` | `5d0273bde696632edce5d5260a20fa3eeb5f0541dd212bfc67e3493e10d11b29` |
+| `results/beta-tech-value/rows.csv` | `1333020b38b72e793924f8538bb2f2a65da70e64ef6e7ff361387b2d7a22eb98` |
+| `results/beta-tech-value/manifest.json` | `c130f5b8f787289da5ed653cc65d0b79bea4e0257a762682b00f32ffd829f108` |
+
+Money columns below are integer VND; deltas are treatment minus `none`.
+Positive rank delta means worse. Each per-seat row is **one seed**, not a
+population estimate. `ALL` is descriptive across four correlated seats.
+
+#### Full plan: `tech` minus `none`
+
+| Seat | Paired profit delta | Terminal cash delta | Acquisition | Fees | Strict profit wins | Wilson 95% CI | Ties | v2 score delta (bps) | Rank delta |
+|---|---:|---:|---:|---:|---:|---|---:|---:|---:|
+| industrial-C01 | 0 | 0 | 0 | 0 | 0/1 | [0.0000, 0.7935] | 1 | 0 | 0 |
+| residential-C02 | 13962444 | -107052550 | 120000000 | 79500000 | 1/1 | [0.2065, 1.0000] | 0 | 56 | 0 |
+| central_market-C03 | -316068880 | -317781600 | 60000000 | 41000000 | 0/1 | [0.0000, 0.7935] | 0 | -2689 | 0 |
+| new_urban-C04 | -7048424 | -7081520 | 0 | 0 | 0/1 | [0.0000, 0.7935] | 0 | -25 | 0 |
+| ALL (medians) | -3524212 | -57067035 | 30000000 | 20500000 | 1/4 | [0.0456, 0.6994] | 1 | -12.5 | 0 |
+
+| Seat | Tech spend (acquisition + fees) | Paid back | Median elapsed payback | Censored | No purchase |
+|---|---:|---:|---|---:|---:|
+| industrial-C01 | 0 | 0/1 | n/a | 1 | 1 |
+| residential-C02 | 199500000 | 0/1 | n/a | 1 | 0 |
+| central_market-C03 | 101000000 | 0/1 | n/a | 1 | 0 |
+| new_urban-C04 | 0 | 0/1 | n/a | 1 | 1 |
+| ALL | median 50500000; total 300500000 | 0/4 | n/a | 4 | 2 |
+
+#### Isolated tier-1 trial: `tech1` minus `none`
+
+| Seat | Paired profit delta | Terminal cash delta | Acquisition / fees | Strict profit wins | Wilson 95% CI | Ties | v2 score delta (bps) | Rank delta |
+|---|---:|---:|---|---:|---|---:|---:|---:|
+| industrial-C01 | 0 | 0 | 0 / 0 | 0/1 | [0.0000, 0.7935] | 1 | 0 | 0 |
+| residential-C02 | 0 | 0 | 0 / 0 | 0/1 | [0.0000, 0.7935] | 1 | 0 | 0 |
+| central_market-C03 | 0 | 0 | 0 / 0 | 0/1 | [0.0000, 0.7935] | 1 | 0 | 0 |
+| new_urban-C04 | -7048424 | -7081520 | 0 / 0 | 0/1 | [0.0000, 0.7935] | 0 | -25 | 0 |
+| ALL (medians) | 0 | 0 | 0 / 0 | 0/4 | [0.0000, 0.4899] | 3 | 0 | 0 |
+
+All four `tech1` runs made **no purchases**, spent zero on technology, and
+remain censored: **0/4 paid back, median n/a**. They provide no evidence about
+tier-1 purchased-tech payback. Full-plan acquisitions occur in only two seats;
+aggregate rows do not identify the purchased families or isolate their causal
+ROI. Negative new-urban deltas occur in both treatment arms despite zero tech
+spend: the treatment also protects fixed operating reserves before service2
+orders, unlike `none`, so that divergence must not be attributed to technology
+fees or a passive effect.
+
+**B-2 is not established:** full-plan strict profit wins are **1/4 (25%)**,
+with no observed whole-plan payback; tier-1 usefulness/payback is unmeasured
+because its arm never bought. This one-seed diagnostic does not establish the
+55–70% win-share or <=6-week tier-1 payback gates. No economics were tuned to
+force a passing result, and this task did not integrate T352 engine work.
+A larger paired confirmation and family-level telemetry belong to
+the coordinator, not another local sweep here.
+
+An earlier attempt was deliberately stopped before completion to remove the
+speculative ERP-acquisition proxy; it is not counted as a successful smoke.
+
+### T353 owner handoff
+
+No new exports or dependency changes are needed. Runner owner: update
+`packages/test-harness/src/experiments/beta-common.ts`'s manifest measurement
+text, which still describes tier-1 passives and upgrades only from week 10; the
+T353 policy now considers WMS/TMS and useful HRMS2 upgrades under authoritative
+shop gates. This task owns neither that runner file nor the engine/content.
+
+## T348 — content-only active-app cost candidate
+
+### Trial and cost diagnosis
+
+T348 reruns the exact required command, once before and once after the content adjustment:
+
+```sh
+npm run experiment -w packages/test-harness -- beta-tech-value --seeds 2
+```
+
+Both stages use seeds **1,2**, the same four scheduled seats, three arms (`none`, `tech`, `tech1`), seven NPCs and **52 weeks**: **24 matches per stage**. The policy and summary are unchanged from T346. Effective configuration remains STANDARD_PVE, **logit-v3 / utility-v2 / stateRules v2 / neutral / integer**, index **10000**, cover **14 days**, no profile rotation, events/seasons/risks off. These are paired total-P&L comparisons, not canonical-score gate wins. Payback and censoring use the definitions above, with no second subtraction of fees or exclusion of never-paid observations.
+
+The before uses **T345-adopted current content**, not the older T346 content: full-plan median profit delta is **−348,453,320 VND**, acquisition **421,875,000**, fees **238,300,000**, spend **662,050,000**, wins **0/8**; tier-1 values still match T346. `ALL` medians are over eight paired observations, not averages/sums of seat medians or independent seeds. Median spend need not equal median acquisition plus median fees when their orderings differ.
+
+#### Per-family cost / usable-return table
+
+Money is **M VND**; weekly vectors are 1★/2★/3★. These are catalogued costs, **not an attribution of aggregate paired P&L to individual families**. The full 20-family audit, with the unpurchased families' exact prices/fees, is in [tech-catalog.md](tech-catalog.md#cost--return-audit).
+
+| Bought family | Base P before → after | Weekly fees before → after | Used return / KPI boundary |
+|---|---:|---|---|
+| DMS | 15 → 3 | 0.4/0.8/1.6 → 0.04/0.08/0.16 | 1★ funded expansion/sales assignments; 3★ exclusives. Reach/throughput and stock-outs, possibly adverse; no price-realisation command or automatic freight/wage saving. |
+| ERP (full only) | 25 → 5 | 0.6/1.2/2.4 → 0.06/0.12/0.24 | Supplier credit/cash floor/credit limits: liquidity, not procurement margin, freight or supplier speed. |
+| HRMS | 15 → 3 | 0.4/0.8/1.6 → 0.04/0.08/0.16 | 2★ training changes labour capacity after cost/downtime. 1★ home hiring has no established incremental return over ordinary no-tech hiring. |
+| CRM | 15 → 15 | 0.3/0.6/1.2 → unchanged | **No live retention consumer**. Bought despite applicability not proving consumption; price/effects left unchanged, not made free. |
+| WMS/TMS (not bought) | 20 / 20, unchanged | each 0.5/1/2, unchanged | Live pick/freight consumers could help if equipped; current policy excludes tier-2 passives. WMS process-loss base is zero; neither reduces normal expiry. |
+| Other families (not bought) | unchanged | unchanged | Information not read, no infrastructure purchases/exposure, or risks off. No family ROI claimed. |
+
+No direct expiry-spoilage saving or policy-driven price premium is established here. BetaRow has only aggregate P&L/revenue/fill/spend, so numerical family labour/stock-out/spoilage/freight returns require additional owner telemetry or controlled ablations, not invented allocations.
+
+The candidate changes only ACTIVE P÷5 and weekly fees÷10. All passive effects/economics, T345 tier-3/4 prices/fees/availability and every shop/gate/cap/vendor/product rule remain unchanged. S3 explicitly retains its original family rows. **Effect tuning stops at CRM's missing consumer**; fixed ACTIVE permissions cannot be turned into passive multipliers within the existing schema. This is a partial cost candidate, not a claim to solve the missing benefits.
+
+### Before measurement
+
+Exit **0**, **24 matches**, **594847 ms**. Profit/cash/acquisition/fees/spend are **integer VND**. Payback is elapsed weeks. No ties and no no-purchase observations in either treatment.
+
+| Arm / seat | Median paired profit delta | Median terminal cash delta | Median acquisition | Median fees | Median tech spend | Strict profit wins | Paid back | Median payback | Censored |
+|---|---:|---:|---:|---:|---:|---|---|---|---:|
+| tech / industrial-C01 | -136546070 | -462361070 | 421875000 | 262550000 | 684425000 | 0/2 | 0/2 | n/a | 2 |
+| tech / residential-C02 | -286890397 | -614371275 | 421875000 | 262550000 | 684425000 | 0/2 | 0/2 | n/a | 2 |
+| tech / central_market-C03 | -494391740 | -788899100 | 421875000 | 262550000 | 684425000 | 0/2 | 0/2 | n/a | 2 |
+| tech / new_urban-C04 | -394844826 | -555795200 | 421875000 | 229150000 | 651025000 | 0/2 | 0/2 | n/a | 2 |
+| tech / ALL | -348453320 | -574366810 | 421875000 | 238300000 | 662050000 | 0/8 | 0/8 | n/a | 8 |
+| tech1 / industrial-C01 | 74412930 | 42345850 | 46875000 | 55650000 | 102525000 | 2/2 | 2/2 | 26.5 | 0 |
+| tech1 / residential-C02 | -86428122 | -111010250 | 46875000 | 55650000 | 102525000 | 0/2 | 0/2 | n/a | 2 |
+| tech1 / central_market-C03 | -157885180 | -189591500 | 46875000 | 55650000 | 102525000 | 0/2 | 0/2 | n/a | 2 |
+| tech1 / new_urban-C04 | -226293323 | -217417270 | 46875000 | 53100000 | 99975000 | 0/2 | 0/2 | n/a | 2 |
+| tech1 / ALL | -86428122 | -111833150 | 46875000 | 55650000 | 100800000 | 2/8 | 2/8 | n/a | 6 |
+
+Before Wilson 95% intervals per seat: **0/2 → [0.0000,0.6576]**, industrial tech1 **2/2 → [0.3424,1.0000]**. Descriptive pooled intervals: full **0/8 [0.0000,0.3244]**, tier-1 **2/8 [0.0715,0.5907]**. All seat and pooled intervals are wide with only two independent seeds.
+
+### After measurement and before → after comparison
+
+Exit **0**, **24 matches**, **449628 ms**. Same integer-VND columns and definitions as the before table. Again zero profit ties and zero no-purchase observations.
+
+| Arm / seat | Median paired profit delta | Median terminal cash delta | Median acquisition | Median fees | Median tech spend | Strict profit wins | Paid back | Median payback | Censored |
+|---|---:|---:|---:|---:|---:|---|---|---|---:|
+| tech / industrial-C01 | 37005780 | -23309220 | 156375000 | 63110000 | 219485000 | 2/2 | 0/2 | n/a | 2 |
+| tech / residential-C02 | -86995042 | -149443400 | 156375000 | 63110000 | 219485000 | 0/2 | 0/2 | n/a | 2 |
+| tech / central_market-C03 | -294951740 | -323959100 | 156375000 | 63110000 | 219485000 | 0/2 | 0/2 | n/a | 2 |
+| tech / new_urban-C04 | -119573102 | -15793300 | 156375000 | 59690000 | 216065000 | 0/2 | 2/2 | 9.5 | 0 |
+| tech / ALL | -103722717 | -100116790 | 156375000 | 60500000 | 216875000 | 2/8 | 2/8 | n/a | 6 |
+| tech1 / industrial-C01 | 111132930 | 104565850 | 21375000 | 18930000 | 40305000 | 2/2 | 2/2 | 15.5 | 0 |
+| tech1 / residential-C02 | -49708122 | -48790250 | 21375000 | 18930000 | 40305000 | 0/2 | 0/2 | n/a | 2 |
+| tech1 / central_market-C03 | -121165180 | -127371500 | 21375000 | 18930000 | 40305000 | 0/2 | 0/2 | n/a | 2 |
+| tech1 / new_urban-C04 | -172700152 | -140892060 | 21375000 | 16980000 | 38355000 | 0/2 | 0/2 | n/a | 2 |
+| tech1 / ALL | -49708122 | -49613150 | 21375000 | 18930000 | 40080000 | 2/8 | 2/8 | n/a | 6 |
+
+After Wilson 95% intervals: industrial in both arms **2/2 [0.3424,1.0000]**; every other seat in both arms **0/2 [0.0000,0.6576]**. Each arm's descriptive pooled **2/8 [0.0715,0.5907]** remains very uncertain. The four seats sharing a seed are not four independent seeds.
+
+| Diagnostic / ALL | Before | After |
+|---|---:|---:|
+| Full-plan strict paired profit wins | 0/8 (0%) | 2/8 (25%) |
+| Full-plan median paired profit delta (VND) | -348453320 | -103722717 |
+| Full-plan median tech spend (VND) | 662050000 | 216875000 |
+| Full-plan median v2 score delta (bps) | -1417.5 | -377.5 |
+| Tier-1 strict paired profit wins | 2/8 (25%) | 2/8 (25%) |
+| Tier-1 median paired profit delta (VND) | -86428122 | -49708122 |
+| Tier-1 median tech spend (VND) | 100800000 | 40080000 |
+| Tier-1 median v2 score delta (bps) | -464.5 | -240 |
+| Tier-1 full-cohort median payback | n/a (6/8 censored) | n/a (6/8 censored) |
+| Industrial-only tier-1 median payback (elapsed weeks) | 26.5 | 15.5 |
+
+**B-2 remains unmet; stop further content-only effect tuning.** Full-plan wins improve to **25%**, still below **55–70%**; no-tech still wins **75%**, not the intended 30–45%. Six of eight tier-1 paybacks remain censored, so there is no observed full-cohort median supporting ≤6 weeks. Even the industrial-only successful median is **15.5**, not ≤6. Reducing costs materially narrows losses but cannot establish value for inert CRM or an unused HRMS1 permission.
+
+Full-plan `new_urban` records first-crossing payback at median **9.5** despite negative final paired profit: the existing definition retains the first crossing and later fees/upgrades/operating divergence can reverse it. Conversely industrial's positive paired P&L does not cover all capitalized full-plan acquisition, so its whole-plan payback remains censored. Neither is a per-family ROI claim. No second tuning iteration or wider local sweep was run to fit these eight observations.
+
+### Provenance
+
+- Before: checkout **9a6ad9d**, Node **v25.0.0**, contracts **0.12.10**, started **2026-12-05T04:55:14.225Z**; effective content SHA-256 **63ccbffc19c1aa9e0c3c6af0ad6c38bc3e8665bc32d655aba8669e650915d27f**. Archived artifacts: `packages/test-harness/results/beta-tech-value/t348-before/{rows.csv,manifest.json}`. Raw rows SHA-256 **6fda4670471aa98960f797a0087731dd7eda9ca818c9701aa59f80b818a13f07**. Source `beta-tech.ts` SHA-256 **62e0af39626d635d7905843aa7a0ee868134b0e78fa3d78444f7159e452a55a6**. Only tests/docs were being edited while the before ran; the content/policies stayed unchanged until it completed and was archived.
+- After: same base checkout **9a6ad9d** plus the T348 dirty content change; Node **v25.0.0**, contracts **0.12.10**, started **2026-12-05T05:05:54.192Z**; effective content SHA-256 **c888b455efe8b4d2e952fdb8ec4afeb584dad04d2cdf9ca49df85dddb2fb73c2**. Archived artifacts: `packages/test-harness/results/beta-tech-value/t348-after/{rows.csv,manifest.json}`. Raw rows SHA-256 **7cb2a21086334c2aeb1e9429770094caaf207d71069bc0d49227babe8b10c6b4**. Generated results are git-ignored; tables and hashes above retain the evidence in owned documentation.
+- Final audit noticed an unrelated edit in `packages/test-harness/src/experiment-cli.ts` capping default local threads at two. T348 did not make or modify it. No runtime-speed comparison is claimed; the explicit Kaggle `--threads 4` below avoids dependence on that default.
+- Candidate `beta-tech.ts` SHA-256 **2f7180f8d3d37aca39bf87ede6bd58985daca2e1a06dc55c19cea379181dccdf**. Policy/summary source hashes remain exactly the T346 snapshots above (`tech-player.ts`, `service2-player.ts`, `beta-common.ts`, `beta-tech-value.ts`). Dirty source is not identified by the manifest's base Git SHA alone.
+
+### Verification and requests
+
+Required checks ran before and after the code change. No failed test or golden regeneration is hidden:
+
+```text
+npm test -w @tc/content
+before: Test Files 15 passed (15); Tests 228 passed (228)
+after:  Test Files 15 passed (15); Tests 233 passed (233)
+
+npm test -w @tc/test-harness -- test/tech-player.test.ts test/beta-tech-value.test.ts
+before and after: Test Files 2 passed (2); Tests 50 passed (50)
+
+npm run typecheck
+before and after: exit 0 (all workspaces)
+```
+
+The five new content assertions pin each ACTIVE price/fee/direct-purchase value, unchanged feature lists, positive unchanged low-tier passive economics/all passive coefficients and historical S3 rows. Existing T345 tests still pin the exact high-tier economics and availability schedule. `git diff --check` is also run for the final patch. No full harness, sweep, slow suite, engine suite or conformance/golden suite was run; **no golden-test failure was observed in these required tests, not a golden-suite PASS**. Beta golden reconciliation remains coordinator-owned; no hash arrays were edited.
+
+Requests / stop boundary:
+
+1. **Coordinator / engine owner:** establish the eligible repeat-customer base and connect CRM retention to an actual bounded demand/order consumer under the market-model seam, or keep CRM out of a benefit-claiming trial until that exists. Applicability alone is not benefit. Any needed engine/contract work is outside T348; do not add invented loss/workload buckets to justify prices.
+2. **Policy owner:** measure existing useful unlocks rather than unconditional upgrades/inert CRM; include applicable WMS/TMS where positive pick/freight bases exist, and use paid controls where they can add value. HRMS1 needs an incremental-use case beyond ordinary home hiring. This is policy design, **not a measurement bug** authorized for T348, so `tech-player.ts` is untouched. Family-specific causal ROI needs ablations/telemetry; aggregate rows cannot supply it.
+3. **Coordinator:** review/adopt or reject this partial cost candidate, preserve pinned historical content for saves, regenerate only intentionally affected Beta goldens, and run broader paired/held-out confirmation after the benefit blockers are resolved. No new exports/dependencies/version wiring is requested.
+
+### Kaggle handoff — not executed
+
+After coordinator review/commit/push, replace `MERGED_SHA` with the published candidate revision. Kaggle cannot see this dirty worktree. Keep identical seeds **1–20**, four seats, all three arms and effective policy/model/flags. For a paired baseline comparison, run the unchanged source commit too:
+
+```sh
+python scripts/kaggle/run_kaggle.py push --ref 9a6ad9d4ec091107cbdb364b7897e52b435ddcf0 --label t348-before --cmd "npm run experiment -w packages/test-harness -- beta-tech-value --seeds 20 --threads 4"
+python scripts/kaggle/run_kaggle.py push --ref MERGED_SHA --label t348-value --cmd "npm run experiment -w packages/test-harness -- beta-tech-value --seeds 20 --threads 4"
+```
+
+Report per-seat uncertainty and complete-cohort tier-1 payback/censoring, not a median of successful runs alone; pooled seats are correlated. These commands are a confirmation handoff, not permission to call B-2 or the full 5-region/20-industry matrix green.
+
+### T348 resume — price-dependent regression fixtures (2026-12-05)
+
+The coordinator's resume note expands ownership to the listed sim-core and harness regression tests. No additional content, policy, engine or contract change is made in this pass; the before/after measurements above remain the retained first-pass evidence, not newly executed experiments.
+
+- Current-Beta tests derive crafted DMS offers, upgrade payments, direct-purchase cost, upkeep reserves, arrears and resale accounting from their fixture content. Cash-reservation tests still check exact acceptance/rejection boundaries in both command orders; duplicate-offer and ledger assertions remain exact.
+- `tech-equipment.test.ts` pins `betaTechBaseline` for its original S3 cost examples. The ERP cash-floor test also explicitly pins the original catalogue: its scenario requires two 5M rerolls to fit while a DMS purchase cannot, which no longer holds with current Beta's cheaper DMS. The remaining ERP tests continue using current Beta.
+- Historical S3 upkeep and all legacy M1 pins remain unchanged. Only the two current-Beta replay pins named in the resume note are refreshed from actual failing test output; no harness conformance/golden arrays are regenerated.
+
+Pins copied from the first two-worker sim-core run (not generated with snapshot-update mode):
+
+| Beta pin | Previous | Observed replacement |
+|---|---|---|
+| `risk-hazard-scope`, seed 11 / W5 | `6817520d` | `4e755cd6` |
+| `scoring-v2-replay`, Beta seed 316 / W1–12 | `7df06242,39291895,7a9a0f69,068cff85,0f7fd439,fae65117,b23a27aa,e2324e86,5ba96c20,68e334a1,b6ae28dc,eda75a15` | `16ff5594,0667284e,d562aed7,39d2844c,cd126f1e,8304e2c8,97863c94,c8d5b3f7,518b5582,312d9c49,2bc50038,b773fb49` |
+
+The scoring snapshot's final ranking and entire M1 entry are unchanged. Artifact verification in this resume also reproduces both raw-row hashes and the candidate `beta-tech.ts` hash recorded above.
+
+Checks executed in this resume:
+
+```text
+npm test -w @tc/content
+Test Files  15 passed (15)
+     Tests  233 passed (233)
+
+npm test -w @tc/test-harness -- --maxWorkers=2 test/beta-tech-timing.test.ts test/channel-player.test.ts test/tech-player.test.ts test/beta-tech-value.test.ts
+Test Files  4 passed (4)
+     Tests  69 passed (69)
+
+npm run typecheck
+exit 0 (all workspaces; rerun after the pin updates)
+```
+
+The first full `npm test -w @tc/sim-core -- --maxWorkers=2` ran while the fixture edits were in progress: `Test Files 5 failed | 101 passed | 1 skipped (107); Tests 7 failed | 2393 passed | 3 skipped | 3 todo (2406)`. Its remaining stale T317/T321 assertions were already loaded before their edits; its two authorized Beta pin failures supply the copied values above. It also exposes an additional out-of-ownership `beta-perf.test.ts:32` pin: expected W1 `0601563c`, received `04170b66`. The elapsed-time assertion passed (weeks 5338 ms and 4363 ms); this is a hash mismatch, **not a performance timeout**. The W2 assertion was not reached. Leave both performance-test pins to the coordinator rather than silently expanding the two-pin authorization.
+
+Final full-suite rerun after all fixture/pin edits (exit **1**, 492.73 s):
+
+```text
+npm test -w @tc/sim-core -- --maxWorkers=2
+Test Files  2 failed | 104 passed | 1 skipped (107)
+     Tests  2 failed | 2398 passed | 3 skipped | 3 todo (2406)
+```
+
+Every owned regression file passes, including both refreshed Beta pins and the unchanged M1 scoring snapshot. Remaining failures are outside the resume's owner list:
+
+1. `beta-perf.test.ts:32`: again expected `0601563c`, received `04170b66`; weeks **5841 ms / 4150 ms** satisfy the 12-second time budget. W2 is still not reached. **Coordinator request:** reconcile this additional current-Beta pin and run through the W2 assertion; no performance/golden test assertion was changed here.
+2. `perf.test.ts:35`: logit-v2 12-week elapsed **5281.6595 ms** exceeded **4000 ms** during the two-worker suite. No threshold or golden was changed. The isolated retry after the suite finished exits **0**:
+
+```text
+npm test -w @tc/sim-core -- --maxWorkers=2 test/perf.test.ts
+Test Files  1 passed (1)
+     Tests  12 passed (12)
+```
+
+Thus the full suite is **not green**; the performance case passes in isolation, while the extra Beta hash mismatch remains unresolved and coordinator-owned. `git diff --check` passes. No new exports, dependencies or runtime changes are requested by the regression repair.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { loadContent } from '@tc/content'
-import { OnlineOrderSchema, type Content, type MatchState, type TechOwnedProduct } from '@tc/contracts'
+import { OnlineOrderSchema, type MatchState, type TechOwnedProduct } from '@tc/contracts'
 import { createInitialState, resolveWeek, roundCommands, startMatch, validateCommands } from '@tc/sim-core'
 import { channelPlayer } from '../src/channel-player.ts'
 import { servicePlayer } from '../src/service-player.ts'
@@ -26,16 +26,6 @@ function ready(content = beta): MatchState {
   })
   return state
 }
-function resolvedTerms(): Content {
-  const content = structuredClone(beta)
-  // Unit-only terms; production experiment always retains the real catalogue nulls.
-  for (const row of content.channels!.onlineChannels) {
-    row.weeklyFixedVnd = 200
-    row.fulfilment = { packingPerOrderVnd: 10, sellerShippingPerOrderVnd: 200, returnHandlingPerOrderVnd: 10,
-      returnRateBps: 0, returnDelayDays: 3, newCustomerMarketingPerOrderVnd: 0, deliveryDays: 2 }
-  }
-  return content
-}
 
 describe('T341 paired channel experiment', () => {
   it('ERROR selection seed=1 week=0: selects four offered categories and rejects invalid options', () => {
@@ -48,7 +38,7 @@ describe('T341 paired channel experiment', () => {
   })
 
   it('ERROR arms seed=1 week=5: same pricing, service and prerequisite policy; only channel commands differ on the same funded state', () => {
-    const content = resolvedTerms(), state = ready(content), snapshot = structuredClone(state)
+    const content = beta, state = ready(content), snapshot = structuredClone(state)
     const commands = arms.map(arm => channelPlayer(state, content, undefined, arm))
     const nonChannel = (rows: typeof commands[number]) => rows.filter(row => !['OPEN_RETAIL_SITE', 'OPEN_ONLINE_CHANNEL', 'SET_ONLINE_PRICE', 'SET_CHANNEL_MIX'].includes(row.type))
     expect(nonChannel(commands[0])).toEqual(nonChannel(commands[1]))
@@ -59,6 +49,25 @@ describe('T341 paired channel experiment', () => {
     expect(commands[2].filter(row => row.type === 'OPEN_ONLINE_CHANNEL').map(row => row.kind)).toEqual(['MARKETPLACE', 'D2C'])
     for (const rows of commands) expect(validateCommands(state, 'player', rows, content, config).rejected).toEqual([])
     expect(state).toEqual(snapshot)
+  })
+
+  it('ERROR unresolved seed=1 week=5: explicit null fixtures still reject opening and fulfilment with resolved Beta defaults', () => {
+    const content = structuredClone(beta), state = ready(content)
+    const marketplace = content.channels!.onlineChannels.find(row => row.kind === 'MARKETPLACE')!
+    expect(marketplace.weeklyFixedVnd).toBe(200_000)
+    for (const field of ['weeklyFixedVnd', 'sellerShippingPerOrderVnd'] as const) {
+      if (field === 'weeklyFixedVnd') marketplace.weeklyFixedVnd = null
+      else {
+        marketplace.weeklyFixedVnd = 200_000
+        marketplace.fulfilment.sellerShippingPerOrderVnd = null
+      }
+      const checked = validateCommands(state, 'player', channelPlayer(state, content, undefined, 'hybrid'), content, config)
+      expect(checked.rejected.map(row => row.reason)).toContainEqual(expect.stringContaining(field === 'weeklyFixedVnd'
+        ? 'Unresolved online content: weeklyFixedVnd' : 'Online fulfilment content is unresolved'))
+      if (field !== 'weeklyFixedVnd') expect(checked.accepted.some(row => row.command.type === 'OPEN_ONLINE_CHANNEL'
+        && row.command.kind === 'MARKETPLACE')).toBe(true)
+    }
+    expect(beta.channels!.onlineChannels.find(row => row.kind === 'MARKETPLACE')!.fulfilment.sellerShippingPerOrderVnd).toBe(10_000)
   })
 
   it('ERROR crm-offer seed=1 week=5: all arms buy passive CRM through a real offer, never direct ACTIVE purchase', () => {
@@ -85,7 +94,7 @@ describe('T341 paired channel experiment', () => {
   })
 
   it('ERROR mix seed=1 week=5: chain allocates owned-only while hybrid includes D2C with identical shelf pricing', () => {
-    const content = resolvedTerms(), state = ready(content), channels = state.channelsState!.companies[0]
+    const content = beta, state = ready(content), channels = state.channelsState!.companies[0]
     const site = content.channels!.retailSites.find(row => row.regionId === 'industrial')!
     channels.retailSites = [{ siteId: site.id, companyId: 'player', status: 'OPEN', signedWeek: 3, activationWeek: 4,
       closedWeek: null, openingCostVnd: site.openingCostVnd, weeklyRentVnd: site.weeklyRentVnd, weeklyFixedCashCostVnd: site.weeklyFixedCashCostVnd }]
@@ -156,13 +165,20 @@ describe('T341 paired channel experiment', () => {
     expect(smallOrderEvidence([])).toMatchObject({ worstSmallOrderProfitVnd: null, worstSmallOrderFreightVnd: null })
   })
 
-  it('ERROR smoke seed=1 week=4: runs paired arms, preserves null payback and counts summary pairs', () => {
+  it('ERROR smoke seed=1 week=4: runs production-cost paired arms, measures actual payback and counts summary pairs', () => {
     const seat = createExperiment({}, beta).seats[0]
     const results = arms.map(arm => runChannelArm(beta, seat, 1, arm, 4))
     expect(results.every(result => result.traces.length === 4 && result.row.weeks === 4)).toBe(true)
-    expect(results.every(result => result.row.paybackWeek === null)).toBe(true)
+    for (const { row, traces } of results) {
+      const recovered = traces.find(trace => [trace.ownedUnlockWeek, trace.marketplaceUnlockWeek, trace.d2cUnlockWeek]
+        .some(week => week !== null) && trace.channelContributionVnd >= trace.channelCapexVnd)
+      expect(row.paybackWeek).toBe(recovered?.week ?? null)
+      expect(row.blockers).not.toContain('Unresolved online content')
+      expect(row.blockers).not.toContain('Online fulfilment content is unresolved')
+    }
+    expect(results[0].row.paybackWeek).toBeNull()
+    expect(results[2].row.marketplaceUnlockWeek).toBe(1)
     expect(results.every(result => result.row.scoreV2Bps === null && result.row.rank === null)).toBe(true)
-    expect(results[2].row.blockers).toContain('Unresolved online content: weeklyFixedVnd')
     expect(results.every(result => result.row.minCashWeek >= 0 && result.row.minCashWeek <= 4)).toBe(true)
     const rows = results.map(result => result.row), summary = summarizeChannels(rows, 4)
     expect(summary).toHaveLength(6)

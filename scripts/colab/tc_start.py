@@ -7,6 +7,8 @@ if os.path.exists("/content/job.sh"):
 else:
     os.makedirs("/content/out/results", exist_ok=True)
     open("/content/job.sh", "w").write(f"""set -e
+# A setup failure (fetch, npm ci) still ends the log with "=== exit", so the poller stops the VM.
+trap 'echo "=== exit $?"' EXIT
 cd /content
 [ -d repo ] || {{ git init -q repo; git -C repo fetch -q --depth 1 {REPO} {SHA}; git -C repo checkout -q FETCH_HEAD; }}
 [ -d node-v{NODE}-linux-x64 ] || curl -fsSL https://nodejs.org/dist/v{NODE}/node-v{NODE}-linux-x64.tar.xz | tar -xJ
@@ -16,7 +18,6 @@ cd repo && npm ci --ignore-scripts --no-audit --no-fund
 set +e
 echo "=== start $(date -u +%FT%TZ) threads=$TC_THREADS sha={SHA} :: {CMD}"
 {CMD}
-echo "=== exit $?"
 """)
     subprocess.Popen("nohup bash /content/job.sh > /content/out/run.log 2>&1 &", shell=True)
     print("started")

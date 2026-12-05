@@ -80,24 +80,26 @@ describe('tech lifecycle in the shared round', () => {
 
   it('ERROR tech-double-spend seed=11 week=1: several buys share reserved cash; a sold offer and a duplicate SKU never charge twice', () => {
     const base = opening()
+    const price = content.tech!.families.find(row => row.id === 'dms')!.basePriceVnd
     const offers = [1, 2, 3, 4, 5].map(slot => slot <= 2
-      ? { offerId: `dup_${slot}`, slot, generatedWeek: 1, refreshIndex: 0, status: 'AVAILABLE' as const, productId: 'viettel_dms', targetStars: 1 as const, priceVnd: 15_000_000 }
+      ? { offerId: `dup_${slot}`, slot, generatedWeek: 1, refreshIndex: 0, status: 'AVAILABLE' as const, productId: 'viettel_dms', targetStars: 1 as const, priceVnd: price }
       : { offerId: `none_${slot}`, slot, generatedWeek: 1, refreshIndex: 0, status: 'EMPTY' as const, reason: 'NO_ELIGIBLE_PRODUCT' as const })
     const crafted: MatchState = { ...base, techState: { ...base.techState!, companies: base.techState!.companies.map(row =>
       row.companyId === 'player' ? { ...row, shop: { ...row.shop, offers } } : row) } }
     const buy = (offerId: string): Command => ({ type: 'BUY_OFFER', offerId, equip: true })
-    // The second offer of the same SKU is repriced to 2★ (30M) after the first purchase: 45M > 40M available.
-    const tight = validateCommands(withCash(crafted, 40_000_000), 'player', [buy('dup_1'), buy('dup_2')], content, config)
+    // The duplicate reprices to 2P after the first buy; one VND short must reject the upgrade.
+    const tight = validateCommands(withCash(crafted, 3 * price - 1), 'player', [buy('dup_1'), buy('dup_2')], content, config)
     expect(tight.accepted).toHaveLength(1)
     expect(tight.rejected[0]!.reason).toContain('Insufficient cash')
-    const placed = validateCommands(withCash(crafted, 40_000_000), 'player', [{ type: 'PLACE_PO', supplierId: 'noodle_supplier', skuId: 'noodle_cup', qty: 4000 }, buy('dup_1')], content, config)
+    const poCost = content.suppliers.find(row => row.id === 'noodle_supplier')!.offers.find(row => row.skuId === 'noodle_cup')!.unitCostVnd * 4000
+    const placed = validateCommands(withCash(crafted, poCost + price - 1), 'player', [{ type: 'PLACE_PO', supplierId: 'noodle_supplier', skuId: 'noodle_cup', qty: 4000 }, buy('dup_1')], content, config)
     expect(placed.rejected.map(row => row.command.type)).toEqual(['BUY_OFFER'])
     expect(validateCommands(crafted, 'player', [buy('dup_1'), buy('dup_1')], content, config).rejected[0]!.reason).toContain('not available')
-    const rich = withCash(crafted, 45_000_000)
+    const rich = withCash(crafted, 3 * price)
     const week1 = play(rich, 1, [buy('dup_1'), buy('dup_2'), buy('dup_1')])
     expect(week1.validation.accepted).toHaveLength(2)
-    expect(slice(week1.state).products).toMatchObject([{ productId: 'viettel_dms', stars: 2, purchasePaymentsVnd: [15_000_000, 30_000_000] }])
-    expect(sum(week1.ledger, 'tech_asset')).toBe(45_000_000)
+    expect(slice(week1.state).products).toMatchObject([{ productId: 'viettel_dms', stars: 2, purchasePaymentsVnd: [price, 2 * price] }])
+    expect(sum(week1.ledger, 'tech_asset')).toBe(3 * price)
     expect(week1.state.companies.find(row => row.id === 'player')!.cash).toBeGreaterThanOrEqual(0)
   })
 

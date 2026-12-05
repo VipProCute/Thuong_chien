@@ -4,7 +4,7 @@ import { MatchStateSchema, WeeklyReportSchema, fixtureMatchConfig } from '@tc/co
 import { resolveWeek } from '../src/round.ts'
 import { createInitialState, startMatch } from '../src/setup.ts'
 
-// Captured before T316a changes: legacy content must preserve every weekly hash and the full final ranking.
+// Legacy M1 hashes stay fixed; current-Beta hashes track intentional content changes (T348), not ranking changes.
 it.each(['an-phu-m1', 'an-phu-beta'])('ERROR scoring-v1-replay %s seed=316 week=12', version => {
   // Beta now ships scoringV2 (seat par); stripping it must give back the exact v1 replay.
   const { scoringV2: _v2, ...content } = loadContent(version)

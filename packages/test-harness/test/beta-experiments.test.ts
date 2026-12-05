@@ -221,7 +221,7 @@ describe('T260 Beta orchestration and measurements', () => {
     const result = runBetaExperiment(techExperiment({ seeds: 1, seats: 1 }), base, metadata, { testWeeks: 1 })
     expect(result.manifest).toMatchObject({ playerPolicies: { none: 'service2', tech: 'tech', tech1: 'tech1' }, diagnostics: true, techProductId: null })
     expect(result.manifest.measurement.tech).toContain('tech1:')
-    expect(result.manifest.measurement.tech).toContain('opening-entitlement controls')
+    expect(result.manifest.measurement.tech).toContain('report-driven purchases')
     expect(result.manifest.limits.join(' ')).not.toContain('one paid DMS1 holding policy')
     expect(result.rows.every(row => row.v2ProfitScoreBps === '' && row.assignedSeat !== undefined)).toBe(true)
   })

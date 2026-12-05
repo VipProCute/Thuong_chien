@@ -3,7 +3,8 @@ import {
   TechCompanyStateSchema, TechContentSchema, TechOwnedProductSchema, TechVendorStackDtoSchema,
   type TechCompanyState, type TechContent, type TechOwnedProduct,
 } from '@tc/contracts'
-import { betaTech } from '../../content/src/beta-tech.ts'
+// Fixed S3 cost examples use the original catalogue, not current Beta tuning.
+import { betaTechBaseline as betaTech } from '../../content/src/beta-tech.ts'
 import {
   equipTechInventory, resolveTechEquipment, techEquipmentCosts, type TechEquipmentInput,
 } from '../src/tech/equipment.ts'

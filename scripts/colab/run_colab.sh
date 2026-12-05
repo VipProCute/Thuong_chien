@@ -5,7 +5,9 @@
 # new session -> start the job in the background -> poll every 10 min -> download out.zip -> ALWAYS stop the session,
 # so a finished or failed run never keeps burning compute units. Output: I:/AnhTu/Side_Project/_tc_colab_out/<session>.zip
 set -u
-S="$1"; SHA="$2"; CMD="$3"; MAX_H="${4:-12}"
+S="$1"; CMD="$3"; MAX_H="${4:-12}"
+# GitHub fetch needs the full SHA; a short one fails with "couldn't find remote ref".
+SHA=$(git rev-parse --verify "$2^{commit}") || { echo "unknown sha $2"; exit 1; }
 ZAIC="/i/AnhTu/Zalo AI Challenge 2026"
 R="/mnt/i/AnhTu/Side_Project/thuong-chien-dms/.claude/worktrees/continue-project-gpt-217d44/scripts/colab"
 OUT_W="/mnt/i/AnhTu/Side_Project/_tc_colab_out"; mkdir -p /i/AnhTu/Side_Project/_tc_colab_out

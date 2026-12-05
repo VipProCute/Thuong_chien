@@ -661,3 +661,46 @@ These resolve the **consumer wiring**, not the measurement requirements of DR-T0
 - Running both existing scoring snapshots: **Tests 1 failed | 1 passed (2); Snapshots 1 failed**. The sole mismatch is `scoring-v1-replay an-phu-beta seed=316 week=12`, expected because registered Beta now pays these optional costs. No snapshot or golden array was edited. Harness 52-week `beta-golden`/`tech-golden` seed 1–3 arrays are also expected to change; heavy runs/regeneration remain coordinator work.
 - These are **gross consumer-benefit direction tests**, using already-owned equipment in the final operating week to isolate the consumer; they are not proof that savings cover acquisition or upkeep. T353 owns the benefit-using buyer; the coordinator owns paired ROI/balance confirmation.
 - New root exports: **none**. The proposed optional content schema needs coordinator adoption and the requested contracts patch **0.12.10→0.12.11** (including release assertion/lockfile), left to the coordinator under BETA-COMMON's ownership rule.
+
+## T348 — active-app cost candidate and effect-consumer stop (2026-12-05)
+
+### Cost / return audit
+
+This supersedes only current Beta's DMS/ERP/HRMS economics, not the historical source tables, T342/T345 evidence or T345's availability schedule. All candidate values are **game assumptions, to measure**, not researched software prices or B-2 acceptance. Prices below are shop base P; upgrades still cost P/2P/3P, cumulative 3★ spend 6P (6.25P if the first copy is direct at 125%). Fees are 1★/2★/3★, in **M VND per week**. The paired rows expose portfolio acquisition/fees, not product IDs or separate labour/spoilage/freight ledger buckets: the KPI column is a verified consumer map, **not measured causal family ROI**.
+
+| Family / tier | Base P before → candidate (M VND) | Weekly fees before → candidate (M VND) | Current techPlayer use / return boundary |
+|---|---:|---|---|
+| DMS / 1 | 15 → 3 | 0.4/0.8/1.6 → 0.04/0.08/0.16 | Buys/upgrades; 1★ assigns existing sales staff to one funded expansion; 3★ can sign an exclusive. Reach/order allocation can improve or harm throughput and stock-outs. No automatic price, labour or freight-rate gain; no paid pricing/marketing policy is used. |
+| ERP / 2 | 25 → 5 | 0.6/1.2/2.4 → 0.06/0.12/0.24 | Full arm only: supplier-credit POs at unchanged suppliers/quantities and credit limits; 3★ cash floor. Liquidity, not cheaper stock/freight or faster supply. Most 2★ permissions are unused. |
+| HRMS / 1 | 15 → 3 | 0.4/0.8/1.6 → 0.04/0.08/0.16 | 2★ training can improve labour capacity after downtime/cost. 1★ merely makes home-region hires explicit: ordinary home hiring already works without it, so no incremental wage/productivity benefit is established in tech1. 3★ leadership/automation is unused. |
+| CRM / 1 | 15 → 15 | 0.3/0.6/1.2 → unchanged | Bought in both arms (upgrades in full). **Retention has no production consumer**, despite GT granting applicability. No D2C opening policy. Stop: do not make this inert purchase free or inflate an unused coefficient. |
+| WMS / 2 | 20 → 20 | 0.5/1/2 → unchanged | Not purchased. Pick capacity has a live consumer if equipped and binding; process-loss base is zero in round integration. Not an expiry-spoilage reduction. |
+| TMS / 2 | 20 → 20 | 0.5/1/2 → unchanged | Not purchased. A live consumer reduces variable GT freight only; does not reduce fixed freight or lead time. |
+| Camera AI / 2 | 20 → 20 | 0.3/0.6/1.2 → unchanged | Not purchased; theft primitive has no production platform caller/positive loss base here. No measured spoilage benefit. |
+| SCM / 3 | 20 → 20 | 0.35/0.7/1.4 → unchanged | Not purchased; supplier-delay risk effect cannot establish returns in this policy. |
+| DWH / 3 | 20 → 20 | 0.35/0.7/1.4 → unchanged | Not purchased; policy does not read entitled multiweek information. |
+| BI / 2 | 25 → 25 | 0.5/1/2 → unchanged | Not purchased; policy does not consume diagnoses; information is not an automatic operating buff. |
+| AI Forecast / 4 | 25 → 25 | 0.5/1/2 → unchanged | Not purchased; no forecast-using policy, DWH/history prerequisites remain. |
+| RPA / 3 | 20 → 20 | 0.3/0.6/1.2 → unchanged | Not purchased; no wage refund and no positive variable-admin cost/workload saving is measured here. |
+| Cloud / 2 | 25 → 25 | 0.5/1/2 → unchanged | Not purchased; no D2C infrastructure exposure or IT-capacity purchases in this policy. |
+| iPaaS / 3 | 20 → 20 | 0.3/0.6/1.2 → unchanged | Not purchased; no usable data-sync policy/model return in this run. |
+| Anti-DDoS / 1 | 10 → 10 | 0.15/0.3/0.6 → unchanged | Not purchased with risks off; no defense return measured. |
+| WAF / 1 | 10 → 10 | 0.15/0.3/0.6 → unchanged | Not purchased with risks off; no defense return measured. |
+| EDR / 2 | 20 → 20 | 0.2/0.4/0.8 → unchanged | Not purchased with risks off; no defense return measured. |
+| Backup/DR / 2 | 20 → 20 | 0.2/0.4/0.8 → unchanged | Not purchased; no modeled ordinary data-loss/active-risk return measured here. |
+| NGFW / 2 | 20 → 20 | 0.2/0.4/0.8 → unchanged | Not purchased with risks off; no defense return measured. |
+| SOC/SIEM / 3 | 20 → 20 | 0.2/0.4/0.8 → unchanged | Not purchased with risks off; no recovery-time return measured. |
+
+No direct expiry-spoilage reduction exists in this portfolio. Higher throughput can change expiry, labour expense and total freight indirectly; those movements are not separable from aggregate BetaRow. Realised-price changes can be sales-mix effects: both arms keep index 10000 and use no SKU/region/segment pricing commands. No family-level numerical return is invented from the paired portfolio delta.
+
+Evidence: `tech-player.ts:65–83` filters purchases to ACTIVE plus applicable tier-1 passives; `:91–145` lists used controls. `tech/platform.ts:95–99` requires an actual repeat-customer base; repository references to `applyPlatformEffects` are its definition and tests only. `round.ts:166–170` initializes process/theft/workload bases to zero. TMS's GT freight consumer is at `round.ts:1109–1118`; WMS pick at `:983–984`. Active feature lists are fixed by `contracts/src/tech.ts:24–39,104–120`: adding a passive multiplier to an ACTIVE family is not content-only tuning.
+
+### Candidate rationale and replay boundary
+
+- One common ACTIVE adjustment, not seat-specific fitting: **P ÷ 5; every weekly fee ÷ 10**. DMS/HRMS direct first purchase **18.75M→3.75M**, ERP **31.25M→6.25M**; shop cumulative 3★ DMS/HRMS **90M→18M**, ERP **150M→30M**. This reduces capital crowd-out and the fee burden of retaining mostly unused higher-star permissions; it does not manufacture operating benefits. The aim is a six-week tier-1 return and 55–70% full-plan wins, **not a promise those targets are reachable with this policy**.
+- No effect magnitude changes: the only passive bought in this risk-off run is CRM, whose retention consumer is missing. Stop at that boundary and request engine-owner integration rather than increasing an inert vector. All passive prices/fees/effects, including security and unpurchased tier-2 families, stay positive/unchanged. HRMS1's policy-value gap also remains explicit.
+- T345 tier-3/4 prices/fees, all availability weights, focus/gates/rerolls/capacity, products, vendors and permissions remain unchanged. No engine, contract, policy, dependency, package version or golden array changes.
+- `betaTechBaseline` keeps the original full catalogue. `S3_FAMILIES` now explicitly selects the same original rows from it, preserving **byte-equivalent S3** rather than accidentally inheriting Beta tuning. Current registered `an-phu-beta` inherits the candidate under T345's pre-live content-overwrite exception; coordinator owns final adoption/versioning/golden regeneration. Old externally pinned Beta saves must continue using their original pinned content, not this changed source definition.
+- Callers/fixtures audited before editing: `beta-tech.ts` → `an-phu-beta.ts`/loader → shared Beta runner and timing `current`; `beta-tech.test.ts` pins economics, effects, schedule and S3. `beta-risk.test.ts` only references family names. Tech-player and value-summary tests remain unchanged and are rerun. Public exports are unchanged; no coordinator export wiring is needed.
+
+Before/after measured rows, provenance, uncertainty, verification and the paired 20-seed Kaggle handoff are in [tech-value-smoke.md](tech-value-smoke.md#t348--content-only-active-app-cost-candidate).
