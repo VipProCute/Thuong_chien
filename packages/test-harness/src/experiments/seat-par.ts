@@ -101,6 +101,9 @@ import(workerData.url).then(({ runSeatParJob }) => {
 });
 `
 
+// Rows go to the log as each job ends, so a run killed at a time limit still leaves usable rows (`ROW {json}`).
+const logRows = (rows: SeatParRow[]) => { for (const row of rows) console.log(`ROW ${JSON.stringify(row)}`) }
+
 async function parallelRows(jobs: Job[], content: Content, weeks: number, count: number): Promise<SeatParRow[]> {
   const workers: Worker[] = [], results = new Array<SeatParRow[]>(jobs.length)
   let cursor = 0, completed = 0
@@ -115,6 +118,7 @@ async function parallelRows(jobs: Job[], content: Content, weeks: number, count:
           if (!message.ready) {
             results[message.index] = message.rows
             console.log(`job ${++completed}/${jobs.length} seed=${jobs[message.index].seed} seat=${jobs[message.index].seat.id} occupancy=${jobs[message.index].occupancy} shift=${jobs[message.index].shift}`)
+            logRows(message.rows)
             if (completed === jobs.length) return resolve(results.flat())
           }
           if (cursor < jobs.length) { const index = cursor++; worker.postMessage({ index, job: jobs[index] }) }
@@ -157,6 +161,7 @@ export async function runSeatParExperiment(experiment: SeatParExperiment, base: 
   const rows = count > 1 && jobs.length > 1 ? await parallelRows(jobs, content, weeks, count) : jobs.flatMap((job, index) => {
     const rows = runSeatParJob(job, content, weeks)
     console.log(`job ${index + 1}/${jobs.length} seed=${job.seed} seat=${job.seat.id} occupancy=${job.occupancy} shift=${job.shift}`)
+    logRows(rows)
     return rows
   })
   const par = aggregatePar(rows)
