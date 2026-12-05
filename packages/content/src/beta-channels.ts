@@ -14,9 +14,10 @@ const largestPhysicalPack: Record<string, string> = {
   C09: 'C09-03', C10: 'C10-03', C11: 'C11-03', C12: 'C12-03', C13: 'C13-03',
 }
 const disabledCategories = new Set(['C04', 'C06', 'C14', 'C15'])
+// T347 game assumptions, to measure; rationale and old → new values in decisions.md.
 const fulfilment = {
-  packingPerOrderVnd: null, sellerShippingPerOrderVnd: null, returnHandlingPerOrderVnd: null,
-  returnRateBps: null, returnDelayDays: null, newCustomerMarketingPerOrderVnd: null, deliveryDays: null,
+  packingPerOrderVnd: 2_000, sellerShippingPerOrderVnd: 10_000, returnHandlingPerOrderVnd: 5_000,
+  returnRateBps: 200, returnDelayDays: 7, newCustomerMarketingPerOrderVnd: 2_000, deliveryDays: 2,
 }
 
 // Join the actual Beta catalogue instead of inventing another owner's map, SKU or cohort IDs.
@@ -35,19 +36,20 @@ export function createBetaChannels(content: Content): Required<Pick<Content, 'ch
       if (!cluster || !position) throw new Error(`Beta channel site needs a positioned cluster or outlet in ${seed.regionId}`)
       return {
         id: `site_${seed.regionId}`, name: seed.name, regionId: seed.regionId, clusterId: cluster.id,
-        position: { ...position }, shelfCapacityPacks: 1500, dailyServiceCapacityPacks: 300,
+        position: { ...position }, shelfCapacityPacks: 6000, dailyServiceCapacityPacks: 1500,
         permittedHandling: ['ambient', 'chilled', 'frozen', 'fresh'],
-        openingCostVnd: 60_000_000, weeklyRentVnd: seed.weeklyRentVnd, weeklyFixedCashCostVnd: 6_000_000, buildDays: 7, staffRequired: 2,
+        openingCostVnd: 20_000_000, weeklyRentVnd: seed.weeklyRentVnd,
+        weeklyFixedCashCostVnd: seed.weeklyRentVnd + 200_000, buildDays: 7, staffRequired: 2,
       }
     }),
     onlineChannels: [
       { kind: 'MARKETPLACE', requiredActiveStars: { ERP: 0 }, setupVnd: 0, buildDays: 0,
-        weeklyFixedVnd: null, platformFeeBps: 1800, settlementDays: 7, createsWebExposure: false,
+        weeklyFixedVnd: 200_000, platformFeeBps: 1800, settlementDays: 7, createsWebExposure: false,
         fulfilment: { ...fulfilment } },
       { kind: 'D2C', requiredActiveStars: { DMS: 1, CRM: 1 }, setupVnd: 20_000_000, buildDays: 7,
         weeklyFixedVnd: 2_000_000, paymentFeeBps: 200, prepaidSettlementDays: 2,
-        cod: { refusalBps: null, settlementDaysAfterDelivery: null }, createsWebExposure: true,
-        fulfilment: { ...fulfilment } },
+        cod: { refusalBps: 500, settlementDaysAfterDelivery: 3 }, createsWebExposure: true,
+        fulfilment: { ...fulfilment, sellerShippingPerOrderVnd: 16_000, newCustomerMarketingPerOrderVnd: 12_000 } },
     ],
     onlineSkuEligibility: content.skus.map(sku => {
       const category = content.categories.find(row => row.id === sku.categoryId)

@@ -4,7 +4,7 @@ import {
   type Command, type Content, type MatchState,
 } from '@tc/contracts'
 import { loadContent } from '@tc/content'
-import { betaTech } from '../../content/src/beta-tech.ts'
+import { betaTech, betaTechBaseline } from '../../content/src/beta-tech.ts'
 import { runMatch } from '../../test-harness/src/match.ts'
 import { makeResolveWeek } from '../src/round.ts'
 import { marketModels } from '../src/market/index.ts'
@@ -206,26 +206,29 @@ describe('T301 ERP round commands', () => {
   })
 
   test.each([false, true])('ERROR R17-2 tech spending respects same-draft or stored floor=%s seed=19 week=6', stored => {
+    // The original catalogue leaves room for two rerolls but no purchase above the floor.
+    const data = { ...content, tech: betaTechBaseline }
     const lockedFloor: Command = { ...floor, minimumVnd: 90_000_000 }
     const direct: Command = { type: 'BUY_DIRECT_ACTIVE', productId: 'viettel_dms', equip: true }
-    const state = funding(opening(), 100_000_000)
+    const state = funding(opening(3, data), 100_000_000)
     const tech = state.techState!.companies[0]
     tech.shop.offers[0] = { offerId: 'dms_offer', slot: 1, generatedWeek: 6, refreshIndex: 0,
-      status: 'AVAILABLE', productId: 'viettel_dms', targetStars: 1, priceVnd: 15_000_000 }
+      status: 'AVAILABLE', productId: 'viettel_dms', targetStars: 1,
+      priceVnd: data.tech.families.find(row => row.id === 'dms')!.basePriceVnd }
     const purchases: Command[] = [direct, { type: 'BUY_OFFER', offerId: 'dms_offer', equip: true }, { type: 'UPGRADE_IT_CAPACITY' }]
-    for (const purchase of purchases) expect(check(state, [purchase]).rejected).toEqual([])
+    for (const purchase of purchases) expect(check(state, [purchase], data).rejected).toEqual([])
     if (stored) state.erpState!.companies[0].policies = { cashFloor: { enabled: true, minimumVnd: 90_000_000 } }
     const prefix = stored ? [] : [lockedFloor]
     for (const purchase of purchases) {
-      const result = check(state, [...prefix, purchase])
+      const result = check(state, [...prefix, purchase], data)
       expect(result.accepted.map(row => row.command)).toEqual(prefix)
       expect(result.rejected[0].reason).toContain('sàn tiền mặt')
     }
     const reroll: Command = { type: 'REROLL_SHOP' }
-    const result = check(state, [...prefix, reroll, reroll, reroll])
+    const result = check(state, [...prefix, reroll, reroll, reroll], data)
     expect(result.accepted.map(row => row.command)).toEqual([...prefix, reroll, reroll])
     expect(result.rejected[0].reason).toContain('sàn tiền mặt')
-    expect(check(state, [...prefix, direct, reroll, reroll]).rejected.map(row => row.command)).toEqual([direct])
+    expect(check(state, [...prefix, direct, reroll, reroll], data).rejected.map(row => row.command)).toEqual([direct])
   })
 
   test('ERROR R17-2 channel, site, DMS and HRMS spend share the floor seed=19 week=10', () => {

@@ -43,6 +43,8 @@ function research(rounds: number[], throughRound: number): NonNullable<TechConte
 const keys = (ctx: TechContext, week = 10) => techApplicabilityKeys(ctx.content, ctx.business, week)
 const ids = (ctx: TechContext, state: TechCompanyState) => techEffects(ctx, state).activeProducts.map(row => row.productId)
 const trio = () => ['viettel_dms', 'viettel_erp', 'viettel_hrms'].map(id => owned(id))
+const fee = (id: string) => betaTech.families.find(row => row.id === id)!.stars[0].weeklyFeeVnd
+const trioFee = fee('dms') + fee('erp') + fee('hrms')
 const charged = (result: ReturnType<typeof lockTechCompany>) => result.postings.reduce((total, row) => total + row.lines.filter(line => line.account === 'tech_fees').reduce((sum, line) => sum + line.debit, 0), 0)
 
 describe('T240 lifecycle applicability and timing', () => {
@@ -206,8 +208,9 @@ describe('T240 vendor upkeep', () => {
     const start = company([...trio(), owned('viettel_wms'), owned('viettel_tms'), owned('vnpt_crm', { equipped: false })])
     const snapshot = JSON.stringify(start)
     const result = lockTechCompany(ctx, start, 10_000_000)
-    expect(charged(result)).toBe(2_160_000)
-    expect(result.cashVnd).toBe(7_840_000)
+    const discountedFee = (trioFee + fee('wms') + fee('tms')) * 9 / 10
+    expect(charged(result)).toBe(discountedFee)
+    expect(result.cashVnd).toBe(10_000_000 - discountedFee)
     expect(result.unpaid).toEqual([])
     expect(result.postings.every(row => row.lines.reduce((sum, line) => sum + line.debit - line.credit, 0) === 0)).toBe(true)
     expect(result.company.products.slice(0, 5).every(row => row.lastUpkeepWeek === 10)).toBe(true)
@@ -240,14 +243,15 @@ describe('T240 vendor upkeep', () => {
 
   it('ERROR arrears-discount seed=11 week=10: discounted payable is exact, suspension starts next week, billing cannot cascade', () => {
     const ctx = context()
-    const result = lockTechCompany(ctx, company(trio()), 950_000)
+    const result = lockTechCompany(ctx, company(trio()), (fee('dms') + fee('erp')) * 95 / 100)
+    const unpaidFee = fee('hrms') * 95 / 100
     expect(result.cashVnd).toBe(0)
-    expect(charged(result)).toBe(1_330_000)
-    expect(result.unpaid).toEqual([{ payableId: 'tech_upkeep_viettel_hrms_w10', amountVnd: 380_000 }])
-    expect(result.company.products[2]).toMatchObject({ suspendedFromWeek: 11, arrears: [{ outstandingVnd: 380_000 }] })
+    expect(charged(result)).toBe(trioFee * 95 / 100)
+    expect(result.unpaid).toEqual([{ payableId: 'tech_upkeep_viettel_hrms_w10', amountVnd: unpaidFee }])
+    expect(result.company.products[2]).toMatchObject({ suspendedFromWeek: 11, arrears: [{ outstandingVnd: unpaidFee }] })
     expect(techEffects(ctx, result.company).vendors.find(row => row.vendorId === 'viettel')!.activeThreshold).toBeNull()
     const next = lockTechCompany(ctx, result.company, 10_000_000)
-    expect(charged(next)).toBe(1_000_000)
+    expect(charged(next)).toBe(fee('dms') + fee('erp'))
     expect(next.company.products[2].arrears).toEqual(result.company.products[2].arrears)
   })
 
@@ -255,17 +259,17 @@ describe('T240 vendor upkeep', () => {
     const ctx = context()
     const suspended = owned('viettel_hrms', { lastUpkeepWeek: 9, suspendedFromWeek: 10,
       arrears: [{ payableId: 'old_fee', week: 9, outstandingVnd: 400_000 }] })
-    expect(charged(lockTechCompany(ctx, company([owned('viettel_dms'), owned('viettel_erp'), suspended]), 10_000_000))).toBe(1_000_000)
-    expect(charged(lockTechCompany(ctx, company([owned('viettel_dms'), owned('viettel_erp'), owned('viettel_hrms', { equipped: false })]), 10_000_000))).toBe(1_000_000)
-    expect(charged(lockTechCompany(ctx, company([owned('viettel_dms'), owned('viettel_erp'), owned('viettel_waf')]), 10_000_000))).toBe(1_150_000)
-    expect(charged(lockTechCompany(ctx, company([...trio().slice(0, 2), owned('viettel_hrms', { suspendedFromWeek: 10 })]), 10_000_000))).toBe(1_330_000)
+    expect(charged(lockTechCompany(ctx, company([owned('viettel_dms'), owned('viettel_erp'), suspended]), 10_000_000))).toBe(fee('dms') + fee('erp'))
+    expect(charged(lockTechCompany(ctx, company([owned('viettel_dms'), owned('viettel_erp'), owned('viettel_hrms', { equipped: false })]), 10_000_000))).toBe(fee('dms') + fee('erp'))
+    expect(charged(lockTechCompany(ctx, company([owned('viettel_dms'), owned('viettel_erp'), owned('viettel_waf')]), 10_000_000))).toBe(fee('dms') + fee('erp') + fee('waf'))
+    expect(charged(lockTechCompany(ctx, company([...trio().slice(0, 2), owned('viettel_hrms', { suspendedFromWeek: 10 })]), 10_000_000))).toBe(trioFee * 95 / 100)
   })
 
   it('ERROR upkeep-boundaries seed=11 week=52: no double billing, no last-week charge, absent facts preserve catalogue billing', () => {
     const ctx = context()
     expect(charged(lockTechCompany(ctx, company(trio().map(row => ({ ...row, lastUpkeepWeek: 10 }))), 10_000_000))).toBe(0)
     expect(charged(lockTechCompany(ctx, company(trio(), 52), 10_000_000))).toBe(0)
-    expect(charged(lockTechCompany(bare, company(trio()), 10_000_000))).toBe(1_400_000)
+    expect(charged(lockTechCompany(bare, company(trio()), 10_000_000))).toBe(trioFee)
     expect(charged(lockTechCompany({ ...bare, content: betaTechS3 }, company(trio()), 10_000_000))).toBe(1_400_000)
   })
 

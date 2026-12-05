@@ -243,13 +243,20 @@ export const betaTech: TechContent = TechContentSchema.parse({
     { fromWeek: 13, weightsBps: [3500, 4000, 10_000, 5000] },
     { fromWeek: 26, weightsBps: [2000, 3500, 10_000, 5000] },
   ],
-  families: betaTechBaseline.families.map(family => family.tier < 3 ? family : {
-    ...family, basePriceVnd: family.tier === 4 ? 25_000_000 : 20_000_000,
-    stars: family.stars.map(star => ({ ...star, weeklyFeeVnd: star.weeklyFeeVnd / 2 })),
+  families: betaTechBaseline.families.map(family => {
+    // T348 game assumptions, to measure; fixed ACTIVE unlocks have no passive magnitudes to inflate.
+    if (family.kind === 'ACTIVE') return {
+      ...family, basePriceVnd: family.basePriceVnd / 5,
+      stars: family.stars.map(star => ({ ...star, weeklyFeeVnd: star.weeklyFeeVnd / 10 })),
+    }
+    return family.tier < 3 ? family : {
+      ...family, basePriceVnd: family.tier === 4 ? 25_000_000 : 20_000_000,
+      stars: family.stars.map(star => ({ ...star, weeklyFeeVnd: star.weeklyFeeVnd / 2 })),
+    }
   }),
 })
 
-export const S3_FAMILIES = betaTech.families.filter(family => ['dms', 'erp', 'hrms', 'wms', 'tms'].includes(family.id))
+export const S3_FAMILIES = betaTechBaseline.families.filter(family => ['dms', 'erp', 'hrms', 'wms', 'tms'].includes(family.id))
 
 export const betaTechS3: TechContent = TechContentSchema.parse({
   profile: 'S3', rules: betaTech.rules, families: S3_FAMILIES,

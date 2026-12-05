@@ -14,6 +14,7 @@ import { techEffects, TECH_UPKEEP_SUPPLIER } from '../src/tech/lifecycle.ts'
 const config = { ...fixtureMatchConfig, seed: 317, weeks: 52 as const, stateRules: 'v2' as const,
   marketModel: 'logit-v3' as const, contentVersion: content.contentVersion }
 const catalogue = content.tech!
+const dmsPrice = catalogue.families.find(row => row.id === 'dms')!.basePriceVnd
 const sku = content.skus.find(row => row.id === 'C07-01')!
 const slice = (state: MatchState) => state.techState!.companies[0]!
 const prepare = (state: MatchState, round: number): MatchState =>
@@ -70,7 +71,7 @@ function fullBench(): MatchState {
   tech.shop.offers = tech.shop.offers.map(({ offerId, slot }) => slot <= 2
     ? { offerId, slot, generatedWeek: 1, refreshIndex: 0, status: 'AVAILABLE',
       productId: slot === 1 ? 'viettel_dms' : 'vnpt_crm', targetStars: slot === 1 ? 2 : 1,
-      priceVnd: slot === 1 ? 30_000_000 : 15_000_000 }
+      priceVnd: slot === 1 ? 2 * dmsPrice : catalogue.families.find(row => row.id === 'crm')!.basePriceVnd }
     : { offerId, slot, generatedWeek: 1, refreshIndex: 0, status: 'EMPTY', reason: 'INVALIDATED' })
   // Seed the opening portfolio at cost, preserving double-entry balances without replaying unrelated shop weeks.
   const cost = tech.products.flatMap(row => row.purchasePaymentsVnd).reduce((total, value) => total + value, 0)
@@ -134,9 +135,9 @@ describe('T317 Beta shared-round acceptance', () => {
     expect(slice(valid.state).products.filter(row => !row.equipped)).toHaveLength(8)
     expect(slice(valid.state).products.find(row => row.productId === 'vnpt_dms')).toMatchObject({ equipped: true, stars: 1 })
     expect(slice(valid.state).products.find(row => row.productId === 'viettel_dms'))
-      .toMatchObject({ equipped: false, stars: 2, purchasePaymentsVnd: [15_000_000, 30_000_000] })
+      .toMatchObject({ equipped: false, stars: 2, purchasePaymentsVnd: [dmsPrice, 2 * dmsPrice] })
     expect(effects(valid.state)).toMatchObject({ slotsUsed: 4, slotsTotal: 4 })
-    expect(sum(valid.ledger, 'tech_asset')).toBe(30_000_000)
+    expect(sum(valid.ledger, 'tech_asset')).toBe(2 * dmsPrice)
   })
 
   // Coordinator ruling (T317): S13 atomicity is per command, as validation has always been; a rejected swap adds nothing.

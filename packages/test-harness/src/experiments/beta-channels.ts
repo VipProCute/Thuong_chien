@@ -47,7 +47,11 @@ export type ChannelRow = {
   scoreV2Bps: number | null; rank: number | null; onlineOrders: number; smallOnlineOrders: number; smallOnlineLosses: number
   worstSmallOrderProfitVnd: number | null; worstSmallOrderFreightVnd: number | null; blockers: string
 }
-export type ChannelTrace = ChannelRow & { week: number; weeklyProfitVnd: number; cashVnd: number; stateHash: string }
+export type ChannelTrace = ChannelRow & {
+  week: number; weeklyProfitVnd: number; cashVnd: number; stateHash: string
+  ownedRevenueVnd: number; ownedPacks: number; ownedCogsVnd: number; ownedSpoilageVnd: number
+  ownedFixedVnd: number; ownedShelfPacks: number; salesStaff: number; payrollVnd: number
+}
 const pnlAccounts = new Set(['revenue', 'cogs', 'rent', 'channel_fees', 'spoilage'])
 const ownedCauses = new Set(['Owned store consumer sale', 'Retail site weekly fixed cost', 'Hàng hết hạn tại cửa hàng'])
 const onlineCauses = new Set(['Online weekly fixed fee', 'Online order packing and shipping', 'Online order delivered',
@@ -142,7 +146,17 @@ export function runChannelArm(content: Content, seat: Seat, seed: number, arm: C
       channels?.onlineOrders.forEach(order => orders.set(order.id, order))
       Object.assign(row, smallOrderEvidence([...orders.values()]))
       row.weeks = week; row.blockers = [...blockers].sort().join('; ')
-      traces.push({ ...row, week, weeklyProfitVnd: metrics.profitVnd, cashVnd: metrics.cashVnd, stateHash: resolved.stateHash })
+      const player = resolved.state.companies.find(company => company.id === 'player')!
+      const ownedSales = entries.filter(entry => entry.cause === 'Owned store consumer sale')
+      traces.push({ ...row, week, weeklyProfitVnd: metrics.profitVnd, cashVnd: metrics.cashVnd, stateHash: resolved.stateHash,
+        ownedRevenueVnd: -debit(ownedSales, 'revenue'),
+        ownedPacks: resolved.report.channelRevenue?.find(channel => channel.channel === 'OWNED_STORE')?.packs ?? 0,
+        ownedCogsVnd: debit(ownedSales, 'cogs'),
+        ownedSpoilageVnd: debit(entries.filter(entry => entry.cause === 'Hàng hết hạn tại cửa hàng'), 'spoilage'),
+        ownedFixedVnd: safeSum(['rent', 'channel_fees'].map(account => debit(entries.filter(entry => entry.cause === 'Retail site weekly fixed cost'), account))),
+        ownedShelfPacks: safeSum(channels?.ownedShelfLots.map(lot => lot.qty) ?? []),
+        salesStaff: safeSum(player.workforce.filter(staff => staff.role === 'sales').map(staff => staff.headcount)),
+        payrollVnd: debit(entries, 'wages') })
       state = resolved.state; previous = resolved.report
       if (weeks === 52 && week % 13 === 0) console.log(`beta-channels seed=${seed} seat=${seat.id} arm=${arm} week=${week}/52`)
     }
@@ -236,6 +250,9 @@ export async function runCli() {
       seats: values.seats === undefined || values.seats === 'default' ? 'default' : values.seats.split(',') }, content)
     const startedAt = new Date().toISOString(), started = performance.now()
     const threads = z.number().int().positive().safe().parse(Number(process.env.TC_THREADS ?? Math.min(4, availableParallelism())))
+    const sourceFiles = ['./beta-channels.ts', '../channel-player.ts', '../service-player.ts', './beta-common.ts', '../match.ts']
+    const sourceSha256 = Object.fromEntries(await Promise.all(sourceFiles.map(async path => [path,
+      createHash('sha256').update(await readFile(new URL(path, import.meta.url))).digest('hex')])))
     const jobs = experiment.seeds.flatMap(seed => experiment.seats.flatMap(seat => arms.map(arm => ({ seed, seat, arm }))))
     const results = await runJobs(jobs, content, threads)
     const rows = results.map(result => result.row), traces = results.flatMap(result => result.traces)
@@ -246,9 +263,6 @@ export async function runCli() {
     const { version } = z.object({ version: z.string().min(1) }).parse(JSON.parse(await readFile(new URL('../../../contracts/package.json', import.meta.url), 'utf8')))
     const { seed: _seed, matchId: _matchId, ...effectiveConfig } = matchConfig(experiment.seeds[0], content, BETA_PRESET.model, 'utility-v3', 'off',
       BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52)
-    const sourceFiles = ['./beta-channels.ts', '../channel-player.ts', '../service-player.ts', './beta-common.ts', '../match.ts']
-    const sourceSha256 = Object.fromEntries(await Promise.all(sourceFiles.map(async path => [path,
-      createHash('sha256').update(await readFile(new URL(path, import.meta.url))).digest('hex')])))
     const manifest = { ...experiment, gitCommit, contractsVersion: version, startedAt, node: process.version, elapsedMs, threads,
       contentVersion: content.contentVersion, contentSha256: createHash('sha256').update(JSON.stringify(content)).digest('hex'), sourceSha256,
       arms, effectiveConfig, npcModel: 'utility-v3', events: 'off', risks: 'off', measurement: {
@@ -258,12 +272,13 @@ export async function runCli() {
         unlock: 'First actual OPEN activation week, not the signing week or theoretical tech availability; never opened = null. GT starts week 1.',
         profit: 'All ledger P&L accounts via weeklyRows, including tech upkeep and online setup expensed by the engine. Fixed/tech assets are not expenses.',
         payback: 'First observed OPEN week with cumulative owned+online contribution >= cumulative site capex plus online setup. Contribution = recognized revenue - COGS - channel fees - site rent/fixed costs - owned spoilage, excluding setup to avoid double counting. Shared payroll/logistics/tech excluded; tech capex/fees separately recorded. Null if unopened or never recovered. Free opened channel may pay back at zero contribution. Earlier crossing stays even if later losses occur.',
+        owned: 'Weekly owned revenue/packs from the owner report; COGS/spoilage and inclusive fixed cost (rent plus channel_fees) from ledger causes; closing shelf packs from channel lots; sales headcount and ledger payroll expense. These are sales/stock diagnostics, not measured visits or conversion. Shared payroll remains outside channel contribution.',
         online: 'Online contribution includes fulfilment, returns, fixed fees and setup; excludes shared overhead. One-pack terminal orders expose exact snapshot COGS+fees, with refunded payment/platform fees excluded on returns. No completed measured orders = null loss example, not proof of profitability or no freight loss.',
         summary: 'Profit median and nearest-rank p10/p90; viable = profit > 0 and no sticky scoring insolvency. Realized-build counts separately prevent failed openings from masquerading as viability. Payback median conditions on recovery. Paired profit wins are strict, ties in denominator. Wilson 95% per seat uses independent seeds; ALL pools correlated seats and is descriptive only.',
       }, limits: ['Small sampled-seat smoke, not M10/B-10 acceptance. One-site chain proxy, not optimized multi-site expansion.',
-        'Production unresolved online terms are retained and command rejections reported. Online viability/freight evidence is blocked until content owners resolve them.',
+        'Uses the supplied production catalogue without synthetic fulfilment substitutions; any unresolved terms remain command blockers. Assumption-filled costs are measurement candidates, not researched tariffs or balance acceptance.',
         'GT is a shared-prerequisite-tech control, not a no-tech control. B-9 insurance/DR is outside this experiment.',
-        'Events/seasons/risks off for channel isolation. Builds may fail to unlock; report the failure, never tune engine/content here.'] }
+        'Events/seasons/risks off for channel isolation. Builds may fail to unlock; report failures. Content candidates require paired confirmation; no engine tuning is performed by this experiment.'] }
     const directory = values['output-dir'] ?? fileURLToPath(new URL('../../results/beta-channels/', import.meta.url))
     await mkdir(directory, { recursive: true })
     const csv = <T extends object>(data: T[]) => {

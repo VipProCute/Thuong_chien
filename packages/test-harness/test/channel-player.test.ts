@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { loadContent } from '@tc/content'
-import { CommandSchema, MatchStateSchema, type Content, type MatchState, type TechOwnedProduct } from '@tc/contracts'
+import { CommandSchema, MatchStateSchema, mulDivFloor, type Content, type MatchState, type TechOwnedProduct } from '@tc/contracts'
 import { createInitialState, startMatch, validateCommands } from '@tc/sim-core'
 import { channelPlayer } from '../src/channel-player.ts'
 import { BETA_PRESET, matchConfig, playerCommands } from '../src/match.ts'
@@ -35,6 +35,14 @@ function sign(state: MatchState, signedWeek = 1) {
   state.channelsState!.companies[0].retailSites = [{ siteId: site.id, companyId: 'player', status: 'BUILDING',
     signedWeek, activationWeek: signedWeek + 1, closedWeek: null, openingCostVnd: site.openingCostVnd,
     weeklyRentVnd: site.weeklyRentVnd, weeklyFixedCashCostVnd: site.weeklyFixedCashCostVnd }]
+}
+function unresolvedCatalogue(): Content {
+  const content = structuredClone(beta)
+  const marketplace = content.channels!.onlineChannels.find(row => row.kind === 'MARKETPLACE')!
+  marketplace.weeklyFixedVnd = null
+  marketplace.fulfilment = { packingPerOrderVnd: null, sellerShippingPerOrderVnd: null, returnHandlingPerOrderVnd: null,
+    returnRateBps: null, returnDelayDays: null, newCustomerMarketingPerOrderVnd: null, deliveryDays: null }
+  return content
 }
 // Unit-only fixture copied from sim-core/test/t240-channels-round.test.ts; never used for a Beta match/calibration.
 function resolvedCatalogue(): Content {
@@ -122,20 +130,23 @@ describe('H01 channelPlayer (policy units only; no match resolver)', () => {
   })
 
   it('ERROR channel-site seed=1 week=5: opens exactly one affordable regional site after all three active gates', () => {
-    const state = initial(); state.round = 5; portfolio(state)
-    const site = beta.channels!.retailSites.find(row => row.regionId === 'industrial')!
-    const commands = policy(state)
+    const content = structuredClone(beta)
+    // Isolate store activation/downgrade from independently available online mixes.
+    content.channels!.onlineSkuEligibility.forEach(row => { row.onlineAllowed = false })
+    const state = initial(content); state.round = 5; portfolio(state)
+    const site = content.channels!.retailSites.find(row => row.regionId === 'industrial')!
+    const commands = policy(state, content)
     expect(commands.filter(row => row.type === 'OPEN_RETAIL_SITE')).toEqual([
       { type: 'OPEN_RETAIL_SITE', siteId: site.id, maxWeeklyRentVnd: site.weeklyRentVnd },
     ])
     expect(commands.some(row => row.type === 'SET_CHANNEL_MIX')).toBe(false)
     sign(state, 5)
-    expect(policy(state).some(row => row.type === 'OPEN_RETAIL_SITE' || row.type === 'SET_CHANNEL_MIX')).toBe(false)
+    expect(policy(state, content).some(row => row.type === 'OPEN_RETAIL_SITE' || row.type === 'SET_CHANNEL_MIX')).toBe(false)
     state.round = 6; state.techState!.companies[0].shop.week = 6
     state.techState!.companies[0].products.forEach(row => { row.suspendedFromWeek = 6 })
-    const mixes = policy(state).filter(row => row.type === 'SET_CHANNEL_MIX')
+    const mixes = policy(state, content).filter(row => row.type === 'SET_CHANNEL_MIX')
     expect(mixes.length).toBeGreaterThan(0)
-    expect(mixes.every(row => row.ownedStoreBps === 5000 && row.gtBps === 5000 && row.marketplaceBps === 0)).toBe(true)
+    expect(mixes.every(row => row.ownedStoreBps === 5000 && row.gtBps === 5000 && row.marketplaceBps === 0 && row.d2cBps === 0)).toBe(true)
   })
 
   it('ERROR channel-site-gates seed=1 week=5: respects suspension, staffing, handling, undefined staff, funds and last week', () => {
@@ -158,15 +169,16 @@ describe('H01 channelPlayer (policy units only; no match resolver)', () => {
       dueDay: 7, amountVnd: 100_000_000, outstandingVnd: 100_000_000 })
     player.cash = 100_000_000 + 2 * wages + beta.regions.find(row => row.id === player.regionId)!.weeklyRentVnd
     expect(policy(state).some(row => row.type.startsWith('BUY_'))).toBe(false)
-    player.cash += 18_750_000
+    const dms = beta.tech!.families.find(row => row.id === 'dms')!
+    player.cash += mulDivFloor(dms.basePriceVnd, beta.tech!.rules.directFirstActivePriceBps, 10_000)
     expect(policy(state).some(row => row.type.startsWith('BUY_'))).toBe(false)
-    player.cash += 400_000
+    player.cash += dms.stars[0].weeklyFeeVnd
     expect(policy(state).filter(row => row.type === 'BUY_DIRECT_ACTIVE')).toHaveLength(1)
     expect(policy(state).filter(row => row.type === 'PLACE_PO')).toEqual([])
   })
 
-  it('ERROR channel-unresolved seed=1 week=1: reports actual production marketplace blockers without filling null costs', () => {
-    const state = initial(), content = structuredClone(beta)
+  it('ERROR channel-unresolved seed=1 week=1: reports explicit unresolved marketplace blockers without filling null costs', () => {
+    const content = unresolvedCatalogue(), snapshot = structuredClone(content), state = initial(content)
     const commands = policy(state, content)
     expect(commands).toContainEqual({ type: 'OPEN_ONLINE_CHANNEL', kind: 'MARKETPLACE' })
     expect(commands.some(row => row.type === 'SET_ONLINE_PRICE')).toBe(false)
@@ -179,29 +191,33 @@ describe('H01 channelPlayer (policy units only; no match resolver)', () => {
       expect.stringContaining('Unresolved online content: weeklyFixedVnd'),
       expect.stringContaining('Online fulfilment content is unresolved'),
     ])
-    expect(content).toEqual(beta)
+    expect(content).toEqual(snapshot)
+    expect(beta.channels!.onlineChannels.find(row => row.kind === 'MARKETPLACE')!.weeklyFixedVnd).toBe(200_000)
   })
 
   it('ERROR channel-partial-online seed=1 week=5: unresolved fulfilment rejects online mix without suppressing the store mix', () => {
-    const content = structuredClone(beta), state = initial(content); state.round = 5; portfolio(state); sign(state)
+    const content = unresolvedCatalogue(), state = initial(content); state.round = 5; portfolio(state); sign(state)
     content.channels!.onlineChannels.find(row => row.kind === 'MARKETPLACE')!.weeklyFixedVnd = 200
     const commands = channelPlayer(state, content)
     const checked = validateCommands(state, 'player', commands, content, config)
     expect(checked.accepted.some(row => row.command.type === 'OPEN_ONLINE_CHANNEL')).toBe(true)
-    expect(checked.accepted.filter(row => row.command.type === 'SET_CHANNEL_MIX')
-      .every(row => row.command.type === 'SET_CHANNEL_MIX' && row.command.ownedStoreBps === 5000 && row.command.marketplaceBps === 0)).toBe(true)
+    const storeMixes = checked.accepted.filter(row => row.command.type === 'SET_CHANNEL_MIX')
+    expect(storeMixes.length).toBeGreaterThan(0)
+    expect(storeMixes.every(row => row.command.type === 'SET_CHANNEL_MIX' && row.command.ownedStoreBps === 5000
+      && row.command.gtBps === 5000 && row.command.marketplaceBps === 0 && row.command.d2cBps === 0)).toBe(true)
     expect(checked.rejected.length).toBeGreaterThan(0)
     expect(checked.rejected.every(row => row.command.type === 'SET_CHANNEL_MIX'
       && row.reason.includes('Online fulfilment content is unresolved'))).toBe(true)
   })
 
   it('ERROR channel-existing-unresolved seed=1 week=5: preserves store allocation but cannot spend unknown online fixed costs', () => {
-    const state = initial(); state.round = 5; portfolio(state); sign(state)
+    const content = unresolvedCatalogue(), state = initial(content); state.round = 5; portfolio(state); sign(state)
     state.channelsState!.companies[0].onlineChannels = [{ companyId: 'player', kind: 'MARKETPLACE', status: 'OPEN',
       openedWeek: 1, activationWeek: 1, closedWeek: null }]
-    const commands = channelPlayer(state, beta), checked = validateCommands(state, 'player', commands, beta, config)
+    const commands = channelPlayer(state, content), checked = validateCommands(state, 'player', commands, content, config)
     expect(commands.some(row => row.type === 'PLACE_PO' || row.type.startsWith('BUY_'))).toBe(false)
     expect(checked.accepted.some(row => row.command.type === 'SET_CHANNEL_MIX' && row.command.ownedStoreBps > 0)).toBe(true)
+    expect(checked.rejected.length).toBeGreaterThan(0)
     expect(checked.rejected.every(row => row.command.type === 'SET_CHANNEL_MIX'
       && row.reason.includes('Online fulfilment content is unresolved'))).toBe(true)
   })

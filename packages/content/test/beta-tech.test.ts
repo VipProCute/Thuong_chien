@@ -159,12 +159,48 @@ describe('T345 adopted technology economics and availability', () => {
       expect({ ...family, basePriceVnd: legacy.basePriceVnd, stars: legacy.stars }).toEqual(legacy)
       expect(betaTech.rules.purchaseMultipliers.map(multiplier => multiplier * price)).toEqual([price, price * 2, price * 3])
     }
-    expect(betaTech.families.filter(row => row.tier <= 2)).toEqual(betaTechBaseline.families.filter(row => row.tier <= 2))
+    expect(betaTech.families.filter(row => row.tier <= 2 && row.kind === 'PASSIVE'))
+      .toEqual(betaTechBaseline.families.filter(row => row.tier <= 2 && row.kind === 'PASSIVE'))
     expect(betaTech.rules).toEqual(betaTechBaseline.rules)
     expect(betaTech.products).toEqual(betaTechBaseline.products)
     expect(betaTech.vendors).toEqual(betaTechBaseline.vendors)
     expect(loadContent('an-phu-beta').tech).toEqual(betaTech)
     expect(loadContent('an-phu-m1').tech).toBeUndefined()
+  })
+})
+
+describe('T348 active-app value assumptions', () => {
+  it.each([
+    ['dms', 3_000_000, [40_000, 80_000, 160_000]],
+    ['erp', 5_000_000, [60_000, 120_000, 240_000]],
+    ['hrms', 3_000_000, [40_000, 80_000, 160_000]],
+  ] as const)('ERROR T348 economics %s seed=1 week=1: reduces capital and upkeep without inventing active effects', (id, price, fees) => {
+    const family = betaTech.families.find(row => row.id === id)!
+    const baseline = betaTechBaseline.families.find(row => row.id === id)!
+    expect([family.basePriceVnd, family.stars.map(star => star.weeklyFeeVnd)]).toEqual([price, fees])
+    expect({ ...family, basePriceVnd: baseline.basePriceVnd, stars: baseline.stars }).toEqual(baseline)
+    expect(family.stars.map(star => ({ ...star, weeklyFeeVnd: 0 })))
+      .toEqual(baseline.stars.map(star => ({ ...star, weeklyFeeVnd: 0 })))
+    expect(betaTech.rules.purchaseMultipliers.map(multiplier => multiplier * price)).toEqual([price, 2 * price, 3 * price])
+    expect(price * betaTech.rules.directFirstActivePriceBps / 10_000).toBe(id === 'erp' ? 6_250_000 : 3_750_000)
+  })
+
+  it('ERROR T348 no free inactive effects seed=1 week=52: preserves every passive coefficient and low-tier passive cost', () => {
+    for (const family of betaTech.families) {
+      if (family.kind !== 'PASSIVE') continue
+      const baseline = betaTechBaseline.families.find(row => row.id === family.id)!
+      if (baseline.kind !== 'PASSIVE') throw new Error(`ERROR T348 passive kind seed=1 week=52 family=${family.id}`)
+      expect(family.stars.map(star => star.effects)).toEqual(baseline.stars.map(star => star.effects))
+      if (family.tier <= 2) expect(family).toEqual(baseline)
+      expect(family.basePriceVnd).toBeGreaterThan(0)
+      expect(family.stars.every(star => star.weeklyFeeVnd > 0)).toBe(true)
+    }
+  })
+
+  it('ERROR T348 S3 replay seed=1 week=1: retains historical S3 family economics', () => {
+    expect(S3_FAMILIES).toEqual(betaTechBaseline.families.filter(row => ['dms', 'erp', 'hrms', 'wms', 'tms'].includes(row.id)))
+    expect(betaTechS3.families).toEqual(S3_FAMILIES)
+    expect(betaTechS3.families[0]).not.toEqual(betaTech.families[0])
   })
 })
 
@@ -265,7 +301,7 @@ describe('T226 full Beta technology catalogue', () => {
     }
   })
 
-  it('filters S3 from the same economics, with only the source slice milestones enabled', () => {
+  it('filters S3 with historical economics and only the source slice milestones enabled', () => {
     expect(S3_FAMILIES.map(f => f.id), 'ERROR T226 S3 family subset').toEqual(['dms', 'erp', 'hrms', 'wms', 'tms'])
     expect(betaTechS3.families, 'ERROR T226 S3 family rows').toEqual(S3_FAMILIES)
     expect(betaTechS3.vendors.map(v => v.id), 'ERROR T226 S3 vendors').toEqual(['viettel', 'vnpt', 'misa'])

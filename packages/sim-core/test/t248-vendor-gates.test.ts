@@ -221,16 +221,19 @@ describe('V04', () => {
 
   it('V04 ERROR shared-round IT reduction excludes technology acquisition and star upgrades seed=11 week=40', () => {
     const state = opening()
+    const dms = content.tech!.families.find(row => row.id === 'dms')!
+    const camera = content.tech!.families.find(row => row.id === 'camera_ai')!
     state.techState!.companies[0].shop.offers[0] = { offerId: 'upgrade_dms', slot: 1, generatedWeek: 40,
-      refreshIndex: 0, status: 'AVAILABLE', productId: 'viettel_dms', targetStars: 2, priceVnd: 30_000_000 }
+      refreshIndex: 0, status: 'AVAILABLE', productId: 'viettel_dms', targetStars: 2, priceVnd: 2 * dms.basePriceVnd }
     state.techState!.companies[0].shop.offers[1] = { offerId: 'buy_camera', slot: 2, generatedWeek: 40,
-      refreshIndex: 0, status: 'AVAILABLE', productId: 'viettel_camera_ai', targetStars: 1, priceVnd: 20_000_000 }
+      refreshIndex: 0, status: 'AVAILABLE', productId: 'viettel_camera_ai', targetStars: 1, priceVnd: camera.basePriceVnd }
     const result = play(state, [{ type: 'BUY_OFFER', offerId: 'upgrade_dms', equip: true },
       { type: 'BUY_OFFER', offerId: 'buy_camera', equip: true }])
-    expect(debit(result, 'Mua công nghệ ', 'tech_asset')).toBe(50_000_000)
+    expect(debit(result, 'Mua công nghệ ', 'tech_asset')).toBe(2 * dms.basePriceVnd + camera.basePriceVnd)
     expect(result.state.techState!.companies[0].products.find(row => row.productId === 'viettel_dms')!.purchasePaymentsVnd)
-      .toEqual([15_000_000, 30_000_000])
-    expect(debit(result, 'Tech upkeep ')).toBe(Number(BigInt(gross(state) + 400_000 + 300_000) * 9000n / 10000n))
+      .toEqual([dms.basePriceVnd, 2 * dms.basePriceVnd])
+    const extraFee = dms.stars[1].weeklyFeeVnd - dms.stars[0].weeklyFeeVnd + camera.stars[0].weeklyFeeVnd
+    expect(debit(result, 'Tech upkeep ')).toBe(Number(BigInt(gross(state) + extraFee) * 9000n / 10000n))
     expect(result.ledger.some(row => row.cause.startsWith('IT capacity level '))).toBe(false)
   })
 

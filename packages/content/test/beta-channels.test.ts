@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
-  ChannelContentSchema, ContentSchema, OnlineChannelContentSchema, OnlineChannelStateSchema,
+  ChannelContentSchema, CompanyChannelStateSchema, ContentSchema, OnlineChannelContentSchema, OnlineChannelStateSchema,
   OnlineReachSchema, OnlineSkuEligibilitySchema, PublicChannelContentSchema, RetailSiteContentSchema,
   RetailSiteStateSchema, fixtureBetaContent, type Content,
 } from '@tc/contracts'
@@ -9,6 +9,7 @@ import { createBetaChannels } from '../src/beta-channels.ts'
 import { publicContent } from '../src/public.ts'
 import { anPhuM1 } from '../src/an-phu-m1.ts'
 import { anPhuBeta } from '../src/an-phu-beta.ts'
+import { deliverOnlineOrder, dispatchOnlineOrder } from '../../sim-core/src/channels/online.ts'
 
 const regionIds = ['industrial', 'residential', 'central_market', 'new_urban', 'suburban']
 const categoryIds = Array.from({ length: 20 }, (_, index) => `C${String(index + 1).padStart(2, '0')}`)
@@ -84,7 +85,7 @@ describe('T238 Beta channel, site and online seeds', () => {
     expect(channels.retailSites.map(site => site.weeklyRentVnd), 'ERROR T238 regional rent').toEqual([1_800_000, 1_500_000, 4_000_000, 3_000_000, 1_000_000])
     for (const site of channels.retailSites) {
       expect([site.shelfCapacityPacks, site.dailyServiceCapacityPacks, site.openingCostVnd, site.weeklyFixedCashCostVnd, site.buildDays], `ERROR T238 site economics ${site.id}`)
-        .toEqual([1500, 300, 60_000_000, 6_000_000, 7])
+        .toEqual([6000, 1500, 20_000_000, site.weeklyRentVnd + 200_000, 7])
       expect(site.weeklyRentVnd, `ERROR T238 included rent ${site.id}`).toBeLessThanOrEqual(site.weeklyFixedCashCostVnd)
       expect(site.permittedHandling, `ERROR T238 handling ${site.id}`).toEqual(['ambient', 'chilled', 'frozen', 'fresh'])
       expect(site.position, `ERROR T238 canonical position ${site.id}`).toEqual(base.clusters.find(row => row.id === site.clusterId)!.position)
@@ -122,24 +123,85 @@ describe('T238 Beta channel, site and online seeds', () => {
     }
   })
 
-  it('retains GDD online fees, settlement and digital exposure without fabricating fulfilment costs', () => {
+  it('ERROR T347 retains GDD fees and resolves every Beta online cost with explicit assumptions', () => {
     const marketplace = channels.onlineChannels.find(row => row.kind === 'MARKETPLACE')!
     const d2c = channels.onlineChannels.find(row => row.kind === 'D2C')!
     expect(marketplace, 'ERROR T238 marketplace economics').toMatchObject({
       requiredActiveStars: { ERP: 0 }, setupVnd: 0, buildDays: 0, platformFeeBps: 1800,
-      settlementDays: 7, createsWebExposure: false, weeklyFixedVnd: null,
+      settlementDays: 7, createsWebExposure: false, weeklyFixedVnd: 200_000,
     })
     expect(d2c, 'ERROR T238 D2C economics').toMatchObject({
       requiredActiveStars: { DMS: 1, CRM: 1 }, setupVnd: 20_000_000, buildDays: 7, weeklyFixedVnd: 2_000_000,
       paymentFeeBps: 200, prepaidSettlementDays: 2, createsWebExposure: true,
-      cod: { refusalBps: null, settlementDaysAfterDelivery: null },
+      cod: { refusalBps: 500, settlementDaysAfterDelivery: 3 },
     })
-    for (const channel of channels.onlineChannels) {
-      expect(channel.fulfilment, `ERROR T238 to measure ${channel.kind}`).toEqual({
-        packingPerOrderVnd: null, sellerShippingPerOrderVnd: null, returnHandlingPerOrderVnd: null,
-        returnRateBps: null, returnDelayDays: null, newCustomerMarketingPerOrderVnd: null, deliveryDays: null,
+    for (const catalogue of [channels, ContentSchema.parse(anPhuBeta).channels!]) for (const channel of catalogue.onlineChannels) {
+      expect(channel.weeklyFixedVnd, `ERROR T347 fixed ${channel.kind}`).not.toBeNull()
+      expect(channel.fulfilment, `ERROR T347 assumptions ${channel.kind}`).toEqual({
+        packingPerOrderVnd: 2_000, sellerShippingPerOrderVnd: channel.kind === 'D2C' ? 16_000 : 10_000,
+        returnHandlingPerOrderVnd: 5_000, returnRateBps: 200, returnDelayDays: 7,
+        newCustomerMarketingPerOrderVnd: channel.kind === 'D2C' ? 12_000 : 2_000, deliveryDays: 2,
       })
+      expect(Object.values(channel.fulfilment).every(value => Number.isSafeInteger(value) && value! > 0),
+        `ERROR T347 no unresolved/free fulfilment ${channel.kind}`).toBe(true)
     }
+  })
+
+  it('ERROR T347 pins every resolved online assumption to the decisions table and keeps small packs freight-negative', () => {
+    const decisions = readFileSync(new URL('../../../docs/content-beta/decisions.md', import.meta.url), 'utf8')
+      .split('## T347 candidate record')[1]!
+    const matchesTable = (path: string, value: number | null) => {
+      const line = decisions.split('\n').find(row => row.startsWith(`| \`${path}\` |`))
+      const documented = line?.split('→')[1]?.match(/^\s*([\d_]+)/)?.[1]
+      expect(documented, `ERROR T347 documented ${path}`).toBeDefined()
+      expect(Number(documented?.replaceAll('_', '')), `ERROR T347 table ${path}`).toBe(value)
+    }
+    for (const site of anPhuBeta.channels!.retailSites) {
+      for (const key of ['shelfCapacityPacks', 'dailyServiceCapacityPacks', 'openingCostVnd'] as const) {
+        matchesTable(`channels.retailSites[*].${key}`, site[key])
+      }
+      const fixedRow = decisions.split('\n').find(row => row.startsWith('| `channels.retailSites[*].weeklyFixedCashCostVnd` |'))!
+      expect(fixedRow.replaceAll('_', ''), `ERROR T347 fixed table ${site.regionId}`)
+        .toContain(`${site.regionId.replaceAll('_', '')} ${site.weeklyFixedCashCostVnd}`)
+      expect(site.weeklyFixedCashCostVnd - site.weeklyRentVnd, `ERROR T347 non-payroll overhead ${site.regionId}`).toBe(200_000)
+    }
+    for (const channel of anPhuBeta.channels!.onlineChannels) {
+      for (const [key, value] of Object.entries(channel.fulfilment)) {
+        matchesTable(`channels.onlineChannels[${channel.kind}].fulfilment.${key}`, value)
+      }
+      if (channel.kind === 'MARKETPLACE') matchesTable('channels.onlineChannels[MARKETPLACE].weeklyFixedVnd', channel.weeklyFixedVnd)
+      else for (const [key, value] of Object.entries(channel.cod)) matchesTable(`channels.onlineChannels[D2C].cod.${key}`, value)
+      const sku = anPhuBeta.skus.find(row => row.id === 'C07-03')!
+      const costs = channel.fulfilment
+      expect(sku.shelfPriceVnd - costs.packingPerOrderVnd! - costs.sellerShippingPerOrderVnd!
+        - (channel.kind === 'D2C' ? costs.newCustomerMarketingPerOrderVnd! : 0),
+        `ERROR T347 one-pack before COGS/percentage fees ${channel.kind}`).toBeLessThan(0)
+    }
+  })
+
+  it.each(['MARKETPLACE', 'D2C'] as const)('ERROR T347 delivered one-pack %s loses after production freight seed=1 week=2', kind => {
+    const sku = anPhuBeta.skus.find(row => row.id === 'C07-03')!
+    const opening = anPhuBeta.startingInventory.find(row => row.skuId === sku.id)!
+    const catalogue = anPhuBeta.channels!
+    const channels = CompanyChannelStateSchema.parse({ companyId: 'test', retailSites: [], ownedShelfLots: [], channelMix: [], onlineOrders: [],
+      onlineChannels: [{ companyId: 'test', kind, status: 'OPEN', openedWeek: 1, activationWeek: kind === 'D2C' ? 2 : 1, closedWeek: null }],
+      onlinePrices: [{ kind, skuId: sku.id, priceVnd: sku.shelfPriceVnd }] })
+    const dispatched = dispatchOnlineOrder({ channels, channelContent: catalogue.onlineChannels, eligibility: catalogue.onlineSkuEligibility,
+      inventoryLots: [{ id: 'paid-lot', skuId: sku.id, owner: { kind: 'COMPANY', companyId: 'test' },
+        location: { kind: 'WAREHOUSE', companyId: 'test', regionId: 'industrial' }, supplierCompanyId: null,
+        qty: 1, unitCostVnd: opening.unitCostVnd, costRemainderVnd: 0, receivedDay: 0, expiryDay: opening.expiryDay }],
+      order: { id: `one-pack-${kind}`, kind, payment: kind === 'MARKETPLACE' ? 'PLATFORM' : 'PREPAID', cohortId: 'test-cohort',
+        demandOriginId: 'test-need', lines: [{ skuId: sku.id, qty: 1 }], newCustomer: true },
+      consumedDemandOriginIds: [], day: 8, cashVnd: anPhuBeta.startingCashVnd, matchWeeks: 52, pickingRemainingPacks: 1, rotation: 'FEFO' })
+    expect(dispatched.ok, `ERROR T347 dispatch ${kind} seed=1 week=2`).toBe(true)
+    if (!dispatched.ok) throw new Error(`ERROR T347 dispatch ${kind} seed=1 week=2: ${dispatched.reason}`)
+    const delivered = deliverOnlineOrder({ order: dispatched.order, channelContent: catalogue.onlineChannels, day: 10, seed: 1 }).order
+    expect(delivered.status).toBe('DELIVERED')
+    expect(delivered.transitLots?.[0]?.unitCostVnd).toBe(opening.unitCostVnd)
+    expect(delivered.fees.sellerShippingVnd).toBe(kind === 'D2C' ? 16_000 : 10_000)
+    expect(delivered.fees.marketingVnd).toBe(kind === 'D2C' ? 12_000 : 0)
+    expect(delivered.recognizedRevenueVnd - opening.unitCostVnd - Object.values(delivered.fees).reduce((sum, value) => sum + value, 0),
+      `ERROR T347 actual delivered contribution ${kind} seed=1 week=2`).toBeLessThan(0)
   })
 
   it('covers all 60 goods and applies disabled handling and category/large-pack rules', () => {
@@ -226,6 +288,7 @@ describe('T238 Beta channel, site and online seeds', () => {
   it('documents every numeric channel field, reach seed and unresolved economic field', () => {
     const rationale = readFileSync(new URL('../../../docs/seed-rationale.md', import.meta.url), 'utf8')
       .split('## Beta: Channel, site and online seed data')[1]!
+      + readFileSync(new URL('../../../docs/content-beta/decisions.md', import.meta.url), 'utf8').split('## T347 candidate record')[1]!
     expect(rationale, 'ERROR T238 rationale section').toBeDefined()
     const lines = rationale.split('\n')
     function documented(value: unknown, path: string) {

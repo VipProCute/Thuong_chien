@@ -16,6 +16,7 @@ import { decideNpcTechCommands } from '../src/npc/tech-policy.ts'
 const config = { ...fixtureMatchConfig, seed: 321, weeks: 52 as const, stateRules: 'v2' as const,
   marketModel: 'logit-v3' as const, contentVersion: content.contentVersion }
 const catalogue = content.tech!
+const dmsPrice = catalogue.families.find(row => row.id === 'dms')!.basePriceVnd
 const slice = (state: MatchState, id = 'player') => state.techState!.companies.find(row => row.companyId === id)!
 const context = (state: MatchState, id = 'player'): TechContext => ({ seed: config.seed, content: catalogue, durationWeeks: 52,
   business: { company: state.companies.find(row => row.id === id)!, content,
@@ -156,8 +157,8 @@ describe('T321 Beta shared-round shop acceptance', () => {
     expect(result.validation.rejected.map(row => row.command)).toEqual([buy(id)])
     expect(result.stateHash).toBe(control.stateHash)
     expect(result.ledger).toEqual(control.ledger)
-    expect(slice(result.state).products).toMatchObject([{ stars: 2, purchasePaymentsVnd: [15_000_000, 30_000_000] }])
-    expect(sum(result.ledger, 'tech_asset')).toBe(45_000_000)
+    expect(slice(result.state).products).toMatchObject([{ stars: 2, purchasePaymentsVnd: [dmsPrice, 2 * dmsPrice] }])
+    expect(sum(result.ledger, 'tech_asset')).toBe(3 * dmsPrice)
     const locked = play(saved(result.state), 2, [buy(id)])
     const noRetry = play(result.state, 2, [])
     expect(locked.validation.accepted).toEqual([])
@@ -264,10 +265,14 @@ describe('T321 Beta shared-round shop acceptance', () => {
     const sales = ledger.filter(row => row.cause.startsWith('Bán công nghệ'))
     expect(purchases).toHaveLength(6)
     expect(sales).toHaveLength(2)
-    expect(sum(purchases, 'tech_asset')).toBe(93_750_000 + 90_000_000)
-    expect(sales.map(row => sum([row], 'cash'))).toEqual([37_500_000, 36_000_000])
-    expect(sum([...purchases, ...sales], 'cash')).toBe(-110_250_000)
-    expect(sum([...purchases, ...sales], 'tech_fees')).toBe(110_250_000)
+    const firstCost = dmsPrice * (catalogue.rules.directFirstActivePriceBps / 10_000 + 2 + 3)
+    const secondCost = dmsPrice * catalogue.rules.purchaseMultipliers.reduce((total, value) => total + value, 0)
+    const refunds = [firstCost, secondCost].map(cost => Math.floor(cost * catalogue.rules.sellRefundBps / 10_000))
+    const loss = firstCost + secondCost - refunds[0]! - refunds[1]!
+    expect(sum(purchases, 'tech_asset')).toBe(firstCost + secondCost)
+    expect(sales.map(row => sum([row], 'cash'))).toEqual(refunds)
+    expect(sum([...purchases, ...sales], 'cash')).toBe(-loss)
+    expect(sum([...purchases, ...sales], 'tech_fees')).toBe(loss)
     expect(sum([...purchases, ...sales], 'tech_asset')).toBe(0)
     expect(slice(result.state)).toMatchObject({ products: [], everOwnedActiveFamilies: ['dms'] })
     expect(result.state.ledgerBalances[0]!.balances.tech_asset ?? 0).toBe(0)

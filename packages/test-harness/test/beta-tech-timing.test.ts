@@ -56,7 +56,8 @@ it('ERROR beta-tech-timing real commands seed=1 week=10: replay is deterministic
   expect(focused).toMatchObject({ reachedWeek: 10, abandonedWeek: null, finalStars: 3, observedThroughWeek: 10 })
   expect(focused.rerollCount).toBeGreaterThan(0)
   expect(focused.rerollCostVnd).toBe(focused.rerollCount * content.tech!.rules.rerollCostVnd)
-  expect(focused.purchaseCostVnd).toBeGreaterThanOrEqual(90_000_000)
+  const dms = content.tech!.families.find(row => row.id === 'dms')!
+  expect(focused.purchaseCostVnd).toBeGreaterThanOrEqual(dms.basePriceVnd * content.tech!.rules.purchaseMultipliers.reduce((sum, value) => sum + value, 0))
   expect(apply.mock.calls.some(([, , command]) => command.type === 'SET_TECH_FOCUS')).toBe(true)
   const unfocused = runTimingBuyer(content, 1, 'dms', 'unfocused')
   expect(unfocused.finalStars).toBe(3)
