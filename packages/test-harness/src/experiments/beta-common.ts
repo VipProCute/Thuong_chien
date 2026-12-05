@@ -6,7 +6,7 @@ import {
   CompanyProfileSchema, ContentSchema, IdSchema, PriceIndexBpsSchema, SeedSchema, SignedMoneyVndSchema,
   type Command, type Content, type MatchConfig, type MatchState, type RoundResult, type WeeklyReport,
 } from '@tc/contracts'
-import { applyTechCommand, createInitialState, resolveWeek, roundCommands, setupPicks, startMatch, validateCommands } from '@tc/sim-core'
+import { applyTechCommand, createInitialState, resolveWeek, roundCommands, scoreFinalMatch, setupPicks, startMatch, validateCommands } from '@tc/sim-core'
 import { seatAvailable } from '@tc/contracts'
 import { BETA_PRESET, betaContent, matchConfig, playerCommands } from '../match.ts'
 import { median } from '../experiment.ts'
@@ -36,6 +36,7 @@ export type BetaRow = {
   techInvestmentVnd: number; techFeesVnd: number; ownedTech: number; equippedTech: number
   marketplaceRevenueVnd: number | ''; d2cRevenueVnd: number | ''; ownedStoreRevenueVnd: ''
   finalRank: number | ''; stateHash: string
+  rankTrace?: string
   profileShift?: number; setupSlot?: number; assignedSeat?: string
   chosenSeat?: string; inSeatRank?: number | ''; bestSeatNpcScoreBps?: number | ''; seatScoreGapBps?: number | ''
   scoreBps?: number | ''; equityScoreBps?: number | ''; profitScoreBps?: number | ''; marketShareScoreBps?: number | ''; resilienceScoreBps?: number | ''
@@ -179,7 +180,7 @@ export function weeklyRows(arm: BetaArm, seat: Seat, seed: number, before: Match
 }
 
 type BetaJob = { seed: number; seat: Seat; arm: BetaArm; profileShift?: number }
-type BetaWork = { jobs: BetaJob[]; content: Content; npcModel: string; events: 'off'; weeks: number; diagnostics?: boolean; playerSeat?: PlayerSeat }
+type BetaWork = { jobs: BetaJob[]; content: Content; npcModel: string; events: 'off'; weeks: number; diagnostics?: boolean; playerSeat?: PlayerSeat; rankTrace?: boolean }
 type PoolData = BetaWork & { port: import('node:worker_threads').MessagePort; signal: Int32Array; count: number; url: string }
 type PoolMessage = { progress: string } | { results: BetaRow[][] } | { error: string }
 const jobLabel = ({ seed, seat, arm, profileShift }: BetaJob) => `seed=${seed} seat=${seat.id} arm=${arm.id}${profileShift === undefined ? '' : ` shift=${profileShift}`}`
@@ -213,7 +214,7 @@ try {
 
 function runBetaJob(job: BetaJob, work: Omit<BetaWork, 'jobs'>): BetaRow[] {
   const { seed, seat, arm } = job, { content, npcModel, events, weeks } = work
-  const rows: BetaRow[] = []
+  const rows: BetaRow[] = [], traces = new Map<string, number[]>()
   let week = 0
   try {
     const config = matchConfig(seed, content, BETA_PRESET.model, npcModel, events,
@@ -227,7 +228,23 @@ function runBetaJob(job: BetaJob, work: Omit<BetaWork, 'jobs'>): BetaRow[] {
       state = { ...state, round: week, phase: 'PREPARE', phaseDeadline: week * 30_000 }
       const commands = roundCommands(state, config, content, playerPolicy(arm, state, content, config, previous))
       const resolved = resolveWeek(state, commands, config, content)
-      rows.push(...weeklyRows(arm, seat, seed, state, resolved, work.diagnostics ? job.profileShift ?? 0 : undefined))
+      const weekly = weeklyRows(arm, seat, seed, state, resolved, work.diagnostics ? job.profileShift ?? 0 : undefined)
+      if (work.rankTrace) {
+        const scoring = resolved.state.scoring
+        if (!content.scoringV2 || !content.scoringTargets || !scoring) throw new Error('Weekly v2 scoring inputs unavailable')
+        // Score a finished copy at this report horizon without changing the simulation or its hash.
+        const rankings = resolved.report.finalResult?.rankings ?? scoreFinalMatch({
+          state: { ...resolved.state, phase: 'FINISHED', phaseDeadline: null }, targets: content.scoringTargets,
+          companies: scoring.companies, weeks: scoring.weeks, scoringV2: content.scoringV2, startingCashVnd: content.startingCashVnd,
+        })
+        for (const row of weekly) {
+          const trace = traces.get(row.companyId) ?? []
+          trace.push(rankings.find(rank => rank.companyId === row.companyId)!.rank)
+          traces.set(row.companyId, trace)
+          row.rankTrace = week === weeks ? JSON.stringify(trace) : ''
+        }
+      }
+      rows.push(...weekly)
       state = resolved.state; previous = resolved.report
     }
   } catch (cause) {
@@ -237,7 +254,7 @@ function runBetaJob(job: BetaJob, work: Omit<BetaWork, 'jobs'>): BetaRow[] {
 }
 
 function coordinateBetaJobs(data: PoolData) {
-  const { jobs, port, signal, count, url, content, npcModel, events, weeks, diagnostics, playerSeat } = data
+  const { jobs, port, signal, count, url, content, npcModel, events, weeks, diagnostics, playerSeat, rankTrace } = data
   const workers: Worker[] = [], results = new Array<BetaRow[]>(jobs.length)
   let cursor = 0, completed = 0, done = false
   const send = (message: PoolMessage) => {
@@ -255,7 +272,7 @@ function coordinateBetaJobs(data: PoolData) {
     let index = cursor++
     const fail = (error: unknown) => finish({ error: `ERROR beta-worker ${jobLabel(jobs[index])}: ${error instanceof Error ? error.message : String(error)}` })
     try {
-      const worker = new Worker(workerSource, { eval: true, workerData: { betaRole: 'job', url, content, npcModel, events, weeks, diagnostics, playerSeat } })
+      const worker = new Worker(workerSource, { eval: true, workerData: { betaRole: 'job', url, content, npcModel, events, weeks, diagnostics, playerSeat, rankTrace } })
       workers.push(worker)
       worker.on('error', fail)
       worker.on('exit', code => { if (!done) fail(`Worker exited ${code}`) })
@@ -328,7 +345,7 @@ export function runBetaExperiment(experiment: BetaExperiment, base: Content, met
   const shifts = rotateProfiles ? profiles.map((_, index) => index) : [undefined]
   const jobs = experiment.seats.flatMap(seat => experiment.seeds.flatMap(seed => shifts.flatMap(profileShift =>
     experiment.arms.map(arm => ({ seed, seat, arm, ...(profileShift === undefined ? {} : { profileShift }) })))))
-  const work = { jobs, content, npcModel, events: experiment.events, weeks, diagnostics, playerSeat }
+  const work = { jobs, content, npcModel, events: experiment.events, weeks, diagnostics, playerSeat, rankTrace: experiment.name === 'beta-npc-strength' }
   const rows = requested > 1 && jobs.length > 1 ? parallelBetaRows(work, requested) : jobs.flatMap((job, index) => {
     const started = performance.now(), rows = runBetaJob(job, work)
     console.log(`job ${index + 1}/${jobs.length} ${jobLabel(job)} ${Math.round(performance.now() - started)}ms`)

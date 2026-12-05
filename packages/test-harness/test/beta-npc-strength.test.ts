@@ -1,8 +1,12 @@
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
-import { createExperiment, summary, winnerShares } from '../src/experiments/beta-npc-strength.ts'
-import { priceCoverArms, profiles, type BetaRow } from '../src/experiments/beta-common.ts'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { loadContent } from '@tc/content'
+import * as core from '@tc/sim-core'
+import { averageRanks, createExperiment, lastToTopTwo, rankSummary, spearman, summary, winnerShares } from '../src/experiments/beta-npc-strength.ts'
+import { priceCoverArms, profiles, runBetaExperiment, toBetaCsv, type BetaRow } from '../src/experiments/beta-common.ts'
+
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs() })
 
 function rows(): BetaRow[] {
   return [1, 10].flatMap(seed => priceCoverArms().flatMap(arm => ['PLAYER', ...profiles].flatMap((profile, index) =>
@@ -14,6 +18,105 @@ function rows(): BetaRow[] {
       marketplaceRevenueVnd: '', d2cRevenueVnd: '', ownedStoreRevenueVnd: '', finalRank: i === 51 ? (seed === 1 ? (index === 0 ? 1 : index + 1) : (index < 2 ? 1 : index + 1)) : '', stateHash: 'x',
     })))))
 }
+
+function tracedRows(): BetaRow[] {
+  return rows().filter(row => row.arm === 'p100-c14').map(row => ({ ...row,
+    rankTrace: row.week === 52 ? JSON.stringify(Array.from({ length: 52 }, (_, index) =>
+      index === 25 ? (row.profile === 'PLAYER' ? 8 : row.finalRank === 8 ? 1 : Number(row.finalRank)) : Number(row.finalRank))) : '',
+  }))
+}
+
+describe('B-6 rank traces', () => {
+  it('ERROR beta-rank-math seed=fixture week=4: uses average tied ranks and Pearson of ranks, not the untied shortcut', () => {
+    expect(averageRanks([40, 10, 10, 30])).toEqual([4, 1.5, 1.5, 3])
+    expect(spearman([1, 1, 3, 4], [1, 2, 2, 4])).toBeCloseTo(5 / 6, 12)
+    expect(spearman([1, 2, 3], [30, 20, 10])).toBe(-1)
+    expect(spearman([1, 2, 3], [10, 20, 30])).toBe(1)
+    expect(spearman([1, 1], [1, 2])).toBeNull()
+    expect(() => spearman([1], [1, 2])).toThrow()
+    expect(() => averageRanks([NaN])).toThrow()
+  })
+
+  it('ERROR beta-rank-comeback seed=fixture week=26: counts matches once, including tied-last, and uses week 26 not week 27', () => {
+    const traces = Array.from({ length: 8 }, (_, index) => Array(52).fill(index + 1) as number[])
+    expect(lastToTopTwo(traces)).toBe(false)
+    traces[0][25] = 8
+    expect(lastToTopTwo(traces)).toBe(true)
+    traces[1][25] = 8
+    expect(lastToTopTwo(traces)).toBe(true)
+    traces[0][25] = 1; traces[1][25] = 2; traces[0][26] = 8
+    expect(lastToTopTwo(traces)).toBe(false)
+    expect(() => lastToTopTwo([[1, 2]])).toThrow()
+  })
+
+  it('ERROR beta-rank-summary seed=1,10 week=1..52: pools companies, bootstraps seeds, counts pivots and fails malformed traces', () => {
+    const data = tracedRows()
+    for (const row of data) if (row.seed === 10 && row.profile === 'PLAYER' && row.week >= 30) row.categoryId = 'new-sector'
+    const result = rankSummary(data).join('\n')
+    expect(result).toContain('matches=2; companies=16; seeds=2')
+    expect(result).toContain('B-6a week-4 vs final Spearman=1.0000; 95% CI=[1.0000, 1.0000]; FAIL')
+    expect(result).toContain('Week-13 vs final Spearman')
+    expect(result).toContain('switched-sector companies=1; matches with pivots=1')
+    expect(result).toContain('B-6b week-26 last → final top-two (including pivots)=1.0000')
+    expect(result).toContain('matches=2; comebacks=2')
+    expect(result).toContain('matches=1; comebacks=1')
+    expect(rankSummary(data)).toEqual(rankSummary([...data].reverse()))
+    const single = rankSummary(data.filter(row => row.seed === 1)).join('\n')
+    expect(single).toContain('95% CI=n/a (fewer than 2 seeds')
+    expect(rankSummary(rows()).join('\n')).toContain('FAIL (unavailable weekly rank traces)')
+    const incomplete = tracedRows().slice(1)
+    expect(() => rankSummary(incomplete)).toThrow(/ERROR beta-strength-trace seed=1 week=1..52/)
+    for (const rankTrace of ['invalid', '[1]', JSON.stringify(Array(52).fill(9)), JSON.stringify(Array(52).fill(8))]) {
+      const invalid = tracedRows(); invalid.find(row => row.week === 52)!.rankTrace = rankTrace
+      expect(() => rankSummary(invalid)).toThrow(/beta-strength-trace/)
+    }
+  })
+
+  it('ERROR beta-rank-gates seed=1..5 week=4..52: hand-made 20% comeback passes, but excluding its pivot match fails', () => {
+    const data = [1, 2, 3, 4, 5].flatMap(seed => rows().filter(row => row.seed === 1 && row.arm === 'p100-c14').map(row => {
+      const rank = row.finalRank === '' ? 0 : row.finalRank
+      const trace = Array(52).fill(rank) as number[]
+      trace[3] = [1, 2, 3, 8, 7, 6, 5, 4][rank - 1]
+      if (seed === 1) trace[25] = rank === 1 ? 8 : rank === 8 ? 1 : rank
+      return { ...row, seed, categoryId: seed === 1 && row.profile === 'PLAYER' && row.week >= 30 ? 'pivot' : row.categoryId,
+        rankTrace: row.week === 52 ? JSON.stringify(trace) : '' }
+    }))
+    const result = rankSummary(data).join('\n')
+    expect(result).toContain('B-6a week-4 vs final Spearman=0.5238; 95% CI=[0.5238, 0.5238]; PASS')
+    expect(result).toMatch(/including pivots\)=0.2000;[^\n]+PASS/)
+    expect(result).toContain('matches=5; comebacks=1')
+    expect(result).toMatch(/without pivot matches=0.0000;[^\n]+FAIL/)
+    expect(result).toContain('matches=4; comebacks=0')
+  })
+
+  it('ERROR beta-rank-wiring seed=1 week=1..2: serial and worker traces agree without changing simulation hashes or other experiments', () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const experiment = createExperiment({ seeds: 1, seats: 1, arms: ['p100-c14', 'p105-c14'] })
+    const base = loadContent('an-phu-beta')
+    const metadata = { gitCommit: 'test', contractsVersion: 'test', startedAt: '2026-12-05T00:00:00.000Z' }
+    vi.stubEnv('TC_THREADS', '1')
+    const scorer = vi.spyOn(core, 'scoreFinalMatch')
+    const serial = runBetaExperiment(experiment, base, metadata, { testWeeks: 2 })
+    expect(scorer).toHaveBeenCalledTimes(4)
+    expect(scorer.mock.calls.every(([input]) => input.scoringV2 && input.state.phase === 'FINISHED')).toBe(true)
+    const plain = runBetaExperiment({ ...experiment, name: 'beta-balance' }, base, metadata, { testWeeks: 2 })
+    expect(serial.rows.map(({ rankTrace, ...row }) => row)).toEqual(plain.rows)
+    expect(plain.rows.every(row => row.rankTrace === undefined)).toBe(true)
+    expect(serial.rows.filter(row => row.week === 1).every(row => row.rankTrace === '')).toBe(true)
+    for (const arm of experiment.arms) {
+      const final = serial.rows.filter(row => row.arm === arm.id && row.week === 2)
+      expect(final.every(row => JSON.parse(row.rankTrace!).length === 2)).toBe(true)
+      for (const week of [0, 1]) {
+        const ranks = final.map(row => JSON.parse(row.rankTrace!)[week]).sort((a, b) => a - b)
+        expect(ranks).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
+      }
+    }
+    vi.stubEnv('TC_THREADS', '2')
+    const parallel = runBetaExperiment(experiment, base, metadata, { testWeeks: 2 })
+    expect(toBetaCsv(parallel.rows)).toBe(toBetaCsv(serial.rows))
+    expect(toBetaCsv(serial.rows)).toContain('rankTrace')
+  }, 120_000)
+})
 
 describe('H02 NPC strength', () => {
   it('ERROR beta-strength-ties seed=1 week=52: splits winners and conserves one win', () => {
