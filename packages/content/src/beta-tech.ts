@@ -233,6 +233,15 @@ export const betaTech: TechContent = TechContentSchema.parse({
   }))),
 })
 
+// T342 game assumptions, to measure; opt-in candidate keeps existing content/save economics unchanged.
+export const betaTechT342: TechContent = TechContentSchema.parse({
+  ...betaTech,
+  families: betaTech.families.map(family => family.tier < 3 ? family : {
+    ...family, basePriceVnd: family.tier === 4 ? 25_000_000 : 20_000_000,
+    stars: family.stars.map(star => ({ ...star, weeklyFeeVnd: star.weeklyFeeVnd / 2 })),
+  }),
+})
+
 export const S3_FAMILIES = betaTech.families.filter(family => ['dms', 'erp', 'hrms', 'wms', 'tms'].includes(family.id))
 
 export const betaTechS3: TechContent = TechContentSchema.parse({
