@@ -46,11 +46,22 @@ function forecastFreshStock(supply: { qty: number; arrivalDay: number; expiryDay
     missing.push(missing[offset]! + needed)
     if (offset < 7) served += daily - needed
   }
-  return { missing, stockout, served }
+  const waste = lots.filter(row => row.expiryDay < startDay + days).reduce((sum, row) => sum + row.qty, 0)
+  return { missing, stockout, served, waste }
+}
+
+// V3-only operational preferences; frozen v1/v2 anchors and downstream policy params retain their meaning.
+export function v3Profile(profile: NpcProfile) {
+  const params = npcParams(profile), policy = profilePolicy(profile)
+  if (profile === 'BRAND_BUILDER') return { params: { ...params, cashPenaltyWeight: npcParams('COVERAGE_BUILDER').cashPenaltyWeight,
+    safetyWeeks: npcParams('DIGITAL_OPTIMIZER').safetyWeeks, carryingWeight: npcParams('COVERAGE_BUILDER').carryingWeight }, policy }
+  if (profile === 'LEAN_OPERATOR') return { params: { ...params, carryingWeight: npcParams('COVERAGE_BUILDER').carryingWeight },
+    policy: { ...policy, covers: [7, 10] } }
+  return { params, policy }
 }
 
 function operationalCommands(state: MatchState, company: Company, profile: NpcProfile, content: Content, rng: Rng, config?: MatchConfig): Command[] {
-  const params = npcParams(profile), policy = profilePolicy(profile)
+  const { params, policy } = v3Profile(profile)
   const news = newsBelief(state, company, content, params, config)
   const skus = content.skus.filter(sku => sku.categoryId === company.categoryId)
   if (!skus.length) return []
@@ -68,7 +79,10 @@ function operationalCommands(state: MatchState, company: Company, profile: NpcPr
     const sold = sales.filter(row => row.skuId === sku.id).reduce((sum, row) => sum + row.qty, 0)
     const open = orders.filter(row => row.skuId === sku.id).reduce((sum, row) => sum + row.remainingQty, 0)
     const baseline = Math.max(sold + open, state.round === 1 ? stock : 0, outlets.length * 10)
-    return { sku, stock, arrivals, baseline }
+    const sellingDays = new Set(sales.filter(row => row.skuId === sku.id && row.qty > 0).map(row => row.day)).size
+    const freshBaseline = sold > 0 ? sold * 7 / (previous && previous.stockoutDays >= 3 ? Math.max(1, sellingDays) : 7)
+      : Math.max(state.round === 1 ? stock : content.startingInventory.filter(row => row.skuId === sku.id).reduce((sum, row) => sum + row.qty, 0), outlets.length * 10)
+    return { sku, stock, arrivals, baseline, freshBaseline }
   })
   const baseline = items.reduce((sum, row) => sum + row.baseline, 0)
   const belief = estimateDemand(history, params.priorElasticity, baseline)
@@ -77,8 +91,14 @@ function operationalCommands(state: MatchState, company: Company, profile: NpcPr
   // Isoelastic clearing price uses only actually offered, unsold own shelves, not the warehouse safety buffer.
   const clearingPrice = previous && previous.stockoutDays < 3 && shelfStock > 0
     ? previous.priceIndexBps * (previous.packsSold / (previous.packsSold + shelfStock)) ** (1 / Math.abs(belief.elasticity)) : 11000
-  const priceCap = Math.max(policy.prices[0]!, clearingPrice)
-  const prices = policy.prices.filter(price => price <= priceCap)
+  const priceFloor = policy.prices.find(index => skus.every(sku => {
+    const offers = content.suppliers.flatMap(supplier => supplier.offers.filter(row => row.skuId === sku.id))
+    if (!offers.length || sku.expiryDays >= Math.max(...offers.map(row => row.leadTimeDays)) + 7 + Math.max(...policy.covers)) return true
+    const landed = Math.min(...offers.map(row => row.unitCostVnd)) + (content.logisticsPerPackVnd ?? 300)
+    return Math.floor(mulDivFloor(sku.wholesalePriceVnd, index, 10000) / 100) * 100 > landed
+  })) ?? policy.prices.at(-1)!
+  const priceCap = Math.max(priceFloor, clearingPrice)
+  const prices = policy.prices.filter(price => price >= priceFloor && price <= priceCap)
   const rent = content.regions.find(row => row.id === company.regionId)?.weeklyRentVnd ?? 0
   const cash = availableCash(state, company) - BigInt(rent)
     - pos.filter(row => row.etaDay > state.round * 7).reduce((sum, row) => sum + BigInt(row.qty) * BigInt(row.unitCostVnd), 0n)
@@ -98,12 +118,15 @@ function operationalCommands(state: MatchState, company: Company, profile: NpcPr
     let remaining = cash, room = space, contribution = 0, soldPacks = 0, carrying = 0
     const purchases: Command[] = []
     for (const item of items) {
-      const daily = baseline ? weekly * item.baseline / baseline / 7 : 0
+      let daily = baseline ? weekly * item.baseline / baseline / 7 : 0
       const { sku, stock, arrivals } = item
       const offers = content.suppliers.flatMap(supplier => supplier.offers.filter(offer => offer.skuId === sku.id).map(offer => ({ supplier, offer })))
       // Replay the public arrival schedule until a gap, rather than treating every pending PO as today's stock.
       const horizon = Math.max(0, ...offers.map(row => row.offer.leadTimeDays)) + 7 + cover
       const perishable = sku.expiryDays < horizon
+      // A wholesale backlog is not fresh sell-out; extrapolate only observed selling days when supply was censored.
+      if (perishable) daily = Math.min(MAX_COMMAND_QTY / 7, item.freshBaseline / 7
+        * (indexBps / (previous?.priceIndexBps ?? 10000)) ** belief.elasticity * news.demandMultiplier)
       // Receipt resets life in the resolver; the lead deduction is a conservative PO sizing cap, not transit ageing.
       const supply = perishable ? [
         ...lots.filter(row => row.skuId === sku.id).map(row => ({ qty: row.qty, arrivalDay: row.receivedDay, expiryDay: row.expiryDay })),
@@ -137,7 +160,13 @@ function operationalCommands(state: MatchState, company: Company, profile: NpcPr
         const capped = [BigInt(perishable ? needed : Math.ceil(needed / offer.moq) * offer.moq), affordable, fits, safeQty, BigInt(MAX_COMMAND_QTY)]
           .reduce((min, value) => value < min ? value : min)
         const qty = Number(capped / BigInt(offer.moq) * BigInt(offer.moq))
-        return qty >= offer.moq ? [{ supplier, offer, qty }] : []
+        if (qty < offer.moq) return []
+        const waste = fresh ? Math.max(0, forecastFreshStock([...supply, { qty, arrivalDay: startDay + offer.leadTimeDays,
+          expiryDay: startDay + offer.leadTimeDays + sku.expiryDays }], daily, startDay, horizon * 2).waste - fresh.waste) : 0
+        const price = Math.floor(mulDivFloor(sku.wholesalePriceVnd, indexBps, 10000) / 100) * 100
+        // Share utility must not justify selling below acquisition, freight and forecast expiry loss.
+        if (perishable && (price - (content.logisticsPerPackVnd ?? 300)) * (qty - waste) <= offer.unitCostVnd * qty) return []
+        return [{ supplier, offer, qty, waste }]
       })
       const timely = feasible.filter(row => row.offer.leadTimeDays <= stockout)
       const lifeRescue = perishable && offers.some(({ offer }) => (offer.leadTimeDays >= sku.expiryDays
@@ -163,7 +192,7 @@ function operationalCommands(state: MatchState, company: Company, profile: NpcPr
       }
       const cost = chosen?.offer.unitCostVnd ?? (offers.length ? Math.min(...offers.map(row => row.offer.unitCostVnd)) : 0)
       const margin = Math.floor(mulDivFloor(sku.wholesalePriceVnd, indexBps, 10000) / 100) * 100 - cost - (content.logisticsPerPackVnd ?? 300)
-      contribution += served * margin; soldPacks += served
+      contribution += served * margin - (chosen?.waste ?? 0) * cost; soldPacks += served
       carrying += (stock + arrivals.reduce((sum, row) => sum + row.qty, 0) + (chosen?.qty ?? 0)) * cost * params.carryingWeight * Math.min(1, cover / sku.expiryDays)
     }
     const fraction = Math.min(1, warehouseCapacity * 7 / Math.max(1, soldPacks), salesCapacity / Math.max(1, outlets.length))
@@ -181,6 +210,9 @@ function operationalCommands(state: MatchState, company: Company, profile: NpcPr
   const commands: Command[] = [{ type: 'SET_PRICE_INDEX', indexBps: chosen.indexBps }, ...chosen.purchases]
   for (const cluster of content.clusters.filter(row => row.regionId === company.regionId && outlets.some(outlet => outlet.clusterId === row.id))) {
     for (const sku of skus) {
+      // Fresh requests can appear after PREPARE; a zero snapshot cap would block delivery until the stock expires.
+      const lead = Math.max(0, ...content.suppliers.flatMap(supplier => supplier.offers.filter(row => row.skuId === sku.id).map(row => row.leadTimeDays)))
+      if (sku.expiryDays < lead + 7 + Math.min(...policy.covers)) continue
       const requested = orders.filter(row => row.clusterId === cluster.id && row.skuId === sku.id).reduce((sum, row) => sum + row.remainingQty, 0)
       commands.push({ type: 'SET_GT_DELIVERY_LIMIT', clusterId: cluster.id, skuId: sku.id, maxPacksPerDay: Math.min(requested, warehouseCapacity, MAX_COMMAND_QTY) })
     }
