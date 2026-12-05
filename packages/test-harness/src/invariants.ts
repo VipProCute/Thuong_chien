@@ -103,6 +103,12 @@ export function checkInvariants(result: MatchResult): string[] {
             : event.phases.some(phase => phase.fromRound <= report.round + 1 && phase.toRound >= report.round)))
         if (!visible) fail('future-event', week, `company=${company.id} event=${news.id}`)
       }
+      // shortcut: T352 process loss and theft have no quantity record; bound them from content bases until the report exposes them.
+      const bases = result.content.techOperatingBases
+      const handledBound = start.inventoryLots.filter(lot => lot.owner.kind === 'COMPANY' && lot.owner.companyId === company.id).reduce((sum, lot) => sum + lot.qty, 0)
+        + start.purchaseOrders.filter(po => po.companyId === company.id).reduce((sum, po) => sum + po.qty, 0)
+        + result.commands[index].reduce((sum, item) => sum + (item.companyId === company.id && item.command.type === 'PLACE_PO' ? item.command.qty : 0), 0)
+      const maxTheft = bases ? Math.floor(handledBound * bases.weeklyWarehouseTheftBps / 10_000) : 0
       for (const sku of result.content.skus) {
         const openingLots = onHand(start, company.id, sku.id)
         const opening = openingLots.reduce((sum, lot) => sum + lot.qty, 0)
@@ -123,7 +129,8 @@ export function checkInvariants(result: MatchResult): string[] {
         const maxCancelled = result.stateRules === 'v2' ? start.purchaseOrders.filter(po => po.companyId === company.id && po.skuId === sku.id
           && po.etaDay + 7 <= lastDay && !end.purchaseOrders.some(pending => pending.id === po.id)).reduce((sum, po) => sum + po.qty, 0) : 0
         const loss = opening + received + returned - sold - closing
-        if (received < 0 || loss < knownExpired || loss > maxExpired + maxCancelled) {
+        const maxProcessLoss = bases ? Math.floor(Math.max(received, 0) * bases.receivingProcessLossBps / 10_000) : 0
+        if (received < 0 || loss < knownExpired || loss > maxExpired + maxCancelled + maxProcessLoss + maxTheft) {
           fail('inventory', week, `company=${company.id} sku=${sku.id} start=${opening} received=${received} sold=${sold} onHand=${closing} loss=${loss} expired=[${knownExpired},${maxExpired}]`)
         }
       }

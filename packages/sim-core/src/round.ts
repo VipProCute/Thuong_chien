@@ -19,6 +19,7 @@ import { scoreFinalMatch } from './scoring.ts'
 import { applyTechCommand, isTechCommand, lockTechCompany, techEffects, TECH_UPKEEP_SUPPLIER, type TechStep } from './tech/lifecycle.ts'
 import { settleTechArrear } from './tech/maintenance.ts'
 import { applySupplyPassiveEffects, type SupplyEffectBases } from './tech/supply.ts'
+import { applyPlatformEffects, type PlatformEffectBases } from './tech/platform.ts'
 import { collectOwnResearchReport, getResearchOwnerView } from './tech/data.ts'
 import { activateSites, closeSite, resolveSiteOpenings, weeklySiteCosts } from './channels/sites.ts'
 import { activateOnlineChannels, collectOnlineSettlement, deliverOnlineOrder, dispatchOnlineOrder, plannedReturnDay, returnOnlineOrder, weeklyOnlineFixed } from './channels/online.ts'
@@ -168,6 +169,10 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     warehouseCostVnd: 0, variableAdminVnd: 0, fixedWagesVnd: 0, adminWorkloadUnits: 0, supplierDelayRiskBps: 0 }
   const supplyEffects = (companyId: string, bases: Partial<SupplyEffectBases>) => applySupplyPassiveEffects({
     effects: effects.get(companyId) ?? [], caps: content.tech!.rules.caps, bases: { ...supplyBases, ...bases } })
+  const platformEffects = (companyId: string, bases: Partial<PlatformEffectBases>) => applyPlatformEffects(
+    (effects.get(companyId) ?? []).filter(effect => ['retention', 'theft_loss', 'infra_cost', 'sync_latency'].includes(effect.metric)),
+    { repeatCustomers: 0, retentionBps: 0, theftLossVnd: 0, digitalInfrastructureCostVnd: 0, syncLatencyUnits: 0, ...bases },
+    content.tech!.rules.caps)
   const techStep = (company: Company, step: TechStep) => {
     company.cash = step.cashVnd
     tech.set(company.id, step.company)
@@ -721,6 +726,25 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     if (unpaid) state.payables.push({ id: id('payable'), companyId: company.id, supplierId: account, purchaseOrderId: `${account}_${state.round}_${weekday}`, amountVnd: unpaid, outstandingVnd: unpaid, dueDay })
     return { paid, unpaid }
   }
+  const operatingBases = content.techOperatingBases
+  const adminExpense = (company: Company, weekday: number, day: number) => {
+    if (!operatingBases) return
+    // Seconds preserve sub-minute workload savings without rounding a 25% cut into 30%.
+    const base = product(operatingBases.adminMinutesPerOrder, 60)
+    const seconds = content.tech ? supplyEffects(company.id, { adminWorkloadUnits: base }).adminWorkloadUnits : base
+    const variableAdminVnd = mulDivFloor(seconds, operatingBases.variableAdminVndPerMinute, 60)
+    const due = content.tech ? supplyEffects(company.id, { variableAdminVnd }).variableAdminVnd : variableAdminVnd
+    expense(company, 'logistics', due, weekday, day + 1, 'tech.admin.variable')
+  }
+  const stockLoss = (companyId: string, lotId: string, qty: number, day: number, cause: string) => {
+    if (!qty) return
+    const lost = consume(state.inventoryLots, lot => lot.id === lotId && lot.owner.kind === 'COMPANY' && lot.owner.companyId === companyId
+      && lot.location.kind === 'WAREHOUSE' && lot.receivedDay <= day && lot.expiryDay >= day, qty)
+    state.inventoryLots = lost.lots
+    const cost = lost.picks.reduce((sum, pick) => checked(sum + pick.costVnd), 0)
+    post(day - firstDay + 1, { companyId, lines: [{ account: 'spoilage', debit: cost, credit: 0 },
+      { account: 'inventory', debit: 0, credit: cost }] }, cause)
+  }
   const ownerTelemetry = !!content.scoringTargets
   const historyStockouts = config.npcModel === undefined ? undefined : new Map(state.companies.map(company => [company.id, new Set<number>()]))
   const ownStockouts = historyStockouts ?? (ownerTelemetry ? new Map(state.companies.map(company => [company.id, new Set<number>()])) : undefined)
@@ -911,11 +935,17 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
         }
         continue
       }
-      const amount = product(po.qty, po.unitCostVnd), payableId = id('payable')
-      state.inventoryLots = receive(state.inventoryLots, { id: id('lot'), skuId: po.skuId, owner: { kind: 'COMPANY', companyId: company.id }, location: { kind: 'WAREHOUSE', companyId: company.id, regionId: company.regionId }, supplierCompanyId: null, qty: po.qty, unitCostVnd: po.unitCostVnd, costRemainderVnd: 0, receivedDay: day, expiryDay: day + sku.expiryDays })
+      const amount = product(po.qty, po.unitCostVnd), payableId = id('payable'), receivedLotId = id('lot')
+      state.inventoryLots = receive(state.inventoryLots, { id: receivedLotId, skuId: po.skuId, owner: { kind: 'COMPANY', companyId: company.id }, location: { kind: 'WAREHOUSE', companyId: company.id, regionId: company.regionId }, supplierCompanyId: null, qty: po.qty, unitCostVnd: po.unitCostVnd, costRemainderVnd: 0, receivedDay: day, expiryDay: day + sku.expiryDays })
       state.payables.push({ id: payableId, companyId: company.id, supplierId: po.supplierId, purchaseOrderId: po.id, amountVnd: amount, outstandingVnd: amount,
         dueDay: day + (state.financeState?.companies.find(row => row.companyId === company.id)?.supplierCredits.find(row => row.purchaseOrderId === po.id)?.paymentTermDays ?? 0) })
       post(weekday, receiveGoods(company.id, amount), 'Nhận hàng nhà cung cấp')
+      if (operatingBases) {
+        const processLossPacks = mulDivFloor(po.qty, operatingBases.receivingProcessLossBps, 10_000)
+        const loss = content.tech ? supplyEffects(company.id, { processLossPacks }).processLossPacks : processLossPacks
+        stockLoss(company.id, receivedLotId, loss, day, 'tech.process.loss')
+        adminExpense(company, weekday, day)
+      }
       state.purchaseOrders = state.purchaseOrders.filter(p => p !== po)
     }
     // POs/returns arrive first; completion is effective before today's fulfilment and market, never retroactive.
@@ -1112,6 +1142,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
       const data = reportData.get(company.id)
       if (data) data.revenue = checked(data.revenue + amount)
       channelSale(company.id, 'GT', amount, qty)
+      if (order.remainingQty + qty === order.qty) adminExpense(company, weekday, day)
     }
     for (const [companyId, base] of logisticsDue) {
       const due = content.tech ? supplyEffects(companyId, { variableFreightVnd: base }).variableFreightVnd : base
@@ -1221,6 +1252,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
       channels.onlineOrders = dispatched.channels.onlineOrders; state.inventoryLots = dispatched.inventoryLots
       warehouseUsed.set(company.id, checked((warehouseUsed.get(company.id) ?? 0) + qty))
       channelEntries(dispatched.entries)
+      adminExpense(company, weekday, day)
       const clusterId = content.cohorts.find(row => row.id === cohortId)!.clusterId
       const demand = demandRow(clusterId, offer.skuId); demand.sold = checked(demand.sold + qty)
       return true
@@ -1332,6 +1364,14 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     for (const request of requests) {
       const outlet = outletsById.get(request.outletId)!
       let qty = request.qty
+      if (operatingBases && recentSales.some(sale => sale.qty > 0 && sale.supplierCompanyId === request.companyId
+        && sale.outletId === request.outletId && sale.skuId === request.skuId)) {
+        const retentionBps = content.tech ? platformEffects(request.companyId, {
+          repeatCustomers: qty, retentionBps: operatingBases.repeatOrderRetentionBps,
+        }).retentionBps : operatingBases.repeatOrderRetentionBps
+        // Retain only allocated repeat-order packs; never inflate demand, reallocate losses or reduce first trials.
+        qty = mulDivFloor(qty, retentionBps, 10_000)
+      }
       if (credit) {
         const headroom = credit.headroom(request.companyId, outlet.id)
         if (request.wholesalePriceVnd) qty = Math.min(qty, Math.floor(headroom / request.wholesalePriceVnd))
@@ -1368,6 +1408,26 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     if (config.stateRules === 'v2') {
       state.receivables = state.receivables.filter(ar => ar.outstandingVnd > 0)
       state.payables = state.payables.filter(ap => ap.outstandingVnd > 0)
+    }
+  }
+  if (operatingBases?.weeklyWarehouseTheftBps) for (const company of state.companies) {
+    const day = firstDay + 6
+    const eligible = (lot: InventoryLot) => lot.owner.kind === 'COMPANY' && lot.owner.companyId === company.id
+      && lot.location.kind === 'WAREHOUSE' && lot.receivedDay <= day && lot.expiryDay >= day
+    const stock = state.inventoryLots.filter(eligible).reduce((sum, lot) => checked(sum + lot.qty), 0)
+    const base = pickFefo(state.inventoryLots, eligible, mulDivFloor(stock, operatingBases.weeklyWarehouseTheftBps, 10_000)).picks
+    const theftLossVnd = base.reduce((sum, pick) => checked(sum + pick.costVnd), 0)
+    let budget = content.tech ? platformEffects(company.id, { theftLossVnd }).theftLossVnd : theftLossVnd
+    for (const pick of base) {
+      const lot = state.inventoryLots.find(lot => lot.id === pick.lotId)!
+      // Whole packs must fit the reduced loss budget, including a fully consumed lot's cost remainder.
+      const qty = pick.costVnd <= budget ? pick.qty : Math.min(pick.qty - 1,
+        lot.unitCostVnd ? Math.floor(budget / lot.unitCostVnd) : pick.qty - 1)
+      if (!qty) break
+      const cost = checked(product(qty, lot.unitCostVnd) + (qty === lot.qty ? lot.costRemainderVnd : 0))
+      stockLoss(company.id, lot.id, qty, day, 'tech.theft.loss')
+      budget -= cost
+      if (qty < pick.qty) break
     }
   }
   for (const company of state.companies) {
