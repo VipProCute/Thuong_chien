@@ -1,15 +1,19 @@
 import { expect, it } from 'vitest'
-import { AccountViewSchema, AuthConfirmRequestSchema, AuthRequestSchema, LoginResultSchema, MeResponseSchema } from '../src/index.ts'
+import { AccountViewSchema, AuthGoogleStartResponseSchema, MeResponseSchema } from '../src/index.ts'
 
-it('normalizes and validates auth email DTOs strictly', () => {
-  expect(AuthRequestSchema.parse({ email: '  USER@Example.COM  ' })).toEqual({ email: 'user@example.com' })
+it('ERROR normalizes and validates account email DTOs strictly', () => {
   expect(AccountViewSchema.parse({ email: ' USER@Example.COM ' })).toEqual({ email: 'user@example.com' })
   expect(MeResponseSchema.parse({ account: { email: 'USER@example.com' } })).toEqual({ account: { email: 'user@example.com' } })
   for (const email of ['not-an-email', 'a@b', 'a b@example.com', `${'x'.repeat(243)}@example.com`]) {
-    expect(AuthRequestSchema.safeParse({ email }).success).toBe(false)
+    expect(AccountViewSchema.safeParse({ email }).success).toBe(false)
   }
-  expect(AuthRequestSchema.safeParse({ email: 'user@example.com', extra: true }).success).toBe(false)
   expect(AccountViewSchema.safeParse({ email: 'user@example.com', extra: true }).success).toBe(false)
-  expect(LoginResultSchema.safeParse('ok').success).toBe(true)
-  expect(LoginResultSchema.safeParse('success').success).toBe(false)
+})
+
+it('ERROR Google start response requires a URL and rejects extra properties', () => {
+  const response = { url: 'https://accounts.google.com/o/oauth2/v2/auth?state=abc' }
+  expect(AuthGoogleStartResponseSchema.parse(response)).toEqual(response)
+  for (const value of [{}, { url: 'not a url' }, { ...response, token: 'secret' }]) {
+    expect(AuthGoogleStartResponseSchema.safeParse(value).success).toBe(false)
+  }
 })

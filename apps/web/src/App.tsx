@@ -47,7 +47,7 @@ class ScreenErrorBoundary extends Component<{ children: ReactNode }, { error: Er
 export default function App() {
   const [entry] = useState(() => {
     const params = new URL(location.href).searchParams
-    const login = params.get('signin') === '1' || params.has('login') || params.has('confirm')
+    const login = params.get('signin') === '1' || params.get('auth') === 'error'
     const lobby = params.has('room') || params.get('pvp') === '1'
     const matchId = params.get('match')
     return { matchId, lobby, login, home: !login && !lobby && !matchId && params.get('pve') !== '1' }

@@ -1,7 +1,6 @@
 import {
   ApiErrorSchema,
-  AuthRequestSchema,
-  LoginResultSchema,
+  AuthGoogleStartResponseSchema,
   MeResponseSchema,
   CreateMatchRequestSchema,
   CreateMatchResponseSchema,
@@ -31,7 +30,6 @@ import type {
   CreateMatchResponse,
   CreateRoomRequest,
   JoinRoomRequest,
-  LoginResult,
   MeResponse,
   RoomResponse,
   GetReportResponse,
@@ -99,15 +97,8 @@ async function requestNoContent(path: string, method: string, body?: unknown): P
   if (response.status !== 204) throw new ApiError(response.status, 'INVALID_RESPONSE', 'Response did not match the API schema: expected 204')
 }
 
-export async function requestLogin(email: string): Promise<void> {
-  const body = AuthRequestSchema.parse({ email })
-  return requestNoContent('/auth/request', 'POST', body)
-}
-export async function inspectLogin(token: string): Promise<{ email: string }> {
-  return (await request('/auth/inspect', 'POST', { token }, z.strictObject({ email: z.string().min(1).max(254) }))).data
-}
-export async function confirmLogin(token: string): Promise<void> {
-  return requestNoContent('/auth/confirm', 'POST', { token })
+export async function startGoogleLogin(): Promise<{ url: string }> {
+  return (await request('/auth/google', 'POST', {}, AuthGoogleStartResponseSchema)).data
 }
 export async function getMyMatches(): Promise<MyMatch[]> {
   return (await request('/my/matches', 'GET', undefined, MyMatchesResponseSchema)).data.matches
@@ -122,11 +113,6 @@ export async function getMe(): Promise<MeResponse | null> {
 }
 export async function logout(): Promise<void> {
   return requestNoContent('/auth/logout', 'POST')
-}
-export function readLoginResult(search: string): LoginResult | null {
-  const value = new URLSearchParams(search).get('login')
-  const result = LoginResultSchema.safeParse(value)
-  return result.success ? result.data : null
 }
 
 export async function createMatch(body: CreateMatchRequest): Promise<CreateMatchResponse> {

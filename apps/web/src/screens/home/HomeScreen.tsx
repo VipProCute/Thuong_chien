@@ -66,7 +66,7 @@ export default function HomeScreen({ onPve, onPvp, onSignIn, matches, matchesLoa
         <div className="tc-card__body tc-stack"><p>Tạo phòng hoặc tham gia bạn bè bằng mã mời. Ghế trống sẽ do NPC đảm nhận.</p><button type="button" className="tc-btn tc-btn--block" style={controlStyle} onClick={onPvp}>Vào phòng chơi</button></div>
       </article>
       <article className="tc-card tc-home__card tc-home__card--signin">
-        <header className="tc-card__head"><div><h2 className="tc-card__title">Đăng nhập</h2><p className="tc-card__sub">Đăng nhập bằng email, không cần mật khẩu</p></div></header>
+        <header className="tc-card__head"><div><h2 className="tc-card__title">Đăng nhập</h2><p className="tc-card__sub">Đăng nhập bằng tài khoản Google</p></div></header>
         <div className="tc-card__body tc-stack"><p className="tc-home__muted">Không bắt buộc khi chơi thử</p><button type="button" className="tc-btn tc-btn--ghost tc-btn--block" style={controlStyle} onClick={onSignIn}>Đăng nhập</button></div>
       </article>
     </section>

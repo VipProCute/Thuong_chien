@@ -1,41 +1,41 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { confirmLogin, getMe, inspectLogin, logout, readLoginResult, requestLogin } from '../src/api/client.ts'
+import { getMe, logout, startGoogleLogin } from '../src/api/client.ts'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(({ task }) => {
+  if (task.result?.state === 'fail') console.error(`ERROR ${task.name}`)
+  vi.unstubAllGlobals()
+})
 
 const response = (payload?: unknown, status = 204) => new Response(payload === undefined ? null : JSON.stringify(payload), {
   status,
   headers: payload === undefined ? undefined : { 'content-type': 'application/json' },
 })
 
-describe('magic-link auth API', () => {
-  it('requests a login using the normalized email DTO', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(response())
+describe('Google auth API', () => {
+  it('starts sign-in with an empty JSON POST and validates the URL response', async () => {
+    const payload = { url: 'https://accounts.google.com/o/oauth2/v2/auth?state=test' }
+    const fetchMock = vi.fn().mockResolvedValue(response(payload, 200))
     vi.stubGlobal('fetch', fetchMock)
-    await requestLogin(' USER@Example.COM ')
-    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/auth/request', expect.objectContaining({
-      method: 'POST', credentials: 'include', body: JSON.stringify({ email: 'user@example.com' }),
-    }))
+    await expect(startGoogleLogin()).resolves.toEqual(payload)
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/auth/google', {
+      method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: '{}',
+    })
   })
 
-  it('sends inspection and confirmation tokens only in POST bodies', async () => {
-    const token = 's'.repeat(43)
-    const fetchMock = vi.fn().mockResolvedValueOnce(response({ email: 's***@example.com' }, 200)).mockResolvedValueOnce(response())
-    vi.stubGlobal('fetch', fetchMock)
-    await expect(inspectLogin(token)).resolves.toEqual({ email: 's***@example.com' })
-    await confirmLogin(token)
-    for (const [path] of fetchMock.mock.calls) expect(path).not.toContain(token)
-    expect(fetchMock).toHaveBeenNthCalledWith(1, '/api/auth/inspect', expect.objectContaining({
-      method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }),
-    }))
-    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/auth/confirm', expect.objectContaining({
-      method: 'POST', credentials: 'include', body: JSON.stringify({ token }),
-    }))
+  it.each([{ url: 'not-a-url' }, {}, { url: 'https://accounts.google.com', token: 'unexpected' }])('rejects invalid Google start response %j', async payload => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(payload, 200)))
+    await expect(startGoogleLogin()).rejects.toMatchObject({ name: 'ApiError', code: 'INVALID_RESPONSE' })
   })
 
-  it('maps the login throttle response to ApiError', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ error: { code: 'LOGIN_LIMIT', message: 'Try later' } }, 429)))
-    await expect(requestLogin('user@example.com')).rejects.toMatchObject({ name: 'ApiError', status: 429, code: 'LOGIN_LIMIT' })
+  it('maps disabled login to a 503 ApiError', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ error: { code: 'LOGIN_UNAVAILABLE', message: 'Disabled' } }, 503)))
+    await expect(startGoogleLogin()).rejects.toMatchObject({ name: 'ApiError', status: 503, code: 'LOGIN_UNAVAILABLE' })
+  })
+
+  it('propagates network failures', async () => {
+    const error = new TypeError('offline')
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(error))
+    await expect(startGoogleLogin()).rejects.toBe(error)
   })
 
   it('reads the current account or returns null when not signed in', async () => {
@@ -48,13 +48,10 @@ describe('magic-link auth API', () => {
     await expect(getMe()).resolves.toBeNull()
   })
 
-  it('logs out and reads only known login query results', async () => {
+  it('logs out using the existing session endpoint', async () => {
     const fetchMock = vi.fn().mockResolvedValue(response())
     vi.stubGlobal('fetch', fetchMock)
     await logout()
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/auth/logout', expect.objectContaining({ method: 'POST', credentials: 'include' }))
-    expect(readLoginResult('?login=ok')).toBe('ok')
-    expect(readLoginResult('?other=ok')).toBeNull()
-    expect(readLoginResult('?login=unknown')).toBeNull()
   })
 })

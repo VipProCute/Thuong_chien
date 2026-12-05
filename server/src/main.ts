@@ -7,7 +7,6 @@ import * as engine from '@tc/sim-core'
 import * as content from '@tc/content'
 import { buildServer } from './app.ts'
 import { runPlanInWorker } from './plan-worker.ts'
-import { mailerFromEnv } from './mailer-resend.ts'
 
 export function installShutdown(app: FastifyInstance): void {
   let closing = false
@@ -49,11 +48,12 @@ async function main() {
   let app: FastifyInstance | undefined
   try {
     app = buildServer({ engine, loadContent, db, dbPath, now: () => Date.now(), devTools, runPlan: runPlanInWorker, allowedOrigins,
-      mailer: mailerFromEnv(), publicUrl: process.env.TC_PUBLIC_URL, trustProxy: process.env.TC_TRUST_PROXY === '1' ? 1 : false })
+      googleClientId: process.env.GOOGLE_CLIENT_ID, googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
+      publicUrl: process.env.TC_PUBLIC_URL, trustProxy: process.env.TC_TRUST_PROXY === '1' ? 1 : false })
     installShutdown(app)
     await app.listen({ port: Number(process.env.PORT ?? 8787), host: process.env.HOST ?? '127.0.0.1' })
   } catch {
-    console.error('Server startup failed: check DATABASE_URL, TC_PUBLIC_URL and mail configuration')
+    console.error('Server startup failed: check DATABASE_URL, TC_PUBLIC_URL and Google sign-in configuration (requires both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET; production requires HTTPS TC_PUBLIC_URL)')
     if (app) await app.close()
     else await db.close()
     process.exitCode = 1

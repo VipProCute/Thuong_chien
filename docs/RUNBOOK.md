@@ -9,29 +9,30 @@ Set values on the single Render web service, `tc-api`; never commit credentials.
 | Variable | Required? | Example shape | If missing or wrong |
 |---|---|---|---|
 | `NODE_VERSION` | Yes, for reproducibility | `26.14.0` | A different runtime can change simulation results; Blueprint pins the version. Change it only after a full Kaggle run on the new version (`run_kaggle.py push --node`). |
-| `NODE_ENV` | Yes on Render | `production` | Without it production cookie, origin, database and mail safeguards are not enabled. |
+| `NODE_ENV` | Yes on Render | `production` | Without it production cookie, origin, database and Google login safeguards are not enabled. |
 | `HOST` | Yes on Render | `0.0.0.0` | Default `127.0.0.1` may make the service unreachable. |
 | `PORT` | Render supplies it | `10000` | Wrong port prevents Render reaching the service; locally defaults to `8787`. |
-| `DATABASE_URL` | Yes in production | `postgresql://USER:PASSWORD@HOST:5432/DB` | T330 must reject missing/empty/whitespace-only values before any SQLite directory/open; wrong connection prevents startup or database operations. |
+| `DATABASE_URL` | Yes in production | `postgresql://USER:PASSWORD@ep-EXAMPLE-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require` | Neon Singapore pooled URL; retain `sslmode=require`. T330 must reject missing/empty/whitespace-only values before any SQLite directory/open; wrong connection prevents startup or database operations. |
 | `TC_DB_PATH` | Local non-production SQLite only | `server/data/game.sqlite` | Only used without `DATABASE_URL` outside production; wrong path can select the wrong SQLite database. Local SQLite is not a managed Postgres backup. |
-| `TC_PUBLIC_URL` | Yes in production | `https://web.example.com` | Final HTTPS origin of `tc-api`, without path, credentials, query or fragment; invalid/missing prevents startup, wrong origin makes login links unusable. |
+| `TC_PUBLIC_URL` | Yes in production, including when Google login is disabled | `https://web.example.com` | Final HTTPS origin of `tc-api`, without path, credentials, query, fragment or trailing slash; invalid values fail validation. With Google enabled, missing prevents production startup and wrong origin breaks the callback. This value alone does not enable login. |
 | `TC_ALLOWED_ORIGINS` | Only for additional trusted browser origins | `https://other.example.com` | Exact comma-separated origins, without spaces; wrong origins cause `BAD_ORIGIN` or trust an unintended origin. Leave unset for the normal single-origin deployment; `TC_PUBLIC_URL` is independently allowed. |
 | `TC_TRUST_PROXY` | Yes for the intended single trusted Render proxy hop | `1` | Other values disable proxy trust and can group users under a proxy IP; trusting an unsanitized/bypassable hop permits IP spoofing. Verify the real topology. |
-| `RESEND_API_KEY` | Yes in production | `re_PLACEHOLDER` | Missing prevents startup; invalid key prevents delivery. |
-| `MAIL_FROM` | Yes in production | `Game <login@example.com>` | Missing prevents startup; unauthorized sender prevents delivery. Verify the sending domain with Resend. |
+| `GOOGLE_CLIENT_ID` | With `GOOGLE_CLIENT_SECRET` to enable login | `CLIENT_ID.apps.googleusercontent.com` | Both credentials absent: login disabled with one startup warning, even if `TC_PUBLIC_URL` is set. Only one credential present: startup fails. Wrong client/callback prevents login. |
+| `GOOGLE_CLIENT_SECRET` | With `GOOGLE_CLIENT_ID` to enable login | `GOOGLE_SECRET_PLACEHOLDER` | Secret from the same Google OAuth **Web application** client; never expose it to the frontend. With both credentials set, production also requires `TC_PUBLIC_URL`. |
 | `TC_DEV_TOOLS` | No; leave unset | `0` | T330 must refuse production startup with `1` or `--dev-tools`; never enable either opt-in on Render. |
 
 ## First Render deployment
 
-1. **Owner:** after explicit authorization for staging, connect the reviewed repository/ref to Render and validate `render.yaml` before provisioning. It defines **one Node web service, `tc-api`, plus managed Postgres `tc-db` in Singapore**. There is no static service, API rewrite or cross-origin redirect. Review the API/database plans, actual cost, storage and backup retention; the API plan and price are not pinned here. Start with one API instance while R21 S10 and process-local rate-limit limits remain open.
-2. **Owner:** create a Resend key and verify the sender domain. Set `RESEND_API_KEY`, `MAIL_FROM` and `TC_PUBLIC_URL` on `tc-api`, using its actual public HTTPS origin or approved custom domain. Do not assume the service name guarantees a hostname. Leave `TC_ALLOWED_ORIGINS` unset unless additional exact trusted origins are necessary. Confirm the single trusted proxy hop before relying on `TC_TRUST_PROXY=1`.
-3. **Owner:** confirm `DATABASE_URL` is linked to the intended isolated managed database, `NODE_VERSION=26.14.0`, and the service uses the exact build command below and `node server/src/main.ts` as its start command. Dev dependencies are needed for Vite even in production. Render's health check must be `/api/ready`.
+1. **Owner:** after explicit authorization for staging, create an isolated **Neon PostgreSQL project/database in Singapore** (`aws-ap-southeast-1`). In **Connect**, select the intended branch/database/role, enable **Connection pooling**, and copy its full `-pooler` connection string, keeping `sslmode=require` and provider-supplied TLS parameters. Our writer lock is transaction-scoped **`pg_advisory_xact_lock`**, compatible with Neon's transaction pooler; it does not serialize schema initialization. Review current Neon quotas, charges, storage and backup/restore retention. Do not switch existing SQLite saves without a separately approved migration.
+2. **Owner:** connect the reviewed repository/ref to Render and validate `render.yaml` before provisioning. It defines **one Node web service, `tc-api`, on Render Free in Singapore**, with no Render database or `fromDatabase` binding. No static service, API rewrite or cross-origin redirect is needed. Render Free local storage is ephemeral; use Neon, never production SQLite. Review current Free quotas and sleep/cold-start behavior; readiness/gameplay queries can keep Neon compute active. Start with one API instance while R21 S10 and process-local rate-limit limits remain open.
+3. **Owner:** in Google Cloud configure the consent screen and create an OAuth client of type **Web application**. Register the exact **Authorized redirect URI** `<TC_PUBLIC_URL>/api/auth/google/callback` (for example `https://web.example.com/api/auth/google/callback`). A consent screen in **Testing** requires each staging account in **Test users**. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `TC_PUBLIC_URL` and Neon's pooled `DATABASE_URL` securely on `tc-api`; these four Blueprint variables are `sync: false`. For an existing service, check/update Environment explicitly; a Blueprint sync may not prompt again. Use the actual public HTTPS origin or approved custom domain, not an assumed hostname. Leave `TC_ALLOWED_ORIGINS` unset unless additional exact trusted origins are necessary. Confirm the single trusted proxy hop before relying on `TC_TRUST_PROXY=1`. To disable login, omit both Google credentials; `TC_PUBLIC_URL` can remain for other functionality. Partial credentials fail startup, and Google-enabled production requires `TC_PUBLIC_URL`. No mail-provider setup is needed.
+4. **Owner:** confirm `DATABASE_URL` targets the intended isolated Neon database, `NODE_VERSION=26.14.0`, and the service uses the exact build command below and `node server/src/main.ts` as its start command. Dev dependencies are needed for Vite even in production. Render's health check must be `/api/ready`.
 
    ```sh
    npm ci --include=dev && npm run build -w apps/web
    ```
 
-4. Deploy the reviewed candidate to staging. The server creates/alters tables on startup; it does not import SQLite saves. Check startup/migration errors. Verify `/` and a client-side route serve the built `apps/web/dist`, `/api/*` reaches the same process, and an unknown `/api/*` returns JSON 404 rather than SPA HTML. Static serving must only activate when dist exists; local development keeps Vite. Complete the rehearsal and release sign-off before authorizing production. Never use production for rehearsal.
+5. Deploy the reviewed candidate with the matching T339 server/web implementation to staging. The server creates/alters tables on startup; it does not import SQLite saves. Check startup/migration errors. Verify `/` and a client-side route serve the built `apps/web/dist`, `/api/*` reaches the same process, and an unknown `/api/*` returns JSON 404 rather than SPA HTML. Static serving must only activate when dist exists; local development keeps Vite. Complete the rehearsal and release sign-off before authorizing production. Never use production for rehearsal.
 
 ## Health
 
@@ -40,20 +41,20 @@ curl --fail https://web.example.com/api/health
 curl --fail https://web.example.com/api/ready
 ```
 
-`/api/health` should return `{"ok":true}` as cheap process liveness. Render uses `/api/ready`, which must share one outstanding `SELECT 1` database probe across requests, respond within a **2-second bound** and return non-2xx on failure/timeout. PostgreSQL connection acquisition also has a two-second timeout. A green liveness response cannot override failing readiness. Neither check proves mail delivery, schema compatibility for every save or full gameplay health. During an approved staging database interruption, verify readiness fails promptly, sanitized database errors are observable, and readiness recovers when connectivity returns.
+`/api/health` should return `{"ok":true}` as cheap process liveness. Render uses `/api/ready`, which must share one outstanding `SELECT 1` database probe across requests, respond within a **2-second bound** and return non-2xx on failure/timeout. PostgreSQL connection acquisition also has a two-second timeout. A green liveness response cannot override failing readiness. Neither check proves Google sign-in, schema compatibility for every save or full gameplay health. During an approved staging database interruption, verify readiness fails promptly, sanitized database errors are observable, and readiness recovers when connectivity returns.
 
 ## Backup and restore
 
-**Owner:** check the current Render plan's backup availability, retention and restore procedure in the database dashboard. Take a Render backup or snapshot if supported, and rehearse restoring it to a separate disposable database. A restore to a live database can overwrite data: stop writes, obtain explicit approval, and take a fresh backup first. Secure backups and connection strings as sensitive data.
+**Owner:** check the current Neon plan's backup/history/snapshot availability, retention and restore procedure in the Neon console. Take a Neon backup or snapshot if supported, and rehearse restoring it to a separate disposable branch/database. A restore to a live database can overwrite data: stop writes, obtain explicit approval, and take a fresh backup first. Secure backups and connection strings as sensitive data.
 
-For a portable custom-format dump and restore to a new **empty disposable** database, use compatible PostgreSQL client tools and URLs supplied securely by the owner (not literal credentials in shell history). Use an externally reachable connection and required TLS settings from Render. Run from a protected directory outside the checkout so the dump stays outside the repository:
+For a portable custom-format dump and restore to a new **empty disposable** database, use compatible PostgreSQL client tools and URLs supplied securely by the owner (not literal credentials in shell history). Use owner-supplied Neon **direct (non-pooler)** URLs for `pg_dump`/`pg_restore`, retaining the required TLS parameters; the app's `DATABASE_URL` remains pooled. Run from a protected directory outside the checkout so the dump stays outside the repository:
 
 ```sh
 pg_dump --format=custom --no-owner --no-acl --file=tc-backup.dump "$SOURCE_DATABASE_URL"
 pg_restore --verbose --no-owner --no-acl --dbname="$DISPOSABLE_DATABASE_URL" tc-backup.dump
 ```
 
-Protect the dump, record its timestamp and source, and verify restoration by starting the reviewed app against the restored copy and checking representative matches and login data. Never point the restore command at production for a rehearsal. Render's built-in restore may create a separate database; follow its current dashboard instructions, verify the target, and update `DATABASE_URL` only during an approved cutover. Ignore rules do not encrypt dumps or establish a retention policy.
+Protect the dump, record its timestamp and source, and verify restoration by starting the reviewed app against the restored copy and checking representative matches and login data. Never point the restore command at production for a rehearsal. Neon's restore may use a separate branch/database; follow its current console instructions, verify the target, and update Render's pooled `DATABASE_URL` only during an approved cutover. Ignore rules do not encrypt dumps or establish a retention policy.
 
 ## Content-changing releases (T335 / R21 S2)
 
@@ -81,15 +82,15 @@ New/loaded matches should have `sha256:` followed by 64 lowercase hex digits. Do
 
 ## Monitoring and shutdown
 
-T330's minimal sanitized **production Fastify logger is error-only**, including request/resolution and delivery failure signals. Error messages/stacks are redacted; the request serializer exposes only the method, and there are no ordinary access logs. PostgreSQL pool/rollback errors use constant sanitized stderr messages. Do not emit cookies, authorization headers, database URLs, query tokens, email bodies, raw errors or provider responses. Verify a known failure produces a useful sanitized event. Request/status metrics are still needed for 5xx rates, 429 hits (`LOGIN_LIMIT`, `MATCH_LIMIT`, `JOIN_LIMIT`) and `INVALID_START` responses, which may not appear in error logs. Confirm the actual signals available from Render before relying on alerts.
+T330's minimal sanitized **production Fastify logger is error-only**, including request/resolution failure signals. Error messages/stacks are redacted; the request serializer exposes only the method, and there are no ordinary access logs. PostgreSQL pool/rollback errors use constant sanitized stderr messages. T339 login failures must use a fixed sanitized message. Do not emit cookies, authorization headers, database URLs, OAuth codes/tokens, client secrets, raw errors or provider responses. Verify a known failure produces a useful sanitized event. Request/status metrics are still needed for 5xx rates, 429 hits (`LOGIN_LIMIT`, `MATCH_LIMIT`, `JOIN_LIMIT`) and `INVALID_START` responses, which may not appear in error logs. Confirm the actual signals available from Render before relying on alerts.
 
-Application sanitization does not control Render edge/proxy logs. R21 S6's login URL/history/referrer handling remains open; inspect infrastructure logging separately without copying real tokens into evidence. A generic successful login-request response does not prove delivery: mail is asynchronous and provider failures must be checked through sanitized error signals and a real test mailbox.
+Application sanitization does not control Render edge/proxy logs. R21 S6's login URL/history/referrer handling still needs T339 verification; inspect infrastructure logging separately without copying real authorization codes or tokens into evidence. A successful Google-start response proves only that a redirect URL was issued, not that the callback created a session. Verify the complete flow using a consent-screen test user.
 
-SIGTERM/SIGINT must invoke one idempotent shutdown path calling `app.close()`, to stop accepting requests, drain Fastify work and close the database, exiting on completion or force-exiting after **10 seconds**. A forced exit can interrupt in-flight work; verify committed-data durability and reconnect separately. **Unawaited mail is not guaranteed to drain** during shutdown, even with a ten-second provider timeout. A user may need to retry a missing email after restart, subject to login cooldowns; do not promise queued-mail durability.
+SIGTERM/SIGINT must invoke one idempotent shutdown path calling `app.close()`, to stop accepting requests, drain Fastify work and close the database, exiting on completion or force-exiting after **10 seconds**. A forced exit can interrupt in-flight work; verify committed-data durability and reconnect separately. An interrupted Google exchange may require a fresh sign-in after restart; do not infer authentication success from shutdown completion.
 
 ## Staging rehearsal checklist
 
-Use isolated staging services, database and test accounts. Record date, commit, result and sanitized evidence; failures block sign-off. No completed staging, PostgreSQL, mail, backup/restore or rollback result is asserted here.
+Use isolated staging services, database and test accounts. Record date, commit, result and sanitized evidence; failures block sign-off. No completed staging, Neon/PostgreSQL, Google sign-in, backup/restore or rollback result is asserted here.
 
 Before staging, run the T330 checks against the reviewed candidate (the PostgreSQL URL requires explicit approval and a disposable target):
 
@@ -103,15 +104,16 @@ Read and record both Vitest `Test Files` and `Tests` lines, including skips. Wit
 
 | Step | Who does it |
 |---|---|
-| Validate/provision the isolated single-service Blueprint and Postgres, review plan/cost/retention, configure secrets and authorized staging domain. Record clean Linux install/build/start evidence. | **Owner** |
+| Validate/provision the isolated Render Free service and Neon Singapore database, review quotas/cost/retention, configure the pooled TLS URL, Google Web client, exact callback and consent Testing test users. Record clean Linux install/build/start evidence. | **Owner** |
 | Start empty (or restore a representative sanitized copy), start the candidate twice sequentially and verify migrations, existing data and readiness. SQLite data is not migrated automatically; this does not prove concurrent startup safety. | **Owner** for account/database access; release engineer verifies |
 | Verify production rejects missing/blank `DATABASE_URL` before touching SQLite and rejects both dev-tools opt-ins. Confirm the dev endpoint is 404 with the approved production configuration. | Release engineer on isolated targets |
-| Take a backup and restore it to a separate disposable database; verify representative matches, login data and another resolved round. | **Owner** for Render/database access; release engineer verifies |
-| Request a magic link using a test mailbox, confirm it in the requesting browser, then restart the process and verify the existing session and match resume. Another browser must be refused for confirmation. | **Owner** for Resend and mailbox access; tester verifies |
+| Take a backup and restore it to a separate disposable Neon branch/database; verify representative matches, login data and another resolved round. | **Owner** for Neon/database access; release engineer verifies |
+| Sign in with an allowed Google test user in the initiating browser, verify callback/session/owner cookies and existing-account linking, then restart and verify session and match resume. Bad state, missing flow cookie or rejected claims must redirect to `/?signin=1&auth=error` without creating an account/session. | **Owner** for Google client/test-user access; tester verifies |
+| With both Google credentials absent, verify one startup warning, login-start 503 `LOGIN_UNAVAILABLE` and working anonymous play, including when `TC_PUBLIC_URL` remains set. Verify either lone credential fails startup, and Google-enabled production without `TC_PUBLIC_URL` fails startup. | Release engineer on isolated targets |
 | Verify actual HTTPS same-origin SPA/API routing, client-side navigation, JSON 404 for unknown API paths, secure cookies, rejected untrusted browser origin and client IP/rate limits through the trusted proxy; ensure direct access cannot bypass its assumptions. | **Owner** for Render configuration; release engineer verifies |
 | Verify authenticated/owner-specific state, room, rounds, reports and drafts use `Cache-Control: private, no-store`; repeated polls reach the API rather than a proxy/CDN cache. Public content may remain cacheable. | Release engineer |
 | Interrupt/recover the staging database with approval: readiness fails within the two-second probe bound and recovers, liveness stays cheap, and pool errors are sanitized rather than unhandled process errors. | **Owner** for database access; release engineer verifies |
-| Verify sanitized production error events and infrastructure log handling; exercise SIGTERM/SIGINT with the ten-second shutdown bound. Do not infer unawaited-mail delivery from shutdown success. | Release engineer |
+| Verify sanitized production error events and infrastructure log handling; exercise SIGTERM/SIGINT with the ten-second shutdown bound. Retry any interrupted Google sign-in; shutdown success does not prove a session was created. | Release engineer |
 | Play a PvE match through all 52 weeks and final result; check resume after restart. | Tester |
 | Create a PvP room with two browser sessions, join, play a round, reconnect after restart and check each player's private report and uncached polling. | Tester |
 | Rehearse previous-commit rollback against the staging copy, checking schema/content compatibility and an existing match through another round. | **Owner** for Render/database access; release engineer verifies |
@@ -128,8 +130,8 @@ The following findings are explicitly skipped, not fixed or waived by T330/T335:
 - **S8:** closed. Pinned to Node 26.14.0 Active LTS after replay evidence (Kaggle run `tc-node26-6da290d` (2026-12-05): typecheck and every suite incl. golden hashes passed on 26.14.0; only the timing test beta-coverage-weekly timed out).
 - **S10:** concurrent startup/schema initialization is not serialized; do not infer multi-instance safety from sequential starts.
 - **S11:** legacy account-owner collisions need an approved reconciliation policy and migration verification.
-- **S12:** address cooldown across mail-window rollover needs authentication-owner work.
-- **N3:** the API plan, dated owner-approved monthly estimate, storage/retention and provider charges remain undecided/unverified.
+- **S12:** the legacy login cooldown finding is superseded by T339's removal of that flow only after the authentication owner verifies the matching implementation/tests; these docs alone do not close it.
+- **N3:** the Blueprint now selects Render Free, but current quotas, a dated owner-approved monthly estimate, Neon storage/retention and provider charges remain unverified.
 - **N4:** account-leading session index/query-plan work remains deferred.
 
 Session logout does not revoke the independent owner capability, and process-local rate limits are not fleet-wide quotas. These and the existing economy/gameplay/product acceptance gates remain separate from T330 deployment hardening.

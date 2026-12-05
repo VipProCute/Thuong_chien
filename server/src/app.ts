@@ -19,7 +19,7 @@ import { createRng, seedFor, eventSchedule, newsFor, type roundCommands, type se
 import { roomView } from './rooms.ts'
 import { researchOwnerProjection, riskOwnerProjection, sectorOwnerProjection, techOwnerProjection } from './tech.ts'
 import { createLimiter } from './limits.ts'
-import type { Mailer } from './auth.ts'
+import { googleConfig } from './auth.ts'
 import { ensureAuthTables, purgeExpired, createHourlyPurger } from './auth-store.ts'
 import { isConnected, lockedInputs, shouldAdvanceReport, type SeatState } from './pvp-barrier.ts'
 
@@ -42,7 +42,9 @@ export interface ServerDeps {
   runPlan?: (request: PlanRequest, content: Content) => PlanResult | Promise<PlanResult>
   /** Additional trusted browser origins besides publicUrl (Vite in development). */
   allowedOrigins?: string[]
-  mailer?: Mailer
+  googleClientId?: string
+  googleClientSecret?: string
+  googleToken?: (form: URLSearchParams) => Promise<unknown>
   publicUrl?: string
   trustProxy?: boolean | number
   webDistPath?: string
@@ -85,6 +87,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     return contents.get(id)!.digest
   }
   const production = process.env.NODE_ENV === 'production'
+  const google = googleConfig(deps.googleClientId, deps.googleClientSecret, deps.publicUrl, production)
   let publicUrl: URL
   try {
     if (production && !deps.publicUrl) throw new Error('missing')
@@ -93,9 +96,6 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   } catch { throw new Error('TC_PUBLIC_URL must be a valid HTTPS origin in production') }
   const cookieName = production ? '__Host-owner' : 'owner'
   const sessionCookieName = production ? '__Host-session' : 'session'
-  const nonceCookieName = production ? '__Host-login_nonce' : 'login_nonce'
-  const parseNonce = (header: unknown) => typeof header === 'string'
-    ? new RegExp(`(?:^|;\\s*)${nonceCookieName}=([A-Za-z0-9_-]{43})(?=;|$)`).exec(header)?.[1] : undefined
   const parseSession = (header: unknown) => typeof header === 'string'
     ? new RegExp(`(?:^|;\\s*)${sessionCookieName}=([A-Za-z0-9_-]{43})(?=;|$)`).exec(header)?.[1] : undefined
   const parseOwner = (header: unknown) => typeof header === 'string'
@@ -138,6 +138,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   const db = deps.db ?? sqliteDb(deps.dbPath)
   const purgeExpiredOpportunistically = createHourlyPurger(db)
   app.addHook('onReady', async () => {
+    if (!google) console.warn('Google sign-in is disabled: set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to enable it; playing needs no account')
     if (db.dialect === 'sqlite') await db.exec('PRAGMA journal_mode=WAL;')
     const initialize = async (db: Db) => {
     const postgres = db.dialect === 'postgres', integer = postgres ? 'BIGINT' : 'INTEGER'
@@ -390,7 +391,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       ...(starts.length ? { startWeekOfYear: starts[createRng(seedFor(seed, 'start-week', 0)).nextInt(starts.length)] } : {}) }
   }
 
-  registerAuth(app, { deps, db, bad, purgeExpiredOpportunistically, parseNonce, parseSession, parseOwner, nonceCookieName, sessionCookieName, production, publicUrl, newId, setOwner })
+  registerAuth(app, { deps, db, bad, purgeExpiredOpportunistically, parseSession, parseOwner, sessionCookieName, production, publicUrl, google, newId, setOwner })
   app.get('/api/health', async () => ({ ok: true }))
   let probe: Promise<unknown> | undefined
   app.get('/api/ready', async (_req, reply) => {

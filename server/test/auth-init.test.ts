@@ -33,11 +33,14 @@ async function simultaneousInitializers(first: Db, second: Db) {
 }
 
 async function expectInitialized(db: Db) {
-  for (const table of ['matches', 'rooms', 'room_seats', 'drafts', 'round_results', 'ledger_entries', 'round_reports', 'ready_requests', 'accounts', 'login_tokens', 'sessions', 'mail_limits']) {
+  for (const table of ['matches', 'rooms', 'room_seats', 'drafts', 'round_results', 'ledger_entries', 'round_reports', 'ready_requests', 'accounts', 'sessions']) {
     expect(await db.get(`SELECT COUNT(*) AS count FROM ${table}`)).toEqual({ count: 0 })
   }
   await db.run('INSERT INTO accounts(id,email,created_at,owner_id) VALUES (?, ?, ?, ?)', 'a', 'a@example.com', 0, 'owner')
   await expect(db.run('INSERT INTO accounts(id,email,created_at,owner_id) VALUES (?, ?, ?, ?)', 'b', 'b@example.com', 0, 'owner')).rejects.toThrow()
+  await db.run('UPDATE accounts SET google_sub=? WHERE id=?', 'google-sub', 'a')
+  await expect(db.run('INSERT INTO accounts(id,email,created_at,google_sub) VALUES (?, ?, ?, ?)', 'b', 'b@example.com', 0, 'google-sub')).rejects.toThrow()
+  expect(await db.get('SELECT google_sub FROM accounts WHERE id=?', 'a')).toEqual({ google_sub: 'google-sub' })
 }
 
 it('ERROR simultaneous SQLite auth initializers serialize on the shared connection and startup keeps WAL', async () => {

@@ -65,7 +65,7 @@ Objects and public DTOs are strict: leaked hidden fields are rejected, never sil
 - PlanRequest events defaults off; optional startWeekOfYear/forceEventId (tester override; runner validates existence). PublicContent rejects cohorts/market/events/eventRules.
 ## PvP, auth and ownership
 Room create/join/view/report-ack validate names/invites/seats, host-only invite and exactly one own seat; owner optionally carries room; room data never enters engine hashes. Optional yourPick restores only caller's confirmed SETUP pick.
-MyMatchesResponse lists ≤20 caller-owned matches/seats; AuthConfirmRequest accepts 43-character base64url login token; email/account DTOs normalize/validate email.
+MyMatchesResponse lists ≤20 caller-owned matches/seats; AuthGoogleStartResponse carries the Google authorization URL; account DTOs normalize/validate email.
 Contracts owns shapes/bounds/arithmetic/fixtures; content owns versioned scenarios/calibration; sim-core owns legal commands, economics, memory, hashes and all-company journals; server owns projection/deadlines/concurrency/persistence; web renders authoritative DTOs.
 Request changes through coordinator with field/reason/callers/tests/fixtures/version/replay impact. T201 never imports parallel tech/channels/risk/sector modules; T206 wires them.
 ## Replay-sensitive earlier changes
