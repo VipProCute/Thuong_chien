@@ -12,13 +12,14 @@ import { BETA_PRESET, betaContent, matchConfig, playerCommands } from '../match.
 import { median } from '../experiment.ts'
 import { servicePlayer } from '../service-player.ts'
 import { service2Player } from '../service2-player.ts'
+import { techPlayer } from '../tech-player.ts'
 import { PlayerSeatSchema, publicBestSeat, type PlayerSeat } from './beta-player-seat.ts'
 
 export { channelPlayer } from '../channel-player.ts'
 
 export const profiles = CompanyProfileSchema.options.filter(profile => profile !== 'PLAYER')
 export type Seat = { id: string; regionId: string; categoryId: string }
-export const BetaPlayerSchema = z.enum(['service', 'service2', 'baseline'])
+export const BetaPlayerSchema = z.enum(['service', 'service2', 'baseline', 'tech', 'tech1'])
 export type BetaPlayer = z.infer<typeof BetaPlayerSchema>
 export type BetaArm = { id: string; priceIndexBps: number; coverDays: number; buyTech?: boolean; player?: BetaPlayer }
 export type BetaExperiment = {
@@ -111,7 +112,9 @@ export function playerPolicy(arm: BetaArm, state: MatchState, content: Content, 
     operationalState = { ...state, companies: state.companies.map(company => company.id === player.id ? { ...company, cash: bought.cashVnd } : company) }
   }
   const policy = arm.player === 'service2' ? service2Player : arm.player === 'service' ? servicePlayer : playerCommands
-  commands.push(...policy(operationalState, content, previous, arm.coverDays))
+  commands.push(...(arm.player === 'tech' || arm.player === 'tech1'
+    ? techPlayer(operationalState, content, previous, arm.coverDays, config, arm.player === 'tech1')
+    : policy(operationalState, content, previous, arm.coverDays)))
   const player = state.companies.find(company => company.profile === 'PLAYER')!
   const validated = validateCommands(state, player.id, commands, content, config)
   if (validated.rejected.length) throw new Error(`ERROR beta-player-command seed=${config.seed} week=${state.round}: ${validated.rejected.map(row => `${row.command.type}: ${row.reason}`).join('; ')}`)
@@ -320,7 +323,8 @@ export function runBetaExperiment(experiment: BetaExperiment, base: Content, met
   const started = performance.now(), content = experimentContent(base)
   const rotateProfiles = z.boolean().optional().parse(experiment.rotateProfiles)
   const playerSeat = PlayerSeatSchema.default('fixed').parse(experiment.playerSeat)
-  const diagnostics = z.boolean().optional().parse(experiment.diagnostics) || rotateProfiles || experiment.arms.some(arm => arm.player === 'service2') || playerSeat === 'public-best'
+  const usesTechPlayer = experiment.arms.some(arm => arm.player === 'tech' || arm.player === 'tech1')
+  const diagnostics = z.boolean().optional().parse(experiment.diagnostics) || rotateProfiles || usesTechPlayer || experiment.arms.some(arm => arm.player === 'service2') || playerSeat === 'public-best'
   const shifts = rotateProfiles ? profiles.map((_, index) => index) : [undefined]
   const jobs = experiment.seats.flatMap(seat => experiment.seeds.flatMap(seed => shifts.flatMap(profileShift =>
     experiment.arms.map(arm => ({ seed, seat, arm, ...(profileShift === undefined ? {} : { profileShift }) })))))
@@ -358,7 +362,9 @@ export function runBetaExperiment(experiment: BetaExperiment, base: Content, met
       profit: 'Ledger credits minus debits of all P&L accounts, including interest, channel_fees, tech_fees and insurance; tech purchases are assets.',
       fill: 'GT shelfSold-weighted demandServedBps; no demand/unavailable NPC report = blank; aggregate W4–52 by shelfSold, then median seeds.',
       bankrupt: 'Sticky canonical scoring insolvency (two-round overdue obligation); unavailable = blank. Unpaid wages are a separate proxy.',
-      tech: 'One direct enabled DMS 1-star purchase, equipped in week 1; no upgrades, rerolls or unlocked-control advantage. Same 100/14 operations.',
+      tech: usesTechPlayer
+        ? 'tech: service2 pricing/order/staffing algorithm plus funded DMS/ERP/HRMS and applicable tier-1 passives; upgrades from week 10, opening-entitlement controls, no rerolls. tech1: same policy restricted to tier-1 families at 1 star, no ERP/upgrades. none: unchanged service2. Purchases preserve operating commitments, marginal upkeep and two payrolls; fees are P&L, purchases capitalized. Each arm uses its declared price index/cover days.'
+        : 'One direct enabled DMS 1-star purchase, equipped in week 1; no upgrades, rerolls or unlocked-control advantage. Same 100/14 operations.',
       channels: 'GT packs from recentSales; online recognized revenue snapshot deltas (net returns). Owned-store revenue is unavailable, not zero.',
       wins: 'NPC strength splits canonical final-rank ties; profit is used only to select the training plan.',
       gates: 'G1: strict falling median packs at 95/100/105/110 and midpoint elasticity [-3.5,-0.7] per sampled industry/region. G2: W6–52 positive profit, W4–52 fill 60–90%, max plan median net margin <=25%; diagnostic restatement, not full Beta acceptance.',
@@ -367,7 +373,9 @@ export function runBetaExperiment(experiment: BetaExperiment, base: Content, met
       'Small sampled-seat defaults are diagnostics, never full 5-region/20-industry acceptance; enumerate --seats/--seat-from for coverage.',
       `Events/seasons/cards/hazards/cyber are off for balance isolation (risk content removed); NPC model: ${npcModel}.`,
       'NPC fill is unavailable without per-NPC reports; owned-store channel attribution and pruned online-order accounting need engine telemetry.',
-      'Tech trial measures one paid DMS1 holding policy, not all families/star levels or optimal technology use; effects require engine integration.',
+      usesTechPlayer
+        ? 'Technology is a fixed sensible policy, not an optimal-policy search. tech1 isolates a tier-1 1-star portfolio, not individual-family causal ROI; events/risks off leaves security passives unmeasured. Reserve protects discretionary spending, not solvency under all future operating losses.'
+        : 'Tech trial measures one paid DMS1 holding policy, not all families/star levels or optimal technology use; effects require engine integration.',
       'NPC strength thresholds are diagnostic point estimates; small or correlated samples cannot establish full Beta acceptance.',
     ],
   } }

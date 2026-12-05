@@ -13,6 +13,10 @@ import price, { createExperiment as priceExperiment } from '../src/experiments/b
 import balance, { createExperiment as balanceExperiment } from '../src/experiments/beta-balance.ts'
 import strength from '../src/experiments/beta-npc-strength.ts'
 import tech, { createExperiment as techExperiment } from '../src/experiments/beta-tech-value.ts'
+import { service2Player } from '../src/service2-player.ts'
+import { techPlayer } from '../src/tech-player.ts'
+
+const holding: BetaArm = { id: 'buy-tech', priceIndexBps: 10000, coverDays: 14, buyTech: true }
 
 // vi.spyOn mocks of @tc/sim-core do not reach worker threads; Modal sets TC_THREADS for the whole suite.
 beforeEach(() => { vi.stubEnv('TC_THREADS', '1') })
@@ -55,7 +59,11 @@ describe('T260 Beta experiment definitions and boundaries', () => {
     expect(price.arms.map(arm => arm.priceIndexBps)).toEqual([9500, 10000, 10500, 11000])
     expect(balance.arms).toHaveLength(12)
     expect(strength.arms).toEqual(balance.arms)
-    expect(tech.arms).toEqual([{ id: 'no-tech', priceIndexBps: 10000, coverDays: 14 }, { id: 'buy-tech', priceIndexBps: 10000, coverDays: 14, buyTech: true }])
+    expect(tech.arms).toEqual([
+      { id: 'none', priceIndexBps: 10000, coverDays: 14, player: 'service2' },
+      { id: 'tech', priceIndexBps: 10000, coverDays: 14, player: 'tech' },
+      { id: 'tech1', priceIndexBps: 10000, coverDays: 14, player: 'tech1' },
+    ])
   })
 
   it('ERROR beta-selection seed=9001..9003 week=0: held-out ranges and disjoint seat batches cover the eligible matrix', () => {
@@ -150,9 +158,9 @@ describe('T260 Beta orchestration and measurements', () => {
 
   it('ERROR beta-engine-smoke seed=1 week=1: resolves one real Beta week with all seven NPCs and a player tech purchase', () => {
     const state = initialState()
-    const commands = core.roundCommands(state, config, content, playerPolicy(tech.arms[1], state, content, config))
+    const commands = core.roundCommands(state, config, content, playerPolicy(holding, state, content, config))
     const resolved = core.resolveWeek(state, commands, config, content)
-    const rows = weeklyRows(tech.arms[1], seat, 1, state, resolved)
+    const rows = weeklyRows(holding, seat, 1, state, resolved)
     expect(rows).toHaveLength(8)
     expect(new Set(rows.map(row => row.profile))).toEqual(new Set(['PLAYER', ...profiles]))
     expect(rows[0].ownedTech).toBe(1)
@@ -166,7 +174,7 @@ describe('T260 Beta orchestration and measurements', () => {
     const input = { state: finished, targets: content.scoringTargets!, companies: scoring.companies, weeks: scoring.weeks }
     const rankings = core.scoreFinalMatch({ ...input, scoringV2: content.scoringV2!, startingCashVnd: content.startingCashVnd })
     const report = { ...resolved.report, finalResult: { round: 1, rankings } }
-    const finalRows = weeklyRows(tech.arms[1], seat, 1, state, { ...resolved, report }, 0)
+    const finalRows = weeklyRows(holding, seat, 1, state, { ...resolved, report }, 0)
     for (const row of finalRows) {
       const v2 = rankings.find(rank => rank.companyId === row.companyId)!.v2!
       expect(row).toMatchObject({ tier: v2.tier, parProfitVnd: v2.parProfitVnd, profitVsParBps: v2.profitVsParBps,
@@ -176,13 +184,13 @@ describe('T260 Beta orchestration and measurements', () => {
       expect(Object.values(v2.weightedPartsBps).reduce((sum, value) => sum + value, 0)).toBe(row.scoreBps)
     }
     const v1 = core.scoreFinalMatch(input)
-    const v1Rows = weeklyRows(tech.arms[1], seat, 1, state, { ...resolved, report: { ...report, finalResult: { round: 1, rankings: v1 } } }, 0)
+    const v1Rows = weeklyRows(holding, seat, 1, state, { ...resolved, report: { ...report, finalResult: { round: 1, rankings: v1 } } }, 0)
     expect(v1Rows.every(row => row.tier === '' && row.v2ProfitScoreBps === '' && row.parProfitVnd === '')).toBe(true)
   })
 
   it('ERROR beta-tech-policy seed=1 week=1: uses real validator, authoritative price reservation and purchase/equip lifecycle', () => {
     const state = initialState(), saved = structuredClone(state)
-    const buy = tech.arms[1], commands = playerPolicy(buy, state, content, config)
+    const buy = holding, commands = playerPolicy(buy, state, content, config)
     expect(commands).toContainEqual({ type: 'BUY_DIRECT_ACTIVE', productId: techProduct(content), equip: true })
     expect(core.validateCommands(state, 'player', commands, content, config).rejected).toEqual([])
     expect(state).toEqual(saved)
@@ -194,6 +202,28 @@ describe('T260 Beta orchestration and measurements', () => {
     expect(playerPolicy(tech.arms[0], state, content, config).some(command => command.type === 'BUY_DIRECT_ACTIVE')).toBe(false)
     expect(playerPolicy(buy, { ...state, round: 2 }, content, config).some(command => command.type === 'BUY_DIRECT_ACTIVE')).toBe(false)
     expect(() => playerPolicy(buy, state, { ...content, tech: undefined }, config)).toThrow(/ERROR beta-tech-product seed=1 week=1/)
+  })
+
+  it('ERROR beta-tech-routing seed=1 week=1: routes useful and tier-1 policies while none stays service2', () => {
+    const state = initialState(), saved = structuredClone(state)
+    for (const arm of tech.arms) {
+      const expected = arm.player === 'service2' ? service2Player(state, content, undefined, 14)
+        : techPlayer(state, content, undefined, 14, config, arm.player === 'tech1')
+      const commands = playerPolicy(arm, state, content, config)
+      expect(commands).toEqual([{ type: 'SET_PRICE_INDEX', indexBps: 10000 }, ...expected])
+      expect(core.validateCommands(state, 'player', commands, content, config).rejected).toEqual([])
+    }
+    expect(state).toEqual(saved)
+    vi.spyOn(core, 'resolveWeek').mockImplementation(state => ({ state, ledger: [], stateHash: 'stub',
+      report: { matchId: state.matchId, companyId: 'player', round: state.round, kpi: { cash: 1, profitLastWeek: 0, marketShareBps: 0 },
+        alerts: [], clusterSku: [], revenue: 0, shelfValueSold: 0, cashCollected: 0, receivablesOpen: 0, wages: 0, competitors: [] } }))
+    vi.spyOn(core, 'roundCommands').mockReturnValue([])
+    const result = runBetaExperiment(techExperiment({ seeds: 1, seats: 1 }), base, metadata, { testWeeks: 1 })
+    expect(result.manifest).toMatchObject({ playerPolicies: { none: 'service2', tech: 'tech', tech1: 'tech1' }, diagnostics: true, techProductId: null })
+    expect(result.manifest.measurement.tech).toContain('tech1:')
+    expect(result.manifest.measurement.tech).toContain('opening-entitlement controls')
+    expect(result.manifest.limits.join(' ')).not.toContain('one paid DMS1 holding policy')
+    expect(result.rows.every(row => row.v2ProfitScoreBps === '' && row.assignedSeat !== undefined)).toBe(true)
   })
 
   it('ERROR beta-accounting seed=1 week=1: every P&L bucket, fill weights, canonical insolvency and returns are distinct', () => {
@@ -271,10 +301,10 @@ describe('T260 summaries use saved paired rows, never run additional matches', (
   })
 
   it('ERROR beta-tech-delta seed=1 week=1..52: pairs seed differences, requires actual purchase/equip and keeps capex out of profit', () => {
-    const rows = year(tech.arms).map(row => row.arm === 'buy-tech' ? { ...row,
+    const rows = year(tech.arms).map(row => row.arm !== 'none' ? { ...row,
       profitVnd: 90, cashVnd: 4000, techInvestmentVnd: row.week === 1 ? 500 : 0, techFeesVnd: 10, ownedTech: 1, equippedTech: 1 } : row)
     expect(tech.summary(rows)).toContain('-520.0000 | -1000.0000 | 500.0000 | 520.0000')
-    expect(() => tech.summary(rows.filter(row => row.arm === 'buy-tech'))).toThrow(/ERROR beta-missing-pair/)
+    expect(() => tech.summary(rows.filter(row => row.arm === 'tech'))).toThrow(/ERROR beta-missing-pair/)
     expect(() => tech.summary(rows.map(row => ({ ...row, ownedTech: 0 })))).toThrow(/ERROR beta-tech-no-purchase/)
     expect(balanceExperiment({ seats: 1, seeds: 1 }).seats).toEqual(techExperiment({ seats: 1, seeds: 1 }).seats)
   })
