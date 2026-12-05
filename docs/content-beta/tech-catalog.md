@@ -573,3 +573,54 @@ python scripts/kaggle/run_kaggle.py push --ref MERGED_SHA --label t342-value --c
 ```
 
 The last command confirms the DMS1 holding control only. A useful-tech B-2 trial still needs competent, benefit-using paired policies, score/profit definitions, candidate-content routing and the required larger confirmation stage. Tier-3 families beyond SCM, security value, operating-company affordability, max-vs-one reroll dominance and full 52-week ROI remain unmeasured here.
+
+## T345 — adopted prices and content-driven shop availability (2026-12-05)
+
+This section supersedes T342's candidate-only boundary and `--catalogue t342` instructions above. T345 explicitly permits overwriting Beta content before live users exist. The [single T345 decision record](decisions.md#t345-adoption-record--content-driven-high-tier-availability-2026-12-05) records every old → new price, fee and tier weight as a **game assumption, to measure**, not a balance PASS.
+
+### Effective content and replay
+
+- `betaTech` / registered `an-phu-beta` now use the T342 lower high-tier prices and halved high-tier upkeep, plus optional `TechContent.shopTierWeightsByWeek`. The original full catalogue remains `betaTechBaseline` for experiment-only comparisons. `betaTechT342` is removed. Contracts package version is **0.12.9**; local `main` was 0.12.8 when checked.
+- `shopTierWeightsByWeek` is an optional array of strict `{ fromWeek, weightsBps: [tier1, tier2, tier3, tier4] }` bands. Weeks are integers 1–52, first band W1, later bands strictly increasing; each weight is an integer 0–10000 and every band has a positive weight. Zero closes a tier; its first positive band unlocks it. No parse-time default field is inserted into old content; the shop falls back to the original exact `rules.tierWeightsByWeek` literals, without changing RNG calls or seeding. `betaTechS3` has no override; M1 remains without tech.
+- Current bands: W1 **[7500,2500,0,0]**; W5 **[5500,3500,10000,0]**; W9 **[5500,3500,10000,5000]**; W13 **[3500,4000,10000,5000]**; W26 **[2000,3500,10000,5000]**. Tier 3 still opens W5, but gets more exposure; tier 4 opens **W9 instead of W13**. Focus still requires the exact owned product; the week-10 3★ gate, Forecast's equipped DWH/four completed observations, 25% focus/pity and 3×5M rerolls are unchanged.
+- These are **relative weights normalized over eligible tiers**, not four independent percentages. Tier-1/2 weights/timing and all low-tier-only same-seed draws remain identical; their absolute probabilities in a mixed pool necessarily fall when high-tier probability increases. ACTIVE-slot draws remain unchanged. This interpretation is explicit for coordinator review; exact mixed-pool low-tier probability preservation plus increased high-tier probability is impossible for one categorical tier draw.
+- Timing now accepts `--catalogue baseline|current`, default **current**. Its search gate reads the effective schedule, including W9 Forecast; the baseline arm uses original prices, upkeep and tier table. Default outputs remain separated under `packages/test-harness/results/beta-tech-timing/<catalogue>/`. Content/source hashes and seeds remain in each manifest. Generated evidence is ignored by git; no golden arrays are changed.
+
+### Seeds 1–3: before / after timing
+
+Both runs executed the required `npm run experiment -w packages/test-harness -- beta-tech-timing --seeds 3`, first before changes (default baseline), then after changes (default current). Each completed **3 seeds, 24 runs**, exit **0**. Same target SKUs (`fpt_dms`, `fpt_erp`, `fpt_scm`, `fpt_ai_forecast`), fixed industrial/C07 seat, empty opening portfolio, 52-week horizon, logit-v3, utility-v2 configuration, neutral capacity, integer prices, stateRules v2 and events/risks off. All timing is purchase week; median/p90 conditions on successes, never-reached runs remain in shares and until-outcome spending. Spend below is median paid rerolls until success/abandonment/censoring, not total acquisition or upkeep.
+
+| Family / arm | Reached 3★ before → after | Success week median/p90 before → after | Abandoned before → after | Median rerolls before → after | Median reroll spend before → after (M VND) |
+|---|---|---|---|---|---|
+| DMS focused | 3/3 → 3/3 | 10/10 → 10/10 | 0/3 → 0/3 | 2 → 2 | 10 → 10 |
+| DMS unfocused | 3/3 → 3/3 | 10/11 → 10/11 | 0/3 → 0/3 | 7 → 5 | 35 → 25 |
+| ERP focused | 3/3 → 3/3 | 10/10 → 10/10 | 0/3 → 0/3 | 2 → 2 | 10 → 10 |
+| ERP unfocused | 3/3 → 3/3 | 12/13 → 13/15 | 0/3 → 0/3 | 12 → 21 | 60 → 105 |
+| SCM focused | 1/3 → 3/3 | 11/11 → 10/11 | 2/3 → 0/3 | 50 → 13 | 250 → 65 |
+| SCM unfocused | 0/3 → 3/3 | n/a → 11/12 | 3/3 → 0/3 | 50 → 21 | 250 → 105 |
+| Forecast focused | 0/3 → 3/3 | n/a → 14/15 | 3/3 → 0/3 | 35 → 14 | 175 → 70 |
+| Forecast unfocused | 0/3 → 3/3 | n/a → 15/16 | 3/3 → 0/3 | 35 → 17 | 175 → 85 |
+
+Focused SCM reaches 3★ at **W10/W11/W10** and Forecast at **W11/W14/W15**, so all three seeds necessarily acquired their first copy before mid-match; the runner does not separately log first-copy weeks. Unfocused SCM reaches **W11/W12/W11**, Forecast **W12/W16/W15**. The old default baseline, not T342's price-only candidate, is the measured before arm. This experiment combines availability and adopted economics; it does not isolate their causal contributions. Tier-1/2 focused 3★ timing is unchanged here, but the mixed-pool trade-off is visible: unfocused ERP median/p90 worsens **12/13→13/15** and reroll spend **60M→105M**. Do not describe low-tier mixed-pool draws or costs as identical.
+
+Provenance: both manifests report checkout **e0d5bb2**, Node **v25.0.0**, contentVersion **an-phu-beta**, seeds **[1,2,3]**; the after-run includes the uncommitted T345 source/content changes, not a new committed snapshot. Before contracts **0.12.8**, effective content SHA-256 **4ca00f209395ddd78943137ce5a5394b5d5819c4c43b55c036870aca3dcbc8e7**, runner SHA-256 **e49404b035d6eb4b4133d18a3ba9fd5447904c1662d1f73c1c5a914fa60c7778**, elapsed **645050 ms**. After contracts **0.12.9**, effective content SHA-256 **a5351756f373595c742c14e1bf836c3a1349c0c916436f8796509564b73c0e92**, runner SHA-256 **7890fad5f43ae161bd71055b84c23286c3066425046433fdcdbac1023ed3a8f1**, elapsed **542115 ms**. Artifacts: `packages/test-harness/results/beta-tech-timing/{baseline,current}/{rows.csv,summary.json,manifest.json}`. The baseline foreground wrapper crossed 600 seconds, continued in the background and completed with exit 0; there was no duplicate baseline run.
+
+### Verification scope and owner handoff
+
+- Contracts: `npm test -w @tc/contracts` → `Tests 612 passed, 0 failed, 0 skipped; 26 files; 0 errors`. Includes absent-field old literal defaults, strict schedule validation and the 0.12.9 release assertion. The first run found the old release assertion plus an overstrict raw object-key-order assertion in the new test; both were corrected before the passing rerun.
+- Content: `npm test -w @tc/content` → `Test Files 15 passed (15); Tests 228 passed (228)`. Tests pin adopted economics, unchanged effects/vendors/products/low-tier economics, the new schedule and absent-field S3/baseline content.
+- Shop and existing tech regressions: `npm test -w @tc/sim-core -- test/tech*.test.ts test/tech/shop.test.ts test/tech-capacity.test.ts test/tech-dms.test.ts test/tech-equipment.test.ts test/tech-erp.test.ts test/tech-hrms.test.ts test/tech-inventory.test.ts test/tech-lifecycle.test.ts test/tech-platform.test.ts test/tech-roi.test.ts test/tech-round.test.ts test/tech-supply.test.ts test/tech-vendor-applicability.test.ts test/tech-vendors.test.ts` → `Test Files 14 passed (14); Tests 536 passed (536)`. On this Windows invocation the literal glob alone did not select the top-level files, so they were named explicitly. New tests cover deterministic seeded schedule draws, same-seed low-tier-only/S3 parity through all 52 weeks, and ownership/history/DWH/star gates under the earlier tier-4 opening.
+- Existing M1 pinned hashes: `npm test -w @tc/test-harness -- test/conformance.test.ts -t "ERROR golden-(default|logit-v1) seed=1 "` → `Test Files 1 passed (1); Tests 2 passed | 310 skipped (312)`. These are the seed-1 default/logit-v1 12-week legacy golden sequences; not the full golden pack. No golden failure was observed in this selected run. The coordinator must run/reconcile Beta/tech 52-week goldens against the intentionally changed Beta content; those heavier cases were not run here.
+- **Blocked outside ownership:** `npm test -w @tc/test-harness -- test/beta-tech-timing.test.ts` → `Test Files 1 failed (1); Tests 2 failed | 5 passed (7)`. The two stale options/CLI tests still expect default `baseline` and accept `t342` (lines 41–42, 126–130); the harness test owner must update them to default `current`, test `baseline` explicitly and reject `t342`. `npm run typecheck` exits **1**, solely at `packages/test-harness/test/beta-tech-timing.test.ts(42,29): TS2322: Type '"t342"' is not assignable to type '"baseline" | "current" | undefined'`. All other workspace typechecks complete successfully. T345 owns the runner, not that test file, so it is left unchanged.
+- **Other owners:** NPC catalogue-search eligibility (`packages/sim-core/src/npc/tech-policy.ts:148`) and the UI odds display (`apps/web/src/screens/tech-shop/index.tsx:171`) need `shopTierWeightsByWeek ?? rules.tierWeightsByWeek`. The UI must also normalize relative weights rather than treating each weight/100 as a probability, and distinguish full-pool weights from eligibility-conditioned odds. The shop itself applies the new schedule to both humans and NPCs, but NPC proactive search still treats Forecast as closed until W13. No dependencies or public contract-index exports are needed; `betaTechBaseline` is a new direct-module export used only by the timing runner. Coordinator synchronizes the lockfile for the explicit contracts patch bump.
+
+### Kaggle follow-up (not executed locally)
+
+After coordinator test/consumer fixes, commit and push, replace `MERGED_SHA` with that published revision. These are paired seeds **1–20**, not an S19/B-2/B-3 acceptance claim:
+
+```sh
+python scripts/kaggle/run_kaggle.py push --ref MERGED_SHA --label t345-base --cmd "npm run experiment -w packages/test-harness -- beta-tech-timing --seeds 20 --catalogue baseline"
+python scripts/kaggle/run_kaggle.py push --ref MERGED_SHA --label t345-current --cmd "npm run experiment -w packages/test-harness -- beta-tech-timing --seeds 20 --catalogue current"
+```
+
+The fixed-seat buyer still has finite opening sales, no NPCs/replenishment/loans, two payrolls reserved and permanent abandonment; it measures first-copy search plus upgrade timing and affordability, not operating-company ROI, optimal policy, PvP balance or reroll dominance.

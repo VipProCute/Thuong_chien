@@ -158,8 +158,18 @@ export const TechRulesSchema = z.strictObject({
     cyberImpactReductionBps: z.literal(9700), recoveryTimeReductionBps: z.literal(8500), outletAcquisitionBps: z.literal(8500),
   }),
 })
+const ShopTierWeightsByWeekSchema = z.array(z.strictObject({
+  fromWeek: WeekSchema,
+  weightsBps: z.tuple([QtySchema.max(10_000), QtySchema.max(10_000), QtySchema.max(10_000), QtySchema.max(10_000)])
+    .refine(weights => weights.some(weight => weight > 0), 'At least one tier must be open'),
+})).min(1).max(52).refine(bands => bands[0]?.fromWeek === 1
+  && bands.every((band, index) => index === 0 || band.fromWeek > bands[index - 1]!.fromWeek),
+  'Shop tier bands must start at week 1 and increase without duplicates')
+
 export const TechContentSchema = z.strictObject({
   profile: z.enum(['S3', 'BETA']), rules: TechRulesSchema,
+  // Absence must not materialize a default field in historical content hashes.
+  shopTierWeightsByWeek: ShopTierWeightsByWeekSchema.optional(),
   families: z.array(TechFamilySchema).min(1).max(20),
   vendors: z.array(TechVendorSchema).min(1).max(8),
   products: z.array(TechProductSchema).min(1).max(76),

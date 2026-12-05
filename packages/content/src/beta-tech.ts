@@ -202,7 +202,7 @@ const vendorFamilies: Record<TechVendor['id'], TechFamily['id'][]> = {
   vng: ['dms', 'crm', 'dwh', 'bi', 'ai_forecast', 'cloud', 'ipaas'],
 }
 
-export const betaTech: TechContent = TechContentSchema.parse({
+export const betaTechBaseline: TechContent = TechContentSchema.parse({
   profile: 'BETA',
   rules: {
     starRule: 'REPURCHASE_UPGRADES', purchaseMultipliers: [1, 2, 3],
@@ -233,10 +233,17 @@ export const betaTech: TechContent = TechContentSchema.parse({
   }))),
 })
 
-// T342 game assumptions, to measure; opt-in candidate keeps existing content/save economics unchanged.
-export const betaTechT342: TechContent = TechContentSchema.parse({
-  ...betaTech,
-  families: betaTech.families.map(family => family.tier < 3 ? family : {
+// T345 game assumptions, to measure; the baseline remains available for paired experiments.
+export const betaTech: TechContent = TechContentSchema.parse({
+  ...betaTechBaseline,
+  shopTierWeightsByWeek: [
+    { fromWeek: 1, weightsBps: [7500, 2500, 0, 0] },
+    { fromWeek: 5, weightsBps: [5500, 3500, 10_000, 0] },
+    { fromWeek: 9, weightsBps: [5500, 3500, 10_000, 5000] },
+    { fromWeek: 13, weightsBps: [3500, 4000, 10_000, 5000] },
+    { fromWeek: 26, weightsBps: [2000, 3500, 10_000, 5000] },
+  ],
+  families: betaTechBaseline.families.map(family => family.tier < 3 ? family : {
     ...family, basePriceVnd: family.tier === 4 ? 25_000_000 : 20_000_000,
     stars: family.stars.map(star => ({ ...star, weeklyFeeVnd: star.weeklyFeeVnd / 2 })),
   }),
