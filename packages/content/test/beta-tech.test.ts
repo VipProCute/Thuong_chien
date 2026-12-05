@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { TechContentSchema, TechFamilyIdSchema, TechVendorIdSchema, type TechEffect } from '@tc/contracts'
-import { betaTech, betaTechS3, isPlayable, S3_FAMILIES, techToMeasure } from '../src/beta-tech.ts'
+import { betaTech, betaTechS3, betaTechT342, isPlayable, S3_FAMILIES, techToMeasure } from '../src/beta-tech.ts'
+import { loadContent } from '../src/index.ts'
 
 // GDD §5.2 and §15 families: VND, fees ordered 1★ / 2★ / 3★.
 const economics = [
@@ -121,6 +122,36 @@ const scopesAndCaps: Record<TechEffect['metric'], [TechEffect['scope'], number]>
 }
 
 const emptyPrerequisites = { equippedFamilyIds: [], minHistoryWeeks: 0, minPaidActiveApps: 0 }
+
+describe('T342 isolated technology economics candidate', () => {
+  it('ERROR T342 prices and upkeep seed=1 week=10: validates lower high-tier costs without changing legacy values', () => {
+    expect(TechContentSchema.parse(betaTechT342)).toEqual(betaTechT342)
+    const expected = [
+      ['scm', 20_000_000, [350_000, 700_000, 1_400_000]],
+      ['dwh', 20_000_000, [350_000, 700_000, 1_400_000]],
+      ['ai_forecast', 25_000_000, [500_000, 1_000_000, 2_000_000]],
+      ['rpa', 20_000_000, [300_000, 600_000, 1_200_000]],
+      ['ipaas', 20_000_000, [300_000, 600_000, 1_200_000]],
+      ['soc_siem', 20_000_000, [200_000, 400_000, 800_000]],
+    ] as const
+    for (const [id, price, fees] of expected) {
+      const family = betaTechT342.families.find(row => row.id === id)!
+      const legacy = betaTech.families.find(row => row.id === id)!
+      expect([family.basePriceVnd, family.stars.map(star => star.weeklyFeeVnd)]).toEqual([price, fees])
+      expect(family.basePriceVnd).toBeLessThan(legacy.basePriceVnd)
+      expect(family.stars.map(star => ({ ...star, weeklyFeeVnd: 0 })))
+        .toEqual(legacy.stars.map(star => ({ ...star, weeklyFeeVnd: 0 })))
+      expect({ ...family, basePriceVnd: legacy.basePriceVnd, stars: legacy.stars }).toEqual(legacy)
+      expect(betaTechT342.rules.purchaseMultipliers.map(multiplier => multiplier * price)).toEqual([price, price * 2, price * 3])
+    }
+    expect(betaTechT342.families.filter(row => row.tier <= 2)).toEqual(betaTech.families.filter(row => row.tier <= 2))
+    expect(betaTechT342.rules).toEqual(betaTech.rules)
+    expect(betaTechT342.products).toEqual(betaTech.products)
+    expect(betaTechT342.vendors).toEqual(betaTech.vendors)
+    expect(loadContent('an-phu-beta').tech).toEqual(betaTech)
+    expect(loadContent('an-phu-m1').tech).toBeUndefined()
+  })
+})
 
 describe('T226 full Beta technology catalogue', () => {
   it('parses both profiles and covers exactly 20 families / 8 vendors / 76 SKUs / 28 thresholds', () => {

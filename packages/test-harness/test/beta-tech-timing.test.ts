@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -37,7 +38,9 @@ function shopOnly() {
 
 it('ERROR beta-tech-timing options seed=4294967295 week=0: validates families and seed range; covers four tiers with ACTIVE where present', () => {
   expect(createExperiment({ seeds: 2, seedFrom: 7 }).families.map(id => content.tech!.families.find(row => row.id === id)!.tier)).toEqual([1, 2, 3, 4])
-  expect(createExperiment({ seeds: 2, seedFrom: 7 })).toMatchObject({ seeds: 2, seedFrom: 7, weeks: 52 })
+  expect(createExperiment({ seeds: 2, seedFrom: 7 })).toMatchObject({ seeds: 2, seedFrom: 7, weeks: 52, catalogue: 'baseline' })
+  expect(createExperiment({ catalogue: 't342' }).catalogue).toBe('t342')
+  expect(() => createExperiment({ catalogue: 'unknown' as never })).toThrow()
   for (const input of [{ seeds: 0 }, { seeds: 2, seedFrom: 0xffff_ffff }, { seedFrom: -1 }, { families: [] }, { families: ['dms', 'dms'] }]) {
     expect(() => createExperiment(input as Parameters<typeof createExperiment>[0])).toThrow()
   }
@@ -120,7 +123,11 @@ it('ERROR beta-tech-timing CLI seed=9 week=52: emits CSV, summary JSON and prove
     expect(summary.groups).toHaveLength(2)
     expect(summary.experiment).toMatchObject({ seeds: 1, seedFrom: 9, families: ['dms'] })
     expect(summary.extrapolated500SeedMs).toBe(summary.elapsedMs * 500)
-    expect(JSON.parse(await readFile(join(directory, 'manifest.json'), 'utf8'))).toMatchObject({ seeds: [9], weeks: 52, contentVersion: content.contentVersion })
+    expect(JSON.parse(await readFile(join(directory, 'manifest.json'), 'utf8'))).toMatchObject({ seeds: [9], weeks: 52, contentVersion: content.contentVersion, catalogue: 'baseline',
+      contentSha256: createHash('sha256').update(JSON.stringify(ContentSchema.parse(content))).digest('hex') })
+    process.argv = [argv[0]!, 'experiment-cli.ts', 'beta-tech-timing', '--seeds', '1', '--families', 'dms', '--catalogue', 't342', '--output-dir', directory]
+    expect(await runCliIfSelected()).toBe(true)
+    expect(JSON.parse(await readFile(join(directory, 'manifest.json'), 'utf8'))).toMatchObject({ catalogue: 't342' })
     process.argv = [argv[0]!, 'experiment-cli.ts', '--output-dir', 'beta-tech-timing', 'beta-price-response']
     expect(await runCliIfSelected()).toBe(false)
   } finally { process.argv = argv; await rm(directory, { recursive: true, force: true }) }

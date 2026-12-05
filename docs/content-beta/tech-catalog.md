@@ -450,3 +450,126 @@ Each field below has the encoded value **`to measure`**. These are references ne
 | `applicabilityScopeToBusinessExposureMapping` | Consumer predicates joining the exported scope keys to actual eligible business/exposure state | U-T01/U-T10; §5.3 L476; §5.6 L505; §6.3 conditions |
 
 Content/engine owners must link approved existing baselines or explicitly approve measured assumptions; do not replace these placeholders with zero or enable unconditional effects. Applicability keys, conditional CMC bonuses, active-counter checks, demand/bottleneck limits, fractional collection carry and total cyber-impact clamping must be integrated by their respective engine owners. No dependencies, legacy defaults, package versions, golden fixtures or existing content exports change in T226.
+
+## T342 — isolated price/upkeep candidate (2026-12-05)
+
+### Reachability diagnosis
+
+T337 did **not** find all high-tier families impossible: SCM reached 3★ in **11/20 focused** and **2/20 unfocused** runs; Forecast reached **0/20** in both. Its buyer draws down cash, not a replenishing operating business. Opening cash is **500M VND**, payroll **9M/week** (two sales at 2M, two warehouse at 1.6M, one admin at 1.8M) and the permanent-abandonment reserve **18M**. Opening stock sales are finite; no loans, NPCs or replenishment fund later buys.
+
+| Constraint | Original catalogue / buyer implication |
+|---|---|
+| Tier 3 opening | W1–4 weight 0; W5–12 10%, W13–25 20%, W26–52 30% before eligible-set renormalization. |
+| Tier 4 opening | W1–12 weight 0; W13–25 5%, W26–52 15%. Only Forecast is tier 4. No active-slot draw, no direct passive buy. |
+| First exact SKU | Tier→eligible family→vendor, not uniform over all 76 products. SCM has four vendors; DWH five; Forecast three. Focus requires ownership, so cannot accelerate the first copy. Eligibility changes these probabilities; do not treat tier odds as an exact SKU hit rate. |
+| Focus / searches | 25% slot-5 override after ownership; fourth eligible generation guaranteed after three misses. At most 3 paid rerolls/week × 5M = 15M/week, plus the free shop; no rerolls while all targets are tier/history/star blocked. |
+| Star gate | 2★→3★ cannot draw before W10 in 26/52 weeks, W6 in 12 weeks. Tier-4's W13 tier opening already dominates its star gate. |
+| Equipment/history | Forecast needs equipped DWH and four completed observations, not four weeks after buying DWH. The buyer acquires DWH1 through the real shop. iPaaS needs two paid active apps; SCM has no equipment/history prerequisite. |
+| SCM affordability | P/2P/3P = 35/70/105M; total **210M**, upkeep 0.7/1.4/2.8M per week. Final purchase needs **123M** including reserve; T337 focused median rerolls among successes cost 50M, among all outcomes 137.5M. |
+| Forecast affordability | P/2P/3P = 60/120/180M; total **360M**, plus DWH1 **40M**, upkeep Forecast 1/2/4M plus DWH1 0.7M per week. Final purchase needs **198M** including reserve. The 400M purchases leave 100M before rent/rerolls/upkeep/reserve, while W1–12 payroll alone costs **108M**; T337 median failed rerolls cost another **127.5M**. Finite opening sales do not make this an ROI experiment. |
+
+### Candidate values and replay boundary
+
+Every value below is a **game assumption, to measure**, not a market quote or a balance PASS. See the single T342 [decision record](decisions.md#t342-candidate-record--high-tier-affordability-2026-12-05). A uniform tier-3 P of 20M avoids fitting only SCM; halved high-tier upkeep reduces the recurring Q06 burden without raising effects. All unchanged tier-1/2 prices/fees and shop rules retain their original values.
+
+| Family | P old → candidate (M VND) | Purchases 1★ / 2★ / 3★ (M VND) | Cumulative 3★ old → candidate (M VND) | Weekly 1★ / 2★ / 3★ fee old → candidate (M VND) |
+|---|---:|---|---:|---|
+| SCM | 35 → 20 | 20 / 40 / 60 | 210 → 120 | 0.7/1.4/2.8 → 0.35/0.7/1.4 |
+| DWH | 40 → 20 | 20 / 40 / 60 | 240 → 120 | 0.7/1.4/2.8 → 0.35/0.7/1.4 |
+| RPA / iPaaS | 35 → 20 | 20 / 40 / 60 | 210 → 120 | 0.6/1.2/2.4 → 0.3/0.6/1.2 |
+| SOC/SIEM | 35 → 20 | 20 / 40 / 60 | 210 → 120 | 0.4/0.8/1.6 → 0.2/0.4/0.8 |
+| AI Forecast | 60 → 25 | 25 / 50 / 75 | 360 → 150 | 1/2/4 → 0.5/1/2 |
+
+Forecast3+DWH1 purchases fall **400M→170M**, leaving another **230M** for search/operations; SCM3 purchases fall **90M**. Fees, rerolls, payroll and rent still cost cash, so this is not a guarantee of success/payback.
+
+- New opt-in export: `betaTechT342` in `packages/content/src/beta-tech.ts`. Legacy `betaTech`, S3 and registered `loadContent('an-phu-beta')` remain byte-for-byte equivalent; tests retain their original price fixtures. No content/package version, engine, contracts, loader/export wiring or goldens are changed.
+- `beta-tech-timing --catalogue baseline|t342` selects an experiment-only catalogue (default `t342`); manifest includes selection and effective content hash. Outputs default to `results/beta-tech-timing/<catalogue>/`. It does not register a playable content version. Coordinator must approve/version/wire the candidate before deployment.
+- The shop contract freezes odds/focus/reroll/gates as literals. None is loosened here. Effects, family prerequisites, tiers, product/vendor matrix and capacity stay unchanged.
+
+### B-2 measurement definition and limit
+
+`beta-tech-value` retains paired 52-week seeds, eight participants, four sampled seats and identical baseline 100/14 operations. It buys/equips DMS1 once in W1; **no paid DMS controls are used**. Strict paired cumulative P&L delta > 0 counts as a win; ties stay in the denominator. Report Wilson 95% CI **per seat**, not 12 correlated seat observations as 12 independent seeds. A profit comparison is labeled explicitly; it is not a canonical-score gate result.
+
+Tier-1 payback is the first week cumulative paired P&L since purchase covers actual capitalized acquisition payments. Fees are already inside P&L and are not subtracted again. Purchase week is elapsed 0; following week elapsed 1. Never-paid runs remain right-censored at W52; report paid n/N, censored n and full-cohort arithmetic median only when its middle order statistic(s) are observed, otherwise `n/a`. Do not report the median of successful paybacks alone as the gate's median.
+
+The trial is a **negative/holding control, not a useful-tech B-2 acceptance trial**. Changing only high-tier economics cannot rescue an arm owning only unchanged DMS1. A benefit-using policy and shared-runner candidate-content injection need their owner's change; no engine benefit or free-money effect is fabricated.
+
+### Three-seed baseline evidence
+
+Completed baseline: `npm run experiment -w packages/test-harness -- beta-tech-timing --seeds 3 --catalogue baseline` → **3 seeds / 24 runs, exit 0**, 909,244 ms. Seeds **1,2,3**; Node **v25.0.0**, contracts **0.12.8**, checkout **29fdf90** plus the T342 working changes, logit-v3 / stateRules v2 / neutral / integer, events/risks off. Effective baseline content SHA-256 `4ca00f209395ddd78943137ce5a5394b5d5819c4c43b55c036870aca3dcbc8e7`. Artifacts: `packages/test-harness/results/beta-tech-timing/baseline/{rows.csv,summary.json,manifest.json}`.
+
+| Family | Arm | Reached 3★ | Success week median / p90 | Abandoned | Median rerolls / spend until outcome |
+|---|---|---:|---|---:|---|
+| DMS | Focused | 3/3 | 10 / 10 | 0/3 | 2 / 10M |
+| DMS | Unfocused | 3/3 | 10 / 11 | 0/3 | 7 / 35M |
+| ERP | Focused | 3/3 | 10 / 10 | 0/3 | 2 / 10M |
+| ERP | Unfocused | 3/3 | 12 / 13 | 0/3 | 12 / 60M |
+| SCM | Focused | 1/3 | 11 / 11 | 2/3 | 50 / 250M |
+| SCM | Unfocused | 0/3 | n/a | 3/3 | 50 / 250M |
+| Forecast | Focused | 0/3 | n/a | 3/3 | 35 / 175M |
+| Forecast | Unfocused | 0/3 | n/a | 3/3 | 35 / 175M |
+
+The raw rows isolate a **first-copy search bottleneck**, not merely upgrade pricing: SCM seeds 2 and 3 stop W22 with **zero ownership/payments**, **50 rerolls / 250M**, and ending cash **34,591,600 VND** (below 35M+18M next-purchase reserve). Focus cannot act before ownership. Seed 1 reaches W11 focused but stops W15 at 2★ unfocused. Forecast's three focused baseline failures end at 1★: seeds 1 and 3 stop W21 with **14,791,600 VND**, seed 2 stops W18 with **113,291,600 VND**; each paid **100M** for DWH1+Forecast1. Their next purchase needs **138M** including reserve. This explains why cheaper upgrades alone cannot guarantee most-seed midmatch reachability; odds/first-copy controls would require a contract-owner decision.
+
+### Three-seed candidate comparison
+
+Candidate: `npm run experiment -w packages/test-harness -- beta-tech-timing --seeds 3` → **3 seeds / 24 runs, exit 0**, 1,315,238 ms. Same seeds, configuration and timing-source SHA-256 `663900ec9a73e711b79574c09a5877e5069ca105ad0442a6a73044324907c1ef` as baseline. Candidate effective content SHA-256 `81bdf4b80a01c1dd71f40554d99ece6ba40cfff18ededf3f28ed911be3778163`. Artifacts: `packages/test-harness/results/beta-tech-timing/t342/{rows.csv,summary.json,manifest.json}`. These uncommitted working-tree measurements are identified by effective hashes, not the base Git SHA alone.
+
+| Family / arm | Reached 3★ baseline → candidate | Success week median/p90 baseline → candidate | Abandoned baseline → candidate | Median reroll spend baseline → candidate |
+|---|---|---|---|---|
+| DMS focused | 3/3 → 3/3 | 10/10 → 10/10 | 0/3 → 0/3 | 10M → 10M |
+| DMS unfocused | 3/3 → 3/3 | 10/11 → 10/11 | 0/3 → 0/3 | 35M → 35M |
+| ERP focused | 3/3 → 3/3 | 10/10 → 10/10 | 0/3 → 0/3 | 10M → 10M |
+| ERP unfocused | 3/3 → 3/3 | 12/13 → 12/13 | 0/3 → 0/3 | 60M → 60M |
+| SCM focused | 1/3 → 1/3 | 11/11 → 11/11 | 2/3 → 2/3 | 250M → 255M |
+| SCM unfocused | 0/3 → 0/3 | n/a → n/a | 3/3 → 3/3 | 250M → 255M |
+| Forecast focused | 0/3 → 1/3 | n/a → 17/17 | 3/3 → 2/3 | 175M → 180M |
+| Forecast unfocused | 0/3 → 0/3 | n/a → n/a | 3/3 → 3/3 | 175M → 190M |
+
+All 12 DMS/ERP raw rows match baseline exactly, including cash, purchases, upkeep and rerolls: no low-tier speedup is observed. Forecast seed 2 now reaches focused 3★ at W17 after **170M** purchases (DWH1 included), **115M** rerolls and **6M** upkeep, ending with **49,091,600 VND**. The same seed remains unfocused 1★ and abandons W22. Focused Forecast seed 1 abandons W22 at 1★; seed 3 reaches 2★ before abandoning W21. The small sample supports an affordability improvement, not a population-rate or B-3 PASS.
+
+**Tier-3 target is not met:** SCM seeds 2 and 3 still never find the target; they now abandon W23 after **51 rerolls / 255M**, zero purchases and **18,491,600 VND** ending cash. Seed 1's focused W11 success costs **120M** purchases instead of 210M and ends with **194,241,600 VND** instead of 101,791,600. Lower prices help owned upgrades but buy only one extra failed search in the other seeds. Stop here rather than changing literal-constrained shop rules or overfitting three seeds: request coordinator/contracts review of first-copy availability/search rules, then repeat at 20+ seeds. No candidate production adoption or gate acceptance is claimed.
+
+### Three-seed value-control results
+
+Baseline command `npm run experiment -w packages/test-harness -- beta-tech-value --seeds 3` produced completed artifacts after its wrapper's 600-second timeout (child reported **696,144 ms**); do not count that wrapper as exit 0. Final rerun `npm run experiment -w packages/test-harness -- beta-tech-value --seeds 3 --threads 4 --output-dir results/beta-tech-value/after` completed **24 matches, exit 0**, **1,432,113 ms**. Baseline `results/beta-tech-value/rows.csv` and rerun `results/beta-tech-value/after/rows.csv` are byte-identical: both SHA-256 `eedbaaa085effc3b9f56e6bf89801540c74ce63e03c8355660851292e8cc4dfa`. The extended summary therefore measures the same saved outcomes before/after, not a changed-policy treatment.
+
+Both value runs use the **registered baseline catalogue**, effective content SHA-256 `4ca00f209395ddd78943137ce5a5394b5d5819c4c43b55c036870aca3dcbc8e7`; the shared value runner cannot select `betaTechT342` within this task's ownership. High-tier tuning does not change DMS1 economics, and neither arm buys high-tier tech. This is a confirmed unchanged holding-control comparison, **not a full candidate-versus-baseline B-2 test**.
+
+| Seat | Median paired annual profit delta, before → after (VND) | Median terminal cash delta, before → after (VND) | Profit wins, before → after | Wilson 95% CI, each run | Paid back by W52, each run | Full-cohort median payback |
+|---|---|---|---|---|---|---|
+| industrial-C01 | −20,400,000 → −20,400,000 | −39,150,000 → −39,150,000 | 0/3 → 0/3 | [0.0000, 0.5615] | 0/3 | n/a; 3 censored |
+| residential-C02 | −20,400,000 → −20,400,000 | −39,150,000 → −39,150,000 | 0/3 → 0/3 | [0.0000, 0.5615] | 0/3 | n/a; 3 censored |
+| central_market-C03 | −20,400,000 → −20,400,000 | −39,150,000 → −39,150,000 | 0/3 → 0/3 | [0.0000, 0.5615] | 0/3 | n/a; 3 censored |
+| new_urban-C04 | −173,768,140 → −173,768,140 | −166,203,252 → −166,203,252 | 0/3 → 0/3 | [0.0000, 0.5615] | 0/3 | n/a; 3 censored |
+
+Every seat's median acquisition is **18,750,000 VND**, median 52-week fees **20,400,000 VND**, with no profit ties. The first three seats' profit/cash deltas equal fees / (fees+acquisition); the fourth shows additional adverse operating divergence, not a paid-control benefit. The per-seat point estimate remains **0%**, not nearer 55–70%, and no observed median supports the ≤6-week payback target. With only three seeds, the wide intervals are diagnostic only. Full B-2 acceptance remains blocked on a benefit-using paired policy/runner change; making an unused DMS free would not establish its value.
+
+### Verification and coordinator follow-up
+
+Local targeted checks:
+
+```text
+npm test -w @tc/content
+Test Files  15 passed (15)
+     Tests  227 passed (227)
+
+npm test -w @tc/test-harness -- test/beta-tech-timing.test.ts test/beta-tech-value.test.ts test/beta-experiments.test.ts
+Test Files  3 passed (3)
+     Tests  41 passed (41)
+
+npm run typecheck
+exit 0
+```
+
+Initial concurrent timing/value experiment wrappers hit their 600-second limits, and initial CLI-test runs timed out under contention; the unchanged tests passed on retry. Completed output artifacts must be distinguished from wrapper exit status. No full harness, engine suite or golden regeneration was run; no golden failure is observed in the allowed tests, not a claim that the golden suite passed.
+
+After coordinator commit/push, replace `MERGED_SHA` with that published revision. Commands below are **handoff only, not executed by T342**. Kaggle clones the published commit, so dirty local changes are not included. Same seeds 1–20, four family targets and effective policies must be retained for comparison:
+
+```sh
+python scripts/kaggle/run_kaggle.py push --ref MERGED_SHA --label t342-base --cmd "npm run experiment -w packages/test-harness -- beta-tech-timing --seeds 20 --catalogue baseline"
+python scripts/kaggle/run_kaggle.py push --ref MERGED_SHA --label t342-timing --cmd "npm run experiment -w packages/test-harness -- beta-tech-timing --seeds 20 --catalogue t342"
+python scripts/kaggle/run_kaggle.py push --ref MERGED_SHA --label t342-value --cmd "npm run experiment -w packages/test-harness -- beta-tech-value --seeds 20 --threads 4"
+```
+
+The last command confirms the DMS1 holding control only. A useful-tech B-2 trial still needs competent, benefit-using paired policies, score/profit definitions, candidate-content routing and the required larger confirmation stage. Tier-3 families beyond SCM, security value, operating-company affordability, max-vs-one reroll dominance and full 52-week ROI remain unmeasured here.
