@@ -1,9 +1,12 @@
 import { mulDivFloor, type Command, type Content, type MatchState, type TechCommand, type TechOwnedProduct, type WeeklyReport } from '@tc/contracts'
 import { applyTechCommand, techEffects, type TechContext } from '@tc/sim-core'
 import { playerCommands } from './match.ts'
+import { servicePlayer } from './service-player.ts'
+
+export type ChannelBuild = 'gt-only' | 'chain' | 'hybrid'
 
 /** Baseline replenishment plus one regional store and a marketplace, using only public/owner facts. */
-export function channelPlayer(state: MatchState, content: Content, previous?: WeeklyReport): Command[] {
+export function channelPlayer(state: MatchState, content: Content, previous?: WeeklyReport, build?: ChannelBuild): Command[] {
   const player = state.companies.find(row => row.profile === 'PLAYER')!
   const channels = state.channelsState?.companies.find(row => row.companyId === player.id)
   if (!content.channels || !channels || state.phase !== 'PREPARE') return playerCommands(state, content, previous)
@@ -41,7 +44,8 @@ export function channelPlayer(state: MatchState, content: Content, previous?: We
     .reduce((sum, row) => sum + row.headcount, 0)
   const site = !channels.retailSites.length && content.regions.some(row => row.id === player.regionId && row.open)
     ? catalogue.retailSites.filter(row => row.regionId === player.regionId && row.staffRequired !== undefined
-      && row.staffRequired <= sales && handling && row.permittedHandling.includes(handling))
+      && row.staffRequired <= sales && handling && row.permittedHandling.includes(handling)
+      && (!build || !state.channelsState!.companies.some(company => company.retailSites.some(site => site.siteId === row.id && site.status !== 'CLOSED'))))
       .sort((a, b) => a.openingCostVnd - b.openingCostVnd || a.id.localeCompare(b.id))[0] : undefined
   const tryTech = (command: TechCommand): boolean => {
     if (!tech || !ctx || remaining < 0n) return false
@@ -87,51 +91,77 @@ export function channelPlayer(state: MatchState, content: Content, previous?: We
     // The engine freezes opening rights before draft purchases; wait until the following week.
     if ((['dms', 'erp', 'tms'] as const).every(id => (active.find(row => row.familyId === id)?.stars ?? 0)
       >= needs[id === 'dms' ? 'DMS' : id === 'erp' ? 'ERP' : 'TMS'])
-      && BigInt(site.openingCostVnd) + BigInt(site.weeklyFixedCashCostVnd) <= remaining) {
+      && build !== 'gt-only' && BigInt(site.openingCostVnd) + BigInt(site.weeklyFixedCashCostVnd) <= remaining) {
       commands.push({ type: 'OPEN_RETAIL_SITE', siteId: site.id, maxWeeklyRentVnd: site.weeklyRentVnd })
       remaining -= BigInt(site.openingCostVnd) + BigInt(site.weeklyFixedCashCostVnd)
       spent += BigInt(site.openingCostVnd)
       fixed += BigInt(site.weeklyFixedCashCostVnd)
     }
   }
-  const marketplace = catalogue.onlineChannels.find(row => row.kind === 'MARKETPLACE')!
   const eligible = catalogue.onlineSkuEligibility.filter(row => row.categoryId === player.categoryId && row.onlineAllowed)
-  const onlineReady = marketplace.weeklyFixedVnd !== null && Object.values(marketplace.fulfilment).every(value => value !== null)
-  let online = channels.onlineChannels.some(row => row.kind === 'MARKETPLACE' && row.status === 'OPEN' && row.activationWeek <= state.round)
-  if (eligible.length && !channels.onlineChannels.some(row => row.kind === 'MARKETPLACE' && row.status !== 'CLOSED')
-    && (marketplace.weeklyFixedVnd === null || BigInt(marketplace.setupVnd) + BigInt(marketplace.weeklyFixedVnd) <= remaining)) {
-    // Submit unresolved terms for real rejection diagnostics, never substitute a cost or assume opening succeeded.
-    commands.push({ type: 'OPEN_ONLINE_CHANNEL', kind: 'MARKETPLACE' })
-    if (marketplace.weeklyFixedVnd !== null) {
-      online = true
-      spent += BigInt(marketplace.setupVnd)
-      fixed += BigInt(marketplace.weeklyFixedVnd)
-    }
+  // Paired experiment arms share prerequisite purchases, including the GT control, to isolate channel commands.
+  if (build && eligible.length && tech && !tech.products.some(row => row.familyId === 'crm' && row.equipped)) {
+    const owned = tech.products.find(row => row.familyId === 'crm')
+    const offer = tech.shop.offers.find(row => row.status === 'AVAILABLE' && row.targetStars === 1
+      && content.tech!.products.some(product => product.id === row.productId && product.familyId === 'crm'))
+    if (owned) tryTech({ type: 'EQUIP_TECH', productId: owned.productId, sellReplaced: false })
+    else if (offer?.status === 'AVAILABLE') tryTech({ type: 'BUY_OFFER', offerId: offer.offerId, equip: true })
   }
-  const ownedOpen = channels.retailSites.some(row => row.status !== 'CLOSED' && row.activationWeek <= state.round
-    && catalogue.retailSites.some(site => site.id === row.siteId && handling && site.permittedHandling.includes(handling)))
-  for (const sku of content.skus.filter(row => row.categoryId === player.categoryId)) {
-    const usableOnline = online && eligible.some(row => row.skuId === sku.id)
-    if (usableOnline) {
-      const priceVnd = mulDivFloor(sku.shelfPriceVnd, player.policies.priceIndexBps, 10_000)
-      if (!channels.onlinePrices.some(row => row.kind === 'MARKETPLACE' && row.skuId === sku.id && row.priceVnd === priceVnd)) {
-        commands.push({ type: 'SET_ONLINE_PRICE', kind: 'MARKETPLACE', skuId: sku.id, priceVnd })
+  const onlineKinds: ('MARKETPLACE' | 'D2C')[] = []
+  let unresolvedOnline = false
+  for (const row of catalogue.onlineChannels.filter(row => (!build || build === 'hybrid') && (build || row.kind === 'MARKETPLACE'))) {
+    let online = channels.onlineChannels.some(channel => channel.kind === row.kind && channel.status !== 'CLOSED' && channel.activationWeek <= state.round)
+    const gated = row.kind === 'D2C' && !(['dms', 'crm'] as const).every(id => active.some(product => product.familyId === id && product.stars >= 1))
+    if (eligible.length && !gated && !(row.kind === 'D2C' && state.round === 52)
+      && !channels.onlineChannels.some(channel => channel.kind === row.kind && channel.status !== 'CLOSED')
+      && (row.weeklyFixedVnd === null || BigInt(row.setupVnd) + BigInt(row.weeklyFixedVnd) <= remaining)) {
+      // Submit unresolved terms for real rejection diagnostics, never substitute a cost or assume opening succeeded.
+      commands.push({ type: 'OPEN_ONLINE_CHANNEL', kind: row.kind })
+      if (row.weeklyFixedVnd !== null) {
+        online = row.kind === 'MARKETPLACE'
+        spent += BigInt(row.setupVnd)
+        fixed += BigInt(row.weeklyFixedVnd)
+        remaining -= BigInt(row.setupVnd) + BigInt(row.weeklyFixedVnd)
       }
     }
-    // Retain a viable store allocation even if the following online allocation is rejected for unresolved fulfilment.
-    if (usableOnline && !onlineReady && ownedOpen) commands.push({ type: 'SET_CHANNEL_MIX', skuId: sku.id,
+    if (online) {
+      onlineKinds.push(row.kind)
+      unresolvedOnline ||= row.weeklyFixedVnd === null || Object.values(row.fulfilment).some(value => value === null)
+    }
+  }
+  const ownedOpen = build !== 'gt-only' && channels.retailSites.some(row => row.status !== 'CLOSED' && row.activationWeek <= state.round
+    && catalogue.retailSites.some(site => site.id === row.siteId && handling && site.permittedHandling.includes(handling)))
+  for (const sku of content.skus.filter(row => row.categoryId === player.categoryId)) {
+    const usable = eligible.some(row => row.skuId === sku.id) ? onlineKinds : []
+    for (const kind of usable) {
+      const priceVnd = mulDivFloor(sku.shelfPriceVnd, player.policies.priceIndexBps, 10_000)
+      if (!channels.onlinePrices.some(row => row.kind === kind && row.skuId === sku.id && row.priceVnd === priceVnd)) {
+        commands.push({ type: 'SET_ONLINE_PRICE', kind, skuId: sku.id, priceVnd })
+      }
+    }
+    // Keep the non-online allocation if unresolved online terms reject the next mix.
+    if (usable.length && unresolvedOnline && ownedOpen) commands.push({ type: 'SET_CHANNEL_MIX', skuId: sku.id,
       gtBps: 5000, ownedStoreBps: 5000, marketplaceBps: 0, d2cBps: 0 })
-    // shortcut: equal shares among usable channels; upgrade when channel returns have been measured.
-    const count = 1 + Number(ownedOpen) + Number(usableOnline), share = Math.floor(10_000 / count)
-    const mix = { skuId: sku.id, gtBps: 10_000 - share * (count - 1), ownedStoreBps: ownedOpen ? share : 0,
-      marketplaceBps: usableOnline ? share : 0, d2cBps: 0 }
+    // shortcut: one regional store and equal hybrid shares; upgrade after measuring channel returns.
+    const count = 1 + Number(ownedOpen) + usable.length, share = Math.floor(10_000 / count)
+    const chain = build === 'chain' && ownedOpen
+    if (chain) for (const clusterId of new Set(content.outlets.filter(outlet => player.partnerOutletIds.includes(outlet.id)
+      && content.clusters.some(cluster => cluster.id === outlet.clusterId && cluster.regionId === player.regionId)).map(outlet => outlet.clusterId))) {
+      // GT ships before channel allocations; a zero mix alone cannot protect chain stock/picking.
+      if (!player.policies.deliveryLimits.some(row => row.clusterId === clusterId && row.skuId === sku.id && row.maxPacksPerDay === 0)) {
+        commands.push({ type: 'SET_GT_DELIVERY_LIMIT', clusterId, skuId: sku.id, maxPacksPerDay: 0 })
+      }
+    }
+    const mix = { skuId: sku.id, gtBps: chain ? 0 : 10_000 - share * (count - 1), ownedStoreBps: chain ? 10_000 : ownedOpen ? share : 0,
+      marketplaceBps: usable.includes('MARKETPLACE') ? share : 0, d2cBps: usable.includes('D2C') ? share : 0 }
     const old = channels.channelMix.find(row => row.skuId === sku.id)
     if ((old || count > 1) && (!old || old.gtBps !== mix.gtBps || old.ownedStoreBps !== mix.ownedStoreBps
-      || old.marketplaceBps !== mix.marketplaceBps || old.d2cBps !== 0)) commands.push({ type: 'SET_CHANNEL_MIX', ...mix })
+      || old.marketplaceBps !== mix.marketplaceBps || old.d2cBps !== mix.d2cBps)) commands.push({ type: 'SET_CHANNEL_MIX', ...mix })
   }
   const cash = Number(!unknownFixed && BigInt(player.cash) > spent + payables + fixed + fees ? BigInt(player.cash) - spent - payables - fixed - fees : 0n)
-  // The baseline reads only these three fields; do not copy/read the engine's hidden state into its budget preview.
-  const operationalState = { companies: [{ ...player, cash }], inventoryLots: state.inventoryLots, purchaseOrders: state.purchaseOrders } as MatchState
-  commands.push(...playerCommands(operationalState, content, previous))
+  // Copy only owner facts used by replenishment/staffing, never hidden market state.
+  const operationalState = { companies: [{ ...player, cash }], inventoryLots: state.inventoryLots, purchaseOrders: state.purchaseOrders,
+    ...(build ? { round: state.round, hrmsState: state.hrmsState } : {}) } as MatchState
+  commands.push(...(build ? servicePlayer(operationalState, content, previous, 14) : playerCommands(operationalState, content, previous)))
   return commands
 }
