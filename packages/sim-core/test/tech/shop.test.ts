@@ -3,6 +3,7 @@ import {
   TechContentSchema, TechFeatureSchema, TechMatchStateSchema, TechShopStateSchema,
   type TechContent, type TechFamily, type TechOwnedProduct, type TechShopState,
 } from '@tc/contracts'
+import { betaTech, betaTechBaseline, betaTechS3 } from '../../../content/src/beta-tech.ts'
 import { createRng, seedFor } from '../../src/rng/index.ts'
 import {
   advanceTechShop, createTechShop, lockTechShop, quoteDirectActivePurchase, quoteTechShopOffer,
@@ -107,8 +108,9 @@ function roundTrip<T>(value: T): T { return JSON.parse(JSON.stringify(value)) as
 function referenceDraw(input: TechShopInput, week: number, refresh: number, slot: number, focus?: string): string | undefined {
   const rng = createRng(seedFor(input.seed, `tech-shop:${input.companyId}:refresh:${refresh}:slot:${slot}`, week))
   if (focus && rng.nextInt(10_000) < 2500) return focus
-  const weights = week < 5 ? [7500, 2500, 0, 0] : week < 13 ? [5500, 3500, 1000, 0]
+  const legacyWeights = week < 5 ? [7500, 2500, 0, 0] : week < 13 ? [5500, 3500, 1000, 0]
     : week < 26 ? [3500, 4000, 2000, 500] : [2000, 3500, 3000, 1500]
+  const weights = input.content.shopTierWeightsByWeek?.findLast(band => band.fromWeek <= week)!.weightsBps ?? legacyWeights
   let families = input.content.families.filter(family => weights[family.tier - 1]! > 0 && (slot !== 1 || family.kind === 'ACTIVE'))
     .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
   if (!families.length) return undefined
@@ -144,6 +146,69 @@ for (const seed of [0, 1, 7, 42, 0xffff_ffff]) {
     })
   }
 }
+
+it('ERROR T345 Beta schedule controls deterministic tier draws seed=42 week=9', () => {
+  for (const seed of [0, 1, 7, 42, 0xffff_ffff]) {
+    for (const week of [1, 4, 5, 8, 9, 12, 13, 25, 26, 52]) {
+      const input = fixture()
+      input.seed = seed
+      addFamily(input, passive('scm', 3))
+      addFamily(input, passive('ai_forecast', 4))
+      input.content.shopTierWeightsByWeek = betaTech.shopTierWeightsByWeek
+      const shop = createTechShop(input, week)
+      expect(shop, `ERROR T345 deterministic seed=${seed} week=${week}`).toEqual(createTechShop(roundTrip(input), week))
+      expect(shop.offers.map(offer => offer.status === 'AVAILABLE' ? offer.productId : undefined),
+        `ERROR T345 schedule seed=${seed} week=${week}`)
+        .toEqual([1, 2, 3, 4, 5].map(slot => referenceDraw(input, week, 0, slot)))
+    }
+  }
+})
+
+it('ERROR T345 low-tier-only draws and S3 remain unchanged for every week seed=42 week=52', () => {
+  for (const seed of [1, 2, 3, 42]) {
+    for (let week = 1; week <= 52; week++) {
+      const input = { ...fixture(), seed }
+      const scheduled = roundTrip(input)
+      scheduled.content.shopTierWeightsByWeek = betaTech.shopTierWeightsByWeek
+      expect(createTechShop(scheduled, week), `ERROR T345 low-tier seed=${seed} week=${week}`).toEqual(createTechShop(input, week))
+      input.content = betaTechS3
+      const explicitLegacy = roundTrip(input)
+      explicitLegacy.content.shopTierWeightsByWeek = roundTrip(betaTechBaseline.rules.tierWeightsByWeek)
+      expect(createTechShop(input, week), `ERROR T345 S3 seed=${seed} week=${week}`).toEqual(createTechShop(explicitLegacy, week))
+    }
+  }
+})
+
+it('ERROR T345 earlier tier4 still requires ownership history equipment and the star gate seed=42 week=10', () => {
+  const input = fixture()
+  input.content.shopTierWeightsByWeek = betaTech.shopTierWeightsByWeek
+  addFamily(input, passive('dwh', 3))
+  const forecast = passive('ai_forecast', 4)
+  forecast.requires = { ...requires, equippedFamilyIds: ['dwh'], minHistoryWeeks: 4 }
+  addFamily(input, forecast)
+  const dwh = own(input, 'viettel_dwh', 1, true)
+  let shop = createTechShop(input, 8)
+  expect(() => setTechShopFocus(input, shop, 'viettel_ai_forecast')).toThrow('owned')
+  own(input, 'viettel_ai_forecast', 2)
+  shop = setTechShopFocus(input, shop, 'viettel_ai_forecast')
+  shop.focusMisses = 3
+  input.historyWeeks = 4
+  expect(rerollTechShop(input, shop, 5_000_000).shop.focusMisses).toBe(3)
+  shop = advanceTechShop(input, shop)
+  expect(shop.week).toBe(9)
+  expect(shop.focusMisses).toBe(3)
+  shop = advanceTechShop(input, shop)
+  expect(shop.offers[4]).toMatchObject({ productId: 'viettel_ai_forecast', targetStars: 3 })
+  shop.focusMisses = 3
+  for (const [history, equipped] of [[3, true], [4, false]] as const) {
+    input.historyWeeks = history
+    dwh.equipped = equipped
+    expect(rerollTechShop(input, shop, 5_000_000).shop.offers[4]).not.toMatchObject({ productId: 'viettel_ai_forecast' })
+  }
+  input.historyWeeks = 4
+  dwh.equipped = true
+  expect(rerollTechShop(input, shop, 5_000_000).shop.offers[4]).toMatchObject({ productId: 'viettel_ai_forecast', targetStars: 3 })
+})
 
 it('ERROR public offer IDs contain no match-seed state across refreshes seed=42 week=10', () => {
   const input = fixture()

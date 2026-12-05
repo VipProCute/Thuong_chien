@@ -66,7 +66,8 @@ function money(value: bigint): number {
 }
 
 function tierWeights(input: TechShopInput, week: number): readonly number[] {
-  return input.content.rules.tierWeightsByWeek.findLast(band => band.fromWeek <= week)!.weightsBps
+  return (input.content.shopTierWeightsByWeek ?? input.content.rules.tierWeightsByWeek)
+    .findLast(band => band.fromWeek <= week)!.weightsBps
 }
 
 function eligibleProducts(input: TechShopInput, week: number) {

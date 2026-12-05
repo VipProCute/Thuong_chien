@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { z } from 'zod'
 import { loadContent } from '@tc/content'
-import { betaTechT342 } from '../../../content/src/beta-tech.ts'
+import { betaTechBaseline } from '../../../content/src/beta-tech.ts'
 import { ContentSchema, SeedSchema, TechFamilyIdSchema, mulDivFloor, type Content, type TechCommand, type TechFamily } from '@tc/contracts'
 import { applyTechCommand, createInitialState, resolveWeek, roundCommands, startMatch, techApplicabilityKeys, validateCommands } from '@tc/sim-core'
 import { BETA_PRESET, matchConfig } from '../match.ts'
@@ -16,7 +16,7 @@ import { experimentContent, safeSum } from './beta-common.ts'
 const optionsSchema = z.strictObject({
   seeds: z.number().int().positive().max(10_000).default(2), seedFrom: SeedSchema.default(1),
   families: z.array(TechFamilyIdSchema).nonempty().default(['dms', 'erp', 'scm', 'ai_forecast']),
-  catalogue: z.enum(['baseline', 't342']).default('baseline'),
+  catalogue: z.enum(['baseline', 'current']).default('current'),
 }).refine(value => value.seedFrom + value.seeds - 1 <= 0xffff_ffff, 'Seed range exceeds uint32')
   .refine(value => new Set(value.families).size === value.families.length, 'Duplicate families')
 export const createExperiment = (input: z.input<typeof optionsSchema> = {}) => ({
@@ -109,7 +109,8 @@ export function runTimingBuyer(content: Content, seed: number, familyId: TechFam
         // Do not pay to search while every remaining SKU is blocked by a tier, history, equipment or star gate.
         const searchable = wanted.some(product => {
           const data = tech.families.find(row => row.id === product.familyId)!
-          return tech.rules.tierWeightsByWeek.findLast(band => band.fromWeek <= week)!.weightsBps[data.tier - 1]! > 0
+          return (tech.shopTierWeightsByWeek ?? tech.rules.tierWeightsByWeek)
+            .findLast(band => band.fromWeek <= week)!.weightsBps[data.tier - 1]! > 0
             && (ownedStars(product.id) < 2 || week >= tech.rules.star3MinWeek.weeks26And52)
             && data.requires.equippedFamilyIds.every(id => draft.products.some(row => row.familyId === id && row.equipped))
             && draft.products.filter(row => row.equipped && tech.families.some(data => data.id === row.familyId && data.kind === 'ACTIVE')).length >= data.requires.minPaidActiveApps
@@ -179,9 +180,9 @@ export async function runCli() {
     const integer = z.string().regex(/^\d+$/).transform(Number).optional()
     const experiment = createExperiment({ seeds: integer.parse(values.seeds), seedFrom: integer.parse(values['seed-from']),
       families: values.families?.split(',') as TechFamily['id'][] | undefined,
-      catalogue: values.catalogue as 'baseline' | 't342' | undefined })
+      catalogue: values.catalogue as 'baseline' | 'current' | undefined })
     const base = loadContent('an-phu-beta')
-    const content = experimentContent(ContentSchema.parse(experiment.catalogue === 't342' ? { ...base, tech: betaTechT342 } : base))
+    const content = experimentContent(ContentSchema.parse(experiment.catalogue === 'baseline' ? { ...base, tech: betaTechBaseline } : base))
     experiment.families.forEach(id => targetProduct(content, id))
     const sourceSha256 = createHash('sha256').update(await readFile(fileURLToPath(import.meta.url))).digest('hex')
     const startedAt = new Date().toISOString(), started = performance.now(), rows: TimingRow[] = []

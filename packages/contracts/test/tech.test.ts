@@ -137,6 +137,30 @@ it('ERROR bounds money, rejects overflow, and keeps exact integer purchase payme
   expect(TechOwnedProductSchema.safeParse({ ...owned, stars: 3 }).success).toBe(false)
   expect(TechOwnedProductSchema.safeParse({ ...owned, stars: 3, purchasePaymentsVnd: [20_000_000, 40_000_000, 60_000_000] }).success).toBe(true)
 })
+it('ERROR T345 absent schedule keeps old literals and serialized content unchanged', () => {
+  const parsed = TechContentSchema.parse(content)
+  expect(parsed).not.toHaveProperty('shopTierWeightsByWeek')
+  expect(parsed.rules.tierWeightsByWeek).toEqual([
+    { fromWeek: 1, weightsBps: [7500, 2500, 0, 0] },
+    { fromWeek: 5, weightsBps: [5500, 3500, 1000, 0] },
+    { fromWeek: 13, weightsBps: [3500, 4000, 2000, 500] },
+    { fromWeek: 26, weightsBps: [2000, 3500, 3000, 1500] },
+  ])
+  expect(parsed).toEqual(content)
+  expect(JSON.stringify(parsed)).not.toContain('shopTierWeightsByWeek')
+})
+it('ERROR T345 optional schedule validates ordered weeks and bounded nonempty tier weights', () => {
+  const first = { fromWeek: 1, weightsBps: [7500, 2500, 0, 0] }
+  const next = { fromWeek: 5, weightsBps: [5500, 3500, 10_000, 5000] }
+  roundTrip(TechContentSchema, { ...content, shopTierWeightsByWeek: [first, next] })
+  for (const schedule of [
+    null, [], [next], [first, first], [first, next, { ...next, fromWeek: 4 }],
+    [first, { ...next, fromWeek: 53 }], [first, { ...next, fromWeek: 4.5 }],
+    [{ ...first, weightsBps: [0, 0, 0, 0] }], [{ ...first, weightsBps: [7500, 2500, -1, 0] }],
+    [{ ...first, weightsBps: [7500, 2500, 10_001, 0] }], [{ ...first, weightsBps: [7500, 2500, 0.5, 0] }],
+    [{ ...first, weightsBps: [7500, 2500, 0] }], [{ ...first, unlockWeek: 1 }],
+  ]) expect(TechContentSchema.safeParse({ ...content, shopTierWeightsByWeek: schedule }).success).toBe(false)
+})
 it('ERROR preserves exact GDD default rules, tier tables, capacity gates and caps', () => {
   roundTrip(TechRulesSchema, rules)
   for (const patch of [

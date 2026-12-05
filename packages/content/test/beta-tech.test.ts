@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { TechContentSchema, TechFamilyIdSchema, TechVendorIdSchema, type TechEffect } from '@tc/contracts'
-import { betaTech, betaTechS3, betaTechT342, isPlayable, S3_FAMILIES, techToMeasure } from '../src/beta-tech.ts'
+import { betaTech, betaTechBaseline, betaTechS3, isPlayable, S3_FAMILIES, techToMeasure } from '../src/beta-tech.ts'
 import { loadContent } from '../src/index.ts'
 
 // GDD §5.2 and §15 families: VND, fees ordered 1★ / 2★ / 3★.
@@ -123,9 +123,24 @@ const scopesAndCaps: Record<TechEffect['metric'], [TechEffect['scope'], number]>
 
 const emptyPrerequisites = { equippedFamilyIds: [], minHistoryWeeks: 0, minPaidActiveApps: 0 }
 
-describe('T342 isolated technology economics candidate', () => {
-  it('ERROR T342 prices and upkeep seed=1 week=10: validates lower high-tier costs without changing legacy values', () => {
-    expect(TechContentSchema.parse(betaTechT342)).toEqual(betaTechT342)
+describe('T345 adopted technology economics and availability', () => {
+  it('ERROR T345 schedule seed=1 week=9: opts only full Beta into earlier high-tier availability', () => {
+    expect(betaTech.shopTierWeightsByWeek).toEqual([
+      { fromWeek: 1, weightsBps: [7500, 2500, 0, 0] },
+      { fromWeek: 5, weightsBps: [5500, 3500, 10_000, 0] },
+      { fromWeek: 9, weightsBps: [5500, 3500, 10_000, 5000] },
+      { fromWeek: 13, weightsBps: [3500, 4000, 10_000, 5000] },
+      { fromWeek: 26, weightsBps: [2000, 3500, 10_000, 5000] },
+    ])
+    for (const band of betaTech.shopTierWeightsByWeek!) {
+      expect(band.weightsBps.slice(0, 2)).toEqual(betaTech.rules.tierWeightsByWeek
+        .findLast(row => row.fromWeek <= band.fromWeek)!.weightsBps.slice(0, 2))
+    }
+    expect(betaTechS3).not.toHaveProperty('shopTierWeightsByWeek')
+    expect(betaTechBaseline).not.toHaveProperty('shopTierWeightsByWeek')
+  })
+  it('ERROR T345 prices and upkeep seed=1 week=10: adopts T342 costs while preserving the comparison baseline', () => {
+    expect(TechContentSchema.parse(betaTech)).toEqual(betaTech)
     const expected = [
       ['scm', 20_000_000, [350_000, 700_000, 1_400_000]],
       ['dwh', 20_000_000, [350_000, 700_000, 1_400_000]],
@@ -135,19 +150,19 @@ describe('T342 isolated technology economics candidate', () => {
       ['soc_siem', 20_000_000, [200_000, 400_000, 800_000]],
     ] as const
     for (const [id, price, fees] of expected) {
-      const family = betaTechT342.families.find(row => row.id === id)!
-      const legacy = betaTech.families.find(row => row.id === id)!
+      const family = betaTech.families.find(row => row.id === id)!
+      const legacy = betaTechBaseline.families.find(row => row.id === id)!
       expect([family.basePriceVnd, family.stars.map(star => star.weeklyFeeVnd)]).toEqual([price, fees])
       expect(family.basePriceVnd).toBeLessThan(legacy.basePriceVnd)
       expect(family.stars.map(star => ({ ...star, weeklyFeeVnd: 0 })))
         .toEqual(legacy.stars.map(star => ({ ...star, weeklyFeeVnd: 0 })))
       expect({ ...family, basePriceVnd: legacy.basePriceVnd, stars: legacy.stars }).toEqual(legacy)
-      expect(betaTechT342.rules.purchaseMultipliers.map(multiplier => multiplier * price)).toEqual([price, price * 2, price * 3])
+      expect(betaTech.rules.purchaseMultipliers.map(multiplier => multiplier * price)).toEqual([price, price * 2, price * 3])
     }
-    expect(betaTechT342.families.filter(row => row.tier <= 2)).toEqual(betaTech.families.filter(row => row.tier <= 2))
-    expect(betaTechT342.rules).toEqual(betaTech.rules)
-    expect(betaTechT342.products).toEqual(betaTech.products)
-    expect(betaTechT342.vendors).toEqual(betaTech.vendors)
+    expect(betaTech.families.filter(row => row.tier <= 2)).toEqual(betaTechBaseline.families.filter(row => row.tier <= 2))
+    expect(betaTech.rules).toEqual(betaTechBaseline.rules)
+    expect(betaTech.products).toEqual(betaTechBaseline.products)
+    expect(betaTech.vendors).toEqual(betaTechBaseline.vendors)
     expect(loadContent('an-phu-beta').tech).toEqual(betaTech)
     expect(loadContent('an-phu-m1').tech).toBeUndefined()
   })
@@ -166,7 +181,7 @@ describe('T226 full Beta technology catalogue', () => {
   })
 
   it.each(economics)('%s retains all sourced prices, fees and rarity', (id, tier, price, fees) => {
-    const family = betaTech.families.find(f => f.id === id)!
+    const family = betaTechBaseline.families.find(f => f.id === id)!
     expect([family.tier, family.basePriceVnd, family.stars.map(s => s.weeklyFeeVnd)], `ERROR T226 economics ${id}`)
       .toEqual([tier, price, fees])
     expect(betaTech.rules.purchaseMultipliers.map(multiplier => multiplier * family.basePriceVnd), `ERROR T226 prices ${id}`)
