@@ -1,6 +1,6 @@
 # Thương Chiến Online
 
-Thương Chiến Online là game quản lý doanh nghiệp phân phối hàng tiêu dùng ở thành phố An Phú, chạy trên web (máy tính và điện thoại). Bạn chọn khu và ngành, đặt giá, đặt hàng, thuê nhân sự, rồi xem bảy ngày bán hàng diễn ra mỗi tuần. Các màn hình điều hành là **DMS, ERP và HRMS**. Đăng nhập email đã có nhưng không bắt buộc để chơi.
+Thương Chiến Online là game quản lý doanh nghiệp phân phối hàng tiêu dùng ở thành phố An Phú, chạy trên web (máy tính và điện thoại). Bạn chọn khu và ngành, đặt giá, đặt hàng, thuê nhân sự, rồi xem bảy ngày bán hàng diễn ra mỗi tuần. Các màn hình điều hành là **DMS, ERP và HRMS**. Đăng nhập bằng Google đã có nhưng không bắt buộc để chơi.
 
 ## Phạm vi Beta và trạng thái tích hợp
 
@@ -43,7 +43,7 @@ Sau đó mở http://localhost:5173/ để vào trang chủ. Từ đây chọn *
 
 - `?pve=1` — tạo trận PvE.
 - `?pvp=1` — vào phòng chơi PvP.
-- `?signin=1` — đăng nhập bằng liên kết email (không bắt buộc để chơi); liên kết phải được xác nhận trong cùng trình duyệt đã yêu cầu.
+- `?signin=1` — đăng nhập bằng Google (không bắt buộc để chơi).
 - `?tester=1` — công cụ kiểm thử; API cần `--dev-tools` hoặc `TC_DEV_TOOLS=1`. Lệnh `npm run dev:server` đã truyền `--dev-tools`.
 
 Bản mẫu thiết kế (mockup HTML/CSS) chạy riêng bằng `npx vite docs/design --port 5199`, rồi mở http://localhost:5199.
@@ -55,15 +55,15 @@ Bản mẫu thiết kế (mockup HTML/CSS) chạy riêng bằng `npx vite docs/d
 | `PORT` | Cổng API; mặc định `8787`. |
 | `HOST` | Địa chỉ lắng nghe; mặc định `127.0.0.1`. |
 | `TC_DB_PATH` | Đường dẫn SQLite; mặc định `server/data/game.sqlite` khi không dùng PostgreSQL. |
-| `DATABASE_URL` | Chuỗi kết nối PostgreSQL; khi có, máy chủ dùng PostgreSQL thay SQLite. |
+| `DATABASE_URL` | Bắt buộc trong production; thiếu/rỗng thì máy chủ từ chối khởi động, không chuyển sang SQLite. Trên Render Free dùng Neon vùng Singapore, bật Connection pooling và giữ `sslmode=require`, ví dụ giả `postgresql://USER:PASSWORD@ep-EXAMPLE-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require`. Khóa ghi `pg_advisory_xact_lock` tương thích pooler giao dịch. |
 | `TC_ALLOWED_ORIGINS` | Danh sách origin được phép, phân cách bằng dấu phẩy; mặc định là localhost cổng 5173 khi phát triển, rỗng trong production. |
 | `TC_DEV_TOOLS` | Đặt `1` để bật API công cụ kiểm thử; mặc định tắt. |
-| `RESEND_API_KEY` | Khóa API Resend cho bộ gửi email đăng nhập; bắt buộc trong production. |
-| `MAIL_FROM` | Địa chỉ gửi email được Resend cho phép; bắt buộc trong production. |
-| `TC_PUBLIC_URL` | Origin HTTPS công khai của web app, dùng tạo liên kết đăng nhập; bắt buộc trong production. |
+| `GOOGLE_CLIENT_ID` | OAuth client ID loại **Web application** từ Google Cloud. Đăng nhập tắt nếu cả ID và secret đều không có (kể cả khi có `TC_PUBLIC_URL`); chỉ có một trong hai thì máy chủ từ chối khởi động. |
+| `GOOGLE_CLIENT_SECRET` | Secret của cùng OAuth client; lưu bí mật trên Render, không đưa vào mã nguồn/frontend. Google consent ở trạng thái **Testing** cần thêm tài khoản thử vào **Test users**. |
+| `TC_PUBLIC_URL` | Origin HTTPS công khai của chính web/API, không có đường dẫn, thông tin đăng nhập, query, fragment hay dấu `/` cuối; bắt buộc trong production, kể cả khi tắt Google. Authorized redirect URI trong Google Cloud phải khớp chính xác `<TC_PUBLIC_URL>/api/auth/google/callback`. Biến này còn dùng cho origin và chức năng production khác; có biến này riêng không bật đăng nhập. |
 | `NODE_ENV` | `production` thay đổi cấu hình bảo mật và mặc định origin; xem hướng dẫn triển khai. |
 
-Không bật dev tools trên môi trường production; xem [hướng dẫn triển khai](docs/DEPLOY.md) để cấu hình email và các biến trên.
+Không bật dev tools trên môi trường production; xem [hướng dẫn triển khai](docs/DEPLOY.md) để cấu hình đăng nhập Google, Neon và các biến trên.
 
 Xem [runbook phát hành](docs/RUNBOOK.md) để chuẩn bị Render, sao lưu và diễn tập staging.
 

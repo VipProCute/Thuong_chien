@@ -12,15 +12,11 @@ import { CompanyFinanceStateSchema } from './finance.ts'
 import { DmsStateSchema, ErpStateSchema, HrmsStateSchema } from './operations.ts'
 
 export const EmailSchema = z.string().trim().toLowerCase().max(254).email()
-export const AuthRequestSchema = z.strictObject({ email: EmailSchema })
-export const AuthConfirmRequestSchema = z.strictObject({ token: z.string().length(43).regex(/^[A-Za-z0-9_-]{43}$/) })
+export const AuthGoogleStartResponseSchema = z.strictObject({ url: z.string().url() })
 export const AccountViewSchema = z.strictObject({ email: EmailSchema })
 export const MeResponseSchema = z.strictObject({ account: AccountViewSchema })
-export const LoginResultSchema = z.enum(['ok', 'expired', 'used', 'invalid'])
-export type AuthRequest = z.infer<typeof AuthRequestSchema>
 export type AccountView = z.infer<typeof AccountViewSchema>
 export type MeResponse = z.infer<typeof MeResponseSchema>
-export type LoginResult = z.infer<typeof LoginResultSchema>
 
 export const InviteCodeSchema = z.string().regex(/^[A-HJ-NP-Z2-9]{8}$/)
 export const DisplayNameSchema = z.string().trim().min(1).max(40)

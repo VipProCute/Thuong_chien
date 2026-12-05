@@ -2,6 +2,7 @@ services:
   - type: web
     name: tc-api
     runtime: node
+    plan: free
     region: singapore
     buildCommand: npm ci --include=dev && npm run build -w apps/web
     startCommand: node server/src/main.ts
@@ -14,19 +15,12 @@ services:
       - key: HOST
         value: 0.0.0.0
       - key: DATABASE_URL
-        fromDatabase:
-          name: tc-db
-          property: connectionString
+        sync: false
       - key: TC_TRUST_PROXY
         value: "1"
-      - key: RESEND_API_KEY
+      - key: GOOGLE_CLIENT_ID
         sync: false
-      - key: MAIL_FROM
+      - key: GOOGLE_CLIENT_SECRET
         sync: false
       - key: TC_PUBLIC_URL
         sync: false
-
-databases:
-  - name: tc-db
-    region: singapore
-    plan: basic-256mb
