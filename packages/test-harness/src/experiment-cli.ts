@@ -35,7 +35,8 @@ try {
     const threads = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().positive().safe()).safeParse(values.threads)
     if (!threads.success) throw new Error('--threads must be a positive integer')
     process.env.TC_THREADS = String(threads.data)
-  } else process.env.TC_THREADS ??= String((await import('node:os')).availableParallelism())
+  // Local runs stay light on the owner's PC; Kaggle/Colab/Modal runners set TC_THREADS to all their cores.
+  } else process.env.TC_THREADS ??= '2'
   const betaNames = ['beta-price-response', 'beta-balance', 'beta-npc-strength', 'beta-tech-value', 'beta-coverage', 'seat-par']
   const isBeta = betaNames.includes(name), isCoverage = name === 'beta-coverage', isSeatPar = name === 'seat-par'
   if (values.occupancy !== undefined && !isSeatPar) throw new Error('--occupancy applies to seat-par only')
