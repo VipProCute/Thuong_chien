@@ -20,8 +20,10 @@ import tempfile
 NODE = "26.14.0"
 REPO = "https://github.com/VipProCute/Thuong_chien.git"
 KERNEL = r'''
-import os, subprocess, time
+import os, signal, subprocess, threading, time
 CMD, SHA, REPO = __CMD__, __SHA__, __REPO__
+START = time.time()
+BUDGET_S = 11 * 3600 + 15 * 60  # Kaggle kills at 12 h and then keeps no output; stop first so run.log and results/ survive
 SRC = "/kaggle/tmp/repo"
 subprocess.run(["git", "init", "-q", SRC], check=True)
 subprocess.run(["git", "-C", SRC, "fetch", "-q", "--depth", "1", REPO, SHA], check=True)
@@ -35,7 +37,13 @@ os.makedirs("/kaggle/working/results", exist_ok=True)
 os.symlink("/kaggle/working/results", f"{SRC}/packages/test-harness/results")
 with open("/kaggle/working/run.log", "w", encoding="utf-8") as log:
     log.write(f"=== {time.strftime('%Y-%m-%d %H:%M:%S')} {CMD} threads={env['TC_THREADS']}\n")
-    proc = subprocess.Popen(CMD, shell=True, cwd=SRC, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    proc = subprocess.Popen(CMD, shell=True, cwd=SRC, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+    def stop():
+        log.write(f"=== time budget reached after {(time.time() - START) / 3600:.2f} h: stopping (partial output kept)\n"); log.flush()
+        os.killpg(proc.pid, signal.SIGTERM)
+    timer = threading.Timer(max(60, BUDGET_S - (time.time() - START)), stop)
+    timer.daemon = True  # must not keep the kernel alive after the command ends
+    timer.start()
     for line in proc.stdout:
         print(line, end="", flush=True)
         log.write(f"{time.strftime('%H:%M:%S')} {line}"); log.flush()
