@@ -255,6 +255,9 @@ const base = {
   // PO ruling 2026-12-04: rank by profit vs the seat's par (scoring v2); cost of capital 10 %/year.
   scoringV2: { costOfCapitalBps: 1000, seatPar: betaSeatPar },
   logisticsPerPackVnd: anPhuM1.logisticsPerPackVnd,
+  // T352 game assumptions, to measure: repeat GT orders, receiving damage, warehouse theft and outsourced paperwork.
+  techOperatingBases: { repeatOrderRetentionBps: 9000, receivingProcessLossBps: 50, weeklyWarehouseTheftBps: 20,
+    adminMinutesPerOrder: 10, variableAdminVndPerMinute: 500 },
   scenarioStarts: anPhuM1.scenarioStarts, modifierClampBps: anPhuM1.modifierClampBps, seasons, events, eventRules: anPhuM1.eventRules,
   tech: betaTech, risk: betaRisk, traceTrustPenaltyBps: 2000,
   // T340 game assumptions, to measure: aggressive 0.5x damage/cost, cautious 8x; seeded ties never prefer a seat.

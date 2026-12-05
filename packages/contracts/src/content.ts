@@ -193,6 +193,14 @@ export const ContentSchema = z.strictObject({
   scoringV2: ScoringV2Schema.optional(),
   /** Logistics cost per pack delivered to an outlet; missing = 300 (the pre-0.4 engine constant). */
   logisticsPerPackVnd: MoneyVndSchema.max(1_000_000).optional(),
+  /** Opt-in operating assumptions; absent preserves historical loss-free/fully retained orders. */
+  techOperatingBases: z.strictObject({
+    repeatOrderRetentionBps: BpsSchema.max(9500),
+    receivingProcessLossBps: BpsSchema,
+    weeklyWarehouseTheftBps: BpsSchema,
+    adminMinutesPerOrder: QtySchema.max(1440),
+    variableAdminVndPerMinute: MoneyVndSchema.max(1_000_000),
+  }).optional(),
   // Optional output types preserve legacy in-memory constructors; Zod still applies these defaults on parse.
   scenarioStarts: z.array(WeekOfYearSchema).default([]).optional(),
   modifierClampBps: ModifierClampBpsSchema.default({ min: 5000, max: 20_000 }).optional(),

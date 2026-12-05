@@ -624,3 +624,40 @@ python scripts/kaggle/run_kaggle.py push --ref MERGED_SHA --label t345-current -
 ```
 
 The fixed-seat buyer still has finite opening sales, no NPCs/replenishment/loans, two payrolls reserved and permanent abandonment; it measures first-copy search plus upgrade timing and affordability, not operating-company ROI, optimal policy, PvP balance or reroll dominance.
+
+## T352 — real retention, process-loss, theft and workload consumers (2026-12-05)
+
+The consumer gaps described in T352's T348 audit are now wired in `packages/sim-core/src/round.ts`, using existing `tech/platform.ts` and `tech/supply.ts` primitives and the previous-lock effect snapshot. This checkout had no appended T348 catalogue audit. The [single T352 decision record](decisions.md#t352-operating-consumer-record--optional-beta-bases-2026-12-05) records assumptions, accounting, validation, replay evidence and coordinator requests.
+
+### Optional Beta operating bases — game assumptions, to measure
+
+These are provisional gameplay inputs, **not researched rates or acceptance results**. They live in strict optional `Content.techOperatingBases`; only `an-phu-beta` supplies them. Missing object preserves historical behavior, including fully retained reorder requests and zero additional stock/admin costs. No parse defaults or saved-state migration are introduced.
+
+| Content field | Beta value / units | Real consumer and rationale |
+|---|---|---|
+| `repeatOrderRetentionBps` | 9000 / 90% | Retained share of already allocated repeat GT reorder packs. Eligibility is a positive same supplier/outlet/SKU sale in the seam's trailing seven-day history; no new model or household-loyalty rule. Leaves room for the sourced CRM/VNG pp bonuses under the existing 95% ceiling. First trials and signed orders are unchanged. |
+| `receivingProcessLossBps` | 50 / 0.5% | Small damage allowance on each received supplier PO. Floor the base packs, apply WMS, consume only the receipt lot and expense actual book value. The supplier invoice is not discounted. |
+| `weeklyWarehouseTheftBps` | 20 / 0.2% | Small weekly share of usable warehouse packs, valued FEFO at book cost. Camera AI reduces this VND budget; only whole packs that fit are lost. No GT/owned shelf loss, expiry reduction or second revenue recognition. |
+| `adminMinutesPerOrder` | 10 minutes | Incremental outsourced paperwork per supplier receipt, first positive GT shipment per order, and online dispatch. Split GT deliveries pay once. Workload reductions operate on seconds to retain sub-minute savings. |
+| `variableAdminVndPerMinute` | 500 integer VND/minute | Converts reduced work into an eligible variable cost, 5,000 VND/order without tech. Existing admin-cost vendor reductions then compose separately. Fixed wages, recurring IT fees and TMS freight are untouched. |
+
+These resolve the **consumer wiring**, not the measurement requirements of DR-T01/DR-T04/DR-T05. Their field names and units explicitly delimit the assumptions: process loss is receiving damage, theft is warehouse stock rather than shelf turnover, and paperwork is a variable outsourced cost rather than a reduction in employees' owed wages.
+
+### Effects and caps retained
+
+- CRM still adds **200/500/1000 bps**, and VNG still adds its highest eligible milestone. The 9000 base yields **9200/9500/9500** for CRM alone, bounded by allocated demand; no lost packs are redistributed to suppliers. No eligible repeat quantity means no retention benefit.
+- WMS still reduces process loss **15/35/65%**, subject to its **75%** cap. At 2,000 received packs, ten base lost packs become **8/6/3** after final whole-pack flooring.
+- Camera AI still reduces theft **20/45/80%**, with its distinct **85%** cap. At 10,000 equal-cost stored packs, twenty base lost packs become **16/11/4**. Partial-lot cost remainders stay with the remaining inventory.
+- RPA still reduces workload **10/25/50%**; the per-order variable charges become **4,500/3,750/2,500 VND** before independent admin-cost vendor discounts. FPT workload stacks compose by remaining fractions, not by adding percentages. Neither lowers payroll. Admin costs use the existing `logistics` account under cause `tech.admin.variable`, outside the TMS freight base.
+- All effects retain the existing equipment/suspension/applicability/prerequisite gates and frozen-week timing. Cloud infrastructure and iPaaS latency still need their own real host bases; no generic zero base was replaced with a fabricated effect. No magnitudes, prices or caps change.
+
+### Evidence and replay boundary
+
+`test/t352-tech-consumers.test.ts` covers all three stars of each family, fixed-seed money/inventory direction, deterministic JSON/schema replay, balanced entries and cash/AP/inventory reconciliation, capped repeat retention, unchanged first trials and signed repeat orders, VNG retention stacks, FPT workload/MISA variable-admin discounts, once-per-order partial-shipment paperwork, successful-only online paperwork, unpaid admin obligations, no-catalogue costs, frozen/benched/suspended effects, full receipt invoices and theft lot eligibility/remainders. `content/test/tech-operating-bases.test.ts` covers strict integer/range validation, completeness and absence of legacy defaults.
+
+- Focused consumer + explicitly listed tech/shop regressions: **Test Files 15 passed (15); Tests 566 passed (566)**, including 30 T352 cases. The literal Windows `test/tech*.test.ts` filter alone selects no top-level tech files, so they were additionally named explicitly. Existing `t240-channels-round` / `t248-channels` integration regressions: **Test Files 2 passed (2); Tests 47 passed (47)**.
+- Content: **Test Files 16 passed (16); Tests 230 passed (230)**, exit 0; Vitest also emitted a fork-worker shutdown timeout for `an-phu-beta.test.ts` after the passing summary. Root `npm run typecheck`: **exit 0**.
+- Existing seed-1 default/logit-v1 legacy goldens: **Test Files 1 passed (1); Tests 2 passed | 310 skipped (312)**. Existing M1 12-week scoring snapshot passes unchanged in the paired snapshot run below.
+- Running both existing scoring snapshots: **Tests 1 failed | 1 passed (2); Snapshots 1 failed**. The sole mismatch is `scoring-v1-replay an-phu-beta seed=316 week=12`, expected because registered Beta now pays these optional costs. No snapshot or golden array was edited. Harness 52-week `beta-golden`/`tech-golden` seed 1–3 arrays are also expected to change; heavy runs/regeneration remain coordinator work.
+- These are **gross consumer-benefit direction tests**, using already-owned equipment in the final operating week to isolate the consumer; they are not proof that savings cover acquisition or upkeep. T353 owns the benefit-using buyer; the coordinator owns paired ROI/balance confirmation.
+- New root exports: **none**. The proposed optional content schema needs coordinator adoption and the requested contracts patch **0.12.10→0.12.11** (including release assertion/lockfile), left to the coordinator under BETA-COMMON's ownership rule.
