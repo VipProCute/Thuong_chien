@@ -257,6 +257,14 @@ const base = {
   logisticsPerPackVnd: anPhuM1.logisticsPerPackVnd,
   scenarioStarts: anPhuM1.scenarioStarts, modifierClampBps: anPhuM1.modifierClampBps, seasons, events, eventRules: anPhuM1.eventRules,
   tech: betaTech, risk: betaRisk, traceTrustPenaltyBps: 2000,
+  // T340 game assumptions, to measure: aggressive 0.5x damage/cost, cautious 8x; seeded ties never prefer a seat.
+  npcCardTuning: {
+    costThresholdBps: { COST_LEADER: 5000, SERVICE_CHAMPION: 5000, DIGITAL_OPTIMIZER: 15_000,
+      COVERAGE_BUILDER: 25_000, BALANCED: 30_000, LEAN_OPERATOR: 80_000, BRAND_BUILDER: 80_000 },
+    defenseDamageBps: { thin: 10_000, medium: 5000, thick: 1000 },
+    defenseBandThresholds: { mediumMinScore: 2, thickMinScore: 5 },
+    cashBufferWeeks: 2, tieBreak: 'seeded',
+  },
   sector: {
     // Near switch = same storage and same network; the buyer group is the network (GDD 4.7 example C01 -> C02).
     profiles: sectorProfiles.map(([storageGroupId, outletNetworkId, categoryId]) => ({ categoryId, storageGroupId, outletNetworkId, primaryBuyerGroupId: outletNetworkId })),

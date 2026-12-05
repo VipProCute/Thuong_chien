@@ -7,7 +7,8 @@ import { activateSites } from '../channels/sites.ts'
 import { applyTechCommand, isTechCommand, techEffects, type TechContext } from '../tech/lifecycle.ts'
 import { applySupplyPassiveEffects } from '../tech/supply.ts'
 import { accrueErpLoanInterest } from '../tech/erp.ts'
-import { applyChannelCommand, availableCash, isChannelCommand, validateCommands } from '../validate.ts'
+import { applyChannelCommand, availableCash, isChannelCommand, operationsFromContent, riskOpening, validateCommands } from '../validate.ts'
+import { legalTargets } from '../risk/intelligence.ts'
 import { decideChannelRiskCommands } from './channel-risk-policy.ts'
 import { decideNpcSectorCommands } from './sector-policy.ts'
 import { decideNpcTechCommands, type NpcTechPolicyInput } from './tech-policy.ts'
@@ -85,8 +86,12 @@ export function composeV3(state: MatchState, companyId: string, content: Content
         const role = publicContent.roles.find(row => row.role === command.role)
         if (!role || command.regionId) throw new Error('Missing authoritative staffing terms')
         cash -= BigInt(command.count) * BigInt(role.baseWeeklyWageVnd) * BigInt(params.paybackWeeks)
+      } else if (content.npcCardTuning && command.type === 'PLAY_DISRUPTION_CARD') {
+        const card = content.risk?.cards.find(row => row.id === command.cardId)
+        if (!card) throw new Error('Missing card terms')
+        cash -= BigInt(card.costVnd)
       } else if (!['SET_PRICE_INDEX', 'SET_PRICE', 'SET_GT_DELIVERY_LIMIT'].includes(command.type)) {
-        // shortcut: unknown spenders (including unwired sector/risk) fail closed until their authoritative transition is integrated.
+        // shortcut: unknown spenders (including sector/insurance) fail closed until their authoritative transition is integrated.
         throw new Error('No authoritative reservation for command')
       }
       if (cash < 0n) throw new Error('Shared cash reservation exhausted')
@@ -155,10 +160,21 @@ export function composeV3(state: MatchState, companyId: string, content: Content
           Object.fromEntries(Object.keys(OwnerOnlineOrderSchema.shape).map(key => [key, order[key as keyof typeof order]]))) },
         risk: risk?.success ? risk.data : undefined,
       })
+      const tuning = content.npcCardTuning
+      const previous = tuning && state.scoring?.weeks.find(row => row.round === state.round - 1)?.companies
+        .find(row => row.companyId === companyId)
+      const share = state.publicSignals.find(row => row.companyId === companyId)?.marketShareBps
+      // Only our completed sell-out and public share cross the boundary, never another company's scoring inputs.
+      const cardObservation = previous && share != null ? { round: state.round - 1,
+        shelfValueSold: previous.shelfValueSold, marketShareBps: share } : undefined
+      let opening: ReturnType<typeof riskOpening> | undefined
       offer(decideChannelRiskCommands({ state: owner, content: publicContent, baseCommands: commands,
-        cashHeadroomVnd: money(budget.cash) }, rng, { validate,
-        // No aggression tuning/defense-band calibration is approved; the existing policy will not request targets.
-        legalTargets: () => ({ targets: [], hiddenCount: 0 }) }))
+        cashHeadroomVnd: money(budget.cash), cardTuning: tuning, cardObservation }, rng, { validate,
+        legalTargets: cardId => {
+          if (!tuning || !config || !content.risk || !state.riskState) return { targets: [], hiddenCount: 0 }
+          opening ??= riskOpening(state, config, content, operationsFromContent(content, state))
+          return legalTargets(opening, companyId, cardId, tuning.defenseBandThresholds)
+        } }))
     }
   }
   const sector = content.sector && state.sectorState?.companies.find(row => row.companyId === companyId)

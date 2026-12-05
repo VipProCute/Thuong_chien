@@ -203,6 +203,19 @@ export const ContentSchema = z.strictObject({
   tech: TechContentSchema.optional(), channels: PublicChannelContentSchema.optional(), risk: RiskContentSchema.optional(),
   /** Dealer reorder reduction after a successful traced card; absent preserves historical replay. */
   traceTrustPenaltyBps: BpsSchema.optional(),
+  /** Opt-in NPC aggression assumptions; absent keeps historical no-card decisions. */
+  npcCardTuning: z.strictObject({
+    costThresholdBps: z.strictObject({
+      COST_LEADER: MoneyVndSchema.positive().nullable(), COVERAGE_BUILDER: MoneyVndSchema.positive().nullable(),
+      DIGITAL_OPTIMIZER: MoneyVndSchema.positive().nullable(), SERVICE_CHAMPION: MoneyVndSchema.positive().nullable(),
+      BRAND_BUILDER: MoneyVndSchema.positive().nullable(), LEAN_OPERATOR: MoneyVndSchema.positive().nullable(),
+      BALANCED: MoneyVndSchema.positive().nullable(),
+    }),
+    defenseDamageBps: z.strictObject({ thin: BpsSchema, medium: BpsSchema, thick: BpsSchema }),
+    defenseBandThresholds: z.strictObject({ mediumMinScore: QtySchema.positive(), thickMinScore: QtySchema.positive() })
+      .refine(rule => rule.mediumMinScore < rule.thickMinScore, 'Defense band cut-offs must increase'),
+    cashBufferWeeks: z.number().int().min(0).max(52), tieBreak: z.literal('seeded'),
+  }).optional(),
   sector: SectorContentSchema.optional(), research: ResearchContentSchema.optional(), finance: FinanceContentSchema.optional(),
   riskSetup: RiskSetupSchema.optional(), sectorSetup: SectorSetupSchema.optional(),
   operations: z.strictObject({
