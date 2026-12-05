@@ -197,6 +197,36 @@ describe('NPC public tech policy', () => {
     expect(replay(view, commands).company.products[0]?.arrears).toEqual([])
   })
 
+  it('ERROR tech-tier-schedule seed=11 week=5: search opens tier 3 without changing legacy decisions', () => {
+    const { shopTierWeightsByWeek: _schedule, ...legacy } = betaTech
+    const estimates = [estimate('viettel_scm', 100_000_000, 100_000_000, 100_000_000)]
+    for (const content of [betaTech, legacy]) {
+      const context = { ...ctx, content }
+      expect(decideNpcTechCommands(context, input(company([], [], 4), estimates))).toEqual([])
+      const view = input(company([], [], 5), estimates)
+      const commands = decideNpcTechCommands(context, view)
+      expect(commands[0]).toEqual({ type: 'REROLL_SHOP' })
+      replay(view, commands, context)
+    }
+  })
+
+  it('ERROR tech-forecast-schedule seed=11 week=9: Beta searches earlier than legacy', () => {
+    const { shopTierWeightsByWeek: _schedule, ...legacy } = betaTech
+    const research: NonNullable<TechContext['research']> = {
+      content: anPhuBeta.research!, state: { matchId: 'match', throughRound: 8,
+        companies: [{ companyId: 'npc', throughRound: 8, history: [5, 6, 7, 8].map(round => ({
+          companyId: 'npc', round, sectors: [], cashVnd: 0, inventoryCostVnd: 0,
+          receivablesVnd: 0, payablesVnd: 0, wagesVnd: 0, profitVnd: 0,
+        })) }] },
+    }
+    const view = input(company([owned('fpt_dwh')], [], 9), [estimate('fpt_ai_forecast', 100_000_000, 100_000_000, 100_000_000)])
+    expect(decideNpcTechCommands({ ...ctx, content: legacy, research }, view)).toEqual([])
+    const context = { ...ctx, research }
+    const commands = decideNpcTechCommands(context, view)
+    expect(commands[0]).toEqual({ type: 'REROLL_SHOP' })
+    replay(view, commands, context)
+  })
+
   it('ERROR tech-reroll-no-oracle seed=11 week=10: pay before observing fresh offers, even if the desired SKU misses', () => {
     const view = input(company(), [estimate('viettel_wms', 50_000_000, 50_000_000, 50_000_000)])
     for (const seed of [11, 12, 13]) {

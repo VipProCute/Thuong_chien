@@ -65,9 +65,13 @@ function money(value: bigint): number {
   return Number(value)
 }
 
+/** Effective shop tier weights (bps, by tier) for a week: content schedule when present, else the legacy rule. */
+export function effectiveTierWeights(content: TechShopInput['content'], week: number): readonly number[] {
+  return (content.shopTierWeightsByWeek ?? content.rules.tierWeightsByWeek).findLast(band => band.fromWeek <= week)!.weightsBps
+}
+
 function tierWeights(input: TechShopInput, week: number): readonly number[] {
-  return (input.content.shopTierWeightsByWeek ?? input.content.rules.tierWeightsByWeek)
-    .findLast(band => band.fromWeek <= week)!.weightsBps
+  return effectiveTierWeights(input.content, week)
 }
 
 function eligibleProducts(input: TechShopInput, week: number) {

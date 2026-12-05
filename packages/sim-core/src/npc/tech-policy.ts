@@ -6,6 +6,7 @@ import {
 import { applyTechCommand, techEffects, type TechContext } from '../tech/lifecycle.ts'
 import { reactivateTechProducts } from '../tech/maintenance.ts'
 import { techPurchasePrice } from '../tech/inventory.ts'
+import { effectiveTierWeights } from '../tech/shop.ts'
 import { npcParams } from './utility-v2.ts'
 
 const InputSchema = z.strictObject({
@@ -145,7 +146,7 @@ export function decideNpcTechCommands(context: TechContext, input: NpcTechPolicy
     const rollCost = ctx.content.rules.rerollCostVnd
     if (cashVnd < rollCost) break
     // Catalogue-only opportunity test. A hypothetical visible quote has no RNG; never inspect a reroll before paying.
-    const weights = ctx.content.rules.tierWeightsByWeek.findLast(band => band.fromWeek <= company.shop.week)!.weightsBps
+    const weights = effectiveTierWeights(ctx.content, company.shop.week)
     let worthSearching = false
     for (const product of [...ctx.content.products].sort((a, b) => compareId(a.id, b.id))) {
       const family = ctx.content.families.find(family => family.id === product.familyId)!
