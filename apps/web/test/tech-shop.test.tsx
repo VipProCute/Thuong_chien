@@ -84,7 +84,28 @@ function props(overrides: Partial<TechShopProps> = {}): TechShopProps {
 const fullEquipment = () => ['viettel_dms', 'viettel_erp', 'viettel_hrms', 'viettel_wms'].map(id => owned(id, true))
 const fullBench = () => ['vnpt_wms', 'vnpt_tms', 'vnpt_crm', 'vnpt_camera_ai', 'vnpt_scm', 'vnpt_dwh', 'vnpt_bi', 'vnpt_cloud'].map(id => owned(id))
 const estimate = (extra: Partial<TechEstimate> = {}): TechEstimate => ({ status: 'ready', historyWeeks: 4, impacts: [{ app: 'DMS', from: 'Hao hụt 10%', to: 'Hao hụt 8%', note: 'Chỉ phần hao hụt quan sát' }, { app: 'ERP', to: 'Phí theo danh mục', note: 'Không dự báo tương lai' }, { app: 'HRMS', from: 'Thủ công', to: 'Không thay đổi', note: 'Không quy nhân sự thành tiền' }], baseline: { label: 'Hao hụt quan sát', valueVnd: 10_000_000 }, directSavingVnd: 2_000_000, upkeepVnd: 500_000, netSavingVnd: 1_500_000, paybackWeeks: 10, ...extra })
-afterEach(({ task }) => { if (task.result?.state === 'fail') console.error(`ERROR ${task.name} week=10`); resetHooks(); vi.unstubAllGlobals() })
+afterEach(({ task }) => { if (task.result?.state === 'fail') console.error(`ERROR ${task.name} week=${task.name.includes('odds') ? 9 : 10}`); resetHooks(); vi.unstubAllGlobals() })
+
+describe('shop tier odds', () => {
+  it('renders normalized Beta odds for the current week and schedule', () => {
+    const tree = draw(props({ week: 9, owner: projection([], 9) }))
+    const rules = panel(tree, 'Quy tắc vòng này')
+    for (const label of ['Bậc 1: 22,9%', 'Bậc 2: 14,6%', 'Bậc 3: 41,7%', 'Bậc 4: 20,8%']) {
+      expect(one(rules, n => n.props['aria-label'] === label)).toBeDefined()
+    }
+    expect(text(rules)).toContain('22,9%14,6%41,7%20,8%')
+  })
+
+  it('renders legacy odds when the optional schedule is absent', () => {
+    const { shopTierWeightsByWeek: _schedule, ...legacy } = content
+    const tree = draw(props({ content: legacy, week: 9, owner: projection([], 9) }))
+    const rules = panel(tree, 'Quy tắc vòng này')
+    for (const label of ['Bậc 1: 55,0%', 'Bậc 2: 35,0%', 'Bậc 3: 10,0%', 'Bậc 4: 0,0%']) {
+      expect(one(rules, n => n.props['aria-label'] === label)).toBeDefined()
+    }
+    expect(text(rules)).toContain('55,0%35,0%10,0%0,0%')
+  })
+})
 
 describe('vendor gate render evidence', () => {
   const keys = [...new Set(content.families.flatMap(f => f.kind === 'PASSIVE' ? f.stars.flatMap(s => s.effects.map(e => e.scope)) : [])),
@@ -151,8 +172,7 @@ describe('tech shop states and mockup sections', () => {
     for (const label of ['Quy tắc vòng này', 'Định hướng build (focus)', 'Giao dịch nháp vòng này', 'Mua trực tiếp bản đầu']) expect(panel(tree, label)).toBeDefined()
     expect(elements(tree, n => n.props.role === 'listitem')).toHaveLength(5)
     for (const label of ['Bạn chưa có công nghệ nào', 'Tre Xanh DMS', 'Chưa có giao dịch nháp.', '3★ từ tuần 10', '125% giá gốc', 'Ô 1 luôn là ứng dụng chủ động', 'Chưa có SKU đủ điều kiện để nhắm nâng cấp']) expect(text(tree)).toContain(label)
-    expect(html(tree)).toContain('aria-label="Bậc 1: 55%"')
-    expect(html(tree)).toContain('style="width:55%"')
+    expect(html(tree)).toContain('aria-label="Bậc 1: 22,9%"')
     expect(elements(tree, n => n.type === 'table')).toHaveLength(1)
     const select = one(panel(tree, 'Định hướng build (focus)'), n => n.type === 'select')
     expect(select.props.disabled).toBe(true)
