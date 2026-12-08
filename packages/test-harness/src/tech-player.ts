@@ -107,9 +107,8 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
   const due = state.payables.filter(row => row.companyId === player.id && row.dueDay <= state.round * 7)
     .reduce((sum, row) => sum + BigInt(row.outstandingVnd), 0n)
   const fixed = riskFixedReserve(state, player, content) + due + fees
-  const cash = BigInt(player.cash) > fixed ? BigInt(player.cash) - fixed : 0n
-  const operational = { ...state, companies: state.companies.map(row => row.id === player.id ? { ...row, cash: Number(cash) } : row) }
-  const commands = service2Player(operational, content, report, coverDays)
+  // Fixed obligations constrain discretionary tech, not the paired service2 operating policy.
+  const commands = service2Player(state, content, report, coverDays)
   let remaining = BigInt(player.cash) - fixed - 2n * wages - pending
   for (const command of commands) {
     if (command.type === 'PLACE_PO') {

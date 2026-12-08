@@ -7,11 +7,11 @@ import { BETA_PRESET, matchConfig } from '../src/match.ts'
 import { service2Player } from '../src/service2-player.ts'
 import { techPlayer } from '../src/tech-player.ts'
 
-function fixture(seed = 1) {
+function fixture(seed = 1, regionId = 'industrial', categoryId = 'C01') {
   const content = experimentContent(loadContent('an-phu-beta'))
   const config = matchConfig(seed, content, BETA_PRESET.model, BETA_PRESET.npc, 'off', BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52)
   const state = startMatch(createInitialState(config, content, [{ id: 'player', name: 'Player', profile: 'PLAYER' }]),
-    [{ companyId: 'player', regionId: 'industrial', categoryId: 'C01' }], content, 30_000)
+    [{ companyId: 'player', regionId, categoryId }], content, 30_000)
   state.round = 10
   const player = state.companies[0]!, tech = state.techState!.companies[0]!
   tech.shop.week = 10
@@ -300,6 +300,42 @@ describe('T353 techPlayer', () => {
   it('ERROR tech-player-last-week seed=1 week=52: does not start tech investment at the horizon', () => {
     const f = fixture(); f.state.round = 52; f.tech.shop.week = 52; f.report.round = 51
     expect(purchases(f.run())).toEqual([])
+  })
+
+  it.each([false, true])('ERROR tech-player-no-purchase-parity seed=1 week=10: cash-bound new_urban operations equal service2 despite fixed obligations (tier1Only=%s)', tier1Only => {
+    const f = fixture(1, 'new_urban', 'C04')
+    f.state.inventoryLots = []
+    f.state.gtOrders = []
+    f.report.clusterSku[0]!.delivered = 0
+    f.report.revenue = 0
+    f.player.cash = 2 * f.player.workforce.reduce((sum, row) => sum + row.headcount * row.weeklyWageVnd, 0) + 60_000_000
+    f.state.payables.push({ id: 'due', companyId: f.player.id, supplierId: f.content.suppliers[0]!.id,
+      purchaseOrderId: 'old', amountVnd: 5_000_000, outstandingVnd: 5_000_000, dueDay: 64 })
+    const baseline = service2Player(f.state, f.content, f.report, 14)
+    expect(riskFixedReserve(f.state, f.player, f.content)).toBe(4_400_000n)
+    expect(baseline.some(row => row.type === 'PLACE_PO')).toBe(true)
+    const commands = f.run(f.report, tier1Only, 14)
+    expect(purchases(commands)).toEqual([])
+    expect(commands).toEqual(baseline)
+  })
+
+  it('ERROR tech-player-operating-priority seed=1 week=10: unchanged service2 orders leave no discretionary funds for otherwise profitable tech', () => {
+    const f = fixture(), buy = f.offer('vnpt_wms')
+    f.content.operations!.hrms!.advancedContent.trainingPrograms = []
+    expect(f.run()).toContainEqual(buy)
+    const payroll = 2 * f.player.workforce.reduce((sum, row) => sum + row.headcount * row.weeklyWageVnd, 0)
+    f.player.cash = payroll + 40_000_000
+    const baseline = service2Player(f.state, f.content, f.report, 14)
+    const poCost = baseline.reduce((sum, row) => {
+      if (row.type !== 'PLACE_PO') return sum
+      const offer = f.content.suppliers.find(supplier => supplier.id === row.supplierId)!.offers.find(offer => offer.skuId === row.skuId)!
+      return sum + row.qty * offer.unitCostVnd
+    }, 0)
+    const family = f.content.tech!.families.find(row => row.id === 'wms')!
+    expect(poCost).toBeGreaterThan(0)
+    expect(poCost + payroll + Number(riskFixedReserve(f.state, f.player, f.content)) + family.basePriceVnd + family.stars[0].weeklyFeeVnd)
+      .toBeGreaterThan(f.player.cash)
+    expect(f.run(f.report, false, 14)).toEqual(baseline)
   })
 
   it('ERROR tech-player-fallback seed=1 week=10: no-tech behavior remains service2', () => {

@@ -583,3 +583,152 @@ Test Files  1 passed (1)
 ```
 
 Thus the full suite is **not green**; the performance case passes in isolation, while the extra Beta hash mismatch remains unresolved and coordinator-owned. `git diff --check` passes. No new exports, dependencies or runtime changes are requested by the regression repair.
+
+## T364 — no-purchase parity and first-star value audit (2026-12-08)
+
+### Evidence and the new_urban anomaly
+
+Read-only cloud artifacts: `I:/AnhTu/Side_Project/_tc_colab_out/tc-tv8/results/beta-tech-value/{rows.csv,manifest.json}` and `tc-tv8/run.log`. The manifest records revision **e131fbe**, contracts **0.12.11**, Node **v26.14.0**, start **2026-12-08T02:22:25.818Z**, elapsed **1,917,327 ms**, seeds **1–8**, four seats × three arms × 52 weeks (**96 matches**), content SHA-256 `d4f205d04ff01e5ac5ab90f3c4bce32c9e2ddd71a31d8f6c338a3bd23c58634c`. **Correction to the task brief:** both `effectiveConfig.npcModel` and top-level `npcModel` say **utility-v2**, not utility-v3. The current `BETA_PRESET` also uses utility-v2. Do not relabel these observations or silently change the model for a paired rerun. Events/risks/seasons are off, index 10000, cover 14, seven NPCs, no rotation.
+
+The retained log reports:
+
+| Seat | tech median profit Δ VND | Strict wins | tech no purchase | tech1 no purchase |
+|---|---:|---:|---:|---:|
+| industrial-C01 | 0 | 0/8 (8 ties) | 8/8 | 8/8 |
+| residential-C02 | 45,764,530 | 7/8 | 0/8 | 8/8 |
+| central_market-C03 | −85,495,848 | 3/8 | 0/8 | 8/8 |
+| new_urban-C04 | −17,181,829 | 0/8 | 8/8 | 8/8 |
+| ALL (descriptive, correlated seats) | 0 | 10/32 (31.25%) | 16/32 | 32/32 |
+
+`tech1` ties in 24/32 and has the same negative new_urban median despite spending zero. No-purchase runs stay censored; the tier-1 payback median is **n/a**, not zero or evidence of bad purchased-tech payback. These are historical, **pre-fix** results, not a new experiment.
+
+**Proven policy bug, not an engine/RNG/fee diagnosis:** `techPlayer` previously subtracted `riskFixedReserve + due payables + equipped fees` from the company cash passed into `service2Player`. `none` passes actual cash. `service2Player` then reserves its own two payrolls and pending POs and allocates cash-bound replenishment. Thus tech changed operating quantities without acquiring anything. `riskFixedReserve` includes **4,400,000 VND weekly new_urban rent** even in the risks-off experiment (`sim-core/src/validate.ts:40–51`). Checking seed 1, W1–2 rows match; in W3 all eight seeds show none revenue **296,212,000**, profit **26,028,520**, cash **248,230,500**, versus both unpurchased treatments revenue **290,912,000**, profit **25,292,920**, cash **252,794,900**. W3 differences are already **−5,300,000 revenue / −735,600 profit / +4,564,400 cash**, with zero acquisition, fees, owned and equipped tech. This is consistent with changed cash allocation, not a hidden tech fee. Rows alone cannot identify the exact PO/SKU commands or allocate the entire annual delta.
+
+**Fix:** always generate base operating commands from the same state/cash as service2. Keep fixed obligations, due payables, existing/marginal upkeep, pending/new POs, funded hires and two payrolls in the **discretionary-tech** affordability calculation. Do not fix the comparison by changing the control. Existing paid permissions can still alter operations intentionally; equal commands are required for the no-purchase/no-paid-control/no-reroll case with the same valid previous report. The policy still protects discretionary purchases; it does not add solvency guarantees to service2's baseline operating plan. Report-evidence validation remains unchanged.
+
+Regression: a cash-bound new_urban fixture with rent and 5M due payables, no valued technology, valid own report, both `tech` and `tech1`. Before the fix, service2 ordered **2100/40/12 packs** but tech ordered **1780/30/9** for C04-01/02/03; both parity assertions failed. After the fix both command arrays exactly match service2. A separate profitable-WMS fixture verifies operating POs are not reduced to fund tech: the purchase is declined when the unchanged orders leave insufficient protected surplus. Existing purchase/funding/fee/control tests remain green.
+
+### What the gain check actually measures
+
+**Family tier ≠ star level.** `tech1` requires family `tier === 1`, first-copy `targetStars === 1`, and never repurchases/upgrades/focuses/rerolls. WMS, TMS and ERP remain **tier 2 at 1★**. Among tier-1 families, only DMS reaches the gain calculation: HRMS1 is deliberately excluded without its 2★ training path, CRM is excluded by the family whitelist, and Anti-DDoS/WAF are excluded in this risks-off trial. Reducing the price of an excluded family cannot make it buyable by this policy.
+
+For preparation week `w`, **W = 52 − w** productive weeks. The strict comparison is `gain > actual offer price (or 1.25P ACTIVE direct price) + marginal weekly fee × W + futureCost`, followed by authoritative offer/prerequisite/slot/gate checks and protected-surplus validation. This is a remaining-match projected-return check, **not a six-week payback constraint**. An unavailable passive offer cannot be purchased directly; the policy's fallback price is not an actual passive purchase route.
+
+- **WMS:** only when previous delivered packs reach reconstructed weekly pick capacity and overdue own GT backlog has usable matching stock. `gain = min(floor(weeklyPick × deltaPick / (10000 + existingPickBonus)), stockBackedBacklog) × floor(positiveGTContribution / delivered) × W`. Contribution uses GT revenue less cheapest public supplier procurement and baseline variable freight. Receiving-loss savings are omitted, despite T352's now-live 0.5% receipt-loss base and WMS1's 15% reduction. No ordinary expiry saving is implied.
+- **TMS:** `gain = floor(delivered × logisticsPerPackVnd × deltaTransportBps / 10000) × W`. Current content rate is **100 VND/pack** (300 is only the absent-field fallback). 1★ therefore saves **8 VND/delivered pack**, not 8% of all logistics or all operating costs. Counting only freight is the correct scope; variable paperwork/rent/wages do not belong in this base.
+- **DMS:** let `E = floor(delivered × newOutletCount / currentPartnerCount)` and `M` be the above contribution/pack. Gain is `E × M × max(0, W − ceil(expansionLeadDays/7)) − expansionCost`, only if compatible targets, at least one home sales worker, assigned sales coverage and spare pick capacity pass. Terms come from target-region rent, target outlet count, sales capacity **8 outlets/worker**, lead **7 days**. The policy takes the cheapest eligible expansion and does not value paid pricing/marketing. No aggregate CSV field identifies which capacity/storage/staffing test failed in a particular week.
+- **HRMS (full only):** values one eligible warehouse worker's incremental trained throughput over remaining weeks after training lead/downtime, less downtime contribution and **800,000 VND training cost**. Training is seven days / +1000 bps; the code floors extra capacity per day before multiplying by seven. Buying 1★ also includes the future **2P** upgrade and the 2★−1★ fee difference over W. Home hiring already works without paid HRMS; a passive HRMS1 efficiency buff would violate its fixed feature contract.
+- **ERP:** never newly acquired; large receivables are tied-up cash, not observable incremental financed sales. Existing paid credit/budget/floor controls remain usable.
+
+### All-family first-star hurdles
+
+Amounts are **M VND**. P and f are current shop first-copy price and weekly fee. `P + 50f` is an arithmetic **W2 screen**, common to all four seats, not a claim that an offer was present or that an excluded family's gain was calculated. ACTIVE direct purchase substitutes 1.25P. Effects remain the current content values; no proposed prices/effects appear in this table.
+
+| Family (tier) | P | f | P + 50f | 1★ return / policy treatment |
+|---|---:|---:|---:|---|
+| DMS (1) | 3 | .04 | 5 (direct 5.75) | Expansion gain above; only candidate in tech1. |
+| HRMS (1) | 3 | .04 | 5 (direct 5.75) | Full only: add **8** follow-up cost at W2 (6 upgrade + 2 marginal fees); training cost/downtime are already inside gain. |
+| ERP (2) | 5 | .06 | 8 (direct 9.25) | Excluded new purchase; no profit proxy for liquidity. |
+| WMS (2) | 20 | .50 | 45 | Full only: pick +5%; ignores receiving-loss −15%. |
+| TMS (2) | 20 | .50 | 45 | Full only: variable GT freight −8%. |
+| CRM (1) | 15 | .30 | 30 | Excluded even from tech1; **live** repeat retention 90%→92% is not valued. |
+| Camera AI (2) | 20 | .30 | 35 | Excluded; **live** weekly warehouse-theft loss −20% not valued. |
+| SCM (3) | 20 | .35 | 37.5 | Excluded; supplier-delay risk −10%, no positive delay-risk base in round scheduling. |
+| DWH (3) | 20 | .35 | 37.5 | Excluded; four-week history not used by this policy. |
+| BI (2) | 25 | .50 | 50 | Excluded; diagnosis level 1 not used. |
+| AI Forecast (4) | 25 | .50 | 50 | Excluded; residual error −10%, DWH/four-history-week prerequisites, no forecast-using policy. |
+| RPA (3) | 20 | .30 | 35 | Excluded; **live** variable paperwork workload −10%, not wages. |
+| Cloud (2) | 25 | .50 | 50 | Excluded; eligible infrastructure −5%, no positive recurring infrastructure base; buyer makes no IT-capacity purchases. |
+| iPaaS (3) | 20 | .30 | 35 | Excluded; latency −10%, two paid ACTIVE apps required, no positive latency base. |
+| Anti-DDoS (1) | 10 | .15 | 17.5 | Excluded; incident impact −40%, risks off/no D2C policy. |
+| WAF (1) | 10 | .15 | 17.5 | Excluded; web-incident risk −35%, risks off/no D2C policy. |
+| EDR (2) | 20 | .20 | 30 | Excluded; malware risk −30%, risks off. |
+| Backup/DR (2) | 20 | .20 | 30 | Excluded; data loss −30%, no valued incident exposure here. |
+| NGFW (2) | 20 | .20 | 30 | Excluded; network risk −20%, risks off. |
+| SOC/SIEM (3) | 20 | .20 | 30 | Excluded; cyber recovery −20%, risks off. |
+
+**Per-seat identifiability, not fabricated gains:**
+
+| Seat | tech1 evaluated family | What these rows establish | Exact per-week WMS/TMS/HRMS/DMS gain vs cost |
+|---|---|---|---|
+| industrial-C01 | DMS only | Neither treatment acquires tech; paired profit ties. | Unavailable from aggregate rows. |
+| residential-C02 | DMS only | tech buys; tech1 does not. This does not identify the purchased family. | Unavailable from aggregate rows. |
+| central_market-C03 | DMS only | tech buys; tech1 does not. This does not identify the purchased family. | Unavailable from aggregate rows. |
+| new_urban-C04 | DMS only | Neither treatment acquires tech; pre-fix reserve changes operations. | Unavailable from aggregate rows. |
+
+`BetaRow.gtPacksSold` is **shelf-sale history**, not the policy's `previous.clusterSku[].delivered`. The export lacks that report, stock-backed overdue backlog, effective/training workforce, chosen expansion eligibility, actual offers, receipt-loss base, repeat allocations and charged-order counts. Revenue minus profit gives aggregate costs but cannot recover those missing bases. Even delivered freight cannot be reconstructed exactly from consumer shelf sales. Therefore an exact numerical family-by-family/per-week gain audit **cannot honestly be computed from this CSV** without new cloud telemetry/state checkpoints. Excluded families have **no evaluated gain**, not a measured zero return.
+
+Some useful quantitative hurdles can nevertheless be computed from content, applying identically to all four seats:
+
+- TMS1 requires **>62,500 delivered packs/week just to cover its 500k fee**. At W2 its full screen needs **>112,500/week** (45M / 50 / 8); an optimistic six-productive-week return needs about **479,167/week**, before acquisition-week fees. Two baseline warehouse workers handle **17,500/week**, saving only **140,000/week** at saturation, below upkeep. This establishes a real TMS1 hurdle at baseline staffing, but it cannot explain tech1 (which excludes TMS) or price the actual full-plan path.
+- At that same baseline saturated capacity, WMS1 adds at most **875 packs/week** before backlog limits. W2 needs at least **1029 VND contribution/extra pack**; an optimistic six-week return needs **4381 VND/pack**, before acquisition-week fees, backlog/stock/demand changes and rounding. Nonbinding picking yields zero modeled gain even if the live receiving-loss reduction could help.
+- CRM1's live increment is **2pp**, capped by repeat eligibility, fulfilled incremental packs and capacity. At W2 a simple stable-margin gross screen requires repeat-allocated packs × incremental contribution/pack **>30M VND/week** (600k/.02). A six-week screen requires **140M/week**, ignoring startup fees and fulfillment constraints. The export has neither eligible repeat allocation nor incremental contribution; the policy never evaluates this screen.
+- WMS receiving savings have an approximate unrounded ceiling of **0.075% of received book cost** (0.5% × 15%). Camera AI1 similarly saves approximately **0.04% of eligible warehouse book value/week** (0.2% × 20%), before whole-pack rounding. RPA1 saves **500 VND/charged order** before vendor stacks: **>600 orders/week** to exceed upkeep alone, **>1400/week** at the W2 purchase screen. No such eligible bases are recorded by seat.
+
+These are diagnostic arithmetic, **not new balance numbers or proposed effects**. T352 supersedes the historical T348 claims that CRM, receipt loss, theft and paperwork have no consumers. The remaining issue is the buyer's omitted valuations/observations. Existing vendor discounts/stacks can also change fees and marginal returns; the current policy uses gross catalogue upkeep and does not value prospective synergies.
+
+### Decision, scope and follow-up
+
+**No content candidate adopted:** the condition in task step 3 is not established. Zero tier-1 purchases mainly measures a narrow/exclusionary policy, not a failed gain-vs-price comparison for every first star. Do not make CRM free, inflate effects the policy never reads, promote WMS/TMS to tier 1, or promise universal six-week returns. Preserve T345/T348 prices, fees, tiers, effects, feature lists, availability and historical S3/M1 content. There are **no changed content values**, no content-test change, no content version/hash change, no engine/schema change and no new export/dependency.
+
+Callers/fixtures audited: `techPlayer` is routed by `beta-common.ts::playerPolicy`, direct T360 runner reroll arms, and `beta-experiments.test.ts`; `tech-player.test.ts` exercises gain/funding/permissions/rerolls. Existing T360 edits were already present and are retained. Summary tests remain unchanged. No fixture/golden arrays were edited. **Policy-runner Beta golden outputs may change** because operating commands change; content hashes and historical engine replay fixtures should not change from this patch. Coordinator owns any intentionally affected golden regeneration.
+
+Requests: coordinator/policy owner should authorize a separately measured buyer revision that values observable T352 CRM/WMS/Camera/RPA benefits, or approve the intended tier-1 cohort semantics. Runner owner should capture family, offer/direct price, prerequisites/eligibility, delivered/backlog/pick/margin, gain, marginal fee, W, follow-up cost, protected surplus and rejection reason before each decision; report per-seat acceptance/skips and selected family, not inferred family ROI from aggregate P&L. Diagnose DMS's cheapest-candidate/storage/sales/headroom gates from those traces before reducing its already discounted price. Then measure candidate economics on paired/disjoint seeds targeting **55–70%**, not 100%, with censored full-cohort payback **≤6 weeks**. T364 does not claim B-2, B-3, B-7, S19 or Q06 closure.
+
+### Verification
+
+Only focused tests/typechecking ran; no simulation experiment, sweep, plan, NPC tuning, full harness, cloud job or golden regeneration.
+
+```text
+Before fix, with the two new parity assertions:
+npx vitest run packages/test-harness/test/tech-player.test.ts
+Test Files  1 failed (1)
+     Tests  2 failed | 35 passed (37)
+
+After fix (before adding the operating-priority case):
+Test Files  1 passed (1)
+     Tests  37 passed (37)
+
+Final focused caller suite, single worker and the package's normal 60s timeout:
+npx vitest run packages/test-harness/test/tech-player.test.ts packages/test-harness/test/beta-tech-value.test.ts packages/test-harness/test/beta-tech-value-arms.test.ts packages/test-harness/test/beta-experiments.test.ts --config packages/test-harness/vitest.config.ts --maxWorkers=1
+Test Files  4 passed (4)
+     Tests  94 passed (94)
+
+npm run typecheck
+exit 0 (all workspaces)
+```
+
+The first four-file root-config invocation failed **2/94**: the newly added operating-priority fixture left 6.9M more surplus than intended (fixed its cash setup, not production logic), and `beta-experiments` CLI validation exceeded the root default **5s** timeout. The final command uses the harness's existing **60s** configuration and one worker; neither production test timeouts nor assertions were weakened. No content tests were required for unchanged content; no content-suite PASS is claimed.
+
+### Exact cloud handoff — not executed
+
+After coordinator review/merge/push, substitute the **published full** revision for `MERGED_SHA`. All commands run from cloud repository root with the pinned Node version and installed lockfile. Keep utility-v2 for comparison with the supplied manifest. The shared CLI does not accept `--npc-model` for this experiment; any future utility-v3 comparison requires owner-approved runner/config support and a separately labeled paired baseline.
+
+Default three-arm B-2 rerun (96 matches, seeds 1–8; valid on Kaggle/Colab/Modal):
+
+```sh
+npm run experiment -w packages/test-harness -- beta-tech-value --seeds 8 --threads 4 --output-dir results/beta-tech-value/t364
+```
+
+Kaggle submission through the existing helper:
+
+```sh
+python scripts/kaggle/run_kaggle.py push --ref MERGED_SHA --label t364-value --cmd "npm run experiment -w packages/test-harness -- beta-tech-value --seeds 8 --threads 4 --output-dir results/beta-tech-value/t364"
+```
+
+T360 direct **`--arms`** CLI, four shards, **40 matches/shard** (two seeds × four seats × five arms), serial per process. At the task's 2–3 core-minutes/match estimate this is 80–120 minutes/shard, an estimate, not a runtime guarantee. Do not send these flags through the shared CLI; do not include unsupported `gate-off`/`focus-15` arms or a direct `--threads` flag.
+
+```sh
+python scripts/kaggle/run_kaggle.py push --ref MERGED_SHA --label t364-arms-s1 --cmd "node packages/test-harness/src/experiments/beta-tech-value.ts --arms none,tech,tech1,reroll-one,reroll-max --seeds 2 --seed-from 1 --seats 4 --output-dir packages/test-harness/results/tech-arms/t364-s1"
+python scripts/kaggle/run_kaggle.py push --ref MERGED_SHA --label t364-arms-s2 --cmd "node packages/test-harness/src/experiments/beta-tech-value.ts --arms none,tech,tech1,reroll-one,reroll-max --seeds 2 --seed-from 3 --seats 4 --output-dir packages/test-harness/results/tech-arms/t364-s2"
+python scripts/kaggle/run_kaggle.py push --ref MERGED_SHA --label t364-arms-s3 --cmd "node packages/test-harness/src/experiments/beta-tech-value.ts --arms none,tech,tech1,reroll-one,reroll-max --seeds 2 --seed-from 5 --seats 4 --output-dir packages/test-harness/results/tech-arms/t364-s3"
+python scripts/kaggle/run_kaggle.py push --ref MERGED_SHA --label t364-arms-s4 --cmd "node packages/test-harness/src/experiments/beta-tech-value.ts --arms none,tech,tech1,reroll-one,reroll-max --seeds 2 --seed-from 7 --seats 4 --output-dir packages/test-harness/results/tech-arms/t364-s4"
+```
+
+The same quoted `node ... --arms ...` payloads can run in an already provisioned Colab/Modal checkout. Collect each shard's **`.match.json` checkpoints**, not just CSVs, into the matching directories on one cloud VM; verify identical revision/content/source hashes. Merge/re-score without simulation:
+
+```sh
+node packages/test-harness/src/experiments/beta-tech-value.ts --summarize packages/test-harness/results/tech-arms/t364-s1 packages/test-harness/results/tech-arms/t364-s2 packages/test-harness/results/tech-arms/t364-s3 packages/test-harness/results/tech-arms/t364-s4 --output-dir packages/test-harness/results/tech-arms/t364-merged
+```
+
+The shared rerun supplies the existing B-2 table/payback report; T360's checkpoint summary supplies B-3/B-7 diagnostics and must not be mislabeled as a new per-family six-week payback report. Preserve every no-purchase/censored run, per-seat uncertainty and acquisition/upkeep accounting. For an attribution comparison use the archived e131fbe rows as **pre-fix policy**, not as a content-price control. No acceptance claim follows from eight seeds alone.
