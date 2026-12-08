@@ -42,12 +42,15 @@ describe('T341 paired channel experiment', () => {
 
   it('ERROR arms seed=1 week=5: same pricing, service and prerequisite policy; only channel commands differ on the same funded state', () => {
     const content = beta, state = ready(content), snapshot = structuredClone(state)
+    const site = content.channels!.retailSites.filter(row => row.regionId === state.companies[0].regionId)
+      .sort((a, b) => a.openingCostVnd - b.openingCostVnd || a.id.localeCompare(b.id))[0]
     const commands = arms.map(arm => channelPlayer(state, content, undefined, arm))
     const tech = (rows: typeof commands[number]) => rows.filter(row => row.type.includes('TECH') || row.type.startsWith('BUY_'))
     commands.forEach(rows => expect(tech(rows)).toEqual(tech(commands[0])))
     expect(commands[0].some(row => row.type === 'OPEN_RETAIL_SITE' || row.type === 'OPEN_ONLINE_CHANNEL')).toBe(false)
     for (const rows of commands.slice(1)) {
-      expect(rows).toContainEqual(expect.objectContaining({ type: 'HIRE', role: 'sales', count: 2 }))
+      expect(rows.filter(row => row.type === 'HIRE' && row.role === 'sales'))
+        .toEqual([{ type: 'HIRE', role: 'sales', count: site.staffRequired }])
       expect(rows.some(row => row.type === 'OPEN_RETAIL_SITE')).toBe(false)
     }
     expect(commands[1].some(row => row.type === 'OPEN_ONLINE_CHANNEL')).toBe(false)
@@ -109,8 +112,8 @@ describe('T341 paired channel experiment', () => {
     const chain = channelPlayer(state, content, undefined, 'chain').filter(row => row.type === 'SET_CHANNEL_MIX')
     expect(chain.length).toBeGreaterThan(0)
     expect(chain.every(row => row.ownedStoreBps === 10_000 && row.gtBps === 0 && row.d2cBps === 0 && row.marketplaceBps === 0)).toBe(true)
-    state.companies[0].workforce.find(row => row.role === 'sales')!.headcount += 2
-    state.hrmsState!.companies[0].groups.find(row => row.role === 'sales')!.headcount += 2
+    state.companies[0].workforce.find(row => row.role === 'sales')!.headcount += site.staffRequired!
+    state.hrmsState!.companies[0].groups.find(row => row.role === 'sales')!.headcount += site.staffRequired!
     const hybrid = channelPlayer(state, content, undefined, 'hybrid')
     expect(hybrid).toContainEqual(expect.objectContaining({ type: 'SET_CHANNEL_MIX', gtBps: 2500, ownedStoreBps: 2500, marketplaceBps: 2500, d2cBps: 2500 }))
     for (const price of hybrid.filter(row => row.type === 'SET_ONLINE_PRICE')) {
@@ -164,8 +167,10 @@ describe('T341 paired channel experiment', () => {
   it('ERROR site-rows seed=1 week=5: keeps per-site/SKU stocks, admissions, sales and allocated wages separate from route payroll', () => {
     const state = ready(), player = state.companies[0], channels = state.channelsState!.companies[0]
     const sales = player.workforce.find(row => row.role === 'sales')!
-    sales.headcount = 6
     const sites = beta.channels!.retailSites.filter(row => row.regionId === player.regionId)
+      .sort((a, b) => a.openingCostVnd - b.openingCostVnd || a.id.localeCompare(b.id))
+    const storeStaff = sites.reduce((sum, site) => sum + site.staffRequired!, 0)
+    sales.headcount = beta.startingWorkforce.sales + storeStaff
     channels.retailSites = sites.map(site => ({ siteId: site.id, companyId: player.id, status: 'OPEN', signedWeek: 3,
       activationWeek: 4, closedWeek: null, openingCostVnd: site.openingCostVnd, weeklyRentVnd: site.weeklyRentVnd,
       weeklyFixedCashCostVnd: site.weeklyFixedCashCostVnd }))
@@ -180,16 +185,17 @@ describe('T341 paired channel experiment', () => {
     expect(rows[0]).not.toHaveProperty('profitVnd')
     expect(rows.find(row => row.siteId === sites[0].id && row.skuId === lot.skuId)).toMatchObject({
       shelfPacks: 20, serviceAdmittedPacks: 100, ownedPacks: 5, staffed: true,
-      storeWagesVnd: 2 * sales.weeklyWageVnd, storeFixedVnd: sites[0].weeklyFixedCashCostVnd })
+      storeWagesVnd: sites[0].staffRequired! * sales.weeklyWageVnd, storeFixedVnd: sites[0].weeklyFixedCashCostVnd })
     expect(rows.filter(row => row.siteId === sites[1].id).every(row => row.shelfPacks === 0 && row.ownedPacks === 0
-      && row.storeWagesVnd === 2 * sales.weeklyWageVnd)).toBe(true)
+      && row.storeWagesVnd === sites[1].staffRequired! * sales.weeklyWageVnd)).toBe(true)
     expect([...new Map(rows.map(row => [row.siteId, row.storeWagesVnd])).values()].reduce((sum, value) => sum + value, 0))
-      .toBe(4 * sales.weeklyWageVnd)
+      .toBe(storeStaff * sales.weeklyWageVnd)
     expect(state).toEqual(snapshot)
-    channels.retailSites = []; channels.ownedShelfLots = []; sales.headcount = 4
+    channels.retailSites = []; channels.ownedShelfLots = []; sales.headcount = beta.startingWorkforce.sales + sites[0].staffRequired!
     const hiring = channelSiteRows(beta, state, state, { seat: 'industrial-C07', arm: 'gt-owned', seed: 1 }, new Map())
     expect(hiring).toHaveLength(3)
-    expect(hiring.every(row => row.status === 'HIRING' && row.storeWagesVnd === 2 * sales.weeklyWageVnd && row.storeFixedVnd === 0)).toBe(true)
+    expect(hiring.every(row => row.siteId === sites[0].id && row.status === 'HIRING'
+      && row.storeWagesVnd === sites[0].staffRequired! * sales.weeklyWageVnd && row.storeFixedVnd === 0)).toBe(true)
   })
 
   it('ERROR payback seed=1 week=4: unopened/unrecovered is null, threshold is inclusive, first crossing persists', () => {

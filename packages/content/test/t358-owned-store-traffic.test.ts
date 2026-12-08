@@ -16,10 +16,10 @@ const smoke = readFileSync(new URL('../../../docs/content-beta/channels-smoke.md
 const decisions = readFileSync(new URL('../../../docs/content-beta/decisions.md', import.meta.url), 'utf8').split('## T358 diagnosis record')[1]!
 
 describe('T358 owned-store reach diagnosis (no match or experiment)', () => {
-  it('ERROR T358 validates unchanged site economics against the decision record', () => {
+  it('ERROR T358 validates retained site economics (staffing superseded by T369)', () => {
     const channels = ContentSchema.parse(anPhuBeta).channels!
     for (const row of channels.retailSites) {
-      for (const field of ['shelfCapacityPacks', 'dailyServiceCapacityPacks', 'openingCostVnd', 'staffRequired'] as const) {
+      for (const field of ['shelfCapacityPacks', 'dailyServiceCapacityPacks', 'openingCostVnd'] as const) {
         const line = decisions.split('\n').find(line => line.startsWith(`| \`channels.retailSites[*].${field}\` |`))
         expect(line, `ERROR T358 documented ${field}`).toBeDefined()
         expect(line!.replaceAll('_', ''), `ERROR T358 unchanged ${field}`).toContain(`| ${row[field]} → ${row[field]} |`)
@@ -35,7 +35,7 @@ describe('T358 owned-store reach diagnosis (no match or experiment)', () => {
     expect(channels.retailSites.filter(row => row.regionId === site.regionId))
       .toHaveLength(anPhuBeta.clusters.filter(row => row.regionId === site.regionId).length)
     expect(site.clusterId).toBe('ind_factory_gate')
-    expect(anPhuBeta.startingWorkforce.sales).toBe(site.staffRequired)
+    expect(anPhuBeta.startingWorkforce.sales, 'ERROR T358 normal GT route staff stay unchanged').toBe(2)
   })
 
   it.each(cases)('ERROR T358 $categoryId pins cluster reach and initial attraction seed=1 week=1', row => {

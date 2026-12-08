@@ -98,12 +98,12 @@ describe('T238 Beta channel, site and online seeds', () => {
     })
   })
 
-  it('ERROR T240b2 assigns two sales staff to every generated and assembled Beta site', () => {
+  it('ERROR T369 assigns one paid sales operator to every generated and assembled Beta site', () => {
     for (const content of [{ ...base, channels }, anPhuBeta]) {
       const catalogue = content.channels!
       expect(catalogue.retailSites).toHaveLength(content.clusters.length)
       for (const site of catalogue.retailSites) {
-        expect(site.staffRequired, `ERROR T240b2 staffing ${site.id}`).toBe(2)
+        expect(site.staffRequired, `ERROR T369 staffing ${site.id}`).toBe(1)
       }
     }
     expect(anPhuM1.channels, 'ERROR T240b2 legacy channels stay absent').toBeUndefined()

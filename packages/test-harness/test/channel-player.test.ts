@@ -191,7 +191,7 @@ describe('T361 channel builds (bounded command/lifecycle fixtures)', () => {
   })
 
   it('ERROR T361-cluster-chain seed=1 week=1..8: staffs each cluster sequentially, switches only after all OPEN, and restores GT on shortage', () => {
-    const { content, state, player, sites, routeGroups, step, syncWorkforce } = buildFixture('cluster-chain')
+    const { content, state, player, sites, routeGroups, step, activeSales, syncWorkforce } = buildFixture('cluster-chain')
     const homeClusters = content.clusters.filter(row => row.regionId === player.regionId).map(row => row.id).sort()
     expect(sites).toHaveLength(2)
     expect(sites.map(row => row.clusterId).sort()).toEqual(homeClusters)
@@ -215,6 +215,7 @@ describe('T361 channel builds (bounded command/lifecycle fixtures)', () => {
       [{ type: 'HIRE', role: 'sales', count: sites[1].staffRequired }], [], [], [],
     ])
     expect(weeks.map(row => row.bids.map(bid => bid.siteId))).toEqual([[], [sites[0].id], [], [sites[1].id], [], []])
+    expect(activeSales()).toBe(content.startingWorkforce.sales + sites.reduce((sum, site) => sum + site.staffRequired!, 0))
     expectMixes(weeks[3].commands, 5000, 5000)
     expectMixes(weeks[5].commands, 0, 10_000)
     const zeroCaps = player.policies.deliveryLimits.filter(row => row.maxPacksPerDay === 0)
@@ -226,6 +227,7 @@ describe('T361 channel builds (bounded command/lifecycle fixtures)', () => {
     const lastHire = groups.find(row => row.role === 'sales' && row.effectiveDay === 22)!
     expect(lastHire).toBeDefined()
     lastHire.headcount--
+    state.hrmsState!.companies[0].groups = groups.filter(row => row.headcount > 0)
     syncWorkforce()
     const shortage = step(7)
     expect(shortage.hires).toEqual([{ type: 'HIRE', role: 'sales', count: 1 }])
