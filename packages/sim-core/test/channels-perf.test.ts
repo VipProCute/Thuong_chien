@@ -1,4 +1,4 @@
-import { CompanyChannelStateSchema, InventoryLotSchema, fixtureBetaContent, fixtureBetaMatchState, fixtureContentMini, fixtureMatchConfig } from '@tc/contracts'
+import { CompanyChannelStateSchema, InventoryLotSchema, MatchChannelStateSchema, OnlineOrderSchema, PublicChannelContentSchema, fixtureBetaContent, fixtureBetaMatchState, fixtureContentMini, fixtureMatchConfig } from '@tc/contracts'
 import type { CompanyChannelState, InventoryLot, OnlineOrder } from '@tc/contracts'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createOnlineDispatchDay, dispatchOnlineOrder } from '../src/channels/online.ts'
@@ -37,6 +37,31 @@ const request = (i: number) => ({ companyId, channelContent,
     demandOriginId: `need_${i}`, lines: [{ skuId: 'noodle_cup', qty: 1 }] },
 })
 afterEach(() => vi.restoreAllMocks())
+
+it('ERROR round parses channel history once per simulated week, not per day/order seed=1 week=2', () => {
+  const content = { ...fixtureContentMini, channels: { ...terms, onlineChannels: channelContent } }
+  const config = { ...fixtureMatchConfig, stateRules: 'v2' as const, marketModel: 'idle' }
+  const state = startMatch(createInitialState(config, content, [{ id: companyId, name: 'Player', profile: 'PLAYER' }]),
+    [{ companyId, regionId: 'industrial', categoryId: 'C07' }], content, 30000)
+  state.round = 2; state.gtOrders = []
+  state.channelsState!.companies[0] = channels(128)
+  const before = JSON.stringify({ state, content })
+  const matchParse = vi.spyOn(MatchChannelStateSchema, 'parse')
+  const companyParse = vi.spyOn(CompanyChannelStateSchema, 'parse')
+  const orderParse = vi.spyOn(OnlineOrderSchema, 'parse')
+  const catalogueParse = vi.spyOn(PublicChannelContentSchema, 'parse')
+  const historyRun = vi.spyOn(OnlineOrderSchema._zod, 'run')
+  const base = marketModels['logit-v3']!
+  const result = makeResolveWeek({ idle: { ...base, id: 'idle', outletReorderDay: () => [],
+    sellOutDay: input => ({ sales: [], unmet: [], carry: input.carry }) } })(state, [], config, content)
+  expect(matchParse).toHaveBeenCalledTimes(1)
+  expect(catalogueParse).toHaveBeenCalledTimes(1)
+  expect(companyParse).not.toHaveBeenCalled()
+  expect(orderParse).not.toHaveBeenCalled()
+  expect(historyRun).toHaveBeenCalledTimes(128)
+  expect(result.state.channelsState!.companies[0].onlineOrders).toEqual(state.channelsState!.companies[0].onlineOrders)
+  expect(JSON.stringify({ state, content })).toBe(before)
+})
 
 it('ERROR channel-day parity preserves serialized orders, stock order, fees and failed-admit retries seed=1 week=2', () => {
   let legacy = channels(3), inventory = [lot('z'), lot('unrelated', 'other'), { ...lot('a'), qty: 3 },

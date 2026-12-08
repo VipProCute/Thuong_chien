@@ -211,6 +211,24 @@ describe('online dispatch', () => {
   })
 })
 
+it('ERROR public online helpers preserve exact invalid-order and content errors seed=1 week=2', () => {
+  const invalid = { ...sent().order, grossVnd: -1 }
+  const checked = OnlineOrderSchema.safeParse(invalid)
+  if (checked.success) throw new Error('ERROR invalid-order fixture seed=1 week=2')
+  for (const call of [
+    () => plannedReturnDay(invalid, content(), 1),
+    () => collectOnlineSettlement(invalid, 12),
+    () => deliverOnlineOrder({ order: invalid, channelContent: content(), day: 12, seed: 1 }),
+    () => returnOnlineOrder({ order: invalid, channelContent: content(), inventoryLots: [], day: 15, seed: 1 }),
+  ]) expect(call).toThrow(checked.error)
+  const invalidContent = content()
+  invalidContent[0].fulfilment.packingPerOrderVnd = -1
+  const checkedContent = OnlineChannelContentSchema.safeParse(invalidContent[0])
+  if (checkedContent.success) throw new Error('ERROR invalid-content fixture seed=1 week=2')
+  expect(() => plannedReturnDay(sent().order, invalidContent, 1)).toThrow(checkedContent.error)
+  expect(() => send({ channelContent: invalidContent })).toThrow(checkedContent.error)
+})
+
 describe('online delivery, settlement and returns', () => {
   it('ERROR marketplace success: revenue once, fee deducted from payout, settles after 7 days to cash', () => {
     const r = sent()

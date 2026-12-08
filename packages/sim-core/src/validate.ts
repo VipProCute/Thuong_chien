@@ -153,8 +153,8 @@ export function hrmsLockEntries(companyId: string, week: number, result: HrmsDra
       { account: 'severance', debit: result.severanceVnd, credit: 0 }, { account: 'cash', debit: 0, credit: result.chargedVnd }]
       .filter(line => line.debit || line.credit) as LedgerEntry['lines'] }] : [])
 }
-import { activateOnlineChannels, closeOnlineChannel, openOnlineChannel } from './channels/online.ts'
-import { activateSites, closeSite, resolveSiteOpenings } from './channels/sites.ts'
+import { activateOnlineChannels, activateOnlineChannelsValidated, closeOnlineChannel, closeOnlineChannelValidated, openOnlineChannel, openOnlineChannelValidated } from './channels/online.ts'
+import { activateSites, closeSite, closeSiteValidated, resolveSiteOpenings, resolveSiteOpeningsValidated } from './channels/sites.ts'
 
 export function siteOpeningGate(content: Content, company: Company, channels: CompanyChannelState, siteId: string,
   week: number, activeStars: { DMS: number | null; ERP: number | null; TMS: number | null }, cashVnd: bigint) {
@@ -177,22 +177,42 @@ export const isFinanceCommand = (command: Command): command is FinanceCommand =>
 const channelTypes = new Set<string>(ChannelCommandSchemas.map(schema => schema.shape.type.value))
 export const isChannelCommand = (command: Command): command is ChannelCommand => channelTypes.has(command.type)
 
-/** Shared draft transition; site bids project a win to reserve cash and staff until the lock's contest. */
-export function applyChannelCommand(input: {
+type ChannelCommandInput = {
   channels?: CompanyChannelState; company: Company; command: ChannelCommand; content: Content; week: number;
   activeStars: { DMS: number | null; CRM: number | null; ERP: number | null; TMS: number | null }; cashVnd: bigint
   sitesState?: MatchState['channelsState']; seed?: number
-}): { channels: CompanyChannelState; entries: LedgerEntry[]; cashDeltaVnd: number } {
+}
+const channelTransitions = { resolveSiteOpenings, closeSite, openOnlineChannel, closeOnlineChannel }
+const validatedChannelTransitions = {
+  resolveSiteOpenings: resolveSiteOpeningsValidated, closeSite: closeSiteValidated,
+  openOnlineChannel: openOnlineChannelValidated, closeOnlineChannel: closeOnlineChannelValidated,
+}
+
+/** Shared draft transition; site bids project a win to reserve cash and staff until the lock's contest. */
+export function applyChannelCommand(input: ChannelCommandInput) {
   const command = CommandSchema.parse(input.command)
   if (!isChannelCommand(command) || !input.content.channels || !input.channels) throw new Error('Channels are not enabled')
-  let channels = CompanyChannelStateSchema.parse(input.channels)
+  const channels = CompanyChannelStateSchema.parse(input.channels)
+  const result = channelCommand({ ...input, command, channels }, channelTransitions)
+  return { ...result, channels: CompanyChannelStateSchema.parse(result.channels) }
+}
+
+/** Internal draft transition for parsed commands and engine-owned content/channel state. */
+export function applyChannelCommandValidated(input: ChannelCommandInput) {
+  return channelCommand(input, validatedChannelTransitions)
+}
+
+function channelCommand(input: ChannelCommandInput, transitions: typeof channelTransitions): { channels: CompanyChannelState; entries: LedgerEntry[]; cashDeltaVnd: number } {
+  const command = input.command
+  if (!isChannelCommand(command) || !input.content.channels || !input.channels) throw new Error('Channels are not enabled')
+  let channels = input.channels
   if (channels.companyId !== input.company.id) throw new Error('Channel state belongs to another company')
   let entries: LedgerEntry[] = []
   switch (command.type) {
     case 'OPEN_RETAIL_SITE': {
       const gate = siteOpeningGate(input.content, input.company, channels, command.siteId, input.week,
         { DMS: input.activeStars.DMS, ERP: input.activeStars.ERP, TMS: input.activeStars.TMS }, input.cashVnd)
-      const opened = resolveSiteOpenings({ seed: input.seed ?? 0, week: input.week, rules: input.content.channels.openingRules,
+      const opened = transitions.resolveSiteOpenings({ seed: input.seed ?? 0, week: input.week, rules: input.content.channels.openingRules,
         sites: input.content.channels.retailSites, openRegionIds: input.content.regions.filter(row => row.open).map(row => row.id),
         state: { companies: [...(input.sitesState?.companies ?? []).filter(row => row.companyId !== channels.companyId), channels] },
         companies: [gate], bids: [{ companyId: channels.companyId, siteId: command.siteId, maxWeeklyRentVnd: command.maxWeeklyRentVnd }] })
@@ -201,17 +221,17 @@ export function applyChannelCommand(input: {
       entries = opened.entries; break
     }
     case 'CLOSE_RETAIL_SITE': {
-      const closed = closeSite({ companies: [channels] }, input.company.id, command.siteId, input.week)
+      const closed = transitions.closeSite({ companies: [channels] }, input.company.id, command.siteId, input.week)
       channels = closed.state.companies[0]!; entries = closed.entries; break
     }
     case 'OPEN_ONLINE_CHANNEL': {
-      const opened = openOnlineChannel({ channels, channelContent: input.content.channels.onlineChannels,
+      const opened = transitions.openOnlineChannel({ channels, channelContent: input.content.channels.onlineChannels,
         kind: command.kind, week: input.week, activeStars: { DMS: input.activeStars.DMS, CRM: input.activeStars.CRM },
         cashVnd: Number(input.cashVnd > 0n ? input.cashVnd : 0n) })
       if (!opened.ok) throw new Error(`Online opening rejected: ${opened.reason}`)
       channels = opened.channels; entries = opened.entries; break
     }
-    case 'CLOSE_ONLINE_CHANNEL': channels = closeOnlineChannel(channels, command.kind, input.week); break
+    case 'CLOSE_ONLINE_CHANNEL': channels = transitions.closeOnlineChannel(channels, command.kind, input.week); break
     case 'SET_CHANNEL_MIX': {
       if (!input.content.skus.some(sku => sku.id === command.skuId && sku.categoryId === input.company.categoryId)) throw new Error('SKU does not belong to the company sector')
       for (const kind of ['MARKETPLACE', 'D2C'] as const) {
@@ -221,19 +241,21 @@ export function applyChannelCommand(input: {
           throw new Error('Online fulfilment content is unresolved')
         }
       }
-      const { type: _type, ...mix } = command
+      const mix = { skuId: command.skuId, gtBps: command.gtBps, ownedStoreBps: command.ownedStoreBps,
+        marketplaceBps: command.marketplaceBps, d2cBps: command.d2cBps }
       channels = { ...channels, channelMix: [...channels.channelMix.filter(row => row.skuId !== mix.skuId), mix] }; break
     }
     case 'SET_ONLINE_PRICE': {
       if (!input.content.skus.some(sku => sku.id === command.skuId && sku.categoryId === input.company.categoryId)
         || !input.content.channels.onlineSkuEligibility.some(row => row.skuId === command.skuId && row.onlineAllowed)) throw new Error('Online-ineligible SKU')
       if (!channels.onlineChannels.some(row => row.kind === command.kind && row.status !== 'CLOSED')) throw new Error('Online channel is not open')
-      const { type: _type, ...price } = command
+      const price = { skuId: command.skuId, kind: command.kind, priceVnd: command.priceVnd }
       channels = { ...channels, onlinePrices: [...channels.onlinePrices.filter(row => row.skuId !== price.skuId || row.kind !== price.kind), price] }; break
     }
   }
   const cashDeltaVnd = entries.flatMap(entry => entry.lines).filter(line => line.account === 'cash').reduce((sum, line) => sum + line.debit - line.credit, 0)
-  return { channels: CompanyChannelStateSchema.parse(channels), entries, cashDeltaVnd }
+  if (channels.channelMix.length > 100 || channels.onlinePrices.length > 200) CompanyChannelStateSchema.parse(channels)
+  return { channels, entries, cashDeltaVnd }
 }
 const legacyTypes = new Set<string>(CommandSchema.options.slice(0, 9).map(schema => schema.shape.type.value))
 
@@ -501,7 +523,7 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
   let tech = state.techState?.companies.find(row => row.companyId === companyId)
   // Rerolls draw from the match seed, so tech needs the config (every engine caller passes it).
   const savedChannels = state.channelsState?.companies.find(row => row.companyId === companyId)
-  const activeChannels = savedChannels && state.round >= 1 ? activateOnlineChannels(activateSites({ companies: [savedChannels] }, state.round).companies[0]!, state.round) : savedChannels
+  const activeChannels = savedChannels && state.round >= 1 ? activateOnlineChannelsValidated(activateSites({ companies: [savedChannels] }, state.round).companies[0]!, state.round) : savedChannels
   const techCtx = state.techState && content.tech && config && company ? {
     seed: config.seed, content: content.tech, durationWeeks: state.techState.durationWeeks,
     business: { company, content, channels: activeChannels },
@@ -548,7 +570,8 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
   let playedCard = false
   for (const command of commands) {
     let reason = ''
-    if (!CommandSchema.safeParse(command).success) reason = 'Lệnh không hợp lệ'
+    const parsed = CommandSchema.safeParse(command)
+    if (!parsed.success) reason = 'Lệnh không hợp lệ'
     else if (state.phase !== 'PREPARE') reason = 'Không trong giai đoạn chuẩn bị'
     else if (!company) reason = 'Không tìm thấy công ty'
     else if (sector && 'skuId' in command && command.skuId !== null && !content.skus.some(sku => sku.id === command.skuId
@@ -651,8 +674,8 @@ export const validateCommands = (state: MatchState, companyId: string, commands:
         if (command.type === 'OPEN_RETAIL_SITE' && accepted.some(row => row.command.type === 'OPEN_RETAIL_SITE' && row.command.siteId === command.siteId)) {
           throw new Error('Duplicate site bid at this lock')
         }
-        const step = applyChannelCommand({ channels, company: command.type === 'OPEN_RETAIL_SITE' && sector?.activeProject
-          ? { ...draftCompany!, categoryId: sector.activeProject.toCategoryId } : draftCompany!, command, content, week: state.round,
+        const step = applyChannelCommandValidated({ channels, company: command.type === 'OPEN_RETAIL_SITE' && sector?.activeProject
+          ? { ...draftCompany!, categoryId: sector.activeProject.toCategoryId } : draftCompany!, command: parsed.data as ChannelCommand, content, week: state.round,
           activeStars: { DMS: activeDmsStars, CRM: activeCrmStars, ERP: activeErpStars,
             TMS: effectiveProducts.find(row => row.familyId === 'tms')?.stars ?? null }, cashVnd: cash,
           sitesState: state.channelsState, seed: config?.seed })
