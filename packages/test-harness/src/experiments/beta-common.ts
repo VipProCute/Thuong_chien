@@ -229,9 +229,8 @@ function runBetaJob(job: BetaJob, work: Omit<BetaWork, 'jobs'>): BetaRow[] {
       const commands = roundCommands(state, config, content, playerPolicy(arm, state, content, config, previous))
       const resolved = resolveWeek(state, commands, config, content)
       const weekly = weeklyRows(arm, seat, seed, state, resolved, work.diagnostics ? job.profileShift ?? 0 : undefined)
-      if (work.rankTrace) {
-        const scoring = resolved.state.scoring
-        if (!content.scoringV2 || !content.scoringTargets || !scoring) throw new Error('Weekly v2 scoring inputs unavailable')
+      const scoring = resolved.state.scoring
+      if (work.rankTrace && content.scoringV2 && content.scoringTargets && scoring) {
         // Score a finished copy at this report horizon without changing the simulation or its hash.
         const rankings = resolved.report.finalResult?.rankings ?? scoreFinalMatch({
           state: { ...resolved.state, phase: 'FINISHED', phaseDeadline: null }, targets: content.scoringTargets,
