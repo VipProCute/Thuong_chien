@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { ContentSchema, TechContentSchema, TechFamilyIdSchema, TechVendorIdSchema, type TechEffect } from '@tc/contracts'
 import { betaTech, betaTechBaseline, betaTechS3, betaTechT367, isPlayable, S3_FAMILIES, techToMeasure } from '../src/beta-tech.ts'
@@ -204,6 +205,34 @@ describe('T348 active-app value assumptions', () => {
   })
 })
 
+describe('T370 content-priced rerolls', () => {
+  it('ERROR T370 reroll economics: charges the median candidate 1★ fee and retains every other shop rule', () => {
+    const fees = betaTechT367.families.map(family => family.stars[0].weeklyFeeVnd).sort((a, b) => a - b)
+    expect(fees).toHaveLength(20)
+    expect([fees[9], fees[10]]).toEqual([150_000, 200_000])
+    expect(betaTechT367.rules.rerollCostVnd).toBe((fees[9]! + fees[10]!) / 2)
+    expect(betaTechT367.rules.rerollCostVnd).toBe(175_000)
+    expect({ ...betaTechT367.rules, rerollCostVnd: betaTech.rules.rerollCostVnd }).toEqual(betaTech.rules)
+    for (const tech of [loadContent('an-phu-beta').tech!, betaTechBaseline, betaTechS3]) {
+      expect(tech.rules.rerollCostVnd).toBe(5_000_000)
+      expect(tech.rules.maxRerollsPerWeek).toBe(3)
+    }
+  })
+  // Captured from parsed catalogues before the T370 schema and candidate edits.
+  it.each([
+    ['an-phu-beta', 'da91ca59ee80871269d5929bae2aa4154bbcf15d387ef39c5baab0415d78c19e'],
+    ['an-phu-m1', '19f2d07091a5ada4fa4e27227cddc2bc9efd462c6e2cc2ece8361d1258075bf5'],
+  ])('ERROR T370 registered checksum %s: preserves every serialized content byte', (version, checksum) => {
+    expect(createHash('sha256').update(JSON.stringify(loadContent(version))).digest('hex')).toBe(checksum)
+  })
+  it.each([
+    ['baseline', betaTechBaseline, '017e1cb771b684aed9846c56e0cd0b35436906a4ae7137249e700c748a9a310a'],
+    ['S3', betaTechS3, '499d43a23879dce67cb1bbd16e40f786279a8104e5869b286572027cea2bca60'],
+  ] as const)('ERROR T370 historical checksum %s: preserves every serialized tech byte', (_profile, tech, checksum) => {
+    expect(createHash('sha256').update(JSON.stringify(tech)).digest('hex')).toBe(checksum)
+  })
+})
+
 describe('T367 opt-in live-passive economics, to measure', () => {
   it.each([
     ['wms', 2_000_000, [50_000, 100_000, 200_000]],
@@ -229,7 +258,7 @@ describe('T367 opt-in live-passive economics, to measure', () => {
     expect(current.tech).toEqual(betaTech)
     expect(current.tech).not.toEqual(betaTechT367)
     expect(isPlayable(betaTechT367)).toBe(false)
-    expect({ ...betaTechT367, families: betaTech.families }).toEqual(betaTech)
+    expect({ ...betaTechT367, families: betaTech.families, rules: betaTech.rules }).toEqual(betaTech)
     expect(betaTechT367.families.filter(family => !['wms', 'tms', 'crm', 'camera_ai', 'rpa'].includes(family.id)))
       .toEqual(betaTech.families.filter(family => !['wms', 'tms', 'crm', 'camera_ai', 'rpa'].includes(family.id)))
     expect(betaTechT367.rules).not.toBe(betaTech.rules)
@@ -237,7 +266,7 @@ describe('T367 opt-in live-passive economics, to measure', () => {
     expect(betaTechBaseline).not.toHaveProperty('shopTierWeightsByWeek')
     expect(betaTechS3).not.toHaveProperty('shopTierWeightsByWeek')
     expect(betaTechS3.families).toEqual(S3_FAMILIES)
-    expect(betaTechT367.rules.rerollCostVnd).toBe(5_000_000)
+    expect(betaTechT367.rules.rerollCostVnd).toBe(175_000)
     expect(betaTechT367.rules.focusChanceBps).toBe(2500)
     expect(betaTechT367.rules.focusGuaranteeAfterMisses).toBe(3)
     expect(betaTechT367.rules.star3MinWeek).toEqual({ weeks12: 6, weeks26And52: 10 })

@@ -161,10 +161,24 @@ it('ERROR T345 optional schedule validates ordered weeks and bounded nonempty ti
     [{ ...first, weightsBps: [7500, 2500, 0] }], [{ ...first, unlockWeek: 1 }],
   ]) expect(TechContentSchema.safeParse({ ...content, shopTierWeightsByWeek: schedule }).success).toBe(false)
 })
+it('ERROR T370 accepts both integer reroll price edges without changing other rules', () => {
+  for (const rerollCostVnd of [1, 175_000, 5_000_000]) {
+    roundTrip(TechRulesSchema, { ...rules, rerollCostVnd })
+    roundTrip(TechContentSchema, { ...content, rules: { ...rules, rerollCostVnd } })
+  }
+})
+it.each([
+  0, -1, 0.5, 175_000.5, 5_000_001, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1,
+  Infinity, NaN, '175000', null, undefined,
+])('ERROR T370 rejects invalid reroll price %s', rerollCostVnd => {
+  expect(TechRulesSchema.safeParse({ ...rules, rerollCostVnd }).success).toBe(false)
+  expect(TechContentSchema.safeParse({ ...content, rules: { ...rules, rerollCostVnd } }).success).toBe(false)
+})
 it('ERROR preserves exact GDD default rules, tier tables, capacity gates and caps', () => {
   roundTrip(TechRulesSchema, rules)
   for (const patch of [
-    { shopSlots: 6 }, { benchSize: 9 }, { sellRefundBps: 5000 }, { rerollCostVnd: 1 }, { maxRerollsPerWeek: 4 },
+    { shopSlots: 6 }, { benchSize: 9 }, { sellRefundBps: 5000 },
+    ...[0, 2, 4, 3.5].map(maxRerollsPerWeek => ({ maxRerollsPerWeek })),
     { directFirstActivePriceBps: 22500 }, { focusChanceBps: 1500 }, { lockDurationWeeks: 2 }, { focusSlot: 4 },
     { purchaseMultipliers: [1, 3, 9] }, { star3MinWeek: { weeks12: 6, weeks26And52: 6 } },
     { capacitySlots: [4, 6, 8, 10, 12, 16] }, { capacityUnlockWeeks: [5, 10, 17, 26, 35] },

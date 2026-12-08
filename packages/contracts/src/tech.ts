@@ -143,7 +143,7 @@ export const TechRulesSchema = z.strictObject({
   capacityUpgradeCostsVnd: z.tuple([z.literal(50_000_000), z.literal(90_000_000), z.literal(150_000_000), z.literal(230_000_000), z.literal(350_000_000)]),
   capacityUnlockWeeks: z.tuple([z.literal(5), z.literal(10), z.literal(17), z.literal(26), z.literal(36)]),
   sliceMaxSlots: z.literal(8), shopSlots: z.literal(5), activeSlot: z.literal(1),
-  rerollCostVnd: z.literal(5_000_000), maxRerollsPerWeek: z.literal(3), lockDurationWeeks: z.literal(1),
+  rerollCostVnd: MoneyVndSchema.positive().max(5_000_000), maxRerollsPerWeek: z.literal(3), lockDurationWeeks: z.literal(1),
   focusSlot: z.literal(5), focusChanceBps: z.literal(2500), focusGuaranteeAfterMisses: z.literal(3),
   directFirstActivePriceBps: z.literal(12_500),
   tierWeightsByWeek: z.tuple([

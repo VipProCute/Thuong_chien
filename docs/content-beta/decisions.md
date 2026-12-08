@@ -339,3 +339,39 @@ Benchmarks are algebraic suitable-base examples, not measured per-seat benefits 
 - **Consumers / ownership:** existing `createBetaChannels → anPhuBeta → loadContent/publicContent` carries the new value; existing engine site gating/GT staff commitment and harness `channelPlayer` hiring/site wage allocation already read `staffRequired`. GT-owned targets **two route staff + one store operator**, keeps GT and its 50/50 commanded mix, and opens no online channel. No caller/export/schema/policy changes are required. Content staffing assertions and T358's retained-economics assertion are updated without rewriting historical decision tables; new tests validate content, integer break-even arithmetic and actual bounded `chooseDay` equality between staffing two and one.
 - **Replay / handoff:** the mutable Beta content fingerprint changes in **every** loaded match, even before a store opens. Candidate-induced state-hash changes depend on when policies read staffing. Coordinator must pin/freeze both snapshots, manage old-save routing and review current-Beta golden regeneration on cloud, especially harness `beta-golden`/`tech-golden` and sim-core `beta-perf`/`scoring-v2-replay` Beta pins. No hash mismatch is asserted without running it. M1/S3/legacy goldens, versions, contracts, engine, harness, dependencies and root exports remain untouched by T369; **new exports to wire: none**.
 - **Acceptance remains pending:** no experiment/sweep/plan/tune-NPC or annual/full-harness/golden run locally. Only content tests and typecheck are authorized. The one-field candidate does not establish 30–60% wins, payback, M10 or B-10. Coordinator owns pinned paired four-seat Kaggle confirmation and must report wins **and losses**, realized openings, wage-inclusive payback and company insolvency; separately test online non-dominance/small-order losses. If it still fails, diagnose those measured paths rather than quietly adding a demand multiplier or raising GT costs.
+
+## T370 — approved reroll-price seam and T367 candidate (2026-12-08)
+
+- **Authority / supersession:** the CTO approved relaxing the reroll-price contract. This supersedes only T367's blocked-reroll statement and its request for that seam, not its historical results, observation limits or other blocked gates. The task supplies the diagnosis: one reroll/week costs 260M/year, three cost 780M, without producing a 3★ in that measurement. No new experiment was run here.
+- **Contract:** `TechRulesSchema.rerollCostVnd` changes from the singleton **{5,000,000}** to inclusive **[1, 5,000,000] integer VND**, using `MoneyVndSchema.positive().max(5_000_000)`. The 1-VND floor prevents free/negative search; the old price remains the ceiling so this affordability seam cannot introduce a larger search sink. Fractional, unsafe, nonfinite, missing and nonnumeric prices are rejected. No default/coercion/optional field is added. `maxRerollsPerWeek` remains exactly **3**; refresh/state bounds, focus odds/pity, release gates and all other rules remain unchanged. Contracts version **0.12.12 → 0.12.13**, including its release assertion; coordinator owns lockfile synchronization.
+
+| Content path | Old → new | Why / target |
+|---|---|---|
+| `betaTechT367.rules.rerollCostVnd` only | 5,000,000 → **175,000 VND** | **Game assumption, to measure:** one median candidate 1★ weekly fee per search, rather than a search cost dwarfing upkeep. Preserve paid search and the three/week limit; measure focused first 3★ around W20–35 without guaranteeing it. |
+| Registered `an-phu-beta`, `betaTechBaseline`, `betaTechS3` reroll price | 5,000,000 → **5,000,000 VND** | Preserve current/control and historical bytes; no registered-content or golden change. |
+
+- **Median derivation:** take one 1★ weekly fee per family across all **20 T367 candidate families**, not per product/vendor and not only the five reduced families. Sorted fees in thousands of VND are **[5, 10, 30, 40, 40, 40, 50, 60, 150, 150, 200, 200, 200, 200, 300, 350, 350, 500, 500, 500]**. The middle fees are **150,000 / 200,000**; median = **(150,000 + 200,000) / 2 = 175,000 VND**. This is a fixed candidate value pinned to the fee calculation by a test, not a new runtime pricing model or measured optimum. At an assumed 52 paid weeks, one/three rerolls per week cost **9.1M / 27.3M**, versus **260M / 780M**; these are arithmetic budgets, not measured spend, solvency or 3★ reachability.
+- **Callers / isolation:** existing `rerollTechShop`, NPC tech policy and timing/arm runners already read the content rule. No engine, NPC, harness, fixture or export rewiring is needed. `--catalogue current` keeps registered pricing; explicit `--catalogue t367` injects the candidate through the existing validated runner. T367's five-family prices/fees and every other candidate field remain unchanged. New root exports: **none**.
+- **Byte guards:** before changing schema/candidate code, tests captured SHA-256 of `JSON.stringify` on loaded/parsed content. These are no-change guards, not match goldens or effective experiment fingerprints:
+
+  | Catalogue | Pre-T370 SHA-256 (retained) |
+  |---|---|
+  | Full registered `an-phu-beta` | `da91ca59ee80871269d5929bae2aa4154bbcf15d387ef39c5baab0415d78c19e` |
+  | Full registered `an-phu-m1` | `19f2d07091a5ada4fa4e27227cddc2bc9efd462c6e2cc2ece8361d1258075bf5` |
+  | `betaTechBaseline` | `017e1cb771b684aed9846c56e0cd0b35436906a4ae7137249e700c748a9a310a` |
+  | `betaTechS3` | `499d43a23879dce67cb1bbd16e40f786279a8104e5869b286572027cea2bca60` |
+
+- **Acceptance / handoff:** the opt-in candidate fingerprint changes, so do not merge old and new T367 checkpoints. Coordinator must publish/pin the revised source and both current/candidate content identities before paired cloud A/B, retain censored/no-3★ observations and diagnose both too-early and late/never upgrades. The intended 55–70% paired profit wins, suitable 1★ own-gain payback ≤6 weeks and W20–35 first focused 3★ remain unmeasured targets. No experiment/sweep/plan/tune-NPC, annual run, golden update, dependency installation, commit or push is authorized or performed. Gate-off/focus-15 and exact family-event attribution remain outside this change.
+- **Verification:** only the three authorized commands ran. Initial pre-change checksum capture used four placeholder expectations and reported **Test Files 1 failed | 15 passed (16); Tests 4 failed | 250 passed (254)**; all four failures supplied the hashes above, before schema/candidate edits. Final checks below pass with those captured hashes unchanged. Contract tests cover both inclusive price edges, the candidate price, invalid prices through rules/content boundaries, unchanged literal rules and weekly limit; content tests validate candidate injection, median pricing and all four byte guards.
+
+  ```text
+  npm test -w @tc/contracts
+  Tests 638 passed, 0 failed, 0 skipped; 27 files; 0 errors
+
+  npm test -w @tc/content
+  Test Files  16 passed (16)
+       Tests  255 passed (255)
+
+  npm run typecheck
+  exit 0 (all workspaces)
+  ```
