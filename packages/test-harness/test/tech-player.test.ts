@@ -49,9 +49,9 @@ function fixture(seed = 1) {
     owned.stars = stars
     owned.purchasePaymentsVnd = Array.from({ length: stars }, (_, index) => content.tech!.families.find(row => row.id === familyId)!.basePriceVnd * (index + 1))
   }
-  const run = (previous: WeeklyReport | undefined = report, tier1Only = false, coverDays = 0) => {
+  const run = (previous: WeeklyReport | undefined = report, tier1Only = false, coverDays = 0, rerolls: 'none' | 'one' | 'max' = 'none') => {
     const before = structuredClone(state)
-    const commands = techPlayer(state, content, previous, coverDays, config, tier1Only)
+    const commands = techPlayer(state, content, previous, coverDays, config, tier1Only, rerolls)
     expect(commands.every(command => CommandSchema.safeParse(command).success)).toBe(true)
     expect(validateCommands(state, player.id, commands, content, config).rejected).toEqual([])
     expect(state).toEqual(before)
@@ -305,6 +305,30 @@ describe('T353 techPlayer', () => {
   it('ERROR tech-player-fallback seed=1 week=10: no-tech behavior remains service2', () => {
     const f = fixture(), { tech: _tech, ...content } = f.content
     expect(techPlayer({ ...f.state, techState: undefined }, content, f.report, 14, f.config)).toEqual(service2Player(f.state, content, f.report, 14))
+  })
+
+  it('ERROR tech-reroll-default seed=1 week=10: explicit none is byte-identical and preserves all operating commands', () => {
+    const f = fixture()
+    expect(f.run()).toEqual(f.run(f.report, false, 0, 'none'))
+    const baseline = f.run().filter(command => !TechCommandSchema.safeParse(command).success)
+    for (const policy of ['one', 'max'] as const) {
+      const commands = f.run(f.report, false, 0, policy)
+      expect(commands.filter(command => !TechCommandSchema.safeParse(command).success)).toEqual(baseline)
+      expect(commands.filter(command => command.type === 'REROLL_SHOP')).toHaveLength(policy === 'one' ? 1 : 3)
+    }
+  })
+
+  it('ERROR tech-reroll-reserve seed=1 week=10: affordable means surplus, never the protected payroll/fixed reserve', () => {
+    const f = fixture()
+    f.content.operations!.hrms!.advancedContent.trainingPrograms = []
+    const reserve = 2 * f.player.workforce.reduce((sum, row) => sum + row.headcount * row.weeklyWageVnd, 0)
+      + Number(riskFixedReserve(f.state, f.player, f.content))
+    f.player.cash = reserve + f.content.tech!.rules.rerollCostVnd - 1
+    expect(f.run(f.report, false, 0, 'max').some(row => row.type === 'REROLL_SHOP')).toBe(false)
+    f.player.cash++
+    expect(f.run(f.report, false, 0, 'max').filter(row => row.type === 'REROLL_SHOP')).toHaveLength(1)
+    expect(() => techPlayer(f.state, f.content, f.report, 0, f.config, true, 'one')).toThrow('Tier-1 isolation')
+    expect(() => techPlayer(f.state, f.content, f.report, 0, f.config, false, 'bad' as 'one')).toThrow()
   })
 
   it('ERROR tech-player-resolve seed=1 week=10: funded live purchases resolve without dropped commands', () => {

@@ -1,15 +1,22 @@
+import { z } from 'zod'
 import { type Command, type Content, type MatchConfig, type MatchState, type TechCommand, type WeeklyReport } from '@tc/contracts'
 import { applyTechCommand, riskFixedReserve, techApplicabilityKeys, techEffects, validateCommands, type TechContext } from '@tc/sim-core'
 import { BETA_PRESET, matchConfig } from './match.ts'
 import { service2Player } from './service2-player.ts'
 
+export const TechRerollPolicySchema = z.enum(['none', 'one', 'max'])
+export type TechRerollPolicy = z.infer<typeof TechRerollPolicySchema>
+
 /** Service2's prices, supplier choices and quantities, with purchases funded only from operating surplus. */
 export function techPlayer(state: MatchState, content: Content, previous?: WeeklyReport, coverDays = 14,
   config: MatchConfig = matchConfig(0, content, BETA_PRESET.model, BETA_PRESET.npc, 'off', BETA_PRESET.capacityRule,
-    BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52), tier1Only = false): Command[] {
+    BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52), tier1Only = false, rerollPolicy: TechRerollPolicy = 'none'): Command[] {
+  TechRerollPolicySchema.parse(rerollPolicy)
+  if (tier1Only && rerollPolicy !== 'none') throw new Error('Tier-1 isolation does not reroll')
   const player = state.companies.find(row => row.profile === 'PLAYER')!
-  let tech = state.techState?.companies.find(row => row.companyId === player.id)
-  if (!tech || !content.tech || state.phase !== 'PREPARE') return service2Player(state, content, previous, coverDays)
+  const initialTech = state.techState?.companies.find(row => row.companyId === player.id)
+  if (!initialTech || !content.tech || state.phase !== 'PREPARE') return service2Player(state, content, previous, coverDays)
+  let tech = initialTech
   const catalogue = content.tech
   const ctx: TechContext = { seed: config.seed, content: catalogue, durationWeeks: state.techState!.durationWeeks,
     business: { company: player, content, channels: state.channelsState?.companies.find(row => row.companyId === player.id) } }
@@ -161,45 +168,50 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
     && row.applicability.every(scope => scopes.includes(scope)) && (
       row.id === 'wms' && pickingBinds || row.id === 'tms' && freight > 0n && costs >= freight
       || row.id === 'hrms' && !tier1Only && trainingGain > 0n || row.id === 'dms' && expansionGain > 0n))
-  for (const family of families) {
-    // The isolated trial never repurchases a family, even if its first product is benched.
-    if (tier1Only && tech.products.some(row => row.familyId === family.id)) continue
-    const owned = tech.products.find(row => row.familyId === family.id && row.equipped)
-    if (owned?.stars === 3 || !weeksLeft || owned && ['dms', 'erp'].includes(family.id) || family.id === 'hrms' && owned && owned.stars >= 2) continue
-    const offer = tech.shop.offers.find(row => row.status === 'AVAILABLE' && (!tier1Only || row.targetStars === 1)
-      && catalogue.products.some(product => product.id === row.productId && product.familyId === family.id)
-      && (!owned || row.productId === owned.productId))
-    const target = owned ? owned.stars + 1 : 1
-    const next = family.stars[target - 1]!
-    const current = owned ? family.stars[owned.stars - 1]! : undefined
-    const price = offer?.status === 'AVAILABLE' ? offer.priceVnd : Math.ceil(family.basePriceVnd * catalogue.rules.directFirstActivePriceBps / 10_000)
-    const marginalFees = BigInt(next.weeklyFeeVnd - (current?.weeklyFeeVnd ?? 0))
-    const nextEffects = 'effects' in next ? next.effects : []
-    const currentEffects = current && 'effects' in current ? current.effects : []
-    const delta = (metric: string) => (nextEffects.find(row => row.metric === metric)?.value ?? 0) - (currentEffects.find(row => row.metric === metric)?.value ?? 0)
-    let gain = 0n, futureCost = 0n
-    if (family.id === 'wms') {
-      const extra = weeklyPick * BigInt(delta('pick_capacity')) / BigInt(10_000 + pickBonus)
-      gain = (extra < backlog ? extra : backlog) * margin * BigInt(weeksLeft)
-    } else if (family.id === 'tms') {
-      const saving = freight * BigInt(delta('transport_cost')) / 10_000n
-      gain = saving * BigInt(weeksLeft)
-    } else if (family.id === 'hrms') {
-      gain = trainingGain
-      if (target === 1) futureCost = BigInt(2 * family.basePriceVnd) + BigInt(family.stars[1].weeklyFeeVnd - next.weeklyFeeVnd) * BigInt(weeksLeft)
-    } else if (family.id === 'dms') gain = expansionGain
-    if (gain <= BigInt(price) + marginalFees * BigInt(weeksLeft) + futureCost) continue
-    if (family.id === 'hrms' && training && BigInt(price + training.costPerHeadVnd) + marginalFees + futureCost > remaining) continue
-    if (offer?.status === 'AVAILABLE') buy({ type: 'BUY_OFFER', offerId: offer.offerId, equip: true })
-    else if (!owned && family.kind === 'ACTIVE' && !tech.everOwnedActiveFamilies.includes(family.id as 'dms' | 'erp' | 'hrms')) {
-      const product = catalogue.products.filter(row => row.enabled && row.familyId === family.id
-        && catalogue.vendors.some(vendor => vendor.enabled && vendor.id === row.vendorId)).sort((a, b) => a.id.localeCompare(b.id))[0]
-      if (product) buy({ type: 'BUY_DIRECT_ACTIVE', productId: product.id as Extract<TechCommand, { type: 'BUY_DIRECT_ACTIVE' }>['productId'], equip: true })
+  const shop = () => {
+    for (const family of families) {
+      // The isolated trial never repurchases a family, even if its first product is benched.
+      if (tier1Only && tech.products.some(row => row.familyId === family.id)) continue
+      const owned = tech.products.find(row => row.familyId === family.id && row.equipped)
+      if (owned?.stars === 3 || !weeksLeft || owned && ['dms', 'erp'].includes(family.id) || family.id === 'hrms' && owned && owned.stars >= 2) continue
+      const offer = tech.shop.offers.find(row => row.status === 'AVAILABLE' && (!tier1Only || row.targetStars === 1)
+        && catalogue.products.some(product => product.id === row.productId && product.familyId === family.id)
+        && (!owned || row.productId === owned.productId))
+      const target = owned ? owned.stars + 1 : 1
+      const next = family.stars[target - 1]!
+      const current = owned ? family.stars[owned.stars - 1]! : undefined
+      const price = offer?.status === 'AVAILABLE' ? offer.priceVnd : Math.ceil(family.basePriceVnd * catalogue.rules.directFirstActivePriceBps / 10_000)
+      const marginalFees = BigInt(next.weeklyFeeVnd - (current?.weeklyFeeVnd ?? 0))
+      const nextEffects = 'effects' in next ? next.effects : []
+      const currentEffects = current && 'effects' in current ? current.effects : []
+      const delta = (metric: string) => (nextEffects.find(row => row.metric === metric)?.value ?? 0) - (currentEffects.find(row => row.metric === metric)?.value ?? 0)
+      let gain = 0n, futureCost = 0n
+      if (family.id === 'wms') {
+        const extra = weeklyPick * BigInt(delta('pick_capacity')) / BigInt(10_000 + pickBonus)
+        gain = (extra < backlog ? extra : backlog) * margin * BigInt(weeksLeft)
+      } else if (family.id === 'tms') {
+        const saving = freight * BigInt(delta('transport_cost')) / 10_000n
+        gain = saving * BigInt(weeksLeft)
+      } else if (family.id === 'hrms') {
+        gain = trainingGain
+        if (target === 1) futureCost = BigInt(2 * family.basePriceVnd) + BigInt(family.stars[1].weeklyFeeVnd - next.weeklyFeeVnd) * BigInt(weeksLeft)
+      } else if (family.id === 'dms') gain = expansionGain
+      if (gain <= BigInt(price) + marginalFees * BigInt(weeksLeft) + futureCost) continue
+      if (family.id === 'hrms' && training && BigInt(price + training.costPerHeadVnd) + marginalFees + futureCost > remaining) continue
+      if (offer?.status === 'AVAILABLE') buy({ type: 'BUY_OFFER', offerId: offer.offerId, equip: true })
+      else if (!owned && family.kind === 'ACTIVE' && !tech.everOwnedActiveFamilies.includes(family.id as 'dms' | 'erp' | 'hrms')) {
+        const product = catalogue.products.filter(row => row.enabled && row.familyId === family.id
+          && catalogue.vendors.some(vendor => vendor.enabled && vendor.id === row.vendorId)).sort((a, b) => a.id.localeCompare(b.id))[0]
+        if (product) buy({ type: 'BUY_DIRECT_ACTIVE', productId: product.id as Extract<TechCommand, { type: 'BUY_DIRECT_ACTIVE' }>['productId'], equip: true })
+      }
     }
+    const focus = tech.products.find(row => row.equipped && row.familyId === 'hrms' && row.stars < 2 && trainingGain > 0n)
+      ?? tech.products.find(row => row.equipped && ['wms', 'tms'].includes(row.familyId) && row.stars < 3 && families.some(family => family.id === row.familyId))
+    if (!tier1Only && focus && tech.shop.focusProductId !== focus.productId) buy({ type: 'SET_TECH_FOCUS', productId: focus.productId })
   }
-  const focus = tech.products.find(row => row.equipped && row.familyId === 'hrms' && row.stars < 2 && trainingGain > 0n)
-    ?? tech.products.find(row => row.equipped && ['wms', 'tms'].includes(row.familyId) && row.stars < 3 && families.some(family => family.id === row.familyId))
-  if (!tier1Only && focus && tech.shop.focusProductId !== focus.productId) buy({ type: 'SET_TECH_FOCUS', productId: focus.productId })
+  shop()
+  const rerollLimit = rerollPolicy === 'max' ? catalogue.rules.maxRerollsPerWeek : rerollPolicy === 'one' ? 1 : 0
+  while (tech.shop.rerollsUsed < rerollLimit && buy({ type: 'REROLL_SHOP' })) shop()
 
   // Opening entitlements are frozen by the engine: newly bought/upgraded apps are used next week.
   if (stars('dms') && dms && expansion && expansionGain > 0n) {
