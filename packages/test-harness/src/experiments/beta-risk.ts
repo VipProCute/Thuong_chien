@@ -1,31 +1,38 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { appendFileSync, closeSync, fsyncSync, openSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { z } from 'zod'
 import { loadContent } from '@tc/content'
-import { ContentSchema, SeedSchema, type Content, type MatchConfig, type MatchState, type ValidatedCommand, type WeeklyReport } from '@tc/contracts'
-import { createInitialState, createRng, resolveWeek, riskSetupFromContent, roundCommands, seedFor, startMatch } from '@tc/sim-core'
+import { ContentSchema, MoneyVndSchema, SeedSchema, type Command, type Content, type MatchConfig, type MatchState, type ValidatedCommand, type WeeklyReport } from '@tc/contracts'
+import { applyTechCommand, createInitialState, createRng, resolveWeek, riskSetupFromContent, roundCommands, seedFor, startMatch, validateCommands } from '@tc/sim-core'
 import { operationsFromContent, riskOpening } from '../../../sim-core/src/validate.ts'
 import { legalTargets } from '../../../sim-core/src/risk/intelligence.ts'
 import { BETA_PRESET, matchConfig } from '../match.ts'
 import { median } from '../experiment.ts'
-import { experimentContent, playerPolicy, profiles, type BetaMetadata } from './beta-common.ts'
+import { experimentContent, playerPolicy, profiles, safeSum, type BetaMetadata } from './beta-common.ts'
 
+export const riskArmNames = ['base', 'cards-off', 'defense-1', 'defense-visible', 'defense-hidden', 'security-price-half', 'security-price-one-half',
+  'aggression-low', 'aggression-base', 'aggression-high', 'hazards-off', 'dr-0', 'dr-1', 'dr-2', 'dr-3', 'insurance-on', 'insurance-off'] as const
+const armNameSchema = z.enum(riskArmNames)
+type RiskArm = z.infer<typeof armNameSchema>
 const optionsSchema = z.strictObject({
   seeds: z.number().int().positive().max(10_000).default(1), seedFrom: SeedSchema.default(1),
   weeks: z.union([z.literal(26), z.literal(52)]).default(26), seats: z.union([z.literal(4), z.literal(8)]).default(4),
   cards: z.enum(['off', 'on']).default('on'),
+  arms: z.array(armNameSchema).min(1).refine(names => new Set(names).size === names.length, 'Duplicate arms').optional(),
 }).refine(value => value.seedFrom + value.seeds - 1 <= 0xffff_ffff, 'Seed range exceeds uint32')
+  .refine(value => !value.arms || value.cards === 'on', '--arms requires cards-on base; select cards-off as an arm')
 export const createExperiment = (input: z.input<typeof optionsSchema> = {}) => optionsSchema.parse(input)
 const arm = { id: 'p100-c14', priceIndexBps: 10000, coverDays: 14, player: 'service2' } as const
 const playerSeat = { regionId: 'industrial', categoryId: 'C07' }
 type Event = NonNullable<MatchState['riskState']>['hazardSchedule'][number]
 type Interval = [number, number] | null
 export type RiskRow = {
-  arm: 'off' | 'on'; seed: number; week: number; companyId: string; profile: string; regionId: string; categoryId: string
+  arm: 'off' | 'on' | RiskArm; seed: number; week: number; companyId: string; profile: string; regionId: string; categoryId: string
   publicRank: number; overlappingNpcs: number; npcAttackWeeks: number
   expectedTargets: number; npcCardsSubmitted: number; informativeTrials: number; informativeHumanNpcTrials: number; finalRank: number | ''
   targets: number; succeeded: number; failed: number; refunded: number
@@ -34,6 +41,11 @@ export type RiskRow = {
   earlyProtectionSkips: number; alreadyResolvedSkips: number; cooldownSkips: number; activeIncidentSkips: number; noVendorAppSkips: number
   hazardDiagnosticErrors: number; cooldownViolations: number
   majorEvents: number; majorGaps: string; spacingViolations: number; stateHash: string
+  finalScoreBps?: number | ''; purchaseStatus?: string; requestedStars?: number; achievedStars?: number
+  defensePurchaseVnd?: number; techFeesVnd?: number; operatingProfitVnd?: number
+  directRiskLossVnd?: number; lostVolumePacks?: number; openingCashVnd?: number; maxHazardLossPct?: number | ''
+  hazardCashDenominatorMissing?: number; hazardInsolvencyTransitions?: number; insolvent?: number
+  insurancePremiumVnd?: number; insurancePayoutVnd?: number; insuranceClaimsVnd?: number; insuranceEnabled?: number; insuranceCovered?: number
 }
 
 export function wilson(hits: number, trials: number): Interval {
@@ -121,19 +133,96 @@ export function riskContent(base: Content): Content {
     riskSetup: { ...parsed.riskSetup, settings: { disruptionEnabled: true, cyberEnabled: true, hazardsEnabled: true, peace: false } } })
 }
 
+const securityFamilies = new Set(['anti_ddos', 'waf', 'edr', 'backup_dr', 'ngfw', 'soc_siem'])
+
+export function applyRiskArm(base: Content, name: RiskArm): Content {
+  const content = ContentSchema.parse(base)
+  if (!content.riskSetup || !content.tech || !content.npcCardTuning) throw new Error('Risk arms require setup, tech and NPC tuning')
+  if (name === 'cards-off') content.riskSetup.settings.disruptionEnabled = false
+  if (name === 'hazards-off') content.riskSetup.settings.hazardsEnabled = false
+  if (name === 'defense-hidden') {
+    // Hide only the scorer's band information, not the actual equipped counters.
+    content.npcCardTuning.defenseBandThresholds = { mediumMinScore: 1000, thickMinScore: 1001 }
+  }
+  if (name === 'security-price-half' || name === 'security-price-one-half') {
+    const multiplier = name === 'security-price-half' ? 0.5 : 1.5
+    for (const family of content.tech.families.filter(row => securityFamilies.has(row.id))) family.basePriceVnd *= multiplier
+  }
+  if (name === 'aggression-low' || name === 'aggression-high') {
+    // T340's existing cautious/aggressive endpoints bracket thresholds without inventing new aggression rates.
+    for (const profile of profiles) {
+      const threshold = content.npcCardTuning.costThresholdBps[profile]
+      if (threshold !== null) content.npcCardTuning.costThresholdBps[profile] = name === 'aggression-low'
+        ? Math.max(threshold, 80_000) : Math.min(threshold, 5_000)
+    }
+  }
+  return ContentSchema.parse(content)
+}
+
+export function riskArmPolicy(name: RiskArm, state: MatchState, content: Content, config: MatchConfig, previous?: WeeklyReport) {
+  const player = state.companies.find(row => row.profile === 'PLAYER')!
+  const familyId = name.startsWith('dr-') ? 'backup_dr' : ['defense-1', 'defense-visible', 'defense-hidden', 'security-price-half', 'security-price-one-half', 'aggression-low', 'aggression-base', 'aggression-high'].includes(name) ? 'edr' : undefined
+  const requestedStars = familyId === 'backup_dr' ? Number(name.slice(-1)) : familyId ? 1 : 0
+  let purchaseStatus = requestedStars ? 'NOT_ATTEMPTED' : 'NOT_REQUESTED', operationalState = state
+  const prefix: Command[] = []
+  if (state.round === 1 && requestedStars) {
+    purchaseStatus = requestedStars === 3 ? 'WEEK_GATE' : 'UNAVAILABLE'
+    const initial = state.techState!.companies.find(row => row.companyId === player.id)!
+    const productIds = [...new Set(initial.shop.offers.flatMap(offer => offer.status === 'AVAILABLE'
+      && content.tech!.products.some(product => product.id === offer.productId && product.familyId === familyId) ? [offer.productId] : []))].sort()
+    if (requestedStars < 3) for (const productId of productIds) {
+      let tech = initial, cash = player.cash
+      const buys: Command[] = []
+      for (let star = 1; star <= requestedStars; star++) {
+        const offer = tech.shop.offers.find(row => row.status === 'AVAILABLE' && row.productId === productId)
+        if (!offer || offer.status !== 'AVAILABLE') { purchaseStatus = 'UNAVAILABLE'; break }
+        if (cash < offer.priceVnd) { purchaseStatus = 'UNAFFORDABLE'; break }
+        const command = { type: 'BUY_OFFER' as const, offerId: offer.offerId, equip: true }
+        const bought = applyTechCommand({ seed: config.seed, durationWeeks: config.weeks, content: content.tech!,
+          business: { company: player, content, channels: state.channelsState?.companies.find(row => row.companyId === player.id) } }, tech, command, cash)
+        tech = bought.company; cash = bought.cashVnd; buys.push(command)
+      }
+      if (buys.length === requestedStars && tech.products.some(row => row.productId === productId && row.stars === requestedStars && row.equipped)) {
+        prefix.push(...buys); purchaseStatus = 'BOUGHT'
+        operationalState = { ...state, companies: state.companies.map(row => row.id === player.id ? { ...row, cash } : row),
+          techState: { ...state.techState!, companies: state.techState!.companies.map(row => row.companyId === player.id ? tech : row) } }
+        break
+      }
+      if (buys.length === requestedStars) purchaseStatus = 'NOT_EQUIPPED'
+    }
+  }
+  if (state.round === 1 && (name === 'insurance-on' || name === 'insurance-off')) {
+    prefix.push({ type: 'SET_INVENTORY_INSURANCE', enabled: name === 'insurance-on' })
+    if (name === 'insurance-on') {
+      const inventory = state.ledgerBalances.find(row => row.companyId === player.id)!.balances.inventory
+      const premium = Number(BigInt(inventory) * 30n / 10000n)
+      operationalState = { ...operationalState, companies: operationalState.companies.map(row => row.id === player.id
+        ? { ...row, cash: Math.max(0, row.cash - premium) } : row) }
+    }
+  }
+  const commands = [...prefix, ...playerPolicy(arm, operationalState, content, config, previous)]
+  const validated = validateCommands(state, player.id, commands, content, config)
+  if (validated.rejected.length) throw new Error(`ERROR beta-risk-player seed=${config.seed} week=${state.round}: ${validated.rejected.map(row => row.reason).join('; ')}`)
+  return { commands, requestedStars, purchaseStatus }
+}
+
 export function runRiskExperiment(input: z.input<typeof optionsSchema>, base: Content, metadata: BetaMetadata,
-  test: { testWeeks?: number } = {}) {
+  test: { testWeeks?: number; onMatch?: (rows: RiskRow[]) => void } = {}) {
   const options = createExperiment(input), enabledContent = riskContent(base)
-  const arms: RiskRow['arm'][] = options.cards === 'on' ? ['on', 'off'] : ['off']
+  const arms: RiskRow['arm'][] = options.arms ? [...new Set<RiskArm>(['base', ...options.arms])]
+    : options.cards === 'on' ? ['on', 'off'] : ['off']
   if (enabledContent.contentVersion !== loadContent('an-phu-beta').contentVersion) throw new Error('Expected current Beta content')
   const weeks = z.number().int().min(1).max(options.weeks).parse(test.testWeeks ?? options.weeks)
   const seeds = Array.from({ length: options.seeds }, (_, index) => options.seedFrom + index)
   const started = performance.now(), rows: RiskRow[] = []
   const players = [{ id: 'player', name: 'Player', profile: 'PLAYER' as const },
     ...profiles.slice(0, options.seats - 1).map(profile => ({ id: profile.toLowerCase(), name: profile, profile }))]
-  for (const cards of arms) for (const seed of seeds) {
-    const content = ContentSchema.parse({ ...enabledContent, riskSetup: { ...enabledContent.riskSetup!,
-      settings: { ...enabledContent.riskSetup!.settings, disruptionEnabled: cards === 'on' } } })
+  const jobs = options.arms ? seeds.flatMap(seed => arms.map(cards => ({ seed, cards }))) : arms.flatMap(cards => seeds.map(seed => ({ seed, cards })))
+  for (const { cards, seed } of jobs) {
+    const content = options.arms ? applyRiskArm(enabledContent, cards as RiskArm)
+      : ContentSchema.parse({ ...enabledContent, riskSetup: { ...enabledContent.riskSetup!,
+        settings: { ...enabledContent.riskSetup!.settings, disruptionEnabled: cards === 'on' } } })
+    const firstRow = rows.length
     let week = 0
     try {
       const config = matchConfig(seed, content, BETA_PRESET.model, 'utility-v3', 'off',
@@ -143,9 +232,12 @@ export function runRiskExperiment(input: z.input<typeof optionsSchema>, base: Co
       state = startMatch(state, players.map(player => ({ companyId: player.id, ...playerSeat })), content, 30_000)
       let previous: WeeklyReport | undefined
       const priorMajor = new Map<string, number>()
+      let purchaseStatus = 'NOT_REQUESTED'
       for (week = 1; week <= weeks; week++) {
         state = { ...state, round: week, phase: 'PREPARE', phaseDeadline: week * 30_000 }
-        const commands = roundCommands(state, config, content, playerPolicy(arm, state, content, config, previous))
+        const policy = options.arms ? riskArmPolicy(cards as RiskArm, state, content, config, previous) : undefined
+        if (week === 1 && policy) purchaseStatus = policy.purchaseStatus
+        const commands = roundCommands(state, config, content, policy?.commands ?? playerPolicy(arm, state, content, config, previous))
         const expected = targetExpectations(state, config, content, commands)
         const resolved = resolveWeek(state, commands, config, content)
         const npcSubmissions = [...expected.values()].reduce((sum, row) => sum + row.npcCardsSubmitted, 0)
@@ -188,7 +280,7 @@ export function runRiskExperiment(input: z.input<typeof optionsSchema>, base: Co
             publicRank: publicRank(state, company.id),
             overlappingNpcs: state.companies.filter(other => other.id !== company.id && other.profile !== 'PLAYER'
               && other.regionId === company.regionId && other.categoryId === company.categoryId).length,
-            npcAttackWeeks: cards === 'on' && week >= content.risk!.disruption.enabledFromRound ? options.seats - 1 - Number(company.profile !== 'PLAYER') : 0,
+            npcAttackWeeks: content.riskSetup!.settings.disruptionEnabled && week >= content.risk!.disruption.enabledFromRound ? options.seats - 1 - Number(company.profile !== 'PLAYER') : 0,
             targets: incoming.length, succeeded: incoming.filter(row => row.outcome === 'SUCCEEDED').length,
             failed: incoming.filter(row => row.outcome === 'FAILED').length, refunded: incoming.filter(row => row.outcome === 'REFUNDED').length,
             hazardOpportunities: opportunities.length, declaredHazards: opportunities.reduce((sum, row) => sum + row.occurrenceBps / 10000, 0),
@@ -204,10 +296,36 @@ export function runRiskExperiment(input: z.input<typeof optionsSchema>, base: Co
             unrealizedHazards: scheduled.filter(event => !hazards.some(row => row.source.kind === 'HAZARD' && row.source.eventId === event.id)).length,
             earlyViolations: incidents.filter(row => row.source.kind !== 'CARD' && week <= content.risk!.hazards.earlyProtectionRounds).length,
             majorEvents: majorRounds.length, majorGaps: gaps.join(';'), spacingViolations: gaps.filter(gap => gap < content.risk!.hazards.majorEventCooldownRounds).length,
-            stateHash: resolved.stateHash })
+            stateHash: resolved.stateHash,
+            ...(policy ? (() => {
+              const own = company.profile === 'PLAYER'
+              const products = resolved.state.techState!.companies.find(row => row.companyId === company.id)!.products
+              const entries = resolved.ledger.filter(row => row.companyId === company.id), lines = entries.flatMap(row => row.lines)
+              const debit = (account: string) => safeSum(lines.filter(row => row.account === account).map(row => row.debit - row.credit))
+              const cashFor = (cause: string) => safeSum(entries.filter(row => row.cause.startsWith(cause)).flatMap(row => row.lines)
+                .filter(row => row.account === 'cash').map(row => row.credit - row.debit))
+              const insolvent = resolved.state.scoring!.companies.find(row => row.companyId === company.id)!.insolvent
+              const hazardLosses = hazards.map(row => MoneyVndSchema.parse(safeSum([row.lostStockCostVnd, row.recoveryFeeVnd])))
+              return { finalScoreBps: resolved.report.finalResult?.rankings.find(row => row.companyId === company.id)?.scoreBps ?? '',
+                purchaseStatus: own ? purchaseStatus : 'NPC', requestedStars: own ? policy.requestedStars : 0,
+                achievedStars: Math.max(0, ...products.filter(row => row.equipped && row.familyId === (cards.startsWith('dr-') ? 'backup_dr' : 'edr')).map(row => row.stars)),
+                defensePurchaseVnd: week === 1 ? MoneyVndSchema.parse(safeSum(products.filter(row => securityFamilies.has(row.familyId)).flatMap(row => row.purchasePaymentsVnd))) : 0,
+                techFeesVnd: debit('tech_fees'),
+                operatingProfitVnd: safeSum(lines.filter(row => ['revenue', 'cogs', 'wages', 'logistics', 'rent', 'spoilage', 'hiring', 'severance', 'interest', 'channel_fees', 'insurance'].includes(row.account)).map(row => row.credit - row.debit)),
+                directRiskLossVnd: MoneyVndSchema.parse(safeSum(incidents.flatMap(row => [row.lostStockCostVnd, row.recoveryFeeVnd]))),
+                lostVolumePacks: safeSum(incidents.map(row => row.lostVolumePacks)), openingCashVnd: company.cash,
+                maxHazardLossPct: hazardLosses.length && company.cash > 0 ? 100 * Math.max(...hazardLosses) / company.cash : '',
+                hazardCashDenominatorMissing: company.cash > 0 ? 0 : hazardLosses.length,
+                hazardInsolvencyTransitions: Number(hazards.length > 0 && insolvent && !state.scoring!.companies.find(row => row.companyId === company.id)!.insolvent),
+                insolvent: Number(insolvent), insurancePremiumVnd: cashFor('risk.insurance.premium'),
+                insurancePayoutVnd: 0 - cashFor('risk.insurance.payout'), insuranceEnabled: Number(risk.insurance.enabled),
+                insuranceCovered: Number(risk.insurance.coveredRound === week),
+                insuranceClaimsVnd: safeSum(risk.insurance.claims.filter(row => Math.floor(row.incurredDay / 7) + 1 === week).map(row => row.payoutVnd)) }
+            })() : {}) })
         }
         state = resolved.state; previous = resolved.report
       }
+      test.onMatch?.(rows.slice(firstRow))
       console.log(`beta-risk cards=${cards} seed=${seed} weeks=${weeks} seats=${options.seats} completed`)
     } catch (cause) {
       throw new Error(`ERROR beta-risk seed=${seed} week=${week}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
@@ -221,7 +339,13 @@ export function runRiskExperiment(input: z.input<typeof optionsSchema>, base: Co
     ...options, seeds, weeksExecuted: weeks, elapsedMs: Math.round(performance.now() - started), threads: 1,
     preset: BETA_PRESET, effectiveConfig, arms, arm, setup: 'same-sector', playerSeat, profiles: players, npcCardTuning: content.npcCardTuning,
     riskSettings: { ...content.riskSetup!.settings, disruptionEnabled: options.cards === 'on' },
-    armSettings: arms.map(cards => ({ arm: cards, settings: { ...content.riskSetup!.settings, disruptionEnabled: cards === 'on' } })),
+    armSettings: arms.map(cards => options.arms ? (() => {
+      const variant = applyRiskArm(content, cards as RiskArm)
+      return { arm: cards, settings: variant.riskSetup!.settings, npcCardTuning: variant.npcCardTuning,
+        contentSha256: createHash('sha256').update(JSON.stringify(variant)).digest('hex'),
+        securityPrices: variant.tech!.families.filter(row => securityFamilies.has(row.id)).map(row => ({ family: row.id, basePriceVnd: row.basePriceVnd })) }
+    })() : ({ arm: cards, settings: { ...content.riskSetup!.settings, disruptionEnabled: cards === 'on' } })),
+    ...(options.arms ? { armPolicy: 'service2 operations in every arm; no discretionary tech except exact named EDR/DR purchase at week 1 from available offers, no rerolls or partial builds. Record UNAVAILABLE/UNAFFORDABLE/NOT_EQUIPPED/WEEK_GATE. DR3 cannot be bought before week 10 and is not fabricated. Insurance arms enroll/cancel week 1. Hidden masks NPC target-picker bands only (1000/1001); actual counters unchanged. Security acquisition price only x0.5/1.5, upkeep unchanged. Aggression-low floors thresholds at T340 cautious 80000; base unchanged; high caps thresholds at T340 aggressive 5000; null thresholds unchanged. Sensitivity assumptions, not calibrated rates.' } : {}),
     scheduleRules: content.riskSetup!.scheduleRules, majorSpacingRounds: content.risk!.hazards.majorEventCooldownRounds,
     measurement: {
       setup: 'Declared same-sector interference scenario: all companies choose industrial/C07 through legal startMatch picks, so the human and NPCs overlap. Production utility-v3 sector-spreading setup is not used; no core setup/economics/rules change. Results measure this scenario, not general NPC strength or whole-map balance.',
@@ -243,7 +367,7 @@ export function runRiskExperiment(input: z.input<typeof optionsSchema>, base: Co
   return { rows, manifest, summary: summarizeRisk(rows, options.weeks, weeks) }
 }
 
-export function summarizeRisk(allRows: RiskRow[], weeks: 26 | 52, weeksExecuted: number = weeks) {
+function summarizeLegacyRisk(allRows: RiskRow[], weeks: 26 | 52, weeksExecuted: number = weeks) {
   if (!allRows.length) throw new Error('ERROR beta-risk-empty seed=none week=0')
   const seeds = [...new Set(allRows.map(row => row.seed))], ids = [...new Set(allRows.map(row => row.companyId))]
   const arms = [...new Set(allRows.map(row => row.arm))], summaryArm = arms.includes('on') ? 'on' : 'off'
@@ -384,35 +508,271 @@ export function summarizeRisk(allRows: RiskRow[], weeks: 26 | 52, weeksExecuted:
   }
 }
 
+export function summarizeRisk(allRows: RiskRow[], weeks: 26 | 52, weeksExecuted: number = weeks) {
+  if (!allRows.length) throw new Error('ERROR beta-risk-empty seed=none week=0')
+  const companyWeeks = new Map<string, Set<number>>(), counts = new Map<string, number>()
+  for (const row of allRows) {
+    const key = `${row.arm}:${row.seed}:${row.companyId}`, seen = companyWeeks.get(key) ?? new Set<number>()
+    seen.add(row.week); companyWeeks.set(key, seen); counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  for (const [key, seen] of companyWeeks) if (seen.size !== weeksExecuted || counts.get(key) !== weeksExecuted
+    || [...seen].some(week => !Number.isInteger(week) || week < 1 || week > weeksExecuted)) {
+    const [arm, seed] = key.split(':')
+    throw new Error(`ERROR beta-risk-incomplete seed=${seed} week=${weeksExecuted} arm=${arm}`)
+  }
+  const names = new Set(allRows.map(row => row.arm)), extended = names.has('base')
+  const primary = extended ? 'base' : names.has('on') ? 'on' : 'off'
+  const primaryRows = allRows.filter(row => row.arm === primary)
+  if (!primaryRows.length) throw new Error('Missing base matches')
+  const legacyNames = extended ? ['base', 'cards-off'] : ['on', 'off']
+  const seedsByArm = new Map<string, Set<number>>()
+  for (const row of allRows) {
+    const seeds = seedsByArm.get(row.arm) ?? new Set<number>()
+    seeds.add(row.seed); seedsByArm.set(row.arm, seeds)
+  }
+  const seedsFor = (name: string) => seedsByArm.get(name) ?? new Set<number>()
+  const pairedSeeds = [...seedsFor(legacyNames[0])].filter(seed => seedsFor(legacyNames[1]).has(seed))
+  // Recover unequal shard tails without treating unmatched matches as paired evidence.
+  const pairedSeedSet = new Set(pairedSeeds)
+  const legacyRows = pairedSeeds.length ? allRows.filter(row => legacyNames.includes(row.arm) && pairedSeedSet.has(row.seed)) : primaryRows
+  const mapped = extended ? legacyRows.map(row => ({ ...row, arm: row.arm === 'base' ? 'on' as const : 'off' as const })) : legacyRows
+  const legacy = summarizeLegacyRisk(mapped, weeks, weeksExecuted)
+  return { ...legacy, ...(extended ? summarizeRiskArms(allRows, weeks, weeksExecuted, legacy) : {}) }
+}
+
+function summarizeRiskArms(allRows: RiskRow[], weeks: 26 | 52, weeksExecuted: number, legacy: ReturnType<typeof summarizeLegacyRisk>) {
+  const names = new Set(allRows.map(row => row.arm))
+  const seedsByArm = new Map<string, Set<number>>()
+  for (const row of allRows) {
+    const seeds = seedsByArm.get(row.arm) ?? new Set<number>()
+    seeds.add(row.seed); seedsByArm.set(row.arm, seeds)
+  }
+  const seedsFor = (name: string) => seedsByArm.get(name) ?? new Set<number>()
+  const finals = allRows.filter(row => row.week === weeks && typeof row.finalRank === 'number')
+  const finalByCompany = new Map(finals.map(row => [`${row.arm}:${row.seed}:${row.companyId}`, row]))
+  const finalByMatch = new Map<string, RiskRow[]>()
+  for (const row of finals) {
+    const key = `${row.arm}:${row.seed}`, group = finalByMatch.get(key) ?? []
+    group.push(row); finalByMatch.set(key, group)
+  }
+  const seatCount = legacy.seats
+  const matches = new Map<string, RiskRow[]>()
+  for (const row of allRows) {
+    const key = `${row.arm}:${row.seed}:${row.companyId}`, group = matches.get(key) ?? []
+    group.push(row); matches.set(key, group)
+  }
+  const totals = (group: RiskRow[], key: 'defensePurchaseVnd' | 'techFeesVnd' | 'operatingProfitVnd' | 'directRiskLossVnd') => safeSum(group.map(row => row[key] ?? 0))
+  const pairs = (name: RiskArm, control: RiskArm = 'base') => finals.filter(row => row.arm === name && row.profile === 'PLAYER').flatMap(treatment => {
+    const baseline = finalByCompany.get(`${control}:${treatment.seed}:${treatment.companyId}`)
+    if (!baseline) return []
+    const before = matches.get(`${control}:${baseline.seed}:${baseline.companyId}`)!, after = matches.get(`${name}:${treatment.seed}:${treatment.companyId}`)!
+    if (before.length !== weeks || after.length !== weeks || new Set(before.map(row => row.week)).size !== weeks || new Set(after.map(row => row.week)).size !== weeks) return []
+    return [{ baseline, treatment, before, after }]
+  })
+  const defense = [...names].filter(name => ['defense-1', 'defense-visible', 'defense-hidden', 'security-price-half', 'security-price-one-half', 'aggression-low', 'aggression-base', 'aggression-high'].includes(name)).map(name => {
+    const paired = pairs(name as RiskArm), eligible = paired.filter(pair => pair.baseline.finalRank !== '' && pair.baseline.finalRank <= 2)
+    const compliant = eligible.filter(pair => pair.after[0].purchaseStatus === 'BOUGHT' && pair.after[0].achievedStars === 1)
+    const observations = compliant.map(pair => {
+      const costVnd = safeSum([totals(pair.after, 'defensePurchaseVnd'), totals(pair.after, 'techFeesVnd') - totals(pair.before, 'techFeesVnd')])
+      const avoidedLossVnd = totals(pair.after, 'operatingProfitVnd') - totals(pair.before, 'operatingProfitVnd')
+      return { seed: pair.treatment.seed, costVnd, avoidedLossVnd, netVnd: safeSum([avoidedLossVnd, -costVnd]),
+        directAvoidedLossVnd: totals(pair.before, 'directRiskLossVnd') - totals(pair.after, 'directRiskLossVnd') }
+    })
+    const netCI95 = seedInterval(observations.map(row => row.netVnd), `defense:${name}`)
+    const measured = weeksExecuted === weeks && paired.length >= 2000 && compliant.length === eligible.length && netCI95 !== null
+    return { arm: name, pairedSeeds: paired.length, topTwoSeeds: eligible.length, purchasedSeeds: compliant.length,
+      notPurchased: eligible.filter(pair => pair.after[0].purchaseStatus !== 'BOUGHT').map(pair => ({ seed: pair.treatment.seed, reason: pair.after[0].purchaseStatus })),
+      meanCostVnd: observations.length ? safeSum(observations.map(row => row.costVnd)) / observations.length : null,
+      meanAvoidedLossVnd: observations.length ? safeSum(observations.map(row => row.avoidedLossVnd)) / observations.length : null,
+      meanDirectAvoidedLossVnd: observations.length ? safeSum(observations.map(row => row.directAvoidedLossVnd)) / observations.length : null,
+      netCI95, status: !measured || netCI95![0] < 0 && netCI95![1] >= 0 ? 'UNMEASURED' : netCI95![1] < 0 ? 'FAIL' : 'PASS' }
+  })
+  const profileWins = [...names].filter(name => name !== 'base').map(name => {
+    const paired = [...seedsFor(name)].filter(seed => seedsFor('base').has(seed))
+    const perProfile = ['PLAYER', ...profiles].map(profile => {
+      const wins = (arm: string) => {
+        let count = 0, appearances = 0, outright = 0, coWins = 0
+        for (const seed of paired) {
+          const selected = finalByMatch.get(`${arm}:${seed}`) ?? [], winners = selected.filter(row => row.finalRank === 1).length
+          if (!winners || selected.length !== seatCount) continue
+          for (const row of selected.filter(row => row.profile === profile)) {
+            appearances++; count += row.finalRank === 1 ? 1 / winners : 0
+            coWins += Number(row.finalRank === 1); outright += Number(row.finalRank === 1 && winners === 1)
+          }
+        }
+        const ci95: Interval = appearances ? [wilson(outright, appearances)![0], wilson(coWins, appearances)![1]] : null
+        return { wins: count, appearances, share: appearances ? count / appearances : null, ci95 }
+      }
+      const base = wins('base'), treatment = wins(name), shiftPp = base.share !== null && treatment.share !== null ? 100 * (treatment.share - base.share) : null
+      return { profile, base, treatment, shiftPp,
+        shiftCI95Pp: base.ci95 && treatment.ci95 ? [100 * (treatment.ci95[0] - base.ci95[1]), 100 * (treatment.ci95[1] - base.ci95[0])] : null,
+        status: weeksExecuted !== weeks || base.appearances < 2000 || treatment.appearances < 2000 || shiftPp === null ? 'UNMEASURED' : Math.abs(shiftPp) <= 10 + 1e-10 ? 'PASS' : 'FAIL' }
+    })
+    return { arm: name, pairedSeeds: paired.length, perProfile }
+  })
+  const scoreComparisons = (['dr-1', 'dr-2', 'dr-3'] as const).map(name => {
+    const paired = pairs(name, 'insurance-on'), compliant = paired.filter(pair => pair.after[0].purchaseStatus === 'BOUGHT'
+      && pair.after[0].achievedStars === Number(name.slice(-1)) && pair.before.every(row => row.week === 1 || row.insuranceEnabled === 1 && row.insuranceCovered === 1)
+      && typeof pair.treatment.finalScoreBps === 'number'
+      && typeof pair.baseline.finalScoreBps === 'number' && pair.treatment.finalScoreBps > 0)
+    const gaps = compliant.map(pair => 100 * ((pair.treatment.finalScoreBps as number) - (pair.baseline.finalScoreBps as number)) / (pair.treatment.finalScoreBps as number))
+    const ci95 = seedInterval(gaps, `score:${name}`), measured = paired.length >= 2000 && compliant.length === paired.length && ci95 !== null
+    return { arm: name, control: 'insurance-on', pairedSeeds: paired.length, compliantSeeds: compliant.length,
+      gapPct: gaps.length ? gaps.reduce((sum, value) => sum + value, 0) / gaps.length : null, ci95,
+      status: !measured || ci95![0] <= 5 && ci95![1] > 5 ? 'UNMEASURED' : ci95![1] <= 5 ? 'PASS' : 'FAIL' }
+  })
+  const hazardRows = allRows.filter(row => row.hazards > 0), losses = hazardRows.flatMap(row => typeof row.maxHazardLossPct === 'number' ? [row.maxHazardLossPct] : [])
+  const aggregate = (statuses: string[]) => statuses.includes('FAIL') ? 'FAIL' : statuses.length && statuses.every(status => status === 'PASS') ? 'PASS' : 'UNMEASURED'
+  const cardShift = profileWins.find(row => row.arm === 'cards-off')
+  const targeting = [...names].filter(name => !['cards-off', 'insurance-on', 'insurance-off', 'hazards-off'].includes(name) && !name.startsWith('dr-')).map(name => {
+    const selected = allRows.filter(row => row.arm === name), human = selected.filter(row => row.profile === 'PLAYER')
+    const sum = (rows: RiskRow[], key: 'targets' | 'npcCardsSubmitted' | 'expectedTargets' | 'informativeHumanNpcTrials') => rows.reduce((total, row) => total + row[key], 0)
+    const submissions = sum(selected, 'npcCardsSubmitted'), expected = sum(human, 'expectedTargets'), observed = sum(human, 'targets')
+    const interval = wilson(observed, submissions), adjustedCI95 = expected && interval ? interval.map(value => value * submissions / expected) : null
+    const measured = weeksExecuted === weeks && seedsFor(name).size >= 2000 && sum(selected, 'informativeHumanNpcTrials') > 0
+      && Math.abs(sum(selected, 'expectedTargets') - submissions) < 1e-8 && sum(selected, 'targets') === submissions && adjustedCI95 !== null
+    return { arm: name, observed, expected, adjustedCI95,
+      status: !measured ? 'UNMEASURED' : adjustedCI95![0] <= 1 && adjustedCI95![1] >= 1 ? 'PASS' : 'FAIL' }
+  })
+  return { arms: [...names], summaryArm: 'base',
+    b8: { status: aggregate([aggregate(defense.map(row => row.status)), aggregate(cardShift?.perProfile.map(row => row.status) ?? []), aggregate(targeting.map(row => row.status)),
+      ['cards-off', 'defense-visible', 'defense-hidden', 'security-price-half', 'security-price-one-half', 'aggression-low', 'aggression-base', 'aggression-high'].every(name => names.has(name as RiskArm)) ? 'PASS' : 'UNMEASURED']),
+      defense, profileWins, targeting,
+      breakEvenBasis: 'Paired top-two BASE player: operating-profit improvement excluding tech fees versus purchase plus incremental tech fees; includes downstream economic effects, not isolated causal incident savings. No liquidation credit.' },
+    b9: { status: scoreComparisons.some(row => row.status === 'FAIL') ? 'FAIL' : 'UNMEASURED', scoreStatus: aggregate(scoreComparisons.map(row => row.status)),
+      singleHazardSolvencyStatus: 'UNMEASURED', scoreComparisons,
+      maxSingleHazardLossPctOfWeekOpeningCash: losses.length ? losses.reduce((max, value) => Math.max(max, value), 0) : null,
+      missingCashDenominators: hazardRows.reduce((sum, row) => sum + (row.hazardCashDenominatorMissing ?? row.hazards), 0),
+      hazardCoincidentInsolvencyTransitions: allRows.reduce((sum, row) => sum + (row.hazardInsolvencyTransitions ?? 0), 0),
+      bankruptciesCausedByOneHazard: null,
+      reason: 'Single-event causal bankruptcy is unavailable: stock loss is noncash, week-opening cash is a proxy, and hazard-off pairs do not isolate delayed insolvency from one event. DR3 week-1 is contract-forbidden; unavailable treatments cannot PASS.' } }
+}
+
 export function toRiskCsv(rows: RiskRow[]): string {
   if (!rows.length) throw new Error('No risk rows')
   const columns = Object.keys(rows[0]) as (keyof RiskRow)[]
-  const cell = (value: string | number) => /[",\r\n]/.test(String(value)) ? `"${String(value).replaceAll('"', '""')}"` : String(value)
+  const cell = (value: string | number | undefined) => value === undefined ? '' : /[",\r\n]/.test(String(value)) ? `"${String(value).replaceAll('"', '""')}"` : String(value)
   return [columns.join(','), ...rows.map(row => columns.map(column => cell(row[column])).join(','))].join('\n') + '\n'
+}
+
+const journalSchema = z.strictObject({
+  version: z.literal(1), weeks: z.union([z.literal(26), z.literal(52)]), seats: z.union([z.literal(4), z.literal(8)]),
+  weeksExecuted: z.number().int().min(1).max(52), arms: z.array(z.enum(['on', 'off', ...riskArmNames])).min(1),
+  contentSha256: z.string().regex(/^[a-f0-9]{64}$/), gitCommit: z.string().min(1), contractsVersion: z.string().min(1),
+}).refine(spec => spec.weeksExecuted <= spec.weeks)
+export type RiskJournalSpec = z.infer<typeof journalSchema>
+const rowNumberFields = ['seed', 'week', 'publicRank', 'overlappingNpcs', 'npcAttackWeeks', 'expectedTargets', 'npcCardsSubmitted',
+  'informativeTrials', 'informativeHumanNpcTrials', 'targets', 'succeeded', 'failed', 'refunded', 'hazardOpportunities',
+  'declaredHazards', 'scheduledHazards', 'hazards', 'earlyProtectedExpected', 'unrealizedHazards', 'earlyViolations',
+  'earlyProtectionSkips', 'alreadyResolvedSkips', 'cooldownSkips', 'activeIncidentSkips', 'noVendorAppSkips',
+  'hazardDiagnosticErrors', 'cooldownViolations', 'majorEvents', 'spacingViolations'] as const
+const persistedRowSchema = z.object({
+  arm: z.enum(['on', 'off', ...riskArmNames]), companyId: z.string().min(1), profile: z.enum(['PLAYER', ...profiles]),
+  regionId: z.string().min(1), categoryId: z.string().min(1), majorGaps: z.string(), stateHash: z.string().min(1),
+  finalRank: z.union([z.literal(''), z.number().int().min(1).max(8)]),
+  ...Object.fromEntries(rowNumberFields.map(key => [key, ['expectedTargets', 'declaredHazards', 'earlyProtectedExpected'].includes(key)
+    ? z.number().finite().nonnegative() : z.number().int().safe().nonnegative()])),
+  finalScoreBps: z.union([z.literal(''), z.number().int().nonnegative()]).optional(), purchaseStatus: z.string().optional(),
+  ...Object.fromEntries(['requestedStars', 'achievedStars', 'defensePurchaseVnd', 'directRiskLossVnd', 'lostVolumePacks', 'openingCashVnd',
+    'hazardCashDenominatorMissing', 'hazardInsolvencyTransitions', 'insolvent', 'insurancePremiumVnd', 'insurancePayoutVnd', 'insuranceClaimsVnd', 'insuranceEnabled', 'insuranceCovered']
+    .map(key => [key, z.number().int().safe().nonnegative().optional()])),
+  techFeesVnd: z.number().int().safe().optional(), operatingProfitVnd: z.number().int().safe().optional(),
+  maxHazardLossPct: z.union([z.literal(''), z.number().finite().nonnegative()]).optional(),
+}).strict()
+
+export async function createRiskJournal(directory: string, input: RiskJournalSpec) {
+  const spec = journalSchema.parse(input)
+  await mkdir(directory, { recursive: true })
+  await writeFile(join(directory, 'recovery.json'), JSON.stringify(spec, null, 2) + '\n', { flag: 'wx' })
+  const fd = openSync(join(directory, 'rows.partial.jsonl'), 'wx')
+  return {
+    append(rows: RiskRow[]) {
+      validateMatchRows(rows, spec)
+      appendFileSync(fd, JSON.stringify(rows) + '\n')
+      fsyncSync(fd)
+    },
+    close() { closeSync(fd) },
+  }
+}
+
+function validateMatchRows(rows: RiskRow[], spec: RiskJournalSpec) {
+  if (!rows.length) throw new Error('Empty completed match')
+  for (const row of rows) {
+    persistedRowSchema.parse(row)
+    if (row.arm !== 'on' && row.arm !== 'off' && ['finalScoreBps', 'purchaseStatus', 'requestedStars', 'achievedStars',
+      'defensePurchaseVnd', 'techFeesVnd', 'operatingProfitVnd', 'directRiskLossVnd', 'lostVolumePacks', 'openingCashVnd',
+      'maxHazardLossPct', 'hazardCashDenominatorMissing', 'hazardInsolvencyTransitions', 'insolvent', 'insurancePremiumVnd',
+      'insurancePayoutVnd', 'insuranceClaimsVnd', 'insuranceEnabled', 'insuranceCovered'].some(key => row[key as keyof RiskRow] === undefined)) throw new Error('Missing risk arm economics')
+  }
+  const first = rows[0], ids = new Set(rows.map(row => row.companyId))
+  if (!spec.arms.includes(first.arm) || !SeedSchema.safeParse(first.seed).success || ids.size !== spec.seats
+    || rows.length !== spec.seats * spec.weeksExecuted
+    || rows.some(row => row.arm !== first.arm || row.seed !== first.seed || !Number.isInteger(row.week) || row.week < 1 || row.week > spec.weeksExecuted)
+    || new Set(rows.map(row => `${row.companyId}:${row.week}`)).size !== rows.length) throw new Error(`Invalid completed match arm=${first.arm} seed=${first.seed}`)
+}
+
+export async function mergeRiskShards(directories: string[]) {
+  if (!directories.length) throw new Error('At least one shard directory required')
+  const matches = new Map<string, RiskRow[]>(), ignoredTails: string[] = []
+  let reference: RiskJournalSpec | undefined
+  for (const directory of directories) {
+    const spec = journalSchema.parse(JSON.parse(await readFile(join(directory, 'recovery.json'), 'utf8')))
+    if (reference && JSON.stringify(spec) !== JSON.stringify(reference)) throw new Error('Incompatible risk shard metadata')
+    reference = spec
+    const text = await readFile(join(directory, 'rows.partial.jsonl'), 'utf8'), lines = text.split('\n')
+    if (lines.pop()) ignoredTails.push(directory)
+    for (const line of lines) {
+      const rows = z.array(z.custom<RiskRow>(value => persistedRowSchema.safeParse(value).success)).parse(JSON.parse(line))
+      validateMatchRows(rows, spec)
+      const key = `${rows[0].arm}:${rows[0].seed}`, prior = matches.get(key)
+      if (prior && JSON.stringify(prior) !== JSON.stringify(rows)) throw new Error(`Conflicting duplicate match ${key}`)
+      matches.set(key, rows)
+    }
+  }
+  const rows = [...matches.values()].flat()
+  return { rows, ignoredTails, summary: summarizeRisk(rows, reference!.weeks, reference!.weeksExecuted) }
 }
 
 export async function runCli() {
   try {
     const { positionals, values } = parseArgs({ allowPositionals: true, options: { seeds: { type: 'string' }, 'seed-from': { type: 'string' },
-      weeks: { type: 'string' }, seats: { type: 'string' }, cards: { type: 'string' }, 'output-dir': { type: 'string' } } })
+      weeks: { type: 'string' }, seats: { type: 'string' }, cards: { type: 'string' }, arms: { type: 'string' },
+      summarize: { type: 'string', multiple: true }, 'output-dir': { type: 'string' } } })
+    if (values.summarize) {
+      z.literal('beta-risk').parse(positionals[0])
+      if (Object.keys(values).some(key => key !== 'summarize')) throw new Error('--summarize cannot be combined with run options')
+      const result = await mergeRiskShards([...values.summarize, ...positionals.slice(1)])
+      console.log(JSON.stringify({ ...result.summary, recoveredMatches: new Set(result.rows.map(row => `${row.arm}:${row.seed}`)).size,
+        ignoredTruncatedTails: result.ignoredTails }, null, 2))
+      return
+    }
     z.tuple([z.literal('beta-risk')]).parse(positionals)
     const integer = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().safe()).optional()
     const options = createExperiment({ seeds: integer.parse(values.seeds), seedFrom: integer.parse(values['seed-from']),
       weeks: integer.parse(values.weeks) as 26 | 52 | undefined, seats: integer.parse(values.seats) as 4 | 8 | undefined,
-      cards: z.enum(['off', 'on']).optional().parse(values.cards) })
+      cards: z.enum(['off', 'on']).optional().parse(values.cards),
+      ...(values.arms === undefined ? {} : { arms: values.arms === 'all' ? [...riskArmNames] : values.arms.split(',') as RiskArm[] }) })
+    if (options.arms && options.cards === 'off') throw new Error('--arms uses cards-on base; use the cards-off arm instead')
     let gitCommit = 'unknown'
     try { gitCommit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() }
     catch { /* Source archives can lack git metadata. */ }
     const { version } = z.object({ version: z.string().min(1) }).parse(JSON.parse(await readFile(new URL('../../../contracts/package.json', import.meta.url), 'utf8')))
-    const result = runRiskExperiment(options, loadContent('an-phu-beta'), { gitCommit, contractsVersion: version, startedAt: new Date().toISOString() })
-    const directory = values['output-dir'] ?? fileURLToPath(new URL(`../../results/beta-risk/cards${options.cards}-seats${options.seats}-weeks${options.weeks}-from${options.seedFrom}-n${options.seeds}/`, import.meta.url))
-    await mkdir(directory, { recursive: true })
+    const base = loadContent('an-phu-beta')
+    const directory = values['output-dir'] ?? fileURLToPath(new URL(`../../results/beta-risk/${options.arms ? `arms-${options.arms.join('-')}` : `cards${options.cards}`}-seats${options.seats}-weeks${options.weeks}-from${options.seedFrom}-n${options.seeds}/`, import.meta.url))
+    const journal = await createRiskJournal(directory, { version: 1, weeks: options.weeks, weeksExecuted: options.weeks, seats: options.seats,
+      arms: options.arms ? [...new Set<RiskArm>(['base', ...options.arms])] : options.cards === 'on' ? ['on', 'off'] : ['off'],
+      contentSha256: createHash('sha256').update(JSON.stringify(riskContent(base))).digest('hex'), gitCommit, contractsVersion: version })
+    let result: ReturnType<typeof runRiskExperiment>
+    try {
+      result = runRiskExperiment(options, base, { gitCommit, contractsVersion: version, startedAt: new Date().toISOString() }, { onMatch: rows => journal.append(rows) })
+    } finally { journal.close() }
     await writeFile(join(directory, 'rows.csv'), toRiskCsv(result.rows), { flag: 'wx' })
     await writeFile(join(directory, 'manifest.json'), JSON.stringify(result.manifest, null, 2) + '\n', { flag: 'wx' })
     await writeFile(join(directory, 'summary.json'), JSON.stringify(result.summary, null, 2) + '\n', { flag: 'wx' })
     console.log(`Beta risk: A05=${result.summary.a05.status} N04=${result.summary.n04.status}; seeds=${options.seeds} weeks=${options.weeks} seats=${options.seats}`)
     console.log(`Targets=${result.summary.a05.targets}; human observed/expected=${result.summary.a05.humanObserved}/${result.summary.a05.humanExpected}; informative human/NPC trials=${result.summary.a05.informativeHumanNpcTrials}; hazards=${result.summary.n04.all.incidents}; mean/company-week=${result.summary.n04.all.meanPerCompanyWeek}; major gap min/median=${result.summary.n04.majorSpacing.minGap}/${result.summary.n04.majorSpacing.medianGap}`)
     console.log(`Cards profile shift=${result.summary.cards.profileShift.status}; paired seeds=${result.summary.cards.profileShift.pairedSeeds}; limit=10pp; arms=${result.summary.arms.join(',')}`)
+    if (options.arms) console.log(`Risk arms: B-8=${result.summary.b8!.status} B-9=${result.summary.b9!.status}; single-hazard causation=${result.summary.b9!.singleHazardSolvencyStatus}`)
     console.log(`Elapsed=${result.manifest.elapsedMs}ms; 2000-seed linear estimate=${(result.manifest.elapsedMs / options.seeds * 2000 / 3600000).toFixed(3)}h serial; ${(result.manifest.elapsedMs / options.seeds * 2000 / 4 / 3600000).toFixed(3)}h with 4 ideal independent shards (not a measured speedup)`)
     console.log(`Results: ${directory}`)
   } catch (error) {
