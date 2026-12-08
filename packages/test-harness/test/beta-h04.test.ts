@@ -110,6 +110,17 @@ describe('H04 frozen arms and profile-slot diagnostics', () => {
     expect(toBetaCsv(stripped)).toBe(toBetaCsv(before.rows.filter(row => row.arm === 'p100-c14')))
   })
 
+  it('ERROR beta-rank-unavailable seed=1 week=1..52: content without scoring v2 runs and reports unavailable B-6 traces', () => {
+    stubWeek()
+    const { scoringV2: _scoringV2, scoringTargets: _scoringTargets, ...legacy } = base
+    const experiment = strengthExperiment({ seeds: 1, seats: 1, arms: ['p100-c14'] })
+    const { rows } = runBetaExperiment(experiment, legacy, metadata)
+    expect(rows).toHaveLength(52 * 8)
+    expect(rows.every(row => row.rankTrace === undefined)).toBe(true)
+    expect(toBetaCsv(rows).split('\n')[0]).not.toContain('rankTrace')
+    expect(experiment.summary(rows)).toContain('B-6a FAIL (unavailable weekly rank traces); B-6b FAIL (unavailable weekly rank traces)')
+  })
+
   it('ERROR beta-service2-wiring seed=1 week=1: service2 selects the new owner-only policy while service remains the control', () => {
     stubWeek()
     const round = vi.spyOn(core, 'roundCommands')
