@@ -19,6 +19,7 @@ registerHooks({
   },
 })
 
+if (process.argv[2] === 'beta-tune-profiles') await (await import('./experiments/beta-tune-profiles.ts')).runCli(); else
 if (process.argv[2] === 'beta-sensitivity') await (await import('./experiments/beta-sensitivity.ts')).runCli(); else
 if (process.argv[2] === 'beta-ablation') await (await import('./experiments/beta-ablation.ts')).runCli(); else
 if (process.argv[2] === 'beta-channels') await (await import('./experiments/beta-channels.ts')).runCli(); else
