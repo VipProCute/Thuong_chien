@@ -1,0 +1,96 @@
+# T359 — paired risk arms (B-8 / B-9)
+
+## Scope and compatibility
+
+Experiment-only content copies and player policy; no engine, contract, production content, dependencies or package-root exports changed. The existing command without `--arms` retains its cards-on/off order, policy, CSV columns, final manifest/summary and console lines. It additionally creates recovery files before simulating and flushes each completed match. Existing output directories are never overwritten.
+
+`--arms all` selects the 17 names below. `--arms name,name,...` selects a subset; `base` is always added first. All selected arms use the same seed list, duration and seats. Arms mode runs base then treatments for each seed, preserving usable paired prefixes if interrupted. `--cards off --arms ...` is rejected; use `cards-off` instead. Unknown/duplicate/empty names fail validation.
+
+All companies choose industrial/C07, as in the existing experiment. This is an interference scenario, not whole-map or production sector-selection acceptance. Four seats represent only three NPC profiles. Keep 26/52-week and four/eight-seat results separate.
+
+## Arms and actual treatment
+
+| Name | Content copy change | Player policy change relative to base |
+|---|---|---|
+| `base` | None beyond existing `riskContent` setup | Existing service2 operating policy; no technology purchase, no insurance |
+| `cards-off` | `riskSetup.settings.disruptionEnabled=false` only | None |
+| `defense-1`, `defense-visible` | None; aliases for an isolated appropriate malware prevention layer | Request EDR exactly 1★ at week 1 |
+| `defense-hidden` | NPC target-picker band thresholds 1000/1001, so all legal targets appear thin | Same EDR1 request |
+| `security-price-half`, `security-price-one-half` | Six security families' **base acquisition prices only** ×0.5 / ×1.5; upkeep unchanged | Same EDR1 request |
+| `aggression-low`, `aggression-base`, `aggression-high` | T340 `costThresholdBps`: low floors each non-null threshold at cautious **80000**, base unchanged, high caps each at aggressive **5000**; null stays null, all other knobs unchanged | Same EDR1 request |
+| `hazards-off` | `riskSetup.settings.hazardsEnabled=false` only; background cyber/cards remain enabled | None |
+| `dr-0`, `dr-1`, `dr-2`, `dr-3` | None | Request exactly 0/1/2/3★ Backup/DR at week 1; no unrelated technology |
+| `insurance-on`, `insurance-off` | None | Enroll/cancel inventory insurance at week 1; no technology |
+
+The aggression endpoints are **sensitivity brackets, not measured/calibrated rates**. Both numbers are copied from `decisions.md` T340: LEAN_OPERATOR/BRAND_BUILDER use 80000, COST_LEADER/SERVICE_CHAMPION use 5000. Reusing those cautious/aggressive endpoints avoids inventing missing aggression rates. Acquisition multipliers are the B-8 requested ±50%. All numeric engine effects/rates remain versioned content.
+
+Every treatment is paired against base. To isolate visibility, acquisition price or aggression from acquiring EDR itself, compare the **same seeds** against `defense-visible` (or `defense-1`); do not mistake an arm-minus-base contrast for a pure content-knob effect. `aggression-base`, `defense-visible` and `defense-1` intentionally have the same effective setup/policy and can be omitted from resource-limited exploratory runs, but the named coverage must be reported.
+
+**Hidden means experiment-local NPC band masking**, not a UI/API visibility feature. It does not remove defenses or weaken actual prevention/impact/recovery. The maximum possible counter-star sum is 21, well below 1000. Current public thresholds are 2/5, so an isolated 1★ layer is already thin even in the visible arm; the visibility contrast can legitimately be zero.
+
+## Legal acquisition and noncompliance
+
+Reuse `playerPolicy`/service2 economics. Prefix real `BUY_OFFER` commands before calculating operating purchases and reserve their actual cumulative cash. No free equipment, synthetic offers, rerolls, arbitrary grants, engine overrides or later automatic purchases. Duplicate live offers for the same product may be repriced and repurchased to reach 2★. If the exact requested build cannot be bought and equipped, send **none** of its purchase prefix rather than silently substituting a partial build. Full commands are validated against the real opening state.
+
+`purchaseStatus`, `requestedStars` and actual `achievedStars` persist in every arms-mode row. Reasons include `BOUGHT`, `UNAVAILABLE`, `UNAFFORDABLE`, `NOT_EQUIPPED`, `WEEK_GATE` and `NOT_REQUESTED`. Week-1 purchase checks are offer-contingent, not merely cash-contingent. Status remains the acquisition result; actual stars reflect later equipment, not a fabricated requested level.
+
+**Hard contract conflict:** passive defenses cannot be bought directly, and 3★ is forbidden before week 10 in 26/52-week matches. Therefore `dr-3` records `WEEK_GATE` and does not buy. It cannot provide a compliant week-1 DR3 cohort. Requests to the coordinator: approve a legal delayed-progression treatment or a separately specified controlled fixture if exact DR3 comparison is required. No schema/engine changes were made here. Buying week 1 only counters from week 2; insurance coverage also starts next week.
+
+Backup/DR mitigates datacenter outage, not flooded stock or storm transport loss. A passive-only DR build does not itself create vendor-app exposure. Thus this same-sector no-other-tech scenario cannot establish the benefit of DR for an app-equipped build; an approved exposure scenario is still needed for that conclusion.
+
+## Summaries and accounting
+
+Existing A05/N04 diagnostics remain on the cards-on/base arm. In arms mode, cards-off maps to the existing paired profile-shift calculation. Unmatched tails are not counted as paired matches; merge recomputes statistics from rows, never averages shard summaries.
+
+### B-8
+
+- Select the **player's canonical final top-two rank in base**, not treatment rank or weekly public share. Report paired seeds, top-two seeds, bought seeds and reasons for unsuccessful acquisition.
+- Cost = actual security purchase payments plus incremental ledger `tech_fees` versus base. Full acquisition cash cost, **no liquidation credit**. No purchase-cost double counting.
+- Avoided operating loss = treatment-minus-base ledger operating profit **excluding tech fees and asset purchases**. This is a paired economic outcome, including downstream demand/cash/competition effects, **not isolated incident-level causal savings**. Separately report avoided direct incident loss (stock cost + recovery fees).
+- Break-even uses the mean paired net (avoided operating loss minus cost) and seed-cluster bootstrap 95% interval. Require full weeks, ≥2,000 paired seeds, at least two eligible observations for an interval, and complete acquisition compliance among eligible top-two players. Nonnegative lower bound → PASS; negative upper bound → FAIL; straddling zero/missing compliance → UNMEASURED. A valid 2,000-seed run can still have too few top-two players to decide.
+- Per-profile win shares split canonical rank-one ties. Each arm/base pair reports shift in percentage points and marginal Wilson 95% bounds. With ties, interval lower uses outright wins and upper uses co-wins, enclosing split-win share without passing fractional counts to a binomial function. Shift bounds subtract arm endpoints; these are a marginal Wilson envelope, **not an independence-adjusted paired 95% difference test**. At least 2,000 final appearances per profile/arm are required for the ±10pp point gate.
+- Overall B-8 cannot PASS without required defense/price/visibility/aggression coverage, the cards-off profile gate and A05 fairness. Unrepresented profiles, singleton targeting strata, missing pairs and low sample sizes stay UNMEASURED. `b8.targeting` recomputes observed/expected human targeting and scaled marginal Wilson intervals independently for base and each selected defense/aggression treatment; every selected B-8 targeting arm must be measured and unbiased for overall PASS. These conclusions remain subject to A05's rank/overlap/defense conditioning and uncertainty; band masking changes that conditioning deliberately.
+
+### B-9
+
+- Compare each `dr-1/2/3` build with **insured no-tech** `insurance-on`, on the same seeds. Gap = `100 × (DR canonical scoreBps − insured-no-tech scoreBps) / DR scoreBps`; positive means insurance is worse. Zero/missing DR score is unavailable, never zero gap.
+- Report paired/compliant seeds, mean gap and seed bootstrap 95% interval. Require ≥2,000 full paired seeds with requested week-1 stars actually bought/equipped and the insurance control enabled/covered every week from week 2. Lapsed insurance is treatment noncompliance, not an insured comparison. Upper bound ≤5% → PASS; lower bound >5% → FAIL; otherwise UNMEASURED. Noncompliant seeds are counted, not silently presented as successful treatments. `dr-0`, hazards-off and insurance-off retain raw paired rows/profile summaries for control contrasts.
+- Each arms-mode row includes direct risk costs, lost packs, week-opening cash, authoritative insolvency state/transitions, actual insurance premiums/payouts and new claims. `maxSingleHazardLossPctOfWeekOpeningCash` is the maximum **gross direct cost** (lost stock cost + recovery fee) divided by positive week-opening cash, ×100. Zero-cash denominators are counted as missing. This is **not incident-time cash drawdown**: stock loss is an inventory write-down, not a cash charge, and the engine exposes no event-time cash snapshot. Insurance recoveries are separately recorded, not retroactively netted against a loss before payment.
+- `hazardCoincidentInsolvencyTransitions` means coincidence, **not causation**. `bankruptciesCausedByOneHazard=null` and `singleHazardSolvencyStatus=UNMEASURED`: neither existing output nor hazards-off system ablation proves that one particular hazard alone caused a later insolvency. Overall B-9 propagates a measured score FAIL, but cannot PASS causal safety on these traces. The coordinator needs separately approved event-isolated counterfactual replay/forced-extreme evidence; do not relabel no observed coincidence as proof of no causal bankruptcy.
+
+No experimental balance outcomes are claimed by T359. Fixture tests exercise summary rules, not gate acceptance.
+
+## Recovery and merging killed shards
+
+Before any match, the CLI writes `recovery.json` (version, duration, seats, executed weeks, ordered arms, effective base content SHA256, git commit and contracts version), and exclusively creates `rows.partial.jsonl`. After **each complete match**, it appends one JSON array containing all company-week rows and calls `fsyncSync` before starting another match. Final `rows.csv`, `manifest.json` and `summary.json` are still produced normally on success. A crash throws with seed/week; it never publishes a false completed summary.
+
+Download **both** recovery files even if final files are missing. A completed newline is the record boundary. Merge ignores/reports an unterminated final record (a kill during append), but rejects malformed terminated records, invalid rows, missing company-weeks, conflicting duplicates, or incompatible metadata. Identical duplicate arm/seed records are counted once. Mixed duration/seat/content/commit/arm-list datasets must be summarized separately. No rows from the interrupted unfinished match are promoted to a complete match.
+
+```bash
+npm run experiment -w @tc/test-harness -- beta-risk --summarize /kaggle/working/risk-s0 /kaggle/working/risk-s1 /kaggle/working/risk-s2 /kaggle/working/risk-s3
+```
+
+`--summarize` prints combined JSON, including B-8/B-9 in arms mode, recovered match count and ignored truncated tails. It accepts repeated `--summarize dir` as well as trailing directories, reads only files and does **not** simulate. It cannot be combined with run options. It does not overwrite source or final files. If every record was interrupted/empty, it errors instead of reporting PASS. Like the existing experiment, merge retains rows in memory; do not assume a full 17-arm acceptance matrix fits Kaggle memory. Use a sufficiently sized offline summarization machine for large accumulated datasets (or request a separate streaming-aggregation task).
+
+## Kaggle: four independent shards, under-eight-hour planning budget
+
+**Cloud only. Do not run these on the user's PC.** Prepare the same source snapshot, existing dependencies and content version in all four Kaggle sessions. One Node process per shard; disjoint seed ranges; no background parallel matches competing for a core. Copy/download each shard's recovery files before the session expires.
+
+At the supplied estimate **one 52-week eight-seat match ≈6 core-minutes**, `--arms all` costs 17 matches/seed. Three seeds/shard → 51 matches → **306 core-minutes ≈5.1 hours serial per shard**, leaving ≈2.9 hours under an 8-hour target for variability, startup and summaries. Four shards yield **12 distinct paired seeds / 204 matches**, not 2,000 seeds and not acceptance. This is a sizing estimate, **not a measured runtime guarantee**; planner work and treatments can change timings. Stop before eight hours if measured throughput is worse; completed data remain recoverable. Do not reuse the previous 500-seed/shard size.
+
+Run one command in each of four separate sessions:
+
+```bash
+npm run experiment -w @tc/test-harness -- beta-risk --arms all --seeds 3 --seed-from 1 --weeks 52 --seats 8 --output-dir /kaggle/working/risk-s0
+npm run experiment -w @tc/test-harness -- beta-risk --arms all --seeds 3 --seed-from 4 --weeks 52 --seats 8 --output-dir /kaggle/working/risk-s1
+npm run experiment -w @tc/test-harness -- beta-risk --arms all --seeds 3 --seed-from 7 --weeks 52 --seats 8 --output-dir /kaggle/working/risk-s2
+npm run experiment -w @tc/test-harness -- beta-risk --arms all --seeds 3 --seed-from 10 --weeks 52 --seats 8 --output-dir /kaggle/working/risk-s3
+```
+
+For subsequent waves, advance all four seed ranges by 12 and use new output directories. The reference 26-week/eight-seat and four-seat formats need their own directories/manifests; retain the conservative three-seed sizing until measured timings justify more. A full 2,000-seed ×17-arm 52-week/eight-seat matrix estimates **3,400 core-hours**, before overhead: request coordinator budget approval rather than implying four eight-hour sessions can close it. Recompute pooled CIs using `--summarize` after collecting compatible waves; never average confidence intervals or percentages.
+
+## Verification / handoff
+
+Focused tests cover every named content delta, exact legal EDR1/DR2 purchase prefixes, offer/cash/week-gate failures, insurance/no-tech controls, on-match flush ordering before a later failure, merge round-trip, truncation, duplicate/conflict/incompatible inputs and summary PASS/FAIL/UNMEASURED fixtures. Legacy `beta-risk.test.ts` remains the default-policy/output regression suite. Only the allowed focused tests and root `npm run typecheck` are used locally; no experiment/sweep/plan/tune-npc runs.
+
+No new package-root exports requested. Experiment-local helpers are exported directly from the owned file for focused tests only.
