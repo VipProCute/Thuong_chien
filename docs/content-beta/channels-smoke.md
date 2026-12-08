@@ -286,3 +286,89 @@ Do not label M10 or B-10 passed from these code changes or bounded tests. Accept
 - `git diff --check`: exit 0.
 
 No experiments, sweeps, plans, NPC tuning, installs, commits or full-harness suite were run. No annual viability or runtime claim follows from these bounded tests. New direct-module exports are `canonicalChannelBuild`, `CanonicalChannelBuild`, `ChannelSiteTrace`, `createChannelResolver`, `channelSiteRows`, `writeChannelRun` and `summarizeChannelDirectories`; **no root export wiring is requested**.
+
+## T369 — one-operator store candidate (2026-12-08)
+
+### Evidence, scope and one-field choice
+
+The supplied Modal `93f3a24` industrial-C10 result is **16 paired seeds × 52 weeks**, utility-v3 opponents, channelPlayer p100-c14. GT-only median company profit **−198M** (−253…−140M), no bankruptcy; GT-owned **−386M** (−510…−155M), **5/16** bankrupt, **0/16** strict paired wins, median allocated store wages **162M** and store contribution **−60M VND**. These are the task's rounded baseline measurements, not recomputed candidate results. Prerequisite tech (about **99M capex plus fees**) remains in both arms; a losing GT control is not justification to make prerequisites free.
+
+Raw source inspected as **data only**: `I:/AnhTu/Side_Project/_tc_modal_out/chan-93f3a24/s0/runs/industrial-C10-1-gt-owned.json`. This seed selects **`site_ind_worker_dorm`**, not the gate site used by T358's controlled illustration: equal-capex sites sort by ID and the player picks an available one. Its site rows show two operators at **4M/week**, two separate GT-route workers, inclusive fixed **2M/week** and 20M opening cost. In W13, C10-01 sells **990 packs**, revenue **22,176,000**, COGS **14,921,280**, gross **7,254,720 VND**, with **5862 packs** left on the shelf and **10500 service-admitted packs** across the week; C10-02/03 have zero store sales/admission. In W36 it sells **546** at the same **22,400** shelf price, COGS **8,915,088**, or **16,328/pack**, with gross **3,315,312**. Thus real lot costs and competitive/stock paths matter: early gross covers 6M recurring store costs; the later week does not even cover the proposed 4M. Neither annual throughput nor visits are inferred from these two weeks. Site costs repeat on each SKU row and must be deduplicated by site/week.
+
+**Candidate: only `channels.retailSites[*].staffRequired: 2 → 1`**, across all 12 Beta sites. The [T369 decisions table](decisions.md#t369--one-operator-owned-store-economics-candidate-2026-12-08) is the complete changed-value record: **game assumption, to measure**. One paid operator retains the existing handling/service ceiling provisionally; no measured staffing-productivity claim is made. Existing policy automatically targets **three total sales staff** for GT-owned (two normal routes plus one store), rather than four; hiring delay, hiring cost, churn, wages and affordability remain authoritative. GT stays active, no online channel opens, and the mix remains commanded 50/50, not guaranteed realized throughput. Engine transfers still serve signed GT orders first.
+
+No content-only attraction lever exists for these points: the choice service term reads saved outlet loyalty, not staffing or `dailyServiceCapacityPacks`; Beta has neither an initial outlet-affinity content field nor a nonzero service coefficient. Adding a site attraction field or inventing memory would require engine/contracts changes, which this candidate does not need or make. GT costs, rents, prices, COGS, populations, no-buy, outside supply, store capacity/position, fit-out and online terms remain unchanged.
+
+### Per-store-week break-even and required share
+
+At constant SKU mix, let `g = sale price − actual lot COGS` per pack, `F = inclusive site fixed cost` (**rent already included**), `s = paid operators`, `w = wage per operator`, `K = opening cost`, `N = productive weeks`:
+
+- Operating break-even packs/week = **`ceil((s × w + F) / g)`**.
+- Constant-flow fit-out recovery packs/week = **`ceil((N × (s × w + F) + K) / (N × g))`**. This is an optimistic benchmark excluding hiring/pre-opening payroll, spoilage and shared costs, not the harness's observed first-crossing payback.
+- For a mixed basket, use `sum(q_k × (p_k − c_k)) ≥ s × w + F`; do not divide by one SKU's margin and call it a measured category mix. A common first-pass share `p` of known cluster source mix needs **`p ≥ (s × w + F) / sum(sourcePacks_k × g_k)`**, only before wallet/packing/checkout/retries and supply constraints.
+
+Industrial wage **2M/operator/week**, unchanged fixed **2M**, so recurring store cost is **6M → 4M/week**. The table uses current production quotes, no GT uplift, and **N=42** productive weeks (illustrative W11–W52; actual openings vary). C10 economy COGS matches the W13 row; W36 matches fast cost. C11 fast COGS matches T347's historical per-pack example and is a conservative minimum per-pack gross among current C11 SKUs/suppliers.
+
+| Supplier / benchmark | Shelf price VND | COGS VND | Gross/pack VND | Operating packs/week, old → candidate | Packs/week incl. 20M fit-out / 42 weeks, old → candidate |
+|---|---:|---:|---:|---|---|
+| sup_C10_economy | 22400 | 15072 | 7328 | 819 → 546 | 884 → 611 |
+| sup_C10_balanced | 22400 | 15700 | 6700 | 896 → 598 | 967 → 669 |
+| sup_C10_fast | 22400 | 16328 | 6072 | 989 → 659 | 1067 → 738 |
+| sup_beta_c11_fast | 21600 | 14400 | 7200 | 834 → 556 | 900 → 622 |
+
+**Versus the roughly 8% first-pass share:**
+
+- For T358's gate C11 source **7800 packs/week**, the conservative **7200 gross/pack** benchmark requires **10.69% → 7.13%** to cover recurring costs, or **11.54% → 7.97%** including fit-out over 42 productive weeks. The unchanged **7.6495%** first pass yields about **596.66 packs/week**: enough for candidate operation at that margin, **not** enough for that conservative 42-week fit-out benchmark. Historical **336/week** at the same margin still loses **1,580,800/week** after the proposed 4M costs.
+- If all three C11 uses actually receive their source-proportional first pass, current fast gross by SKU is **7200/12800/8000**. Source **4680/1560/1560** then offers **66,144,000 VND/week** gross at 100% share; operating share needed is **9.07% → 6.05%**, or about **9.79% → 6.77%** with fit-out over 42 productive weeks. The unchanged first pass gives about **5.06M/week** gross: old store roughly **−0.94M**, candidate roughly **+1.06M** before other costs, with about **19 productive weeks** to recover fit-out. This is a suitable-assortment arithmetic example, not observed production assortment; the raw C10 store stocks/sells only SKU01.
+- For the raw seed's **dorm C10**, source cooking-oil demand is **36960 standard units/week**, or **9240 C10-01-equivalent packs**, not 9240 observed customer baskets or the mixed-pack source count. Assuming only SKU01 realizes that source, economy costs need **8.86% → 5.91%** operating share, fast costs **10.70% → 7.13%**. Candidate fit-out thresholds **611 / 738** need **6.61% / 7.99%** over 42 productive weeks. These denominators account for C10's shared use group and pack sizes; do not apply C11's distinct-use 7800 denominator or assert its exact first-pass percentage for C10.
+
+Halving the supplied **162M** median wage allocation would save **81M** on frozen timing/payroll, moving supplied **−60M** median store contribution to about **+21M**, just over fit-out. This is only a coarse frozen-path rationale: medians need not belong to the same seed, hiring/opening/solvency/procurement/NPC paths change, and site payback is not company profit. The approximately **188M difference of company-profit medians** is not a paired median delta and is not repaired by an assumed 81M wage saving. **No 30–60% win-rate forecast or M10/B-10 PASS is claimed.**
+
+### Bounded first-pass proof: traffic does not increase
+
+The new focused `chooseDay` fixtures use T358's six reference-price GT points, one reference-price owned point and one local point at 80%, ample one-use stock/wallet, no online/modifiers/loyalty, integer arithmetic, seed 1/day 1. Both the two-staff baseline and one-staff candidate produce **identical complete choice results**, with owned sales within one pack of `7000 × predicted share` and no shortage retry. These are **not annual simulations** and not claimed measured traffic. The first-pass formula remains `1 / (7 + 0.8^(-0.8 beta) + 0.25/exp(0.8))`, subject to the existing integer weights.
+
+| Category | First-pass owned share, old → candidate | Gate source packs × candidate share, before checkout/retries |
+|---|---|---|
+| C11 | 7.6495% → 7.6495% | 596.66 |
+| C15 | 8.2656% → 8.2656% | 2314.37 |
+
+There is **no new reach** beyond the store's cluster, and first-pass shares are not final-sales caps. C15's expiry and daily offer admission still require actual paid replenishment and can make it unsuitable. Regional rent, price sensitivity, competitors, churn and supply leave ample failure paths; lower staffing must not be accepted merely because it helps store accounting.
+
+### Kaggle handoff — coordinator only, sharded by seat
+
+**Do not run these on the user's PC.** Pin one candidate source/content/commit snapshot in all four prepared Kaggle sessions, with dependencies already installed. Each command is a separate **one-seat shard**, **two arms × 16 paired seeds × 52 weeks**; retain both arms per seed and the seven utility-v3 opponents. If the notebook budget is too short, use one seed per shard (`--seeds 1 --seed-from <1..16>`) and unique directories, preserving the same snapshot and arm selection. Do not run all four seats in one notebook.
+
+```sh
+TC_THREADS=4 npm run experiment -w packages/test-harness -- beta-channels --arms gt-only,gt-owned --seeds 16 --seed-from 1 --seats industrial-C10 --output-dir /kaggle/working/t369-industrial-c10-s1-16
+TC_THREADS=4 npm run experiment -w packages/test-harness -- beta-channels --arms gt-only,gt-owned --seeds 16 --seed-from 1 --seats industrial-C11 --output-dir /kaggle/working/t369-industrial-c11-s1-16
+TC_THREADS=4 npm run experiment -w packages/test-harness -- beta-channels --arms gt-only,gt-owned --seeds 16 --seed-from 1 --seats industrial-C15 --output-dir /kaggle/working/t369-industrial-c15-s1-16
+TC_THREADS=4 npm run experiment -w packages/test-harness -- beta-channels --arms gt-only,gt-owned --seeds 16 --seed-from 1 --seats industrial-C07 --output-dir /kaggle/working/t369-industrial-c07-s1-16
+```
+
+Copy startup manifests and every completed `runs/*.json` before interruption; partial shards retain completed arms. On Kaggle, after all paired checkpoints are present:
+
+```sh
+npm run experiment -w packages/test-harness -- beta-channels --arms gt-only,gt-owned --summarize /kaggle/input/t369-results/industrial-c10-s1-16 /kaggle/input/t369-results/industrial-c11-s1-16 /kaggle/input/t369-results/industrial-c15-s1-16 /kaggle/input/t369-results/industrial-c07-s1-16 --output-dir /kaggle/working/t369-summary
+```
+
+Archive matched pre-T369 source/content runs separately: do not merge different fingerprints or subtract historical GT profit as the candidate's paired control. Unchanged GT terms do not ensure identical GT outcomes when NPC staffing decisions also read changed content. Report per-seat strict paired profit wins/ties/losses and Wilson intervals, realized store openings and three-person staffing, paid waiting wages, source/SKU actual stock/admission/sales/COGS, inclusive fixed costs, company profit/minimum cash/insolvency, and **wage-inclusive** channel contribution/payback. On suitable seats aim for **roughly 30–60%** strict paired wins, not all seeds, and payback by W52 when winning; retained GT must remain viable rather than being made dearer. These four industrial seats do not establish dense/sparse or all-seat non-dominance. B-10 online arms and small-order freight-loss evidence remain separate; physical GT-owned cannot close them.
+
+### Verification / replay boundary
+
+T369 changes only the staffing content field, its content tests and these two appended documents. `createBetaChannels` and the parsed/public Beta catalogue expose the value; existing engine staffing gates/route commitment and harness hiring/store-wage allocation already consume it. No new exports, dependencies, engine/contracts/harness/version/golden changes. The new regression pins **all other Beta content bytes** using the pre-change SHA-256 after omitting only site staffing; the candidate validates through `ContentSchema`. T358 retains historical staffing documentation and still tests its unchanged economics/choice formula; the current staffing assertion now belongs to T369.
+
+The **effective Beta content SHA changes for every match**, including GT-only; actual state hashes may change when policy reads staffing. Coordinator owns old-save snapshot routing and any approved current-Beta regeneration: harness `conformance.test.ts` **`beta-golden` / `tech-golden`** (seeds 1–3, 52 weeks), sim-core **`beta-perf.test.ts`** and the Beta case in **`scoring-v2-replay.test.ts`** are review candidates, not observed failures here. M1/S3/legacy goldens remain unchanged. No annual/full-harness/golden run is authorized locally.
+
+Local verification (T369, no experiments):
+
+- Pre-change checksum capture: `npx vitest run packages/content/test/t369-owned-store-economics.test.ts`, run twice while recording the original catalogue. Each invocation: exit 0; `Test Files 1 passed (1)`; `Tests 1 passed (1)`. The second wrote a new temporary inline checksum assertion in this new test only; the final test retains that pre-change checksum as an explicit assertion, not an update to existing golden arrays.
+- Final `npm test -w @tc/content`: exit 0; **`Test Files 18 passed (18)`; `Tests 253 passed (253)`**, 11.43s. Includes seven T369 cases and the updated existing content regressions. No external checkpoint files are needed by these tests.
+- Root `npm run typecheck`: **exit 1**. Web/content/contracts/sim-core/ui/server complete without diagnostics; test-harness fails at `src/experiments/beta-tune-profiles.ts(29,42)`, `(30,42)`, `(160,53)`, each **TS2339: Property 'npcV3ProfileTuning' does not exist** on the current `Content`/`ContentSchema.shape`. That untracked file was present before T369 and is outside ownership; no fix or schema addition is made here.
+- `git diff --check`: exit 0.
+
+**Requests to other owners:**
+
+1. Harness owner: `packages/test-harness/test/beta-channels.test.ts:164–192` (`ERROR site-rows`) hardcodes two paid employees per site, six total sales staff for two sites, four for the pending-hire fixture, and twice-wage expectations. Make these fixture headcounts/expectations derive from `startingWorkforce.sales + sum(site.staffRequired)` and the selected site's `staffRequired`, or explicitly pin a two-operator historical fixture. Its production-content assertions are stale under T369; the test was **not run**, so no runtime failure is claimed. Production `channelSiteRows` already slices by the content field. The channel-player staffing lifecycle fixtures mostly derive their counts already; owner should run the focused harness checks after updating this one. Do not silently modify harness files from this content task.
+2. Harness/contracts owners: reconcile the pre-existing `beta-tune-profiles.ts` use of absent `npcV3ProfileTuning` before requiring a root typecheck PASS.
+3. Coordinator: run the pinned paired Kaggle shards, preserve prior Beta snapshots and review affected Beta-only goldens. No new exports require wiring.

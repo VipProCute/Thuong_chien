@@ -1,0 +1,3 @@
+T369 owned store needs one operator (staffRequired 2 -> 1), with T369b harness tests derived from content
+Industrial store wages + fixed cost 6M -> 4M/week; C10 operating break-even 819 -> 546 packs/week. Traffic unchanged (first-pass share C11 7.6 %, C15 8.3 %), so viability is still to measure (Modal 93f3a24 before T369: gt-owned beat gt-only 0/16 at C10). T369b: cluster-chain fixture removed an empty HRMS group; beta-channels expectations derive staff and wages from content.
+Tests: content 18 files / 253 passed; beta-channels + channel-player 2 files / 29 passed (coordinator, local, one worker).

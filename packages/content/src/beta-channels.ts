@@ -49,7 +49,8 @@ export function createBetaChannels(content: Content): Required<Pick<Content, 'ch
           position, shelfCapacityPacks: 6000, dailyServiceCapacityPacks: 1500,
           permittedHandling: ['ambient', 'chilled', 'frozen', 'fresh'],
           openingCostVnd: 20_000_000, weeklyRentVnd: seed.weeklyRentVnd,
-          weeklyFixedCashCostVnd: seed.weeklyRentVnd + 200_000, buildDays: 7, staffRequired: 2,
+          // T369 game assumption, to measure: one paid operator, not a two-shift store.
+          weeklyFixedCashCostVnd: seed.weeklyRentVnd + 200_000, buildDays: 7, staffRequired: 1,
         }
       })
     }),
