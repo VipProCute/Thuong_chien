@@ -32,7 +32,8 @@ describe('T358 owned-store reach diagnosis (no match or experiment)', () => {
       }
       expect(row.weeklyFixedCashCostVnd - row.weeklyRentVnd, `ERROR T358 fixed overhead ${row.id}`).toBe(200000)
     }
-    expect(channels.retailSites.filter(row => row.regionId === site.regionId)).toHaveLength(1)
+    expect(channels.retailSites.filter(row => row.regionId === site.regionId))
+      .toHaveLength(anPhuBeta.clusters.filter(row => row.regionId === site.regionId).length)
     expect(site.clusterId).toBe('ind_factory_gate')
     expect(anPhuBeta.startingWorkforce.sales).toBe(site.staffRequired)
   })

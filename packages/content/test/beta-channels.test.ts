@@ -80,15 +80,17 @@ describe('T238 Beta channel, site and online seeds', () => {
     }
   })
 
-  it('supplies one equipped site per region with rent included in the fixed cash cost', () => {
-    expect(channels.retailSites.map(site => site.regionId), 'ERROR T238 region coverage').toEqual(regionIds)
-    expect(channels.retailSites.map(site => site.weeklyRentVnd), 'ERROR T238 regional rent').toEqual([1_800_000, 1_500_000, 4_000_000, 3_000_000, 1_000_000])
+  it('ERROR T361 supplies one equipped site per cluster with unchanged regional economics', () => {
+    const rents = [1_800_000, 1_500_000, 4_000_000, 3_000_000, 1_000_000]
+    expect(channels.retailSites.map(site => site.regionId), 'ERROR T361 region coverage').toEqual(regionIds.flatMap(id => [id, id]))
     for (const site of channels.retailSites) {
+      expect(site.weeklyRentVnd, `ERROR T361 regional rent ${site.id}`).toBe(rents[regionIds.indexOf(site.regionId)])
       expect([site.shelfCapacityPacks, site.dailyServiceCapacityPacks, site.openingCostVnd, site.weeklyFixedCashCostVnd, site.buildDays], `ERROR T238 site economics ${site.id}`)
         .toEqual([6000, 1500, 20_000_000, site.weeklyRentVnd + 200_000, 7])
       expect(site.weeklyRentVnd, `ERROR T238 included rent ${site.id}`).toBeLessThanOrEqual(site.weeklyFixedCashCostVnd)
       expect(site.permittedHandling, `ERROR T238 handling ${site.id}`).toEqual(['ambient', 'chilled', 'frozen', 'fresh'])
-      expect(site.position, `ERROR T238 canonical position ${site.id}`).toEqual(base.clusters.find(row => row.id === site.clusterId)!.position)
+      const cluster = base.clusters.find(row => row.id === site.clusterId)!
+      expect(site.position, `ERROR T361 cluster position ${site.id}`).toEqual({ x: cluster.position!.x + (cluster.id.endsWith('_a') ? 1 : 0), y: cluster.position!.y })
     }
     expect(channels.openingRules, 'ERROR T238 opening gates').toEqual({
       gt: { startAvailable: true, receivableDays: 7 },
@@ -97,8 +99,9 @@ describe('T238 Beta channel, site and online seeds', () => {
   })
 
   it('ERROR T240b2 assigns two sales staff to every generated and assembled Beta site', () => {
-    for (const catalogue of [channels, anPhuBeta.channels!]) {
-      expect(catalogue.retailSites).toHaveLength(5)
+    for (const content of [{ ...base, channels }, anPhuBeta]) {
+      const catalogue = content.channels!
+      expect(catalogue.retailSites).toHaveLength(content.clusters.length)
       for (const site of catalogue.retailSites) {
         expect(site.staffRequired, `ERROR T240b2 staffing ${site.id}`).toBe(2)
       }
@@ -253,13 +256,59 @@ describe('T238 Beta channel, site and online seeds', () => {
     expect(projected.channels, 'ERROR T238 projected channels').toEqual(channels)
   })
 
-  it('selects the same sites after catalogue reordering and uses outlet positions for legacy clusters', () => {
+  it('selects the same sites after catalogue reordering and offsets outlet positions for legacy clusters', () => {
     const reordered = createBetaChannels({ ...base, clusters: [...base.clusters].reverse(), outlets: [...base.outlets].reverse() })
     expect(reordered.channels.retailSites, 'ERROR T238 stable site selection').toEqual(channels.retailSites)
     const legacy = createBetaChannels({ ...base, clusters: base.clusters.map(({ position: _position, ...cluster }) => cluster) })
+    const reorderedLegacy = createBetaChannels({ ...base, clusters: [...base.clusters].reverse().map(({ position: _position, ...cluster }) => cluster),
+      outlets: [...base.outlets].reverse() })
+    expect(reorderedLegacy, 'ERROR T361 stable fallback offset').toEqual(legacy)
     for (const site of legacy.channels.retailSites) {
-      expect(site.position, `ERROR T238 outlet position ${site.id}`).toEqual(base.outlets.find(outlet => outlet.clusterId === site.clusterId)!.position)
+      const origin = base.outlets.find(outlet => outlet.clusterId === site.clusterId)!.position
+      expect(site.position, `ERROR T361 legacy offset ${site.id}`).toEqual({ x: origin.x + 1, y: origin.y })
     }
+  })
+
+  it('ERROR T361 covers every fixture and production cluster once with unique ids and no GT overlap', () => {
+    for (const content of [{ ...base, channels }, anPhuBeta]) {
+      const sites = content.channels!.retailSites
+      unique(sites.map(site => site.id), 'T361 sites')
+      expect(sites, 'ERROR T361 complete cluster coverage').toHaveLength(content.clusters.length)
+      for (const cluster of content.clusters) {
+        expect(sites.filter(site => site.clusterId === cluster.id), `ERROR T361 one site ${cluster.id}`).toHaveLength(1)
+      }
+      for (const site of sites) {
+        expect(content.outlets.some(outlet => outlet.position.x === site.position.x && outlet.position.y === site.position.y),
+          `ERROR T361 GT overlap ${site.id}`).toBe(false)
+        const first = content.clusters.filter(cluster => cluster.regionId === site.regionId).sort((a, b) => a.id.localeCompare(b.id))[0]!
+        expect(site.id, `ERROR T361 stable id ${site.clusterId}`).toBe(`site_${site.clusterId === first.id ? site.regionId : site.clusterId}`)
+        const original = sites.find(row => row.id === `site_${site.regionId}`)!
+        expect({ ...site, id: original.id, name: original.name, clusterId: original.clusterId, position: original.position },
+          `ERROR T361 same region economics ${site.id}`).toEqual(original)
+      }
+    }
+    expect(anPhuBeta.channels!.retailSites.find(site => site.id === 'site_industrial'), 'ERROR T361 retained first site')
+      .toMatchObject({ clusterId: 'ind_factory_gate', name: 'Cửa hàng Cổng Xưởng', position: { x: 625, y: 158 } })
+  })
+
+  it('ERROR T361 skips consecutive GT points across clusters and wraps offsets within map bounds', () => {
+    const origin = { x: base.map.width, y: base.map.height }
+    const content = { ...base,
+      clusters: base.clusters.map((cluster, index) => index === 1 ? { ...cluster, position: origin } : cluster),
+      outlets: base.outlets.map((outlet, index) => ({ ...outlet,
+        position: index === 0 ? origin : index === 1 ? { x: 0, y: 0 } : index === 2 ? { x: 1, y: 0 } : outlet.position })),
+    }
+    const before = JSON.stringify(content)
+    const sites = createBetaChannels(content).channels.retailSites
+    expect(sites.find(site => site.id === 'site_industrial_b')!.position, 'ERROR T361 bounded free point').toEqual({ x: 2, y: 0 })
+    expect(JSON.stringify(content), 'ERROR T361 offset does not mutate input').toBe(before)
+  })
+
+  it('ERROR T361 rejects a map with no free GT-distinct position', () => {
+    expect(() => createBetaChannels({ ...base, map: { ...base.map, width: 1, height: 1 },
+      clusters: base.clusters.map(cluster => ({ ...cluster, position: { x: 0, y: 0 } })),
+      outlets: base.outlets.map((outlet, index) => ({ ...outlet, position: { x: index % 2, y: Math.floor(index / 2) % 2 } })),
+    }), 'ERROR T361 exhausted positions').toThrow(/No free Beta retail site position/)
   })
 
   it('rejects missing geometry, unknown references and invalid assembled content rather than dropping rows', () => {
