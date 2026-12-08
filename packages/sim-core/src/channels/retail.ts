@@ -78,7 +78,7 @@ export function applyRetailEntries(balances: Balances, entries: readonly LedgerE
 
 type StoreContext = { channels: CompanyChannelState; site: RetailSiteContent; day: number }
 function storeContext(input: StoreContext, requireOpen: boolean) {
-  const channels = CompanyChannelStateSchema.parse(input.channels)
+  const channels = input.channels
   const site = RetailSiteContentSchema.parse(input.site)
   const day = SimulationDaySchema.min(1).max(364).parse(input.day)
   const week = Math.floor((day - 1) / 7) + 1
@@ -94,8 +94,31 @@ type TransferInput = StoreContext & {
   qty: number; pickingRemainingPacks: number; rotation: StockRotation; movementId: string;
 }
 
+export function transferOwnedStock(input: TransferInput) {
+  const channels = CompanyChannelStateSchema.parse(input.channels)
+  const result = transferStock({ ...input, channels })
+  return { ...result, channels: CompanyChannelStateSchema.parse(result.channels) }
+}
+
+/** Owns a validated copy so each move/sale need not reparse unrelated online history. */
+export function createOwnedRetailDay(input: CompanyChannelState) {
+  let channels = CompanyChannelStateSchema.parse(input)
+  return {
+    transfer(input: Omit<TransferInput, 'channels'>) {
+      const result = transferStock({ ...input, channels })
+      channels = result.channels
+      return result
+    },
+    sell(input: Omit<OwnedSaleInput, 'channels'>) {
+      const result = sellShelf({ ...input, channels })
+      channels = result.channels
+      return result
+    },
+  }
+}
+
 // The host passes one shared picking balance to every channel, never a fresh allowance per transfer.
-export function transferOwnedStock(input: TransferInput): {
+function transferStock(input: TransferInput): {
   inventoryLots: InventoryLot[]; channels: CompanyChannelState; pickingRemainingPacks: number; movedCostVnd: number;
 } {
   if (input.direction !== 'TO_SHELF' && input.direction !== 'TO_WAREHOUSE') throw new Error('Unknown stock direction')
@@ -136,11 +159,11 @@ export function transferOwnedStock(input: TransferInput): {
       ...lot, id, location: { kind: 'WAREHOUSE', companyId: channels.companyId, regionId },
     })
   })
+  const ownedShelfLots = toShelf ? [...channels.ownedShelfLots, ...moved as OwnedShelfLot[]] : consumed.lots as OwnedShelfLot[]
+  if (ownedShelfLots.length > 10_000) throw new Error('Too many owned shelf lots')
   return {
     inventoryLots: toShelf ? consumed.lots as InventoryLot[] : [...inventoryLots, ...moved as InventoryLot[]],
-    channels: CompanyChannelStateSchema.parse({ ...channels,
-      ownedShelfLots: toShelf ? [...channels.ownedShelfLots, ...moved] : consumed.lots,
-    }),
+    channels: { ...channels, ownedShelfLots },
     pickingRemainingPacks: picking - qty, movedCostVnd: consumed.costVnd,
   }
 }
@@ -151,7 +174,11 @@ type OwnedSaleInput = StoreContext & {
 }
 
 // Price is an engine-resolved DMS policy input; this primitive does not authorize client prices or create demand.
-export function sellOwnedShelf(input: OwnedSaleInput): {
+export function sellOwnedShelf(input: OwnedSaleInput) {
+  return sellShelf({ ...input, channels: CompanyChannelStateSchema.parse(input.channels) })
+}
+
+function sellShelf(input: OwnedSaleInput): {
   channels: CompanyChannelState; cashVnd: number; ledgerBalances: Balances; entries: LedgerEntry[];
   serviceUsedPacks: number; revenueVnd: number; costVnd: number; shelfValueVnd: number; qty: number;
 } {
