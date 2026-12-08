@@ -5,7 +5,7 @@ import { applyTechCommand, createInitialState, resolveWeek, riskFixedReserve, st
 import { experimentContent } from '../src/experiments/beta-common.ts'
 import { BETA_PRESET, matchConfig } from '../src/match.ts'
 import { service2Player } from '../src/service2-player.ts'
-import { techPlayer } from '../src/tech-player.ts'
+import { techPlayer, TechDecisionSchema, type TechDecision } from '../src/tech-player.ts'
 
 function fixture(seed = 1, regionId = 'industrial', categoryId = 'C01') {
   const content = experimentContent(loadContent('an-phu-beta'))
@@ -60,6 +60,58 @@ function fixture(seed = 1, regionId = 'industrial', categoryId = 'C01') {
   return { content, config, ctx, state, player, tech, sku, report, capacity, offer, own, run }
 }
 const purchases = (commands: Command[]) => commands.filter(row => row.type === 'BUY_DIRECT_ACTIVE' || row.type === 'BUY_OFFER')
+
+describe('T367 live benefits and decisions', () => {
+  it.each(['crm', 'wms', 'camera_ai', 'rpa'] as const)('ERROR tech-player-live-%s seed=1 week=10: values only an observable eligible base', familyId => {
+    const f = fixture()
+    f.state.gtOrders = []
+    f.report.clusterSku[0]!.delivered = 1000
+    const family = f.content.tech!.families.find(row => row.id === familyId)!
+    family.basePriceVnd = 100
+    family.stars.forEach(star => { star.weeklyFeeVnd = 1 })
+    const receipt = f.state.inventoryLots.find(row => row.skuId === f.sku.id && row.location.kind === 'WAREHOUSE')!
+    receipt.receivedDay = 60
+    const buy = f.offer(`vnpt_${familyId}`.replace('vnpt_rpa', 'misa_rpa'))
+    const decisions: TechDecision[] = []
+    const commands = techPlayer(f.state, f.content, f.report, 0, f.config, familyId === 'crm', 'none', row => decisions.push(row))
+    expect(commands).toContainEqual(buy)
+    expect(validateCommands(f.state, f.player.id, commands, f.content, f.config).rejected).toEqual([])
+    const decision = decisions.find(row => row.familyId === familyId)!
+    expect(TechDecisionSchema.safeParse(decision).success).toBe(true)
+    expect(decision).toMatchObject({ decision: 'BUY', reason: 'BOUGHT', priceVnd: 100, remainingFeesVnd: 42 })
+    expect(decision.estimatedGainVnd).toBeGreaterThan(decision.totalCostVnd)
+    if (familyId === 'crm') f.report.clusterSku[0]!.shelfSold = 0
+    if (familyId === 'wms') receipt.receivedDay = 1
+    if (familyId === 'camera_ai') f.content.techOperatingBases!.weeklyWarehouseTheftBps = 0
+    if (familyId === 'rpa') f.content.techOperatingBases!.adminMinutesPerOrder = 0
+    expect(purchases(f.run(f.report, familyId === 'crm'))).not.toContainEqual(buy)
+  })
+
+  it('ERROR tech-player-decision-purity seed=1 week=10: telemetry does not change commands or state, stale evidence has no gain', () => {
+    const f = fixture(), before = structuredClone(f.state)
+    f.offer('vnpt_wms')
+    const offered = structuredClone(f.state), decisions: TechDecision[] = []
+    const plain = techPlayer(f.state, f.content, f.report, 0, f.config)
+    const logged = techPlayer(f.state, f.content, f.report, 0, f.config, false, 'none', row => decisions.push(row))
+    expect(logged).toEqual(plain); expect(f.state).toEqual(offered)
+    expect(decisions.some(row => row.reason === 'BOUGHT')).toBe(true)
+    expect(decisions.some(row => row.reason === 'NO_LIVE_GAIN')).toBe(true)
+    f.report.companyId = 'other'
+    const stale: TechDecision[] = []
+    techPlayer(f.state, f.content, f.report, 0, f.config, false, 'none', row => stale.push(row))
+    expect(stale.every(row => row.decision === 'SKIP' && row.estimatedGainVnd === 0)).toBe(true)
+    expect(before.companies).toEqual(f.state.companies)
+  })
+
+  it('ERROR tech-player-retention-cap seed=1 week=10: no marginal CRM gain at the retention ceiling', () => {
+    const f = fixture(); f.state.gtOrders = []; f.report.clusterSku[0]!.delivered = 1000
+    f.content.techOperatingBases!.repeatOrderRetentionBps = 9500
+    const family = f.content.tech!.families.find(row => row.id === 'crm')!
+    family.basePriceVnd = 1; family.stars.forEach(row => { row.weeklyFeeVnd = 0 })
+    const buy = f.offer('vnpt_crm')
+    expect(purchases(f.run(f.report, true))).not.toContainEqual(buy)
+  })
+})
 
 describe('T353 techPlayer', () => {
   it.each([1, 2])('ERROR tech-player-wms seed=%i week=10: buys a profitable visible WMS only with stock-backed capacity saturation', seed => {
@@ -193,7 +245,7 @@ describe('T353 techPlayer', () => {
     expect(purchases(f.run())).toEqual([])
   })
 
-  it('ERROR tech-player-tier1 seed=1 week=10: no HRMS1 holding, passive higher tiers, inert CRM or upgrade focus in the isolated arm', () => {
+  it('ERROR tech-player-tier1 seed=1 week=10: no HRMS1 holding, higher tiers, saturated CRM or upgrade focus in the isolated arm', () => {
     const f = fixture()
     f.offer('vnpt_wms'); f.offer('vnpt_tms', 3); f.offer('vnpt_crm', 4); f.offer('misa_hrms', 1)
     const commands = f.run(f.report, true)
@@ -216,6 +268,10 @@ describe('T353 techPlayer', () => {
     const reserve = 2 * wages + Number(riskFixedReserve(f.state, f.player, f.content))
     f.player.cash = reserve + family.basePriceVnd
     expect(purchases(f.run())).toEqual([])
+    const decisions: TechDecision[] = []
+    techPlayer(f.state, f.content, f.report, 0, f.config, false, 'none', row => decisions.push(row))
+    expect(decisions.find(row => row.familyId === 'wms')).toMatchObject({ decision: 'SKIP', reason: 'BLOCKED',
+      detail: 'Purchase plus upkeep exceeds protected operating surplus' })
     f.player.cash += family.stars[0].weeklyFeeVnd
     expect(purchases(f.run())).toEqual([buy])
   })

@@ -732,3 +732,97 @@ node packages/test-harness/src/experiments/beta-tech-value.ts --summarize packag
 ```
 
 The shared rerun supplies the existing B-2 table/payback report; T360's checkpoint summary supplies B-3/B-7 diagnostics and must not be mislabeled as a new per-family six-week payback report. Preserve every no-purchase/censored run, per-seat uncertainty and acquisition/upkeep accounting. For an attribution comparison use the archived e131fbe rows as **pre-fix policy**, not as a content-price control. No acceptance claim follows from eight seeds alone.
+
+## T367 — value live consumers, optional decisions and a cloud-only candidate (2026-12-08)
+
+### Scope and evidence
+
+T367 extends the corrected T364 operating policy; it does not retune service2 purchasing, change the engine, or replace registered content. The supplied `tc-tv8` eight-seed CSV is historical **utility-v2 / pre-fix policy** data (96 matches); the task's **16-seed × four-seat × five-arm Modal** result is a separate 320-match measurement. Neither is a utility-v3 corrected-policy baseline. These aggregates establish poor historical outcomes/operating scale, not family causal gains. No local balance simulation, sweep, tuning or cloud launch was performed for T367.
+
+The exact five-family candidate's old→new prices/fees, illustrative suitable activity bases, rationale, unchanged rules and blocked reroll seam are in the **T367 candidate record** in `decisions.md`. Values are **game assumptions, to measure**. The intended targets remain 55–70% paired profit wins, suitable 1★ own-gain payback ≤6 weeks, and a focused first 3★ around W20–35. None is measured by a fixture or accepted by this patch.
+
+### Policy and observation boundary
+
+- **CRM:** own prior-week cluster/SKU rows with shelf sales and deliveries proxy repeat business. Estimate unretained packs from the current retention rate, apply only the positive next-star retention delta, cap at 95%, and cap additional deliveries by prior-week picking headroom after delivered packs and stock-backed backlog. Multiply by positive own contribution/pack and productive remaining weeks. CRM1 is allowed in tech1 because CRM is family tier 1. CRM3 from the current 90% base adds no retention over CRM2; the policy does not buy it for fictitious gain.
+- **WMS:** preserve incremental picking contribution when picking actually binds; add process-loss savings on recent surviving own warehouse receipt lots even when picking does not bind. Receiving base is integer pack loss × receipt unit cost; compose current/next reductions and caps.
+- **Camera AI:** value theft reduction on usable own warehouse book stock (including cost remainder), at the configured weekly theft base. This is not retail value and does not inspect future theft/FEFO choices.
+- **RPA:** estimate activity from recent surviving receipt-lot count plus positive delivered cluster/SKU scopes. Apply marginal workload reduction to configured admin minutes, convert to variable admin VND, and apply existing admin-cost reductions/caps. Never count fixed staff wages as refundable savings.
+- **Comparison:** reductions compose multiplicatively, including opening eligible vendor effects; each upgrade compares the current draft star with the next star, rather than counting the whole next-star gain again. Remaining fees are marginal to already equipped upkeep. All purchases/focus/rerolls still use authoritative transitions and combined command validation. Opening app entitlements remain frozen until next week. Existing T364 service2 operating quantities/cash priority are preserved.
+- **Limits:** the report does not expose actual allocated repeat orders, all receiving events or exact charged admin orders. Remnant lots can miss consumed receipts; delivered scopes can combine/split orders. These proxies are not guaranteed lower bounds. Warehouse theft is rounded by packs in the engine, while this run-rate estimate uses book value. Retention demand, stock, future staffing and events can change. Missing/stale/foreign reports supply no purchase gain. Estimated remaining-match surplus is not realized ROI or an enforced six-week payback gate.
+
+### Optional decision rows
+
+The **owned direct source runner** now accepts:
+
+- `--decisions`: append `techDecisionCount` and JSON `techDecisions` to weekly CSV rows and preserve them in `.match.json` checkpoints. Player technology rows contain family decisions; controls/NPCs contain `0`/`[]`.
+- `--npc-model utility-v2|utility-v3`: pass the selected model into the authoritative match config. Absent means the existing utility-v2 preset, not an implicit baseline migration.
+- `--catalogue current|t367`: absent/current preserves the registered experiment catalogue. `t367` explicitly injects the validated, nonregistered `betaTechT367` candidate.
+
+Each family entry has `familyId`, `targetStars`, `refreshIndex`, `weeksLeft`, `estimatedGainVnd`, `priceVnd`, `remainingFeesVnd`, `futureCostVnd`, `totalCostVnd`, `surplusVnd`, `decision`, `reason`, and optional authoritative `detail`. Price is the actual available offer if present; otherwise it is a catalogue/direct-price quote, **not** a permission to buy an absent passive offer. Fees are next-star minus current-star weekly upkeep × productive remaining weeks. `surplusVnd` is protected discretionary cash **before** that decision; `futureCostVnd` retains the existing HRMS follow-up path where relevant. BUY/BOUGHT means an accepted purchase command, not forecast success. Reasons distinguish `NO_REPORT`, `NO_LIVE_GAIN`, `TIER1_ONLY`, `ALREADY_OWNED`, `MAX_STARS`, `UNVALUED_UPGRADE`, `HORIZON`, `NOT_PROFITABLE`, `NO_OFFER`, `PATH_UNFUNDED`, and `BLOCKED`.
+
+Decision capture does not affect commands or mutate inputs. Flag off adds no properties/columns; the focused test pins identical CSV bytes **for identical legacy-shaped rows**, not unchanged economic outcomes after policy fixes. Decision money and JSON are runtime-validated; checkpoint count must match the array length. Source/content hashes plus explicit model/telemetry participate in checkpoint identity, preventing incompatible shard merges. Do not merge current/candidate or v2/v3 cohorts.
+
+The direct checkpoint summary now reuses the existing B-2 summary for each seat's complete `none`/`tech`/`tech1` seed cohorts, retaining no-purchase and right-censored observations. This is **paired portfolio payback**: cumulative paired P&L improvement minus cumulative acquisition (fees already in P&L), not measured per-family own-gain attribution. Incomplete arms remain in the T360 timing/spend diagnostics without invented pair members. Collect per-seat and pooled descriptive results, first-3★ censored timing, spend, rerolls and decision reasons; eight seeds cannot close Q06 or the full gate.
+
+### Focused verification only
+
+Final focused harness command (one worker, no match simulation):
+
+```text
+npx vitest run packages/test-harness/test/tech-player.test.ts packages/test-harness/test/beta-tech-value.test.ts packages/test-harness/test/beta-tech-value-arms.test.ts packages/test-harness/test/beta-experiments.test.ts --config packages/test-harness/vitest.config.ts --maxWorkers=1
+Test Files  4 passed (4)
+     Tests  103 passed (103)
+
+npm test -w @tc/content
+Test Files  16 passed (16)
+     Tests  250 passed (250)
+
+npm run typecheck
+exit 0 (all workspaces)
+
+git diff --check
+exit 0
+```
+
+Fixtures cover each new live benefit and its zero-base counterpart, CRM cap/tier-1 eligibility, observed-report ownership, telemetry command parity/input purity, blocked purchase detail, CSV off/on serialization, checkpoint validation, CLI model/catalogue validation, B-2 complete/incomplete cohorts, candidate validation/isolation, exact economics and illustrative six-week arithmetic. The existing focused checkpoint test invokes only `--summarize` on synthetic finished states; it does not simulate matches. No experiment simulation CLI, full harness/golden suite, golden update, install, commit or push was run. Existing legacy arrays remain untouched. Coordinator must regenerate intentionally affected **Beta policy/content goldens on cloud**, not historical M1/S3 pins.
+
+### Exact cloud handoff — not executed
+
+Run only after coordinator review and publication, in an installed cloud checkout at the **same published full revision** with the project's pinned Node version. The direct runner is **serial**; it has no `--threads`. The shared npm experiment CLI currently rejects the new tech flags and remains outside T367 ownership. Therefore the following are working direct-entry spellings of the requested `beta-tech-value --seeds 8 --npc-model utility-v3 --decisions`, not an assertion that shared CLI dispatch already works.
+
+Corrected-policy **current-content** utility-v3 diagnostic (eight seeds × four seats × three default arms = 96 matches):
+
+```sh
+node packages/test-harness/src/experiments/beta-tech-value.ts --seeds 8 --npc-model utility-v3 --decisions --output-dir packages/test-harness/results/beta-tech-value/t367-current
+```
+
+Explicit candidate, otherwise paired identical seed/seat/model/policy options (96 matches):
+
+```sh
+node packages/test-harness/src/experiments/beta-tech-value.ts --seeds 8 --npc-model utility-v3 --decisions --catalogue t367 --output-dir packages/test-harness/results/beta-tech-value/t367-candidate
+```
+
+T360 five runnable arms, candidate (160 matches; no `gate-off`/`focus-15`):
+
+```sh
+node packages/test-harness/src/experiments/beta-tech-value.ts --arms none,tech,tech1,reroll-one,reroll-max --seeds 8 --npc-model utility-v3 --decisions --catalogue t367 --output-dir packages/test-harness/results/tech-arms/t367
+```
+
+For bounded cloud jobs, run these **instead of** the monolithic five-arm command, in separate provisioned processes/jobs on the same published source. Four disjoint shards, two seeds × four seats × five arms = **40 matches each**, serial per process; budget 80–120 core-minutes/shard from the task's historical 2–3-minute estimate, not a runtime guarantee:
+
+```sh
+node packages/test-harness/src/experiments/beta-tech-value.ts --arms none,tech,tech1,reroll-one,reroll-max --seeds 2 --seed-from 1 --seats 4 --npc-model utility-v3 --decisions --catalogue t367 --output-dir packages/test-harness/results/tech-arms/t367-s1
+node packages/test-harness/src/experiments/beta-tech-value.ts --arms none,tech,tech1,reroll-one,reroll-max --seeds 2 --seed-from 3 --seats 4 --npc-model utility-v3 --decisions --catalogue t367 --output-dir packages/test-harness/results/tech-arms/t367-s2
+node packages/test-harness/src/experiments/beta-tech-value.ts --arms none,tech,tech1,reroll-one,reroll-max --seeds 2 --seed-from 5 --seats 4 --npc-model utility-v3 --decisions --catalogue t367 --output-dir packages/test-harness/results/tech-arms/t367-s3
+node packages/test-harness/src/experiments/beta-tech-value.ts --arms none,tech,tech1,reroll-one,reroll-max --seeds 2 --seed-from 7 --seats 4 --npc-model utility-v3 --decisions --catalogue t367 --output-dir packages/test-harness/results/tech-arms/t367-s4
+```
+
+Collect every `.match.json` (finished state, weekly raw scoring inputs, canonical ranking, CSV rows, effective content/source provenance), not only CSVs. Copy the four shard directories into matching paths on one cloud VM. Verify identical content/source/options/revision; do not mix candidates. Then merge/re-score without simulation:
+
+```sh
+node packages/test-harness/src/experiments/beta-tech-value.ts --summarize packages/test-harness/results/tech-arms/t367-s1 packages/test-harness/results/tech-arms/t367-s2 packages/test-harness/results/tech-arms/t367-s3 packages/test-harness/results/tech-arms/t367-s4 --output-dir packages/test-harness/results/tech-arms/t367-merged
+```
+
+The current-content run is the corrected-policy price control, not archived pre-T364 utility-v2 rows. For a v2 attribution comparison, repeat a separately labeled cohort with `--npc-model utility-v2`; never pool it with utility-v3. Keep all no-purchase/no-3★ observations, uncertainty and fees/acquisition accounting. Investigate too-early 3★ as well as never/late cases. Before adoption, use held-out seeds and owner-approved exact activity telemetry/ablations for the per-family six-week target.
+
+**Blocked/outside ownership:** smaller rerolls (current literal 5M), changed release gates/focus odds, shared CLI dispatch, exact family-event attribution, held-out/full Q06 coverage and cloud golden refresh. The candidate deliberately does not fake refunds or alter authoritative charges. B-2/B-3/B-7/S19/Q03/Q06 are not accepted by this implementation or these unit tests.

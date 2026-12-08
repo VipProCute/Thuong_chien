@@ -8,8 +8,8 @@ import { loadContent } from '@tc/content'
 import { ContentSchema, type ScoringWeek } from '@tc/contracts'
 import { createInitialState, scoreFinalMatch, startMatch } from '@tc/sim-core'
 import { BETA_PRESET, matchConfig } from '../src/match.ts'
-import { experimentContent } from '../src/experiments/beta-common.ts'
-import { armContent, createExperiment, mergeCheckpoints, parseCli, rescoreMatch, scoringArms, summarizeCheckpoints,
+import { experimentContent, toBetaCsv } from '../src/experiments/beta-common.ts'
+import { armContent, createExperiment, decisionColumns, techValueContent, mergeCheckpoints, parseCli, rescoreMatch, scoringArms, summarizeCheckpoints,
   validateCheckpoint, writeCheckpoint, type TechArm, type TechCheckpoint } from '../src/experiments/beta-tech-value.ts'
 
 const directories: string[] = []
@@ -43,11 +43,57 @@ function fixture(arm: TechArm = 'tech', seed = 1): TechCheckpoint {
       scoreBps: week.round === 52 ? rank.scoreBps : '', stateHash: 'synthetic', profileShift: 0,
       maxStars: bought ? week.round >= 10 ? 3 : 1 : 0, rerolls: 0, rerollSpendVnd: 0 }
   }))
-  return validateCheckpoint({ format: 1, identity: 'test-fixture', arm, seed, selectedArms: ['none', 'tech', 'reroll-one', 'reroll-max'],
+  return validateCheckpoint({ format: 1, identity: 'test-fixture', arm, seed, selectedArms: ['none', 'tech', 'tech1', 'reroll-one', 'reroll-max'],
     seat: { id: 'industrial-C01', regionId: 'industrial', categoryId: 'C01' }, rows, input, canonical,
     metadata: { gitCommit: 'fixture', contractsVersion: 'fixture', startedAt: 'fixture' },
     provenance: { contentSha256: '0'.repeat(64), sourceSha256: { fixture: '0'.repeat(64) }, preset: JSON.stringify(BETA_PRESET), node: process.version } })
 }
+
+describe('T367 opt-in telemetry and content', () => {
+  it('ERROR tech-decision-csv seed=1 week=1: disabled telemetry preserves old bytes; enabled appends validated columns', () => {
+    const checkpoint = fixture(), rows = checkpoint.rows
+    const legacy = toBetaCsv(rows)
+    expect(toBetaCsv(rows.map(row => ({ ...row, ...decisionColumns() })))).toBe(legacy)
+    const decision = { familyId: 'crm', targetStars: 1, refreshIndex: 0, weeksLeft: 51,
+      estimatedGainVnd: 100, priceVnd: 20, remainingFeesVnd: 30, futureCostVnd: 0, totalCostVnd: 50,
+      surplusVnd: 1000, decision: 'BUY', reason: 'BOUGHT' } as const
+    const logged = rows.map(row => ({ ...row, ...decisionColumns(row.profile === 'PLAYER' ? [decision] : []) }))
+    const csv = toBetaCsv(logged)
+    expect(csv.split('\n')[0]).toBe(legacy.split('\n')[0] + ',techDecisionCount,techDecisions')
+    expect(csv).toContain('estimatedGainVnd'); expect(csv).toContain('BOUGHT')
+    checkpoint.rows = logged
+    expect(validateCheckpoint(checkpoint).rows[0].techDecisionCount).toBe(1)
+    expect(JSON.parse(checkpoint.rows[0].techDecisions!)).toEqual([decision])
+    checkpoint.rows[0].techDecisionCount = 2
+    expect(() => validateCheckpoint(checkpoint)).toThrow('decision count')
+    expect(() => decisionColumns([{ ...decision, priceVnd: Number.MAX_SAFE_INTEGER + 1 }])).toThrow()
+  })
+
+  it('ERROR tech-value-b2-summary seed=1 week=52: direct checkpoints retain tier-1 payback and do not invent missing arms', () => {
+    const matches = [fixture('none'), fixture('tech'), fixture('tech1')]
+    const report = summarizeCheckpoints(matches)
+    expect(report).toContain('B-2 industrial-C01: complete three-arm cohorts only')
+    expect(report).toContain('median tier-1 payback elapsed weeks')
+    expect(report).toContain('Isolated tier-1 trial: tech1 versus none')
+    expect(summarizeCheckpoints(matches.slice(0, 2))).not.toContain('complete three-arm cohorts only')
+  })
+
+  it('ERROR tech-value-options seed=1 week=1: CLI validates decisions, model and explicit nonregistered candidate', () => {
+    const experiment = parseCli(['beta-tech-value', '--seeds', '8', '--npc-model', 'utility-v3', '--decisions']).experiment!
+    expect(experiment.seeds).toHaveLength(8); expect(experiment.npcModel).toBe('utility-v3'); expect(experiment.decisions).toBe(true)
+    expect(createExperiment().npcModel).toBeUndefined(); expect(createExperiment().decisions).toBeUndefined()
+    expect(parseCli(['beta-tech-value', '--catalogue', 't367', '--arms', 'none,tech,reroll-one', '--npc-model', 'utility-v3']).experiment?.catalogue).toBe('t367')
+    for (const args of [['--catalogue', 'bogus'], ['--npc-model', 'bogus'], ['--summarize', 'a', '--decisions']]) {
+      expect(() => parseCli(['beta-tech-value', ...args])).toThrow()
+    }
+    const base = loadContent('an-phu-beta'), before = structuredClone(base)
+    expect(techValueContent(base)).toEqual(experimentContent(base))
+    const candidate = techValueContent(base, 't367')
+    expect(ContentSchema.safeParse(candidate).success).toBe(true)
+    expect(candidate.tech!.families.find(row => row.id === 'tms')!.basePriceVnd).toBe(500_000)
+    expect(base).toEqual(before)
+  })
+})
 
 describe('T360 technology arms, synthetic finished states only', () => {
   it('ERROR tech-arms-selection seed=1 week=1: default unchanged; explicit names, duplicates and numeric boundaries validated', () => {

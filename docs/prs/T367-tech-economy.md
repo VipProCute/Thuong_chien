@@ -1,0 +1,3 @@
+T367 tech player values every live benefit, `--decisions` telemetry, opt-in `--catalogue t367` economics
+techPlayer values CRM repeat-order retention, WMS receiving loss, Camera AI theft and RPA admin minutes from observable report data; tech1 may buy CRM1. `beta-tech-value --decisions` adds per-family gain/cost/decision columns (off = old bytes). Opt-in `--catalogue t367` candidate prices in `beta-tech.ts` (registered content unchanged, goldens unchanged); direct runner accepts `--npc-model`. Reroll stays 5M (contract bound).
+Tests: content 16 files / 250 passed; tech-player + beta-tech-value + beta-tech-value-arms 3 files / 88 passed (coordinator, local, one worker).

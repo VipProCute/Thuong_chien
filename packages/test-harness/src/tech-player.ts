@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { type Command, type Content, type MatchConfig, type MatchState, type TechCommand, type WeeklyReport } from '@tc/contracts'
+import { SignedMoneyVndSchema, type Command, type Content, type MatchConfig, type MatchState, type TechCommand, type TechEffect, type WeeklyReport } from '@tc/contracts'
 import { applyTechCommand, riskFixedReserve, techApplicabilityKeys, techEffects, validateCommands, type TechContext } from '@tc/sim-core'
 import { BETA_PRESET, matchConfig } from './match.ts'
 import { service2Player } from './service2-player.ts'
@@ -7,10 +7,23 @@ import { service2Player } from './service2-player.ts'
 export const TechRerollPolicySchema = z.enum(['none', 'one', 'max'])
 export type TechRerollPolicy = z.infer<typeof TechRerollPolicySchema>
 
+export const TechDecisionSchema = z.strictObject({
+  familyId: z.string().min(1), targetStars: z.number().int().min(1).max(3),
+  refreshIndex: z.number().int().min(0).max(3), weeksLeft: z.number().int().min(0).max(52),
+  estimatedGainVnd: SignedMoneyVndSchema, priceVnd: SignedMoneyVndSchema.nonnegative(),
+  remainingFeesVnd: SignedMoneyVndSchema, futureCostVnd: SignedMoneyVndSchema,
+  totalCostVnd: SignedMoneyVndSchema, surplusVnd: SignedMoneyVndSchema,
+  detail: z.string().min(1).optional(),
+  decision: z.enum(['BUY', 'SKIP']), reason: z.enum(['BOUGHT', 'NO_REPORT', 'NO_LIVE_GAIN', 'TIER1_ONLY',
+    'ALREADY_OWNED', 'MAX_STARS', 'UNVALUED_UPGRADE', 'HORIZON', 'NOT_PROFITABLE', 'NO_OFFER', 'PATH_UNFUNDED', 'BLOCKED']),
+})
+export type TechDecision = z.infer<typeof TechDecisionSchema>
+
 /** Service2's prices, supplier choices and quantities, with purchases funded only from operating surplus. */
 export function techPlayer(state: MatchState, content: Content, previous?: WeeklyReport, coverDays = 14,
   config: MatchConfig = matchConfig(0, content, BETA_PRESET.model, BETA_PRESET.npc, 'off', BETA_PRESET.capacityRule,
-    BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52), tier1Only = false, rerollPolicy: TechRerollPolicy = 'none'): Command[] {
+    BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52), tier1Only = false, rerollPolicy: TechRerollPolicy = 'none',
+  onDecision?: (decision: TechDecision) => void): Command[] {
   TechRerollPolicySchema.parse(rerollPolicy)
   if (tier1Only && rerollPolicy !== 'none') throw new Error('Tier-1 isolation does not reroll')
   const player = state.companies.find(row => row.profile === 'PLAYER')!
@@ -54,6 +67,23 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
     const family = catalogue.families.find(family => family.id === row.familyId)!
     return family.kind === 'PASSIVE' ? family.stars[row.stars - 1]!.effects : []
   }), ...equipment.vendors.flatMap(row => row.effects)]
+  const bases = content.techOperatingBases
+  const ownLots = state.inventoryLots.filter(row => row.owner.kind === 'COMPANY' && row.owner.companyId === player.id
+    && row.location.kind === 'WAREHOUSE' && row.location.companyId === player.id && row.receivedDay <= day && row.expiryDay >= day)
+  // shortcut: receipt remnants and delivered scopes proxy order activity; use exact own event counts when reports expose them.
+  const receipts = report ? ownLots.filter(row => row.receivedDay >= day - 7 && row.receivedDay < day) : []
+  const receiptLossCost = bases ? receipts.reduce((sum, row) => sum
+    + BigInt(row.qty) * BigInt(bases.receivingProcessLossBps) / 10_000n * BigInt(row.unitCostVnd), 0n) : 0n
+  const warehouseValue = report ? ownLots.reduce((sum, row) => sum + BigInt(row.qty) * BigInt(row.unitCostVnd) + BigInt(row.costRemainderVnd), 0n) : 0n
+  const theftCost = warehouseValue * BigInt(bases?.weeklyWarehouseTheftBps ?? 0) / 10_000n
+  const adminOrders = report ? BigInt(receipts.length + report.clusterSku.filter(row => row.delivered > 0).length) : 0n
+  const reduced = (base: bigint, selected: TechEffect[], metric: TechEffect['metric'], cap: number) => {
+    const matching = selected.filter(row => row.metric === metric)
+    let numerator = 1n, denominator = 1n
+    for (const effect of matching) { numerator *= BigInt(10_000 - effect.value); denominator *= 10_000n }
+    const floor = BigInt(10_000 - Math.min(cap, ...matching.map(row => row.cap)))
+    return numerator * 10_000n < floor * denominator ? base * floor / 10_000n : base * numerator / denominator
+  }
   const pickBonus = Math.min(catalogue.rules.caps.capacityBonusBps, effects.filter(row => row.metric === 'pick_capacity')
     .reduce((sum, row) => sum + row.value, 0))
   const dailyPick = (atDay: number) => {
@@ -129,18 +159,25 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
     remaining -= cost
     return true
   }
+  let buyFailure = ''
   const buy = (command: TechCommand) => {
-    if (remaining < 0n) return false
+    buyFailure = ''
+    if (remaining < 0n) { buyFailure = 'Protected operating surplus exhausted'; return false }
     try {
       const step = applyTechCommand(ctx, tech!, command, Number(remaining))
       const old = tech
       tech = step.company
       const nextFees = upkeep(), cost = remaining - BigInt(step.cashVnd) + nextFees - fees
-      if (cost > remaining || !add(command, cost)) { tech = old; return false }
+      if (cost > remaining || !add(command, cost)) {
+        buyFailure = cost > remaining ? 'Purchase plus upkeep exceeds protected operating surplus'
+          : validateCommands(state, player.id, [...commands, command], content, config).rejected.map(row => row.reason).join('; ')
+        tech = old; return false
+      }
       fees = nextFees
       return true
-    } catch {
+    } catch (error) {
       // Visible offers can be stale or slot/gate blocked; never bypass the authoritative shop transition.
+      buyFailure = error instanceof Error ? error.message : 'Authoritative shop transition rejected'
       return false
     }
   }
@@ -163,49 +200,93 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
   }
   const scopes = techApplicabilityKeys(catalogue, ctx.business, state.round)
   // shortcut: receivables are tied-up cash, not ERP profit; price new ERP only when incremental financed sales are observable.
-  const families = catalogue.families.filter(row => row.enabled && (!tier1Only || row.tier === 1)
-    && row.applicability.every(scope => scopes.includes(scope)) && (
-      row.id === 'wms' && pickingBinds || row.id === 'tms' && freight > 0n && costs >= freight
-      || row.id === 'hrms' && !tier1Only && trainingGain > 0n || row.id === 'dms' && expansionGain > 0n))
+  const families = catalogue.families.filter(row => row.enabled && row.applicability.every(scope => scopes.includes(scope)))
+  const valuedFamilies = new Set<string>()
   const shop = () => {
     for (const family of families) {
-      // The isolated trial never repurchases a family, even if its first product is benched.
-      if (tier1Only && tech.products.some(row => row.familyId === family.id)) continue
       const owned = tech.products.find(row => row.familyId === family.id && row.equipped)
-      if (owned?.stars === 3 || !weeksLeft || owned && ['dms', 'erp'].includes(family.id) || family.id === 'hrms' && owned && owned.stars >= 2) continue
+      const target = Math.min(3, owned ? owned.stars + 1 : 1)
+      let gain = 0n, futureCost = 0n, price = 0, marginalFees = 0n
+      const available = remaining
+      const record = (reason: TechDecision['reason'], bought = false) => {
+        if (onDecision) {
+          const money = (value: bigint) => SignedMoneyVndSchema.parse(Number(value))
+          onDecision(TechDecisionSchema.parse({ familyId: family.id, targetStars: target, refreshIndex: tech.shop.rerollsUsed,
+            weeksLeft, estimatedGainVnd: money(gain), priceVnd: price, remainingFeesVnd: money(marginalFees * BigInt(weeksLeft)),
+            futureCostVnd: money(futureCost), totalCostVnd: money(BigInt(price) + marginalFees * BigInt(weeksLeft) + futureCost),
+            surplusVnd: money(available), decision: bought ? 'BUY' : 'SKIP', reason,
+            ...(reason === 'BLOCKED' && buyFailure ? { detail: buyFailure } : {}) }))
+        }
+      }
       const offer = tech.shop.offers.find(row => row.status === 'AVAILABLE' && (!tier1Only || row.targetStars === 1)
         && catalogue.products.some(product => product.id === row.productId && product.familyId === family.id)
         && (!owned || row.productId === owned.productId))
-      const target = owned ? owned.stars + 1 : 1
       const next = family.stars[target - 1]!
       const current = owned ? family.stars[owned.stars - 1]! : undefined
-      const price = offer?.status === 'AVAILABLE' ? offer.priceVnd : Math.ceil(family.basePriceVnd * catalogue.rules.directFirstActivePriceBps / 10_000)
-      const marginalFees = BigInt(next.weeklyFeeVnd - (current?.weeklyFeeVnd ?? 0))
+      price = offer?.status === 'AVAILABLE' ? offer.priceVnd : family.kind === 'ACTIVE'
+        ? Number((BigInt(family.basePriceVnd) * BigInt(catalogue.rules.directFirstActivePriceBps) + 9999n) / 10_000n)
+        : family.basePriceVnd * target
+      marginalFees = BigInt(next.weeklyFeeVnd - (current?.weeklyFeeVnd ?? 0))
       const nextEffects = 'effects' in next ? next.effects : []
       const currentEffects = current && 'effects' in current ? current.effects : []
       const delta = (metric: string) => (nextEffects.find(row => row.metric === metric)?.value ?? 0) - (currentEffects.find(row => row.metric === metric)?.value ?? 0)
-      let gain = 0n, futureCost = 0n
+      if (tier1Only && family.tier !== 1) { record('TIER1_ONLY'); continue }
+      // The isolated trial never repurchases a family, even if its first product is benched.
+      if (tier1Only && tech.products.some(row => row.familyId === family.id)) { record('ALREADY_OWNED'); continue }
+      if (owned?.stars === 3) { record('MAX_STARS'); continue }
+      if (!weeksLeft) { record('HORIZON'); continue }
+      if (owned && (['dms', 'erp'].includes(family.id) || family.id === 'hrms' && owned.stars >= 2)) { record('UNVALUED_UPGRADE'); continue }
+      const openingStars = stars(family.id)
+      const openingVector = family.kind === 'PASSIVE' && openingStars ? family.stars[openingStars - 1]!.effects : []
+      const withoutCurrent = effects.filter(effect => !openingVector.includes(effect))
+      const currentAll = [...withoutCurrent, ...currentEffects]
+      const nextAll = [...withoutCurrent, ...nextEffects]
+      const saving = (base: bigint, metric: TechEffect['metric'], cap: number) =>
+        reduced(base, currentAll, metric, cap) - reduced(base, nextAll, metric, cap)
       if (family.id === 'wms') {
-        const extra = weeklyPick * BigInt(delta('pick_capacity')) / BigInt(10_000 + pickBonus)
-        gain = (extra < backlog ? extra : backlog) * margin * BigInt(weeksLeft)
-      } else if (family.id === 'tms') {
-        const saving = freight * BigInt(delta('transport_cost')) / 10_000n
-        gain = saving * BigInt(weeksLeft)
-      } else if (family.id === 'hrms') {
+        const extra = pickingBinds ? weeklyPick * BigInt(delta('pick_capacity')) / BigInt(10_000 + pickBonus) : 0n
+        gain = ((extra < backlog ? extra : backlog) * margin
+          + saving(receiptLossCost, 'process_loss', catalogue.rules.caps.processLossReductionBps)) * BigInt(weeksLeft)
+      } else if (family.id === 'tms' && freight > 0n && costs >= freight) {
+        gain = saving(freight, 'transport_cost', catalogue.rules.caps.costReductionBps) * BigInt(weeksLeft)
+      } else if (family.id === 'camera_ai') {
+        gain = saving(theftCost, 'theft_loss', catalogue.rules.caps.theftLossReductionBps) * BigInt(weeksLeft)
+      } else if (family.id === 'rpa' && bases) {
+        const base = BigInt(bases.adminMinutesPerOrder) * 60n
+        const cost = (selected: TechEffect[]) => reduced(reduced(base, selected, 'admin_workload', 10_000)
+          * BigInt(bases.variableAdminVndPerMinute) / 60n, selected, 'admin_cost', catalogue.rules.caps.costReductionBps)
+        gain = (cost(currentAll) - cost(nextAll)) * adminOrders * BigInt(weeksLeft)
+      } else if (family.id === 'crm' && bases && report) {
+        const retained = (selected: TechEffect[]) => Math.min(catalogue.rules.caps.retentionBps,
+          bases.repeatOrderRetentionBps + selected.filter(row => row.metric === 'retention').reduce((sum, row) => sum + row.value, 0))
+        const before = retained(currentAll), after = retained(nextAll)
+        // shortcut: sold-and-delivered scopes proxy repeat allocations; replace with exact retained-order packs when reported.
+        const repeat = report.clusterSku.filter(row => row.shelfSold > 0).reduce((sum, row) => sum + BigInt(row.delivered), 0n)
+        const extra = before ? repeat * BigInt(Math.max(0, after - before)) / BigInt(before) : 0n
+        const headroom = weeklyPick > delivered + backlog ? weeklyPick - delivered - backlog : 0n
+        gain = (extra < headroom ? extra : headroom) * margin * BigInt(weeksLeft)
+      } else if (family.id === 'hrms' && !tier1Only && trainingGain > 0n) {
         gain = trainingGain
         if (target === 1) futureCost = BigInt(2 * family.basePriceVnd) + BigInt(family.stars[1].weeklyFeeVnd - next.weeklyFeeVnd) * BigInt(weeksLeft)
       } else if (family.id === 'dms') gain = expansionGain
-      if (gain <= BigInt(price) + marginalFees * BigInt(weeksLeft) + futureCost) continue
-      if (family.id === 'hrms' && training && BigInt(price + training.costPerHeadVnd) + marginalFees + futureCost > remaining) continue
-      if (offer?.status === 'AVAILABLE') buy({ type: 'BUY_OFFER', offerId: offer.offerId, equip: true })
+      if (!report) { record('NO_REPORT'); continue }
+      if (gain <= 0n) { record('NO_LIVE_GAIN'); continue }
+      valuedFamilies.add(family.id)
+      if (gain <= BigInt(price) + marginalFees * BigInt(weeksLeft) + futureCost) { record('NOT_PROFITABLE'); continue }
+      if (family.id === 'hrms' && training && BigInt(price + training.costPerHeadVnd) + marginalFees + futureCost > remaining) {
+        record('PATH_UNFUNDED'); continue
+      }
+      let bought = false
+      if (offer?.status === 'AVAILABLE') bought = buy({ type: 'BUY_OFFER', offerId: offer.offerId, equip: true })
       else if (!owned && family.kind === 'ACTIVE' && !tech.everOwnedActiveFamilies.includes(family.id as 'dms' | 'erp' | 'hrms')) {
         const product = catalogue.products.filter(row => row.enabled && row.familyId === family.id
           && catalogue.vendors.some(vendor => vendor.enabled && vendor.id === row.vendorId)).sort((a, b) => a.id.localeCompare(b.id))[0]
-        if (product) buy({ type: 'BUY_DIRECT_ACTIVE', productId: product.id as Extract<TechCommand, { type: 'BUY_DIRECT_ACTIVE' }>['productId'], equip: true })
-      }
+        if (product) bought = buy({ type: 'BUY_DIRECT_ACTIVE', productId: product.id as Extract<TechCommand, { type: 'BUY_DIRECT_ACTIVE' }>['productId'], equip: true })
+      } else { record('NO_OFFER'); continue }
+      record(bought ? 'BOUGHT' : 'BLOCKED', bought)
     }
     const focus = tech.products.find(row => row.equipped && row.familyId === 'hrms' && row.stars < 2 && trainingGain > 0n)
-      ?? tech.products.find(row => row.equipped && ['wms', 'tms'].includes(row.familyId) && row.stars < 3 && families.some(family => family.id === row.familyId))
+      ?? tech.products.find(row => row.equipped && ['wms', 'tms', 'crm', 'camera_ai', 'rpa'].includes(row.familyId) && row.stars < 3 && valuedFamilies.has(row.familyId))
     if (!tier1Only && focus && tech.shop.focusProductId !== focus.productId) buy({ type: 'SET_TECH_FOCUS', productId: focus.productId })
   }
   shop()

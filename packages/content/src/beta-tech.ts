@@ -256,6 +256,28 @@ export const betaTech: TechContent = TechContentSchema.parse({
   }),
 })
 
+// T367 game assumptions, to measure: price live savings without inflating effects or changing historical catalogues.
+const t367Economics: Partial<Record<TechFamily['id'], [number, Triple<number>]>> = {
+  wms: [2_000_000, [50_000, 100_000, 200_000]],
+  tms: [500_000, [40_000, 80_000, 160_000]],
+  crm: [1_500_000, [30_000, 60_000, 120_000]],
+  camera_ai: [500_000, [10_000, 20_000, 40_000]],
+  rpa: [100_000, [5_000, 10_000, 20_000]],
+}
+
+export const betaTechT367: TechContent = TechContentSchema.parse({
+  ...betaTech,
+  families: betaTech.families.map(family => {
+    const economics = t367Economics[family.id]
+    if (!economics) return family
+    const [basePriceVnd, fees] = economics
+    return {
+      ...family, basePriceVnd,
+      stars: family.stars.map((star, index) => ({ ...star, weeklyFeeVnd: fees[index]! })),
+    }
+  }),
+})
+
 export const S3_FAMILIES = betaTechBaseline.families.filter(family => ['dms', 'erp', 'hrms', 'wms', 'tms'].includes(family.id))
 
 export const betaTechS3: TechContent = TechContentSchema.parse({

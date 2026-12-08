@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util'
 import { z } from 'zod'
 import type { Content, RankedCompany, WeeklyReport } from '@tc/contracts'
 import type { BetaMetadata, BetaOptions, BetaRow } from './beta-common.ts'
+import type { TechDecision } from '../tech-player.ts'
 
 const direct = !!process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 if (direct) registerHooks({ resolve(specifier, context, nextResolve) {
@@ -24,7 +25,8 @@ const { ContentSchema, MatchStateSchema, MoneyVndSchema, RankedCompanySchema, Sc
   ScoringV2Schema, ScoringWeekSchema, SeedSchema, SignedMoneyVndSchema } = await import('@tc/contracts')
 const { createInitialState, resolveWeek, roundCommands, scoreFinalMatch, setupPicks, startMatch, validateCommands } = await import('@tc/sim-core')
 const { BETA_PRESET, matchConfig } = await import('../match.ts')
-const { techPlayer } = await import('../tech-player.ts')
+const { techPlayer, TechDecisionSchema } = await import('../tech-player.ts')
+const { betaTechT367 } = await import('../../../content/src/beta-tech.ts')
 const { defineBetaExperiment, experimentContent, maybeMedian, playerPolicy, playerRuns, profiles, safeSum, toBetaCsv, weeklyRows } = await import('./beta-common.ts')
 const { wilson } = await import('./beta-risk.ts')
 
@@ -107,12 +109,17 @@ export type TechArm = typeof techArms[number]
 export const scoringArms = ['50/20/15/15', '45/30/15/10', '60/15/15/10'] as const
 export const accountingArms = ['asset', 'expense'] as const
 
-export function createExperiment(input: BetaOptions & { arms?: string[] } = {}) {
-  const { arms, ...options } = input
+const techOptionsSchema = z.strictObject({ decisions: z.boolean().optional(),
+  npcModel: z.enum(['utility-v2', 'utility-v3']).optional(), catalogue: z.enum(['current', 't367']).optional() })
+
+export function createExperiment(input: BetaOptions & { arms?: string[]; decisions?: boolean; npcModel?: string; catalogue?: string } = {}) {
+  const { arms, decisions, npcModel, catalogue, ...options } = input
+  const extra = techOptionsSchema.parse({ decisions, npcModel, catalogue })
   const selected = z.array(z.enum(techArms)).nonempty().parse(arms ?? ['none', 'tech', 'tech1'])
   if (new Set(selected).size !== selected.length) throw new Error('Duplicate technology arms')
-  return defineBetaExperiment('beta-tech-value', selected.map(id => ({ id, priceIndexBps: 10000, coverDays: 14,
-    player: id === 'none' ? 'service2' : id === 'tech1' ? 'tech1' : 'tech' })), summary, options)
+  return { ...defineBetaExperiment('beta-tech-value', selected.map(id => ({ id, priceIndexBps: 10000, coverDays: 14,
+    player: id === 'none' ? 'service2' : id === 'tech1' ? 'tech1' : 'tech' })), summary, options),
+    ...extra }
 }
 export default createExperiment()
 
@@ -148,6 +155,9 @@ const rowSchema = z.object({
   parProfitVnd: blankMoney.optional(), profitVsParBps: blankScore, seatShareBps: blankScore, evaVnd: blankMoney.optional(),
   v2ProfitScoreBps: blankScore, v2SeatShareScoreBps: blankScore, v2CapitalScoreBps: blankScore, v2ResilienceScoreBps: blankScore,
   maxStars: z.number().int().min(0).max(3), rerolls: uint.max(3), rerollSpendVnd: MoneyVndSchema,
+  techDecisionCount: uint.optional(), techDecisions: z.string().transform(value => {
+    z.array(TechDecisionSchema).parse(JSON.parse(value)); return value
+  }).optional(),
 }).strict()
 const checkpointSchema = z.object({ format: z.literal(1), identity: text, arm: z.enum(techArms), seed: SeedSchema,
   seat: z.object({ id: text, regionId: text, categoryId: text }).strict(), selectedArms: z.array(z.enum(techArms)).nonempty(),
@@ -207,6 +217,10 @@ export function validateCheckpoint(value: unknown): TechCheckpoint {
     const rows = checkpoint.rows.filter(row => row.companyId === id)
     if (rows.length !== 52 || new Set(rows.map(row => row.week)).size !== 52) throw new Error('Incomplete checkpoint rows')
     for (const row of rows) {
+      if ((row.techDecisions === undefined) !== (row.techDecisionCount === undefined)
+        || row.techDecisions !== undefined && row.techDecisionCount !== JSON.parse(row.techDecisions).length) {
+        throw new Error('Checkpoint decision count mismatch')
+      }
       const metrics = weeks.find(week => week.round === row.week)?.companies.find(company => company.companyId === id)
       if (row.arm !== checkpoint.arm || row.seed !== checkpoint.seed || row.sampleSeat !== checkpoint.seat.id
         || row.profileShift !== 0 || row.profile !== state.companies.find(company => company.id === id)!.profile
@@ -262,11 +276,18 @@ export function summarizeCheckpoints(checkpoints: TechCheckpoint[]): string {
     || checkpoints.some(row => row.identity !== checkpoints[0].identity
       || JSON.stringify(row.selectedArms) !== JSON.stringify(checkpoints[0].selectedArms))) throw new Error('Incompatible or duplicate summary matches')
   const seats = [...new Set(checkpoints.map(row => row.seat.id))].sort()
+  const b2 = seats.flatMap(seat => {
+    const selected = checkpoints.filter(row => row.seat.id === seat)
+    const complete = selected.filter(row => row.arm === 'none'
+      && ['tech', 'tech1'].every(arm => selected.some(other => other.seed === row.seed && other.arm === arm)))
+    const rows = selected.filter(row => ['none', 'tech', 'tech1'].includes(row.arm) && complete.some(base => base.seed === row.seed)).flatMap(row => row.rows)
+    return rows.length ? [`B-2 ${seat}: complete three-arm cohorts only; no-purchase runs retained.`, summary(rows)] : []
+  })
   if (seats.length > 1) return [
-    'ALL (descriptive pooled seats):', summarizeCheckpointCohort(checkpoints),
+    ...b2, 'ALL (descriptive pooled seats):', summarizeCheckpointCohort(checkpoints),
     ...seats.flatMap(seat => [`Seat ${seat}:`, summarizeCheckpointCohort(checkpoints.filter(row => row.seat.id === seat))]),
   ].join('\n')
-  return summarizeCheckpointCohort(checkpoints)
+  return [...b2, summarizeCheckpointCohort(checkpoints)].join('\n')
 }
 
 function summarizeCheckpointCohort(checkpoints: TechCheckpoint[]): string {
@@ -337,16 +358,29 @@ function summarizeCheckpointCohort(checkpoints: TechCheckpoint[]): string {
   return lines.join('\n')
 }
 
+export function decisionColumns(decisions?: TechDecision[]) {
+  if (decisions === undefined) return {}
+  const checked = z.array(TechDecisionSchema).parse(decisions)
+  return { techDecisionCount: checked.length, techDecisions: JSON.stringify(checked) }
+}
+
+export function techValueContent(base: Content, catalogue: 'current' | 't367' = 'current') {
+  z.enum(['current', 't367']).parse(catalogue)
+  return experimentContent(catalogue === 'current' ? base : ContentSchema.parse({ ...base, tech: structuredClone(betaTechT367) }))
+}
+
 export function runTechValueExperiment(experiment: ReturnType<typeof createExperiment>, base: Content, metadata: BetaMetadata, directory: string) {
-  const content = experimentContent(base)
+  const content = techValueContent(base, experiment.catalogue)
   experiment.arms.forEach(arm => armContent(content, z.enum(techArms).parse(arm.id)))
   const sourceSha256 = Object.fromEntries(['beta-tech-value.ts', 'beta-common.ts', '../tech-player.ts', '../service2-player.ts', '../match.ts']
     .map(path => [path, hash(readFileSync(new URL(path, import.meta.url), 'utf8'))]))
   const provenance = { contentSha256: hash(JSON.stringify(content)), sourceSha256, preset: JSON.stringify(BETA_PRESET), node: process.version }
-  const identity = hash(JSON.stringify({ provenance, metadata: { ...metadata, startedAt: undefined } }))
+  const identity = hash(JSON.stringify({ provenance, metadata: { ...metadata, startedAt: undefined },
+    ...(experiment.npcModel === undefined ? {} : { npcModel: experiment.npcModel }),
+    ...(experiment.decisions ? { decisions: true } : {}) }))
   const results: TechCheckpoint[] = []
   for (const seat of experiment.seats) for (const seed of experiment.seeds) for (const arm of experiment.arms) {
-    const config = matchConfig(seed, content, BETA_PRESET.model, BETA_PRESET.npc, 'off', BETA_PRESET.capacityRule,
+    const config = matchConfig(seed, content, BETA_PRESET.model, experiment.npcModel ?? BETA_PRESET.npc, 'off', BETA_PRESET.capacityRule,
       BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52)
     let state = createInitialState(config, content, [{ id: 'player', name: 'Player', profile: 'PLAYER' },
       ...profiles.map(profile => ({ id: profile.toLowerCase(), name: profile, profile }))])
@@ -355,8 +389,13 @@ export function runTechValueExperiment(experiment: ReturnType<typeof createExper
     const rows: TechCheckpoint['rows'] = []
     for (let week = 1; week <= 52; week++) {
       state = { ...state, round: week, phase: 'PREPARE', phaseDeadline: week * 30_000 }
-      const policy = arm.id === 'reroll-one' || arm.id === 'reroll-max'
-        ? techPlayer(state, content, previous, arm.coverDays, config, false, arm.id === 'reroll-one' ? 'one' : 'max')
+      const decisions: TechDecision[] | undefined = experiment.decisions ? [] : undefined
+      const reroll = arm.id === 'reroll-one' || arm.id === 'reroll-max'
+      const policy = reroll || experiment.decisions && arm.id !== 'none'
+        ? [...(!reroll && week === 1 ? [{ type: 'SET_PRICE_INDEX' as const, indexBps: arm.priceIndexBps }] : []),
+          ...techPlayer(state, content, previous, arm.coverDays, config, arm.id === 'tech1',
+            arm.id === 'reroll-one' ? 'one' : arm.id === 'reroll-max' ? 'max' : 'none',
+            decisions ? decision => decisions.push(decision) : undefined)]
         : playerPolicy(arm, state, content, config, previous)
       const rejected = validateCommands(state, 'player', policy, content, config).rejected
       if (rejected.length) throw new Error(`ERROR tech-command seed=${seed} week=${week}: ${JSON.stringify(rejected)}`)
@@ -366,7 +405,8 @@ export function runTechValueExperiment(experiment: ReturnType<typeof createExper
         const tech = resolved.state.techState!.companies.find(company => company.companyId === row.companyId)!
         const rerollEntries = resolved.ledger.filter(entry => entry.companyId === row.companyId && entry.cause === 'Làm mới cửa hàng công nghệ')
         return rowSchema.parse({ ...row, maxStars: Math.max(0, ...tech.products.map(row => row.stars)), rerolls: rerollEntries.length,
-          rerollSpendVnd: safeSum(rerollEntries.flatMap(entry => entry.lines).filter(line => line.account === 'tech_fees').map(line => line.debit - line.credit)) })
+          rerollSpendVnd: safeSum(rerollEntries.flatMap(entry => entry.lines).filter(line => line.account === 'tech_fees').map(line => line.debit - line.credit)),
+          ...decisionColumns(decisions === undefined ? undefined : row.profile === 'PLAYER' ? decisions : []) })
       }))
       state = resolved.state; previous = resolved.report
     }
@@ -384,6 +424,7 @@ export function parseCli(args: string[]) {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
     seeds: { type: 'string' }, 'seed-from': { type: 'string' }, seats: { type: 'string' }, 'seat-from': { type: 'string' },
     arms: { type: 'string' }, 'output-dir': { type: 'string' }, summarize: { type: 'string', multiple: true },
+    decisions: { type: 'boolean' }, 'npc-model': { type: 'string' }, catalogue: { type: 'string' },
   } })
   if (positionals[0] !== 'beta-tech-value') throw new Error('Expected beta-tech-value')
   if (values.summarize) {
@@ -393,7 +434,8 @@ export function parseCli(args: string[]) {
   if (positionals.length !== 1) throw new Error('Unexpected technology arguments')
   const integer = z.string().regex(/^\d+$/).transform(Number).pipe(uint).optional()
   return { experiment: createExperiment({ seeds: integer.parse(values.seeds), seedFrom: integer.parse(values['seed-from']),
-    seats: integer.parse(values.seats), seatFrom: integer.parse(values['seat-from']), arms: values.arms?.split(',') }), outputDir: text.optional().parse(values['output-dir']) }
+    seats: integer.parse(values.seats), seatFrom: integer.parse(values['seat-from']), arms: values.arms?.split(','),
+    decisions: values.decisions, npcModel: values['npc-model'], catalogue: values.catalogue }), outputDir: text.optional().parse(values['output-dir']) }
 }
 
 export async function runCli(args = process.argv.slice(2)) {

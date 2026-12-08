@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { TechContentSchema, TechFamilyIdSchema, TechVendorIdSchema, type TechEffect } from '@tc/contracts'
-import { betaTech, betaTechBaseline, betaTechS3, isPlayable, S3_FAMILIES, techToMeasure } from '../src/beta-tech.ts'
+import { ContentSchema, TechContentSchema, TechFamilyIdSchema, TechVendorIdSchema, type TechEffect } from '@tc/contracts'
+import { betaTech, betaTechBaseline, betaTechS3, betaTechT367, isPlayable, S3_FAMILIES, techToMeasure } from '../src/beta-tech.ts'
 import { loadContent } from '../src/index.ts'
 
 // GDD §5.2 and §15 families: VND, fees ordered 1★ / 2★ / 3★.
@@ -201,6 +201,81 @@ describe('T348 active-app value assumptions', () => {
     expect(S3_FAMILIES).toEqual(betaTechBaseline.families.filter(row => ['dms', 'erp', 'hrms', 'wms', 'tms'].includes(row.id)))
     expect(betaTechS3.families).toEqual(S3_FAMILIES)
     expect(betaTechS3.families[0]).not.toEqual(betaTech.families[0])
+  })
+})
+
+describe('T367 opt-in live-passive economics, to measure', () => {
+  it.each([
+    ['wms', 2_000_000, [50_000, 100_000, 200_000]],
+    ['tms', 500_000, [40_000, 80_000, 160_000]],
+    ['crm', 1_500_000, [30_000, 60_000, 120_000]],
+    ['camera_ai', 500_000, [10_000, 20_000, 40_000]],
+    ['rpa', 100_000, [5_000, 10_000, 20_000]],
+  ] as const)('ERROR T367 economics %s seed=1 week=1: pins paid prices, fees and the unchanged upgrade ladder', (id, price, fees) => {
+    const family = betaTechT367.families.find(row => row.id === id)!
+    const historical = betaTech.families.find(row => row.id === id)!
+    expect([family.basePriceVnd, family.stars.map(star => star.weeklyFeeVnd)]).toEqual([price, fees])
+    expect({ ...family, basePriceVnd: historical.basePriceVnd, stars: family.stars.map((star, index) => ({
+      ...star, weeklyFeeVnd: historical.stars[index]!.weeklyFeeVnd,
+    })) }).toEqual(historical)
+    expect(betaTechT367.rules.purchaseMultipliers.map(multiplier => multiplier * price)).toEqual([price, 2 * price, 3 * price])
+    expect(fees.every(fee => Number.isSafeInteger(fee) && fee > 0)).toBe(true)
+  })
+
+  it('ERROR T367 boundary seed=1 week=1: validates the candidate without registering it or mutating historical content', () => {
+    expect(TechContentSchema.parse(betaTechT367)).toEqual(betaTechT367)
+    const current = loadContent('an-phu-beta')
+    expect(ContentSchema.parse({ ...current, tech: betaTechT367 }).tech).toEqual(betaTechT367)
+    expect(current.tech).toEqual(betaTech)
+    expect(current.tech).not.toEqual(betaTechT367)
+    expect(isPlayable(betaTechT367)).toBe(false)
+    expect({ ...betaTechT367, families: betaTech.families }).toEqual(betaTech)
+    expect(betaTechT367.families.filter(family => !['wms', 'tms', 'crm', 'camera_ai', 'rpa'].includes(family.id)))
+      .toEqual(betaTech.families.filter(family => !['wms', 'tms', 'crm', 'camera_ai', 'rpa'].includes(family.id)))
+    expect(betaTechT367.rules).not.toBe(betaTech.rules)
+    expect(betaTechT367.families[0]).not.toBe(betaTech.families[0])
+    expect(betaTechBaseline).not.toHaveProperty('shopTierWeightsByWeek')
+    expect(betaTechS3).not.toHaveProperty('shopTierWeightsByWeek')
+    expect(betaTechS3.families).toEqual(S3_FAMILIES)
+    expect(betaTechT367.rules.rerollCostVnd).toBe(5_000_000)
+    expect(betaTechT367.rules.focusChanceBps).toBe(2500)
+    expect(betaTechT367.rules.focusGuaranteeAfterMisses).toBe(3)
+    expect(betaTechT367.rules.star3MinWeek).toEqual({ weeks12: 6, weeks26And52: 10 })
+  })
+
+  // Hypothetical stable eligible bases test the price rationale, not observed family ROI or engine reachability.
+  it.each(['wms', 'tms', 'crm', 'camera_ai', 'rpa'] as const)(
+    'ERROR T367 six-week arithmetic %s seed=1 week=7: covers purchase plus seven fees on an explicit suitable base', id => {
+      const content = loadContent('an-phu-beta')
+      const bases = content.techOperatingBases!
+      const family = betaTechT367.families.find(row => row.id === id)!
+      if (family.kind !== 'PASSIVE') throw new Error(`ERROR T367 passive ${id} seed=1 week=7`)
+      const value = (metric: TechEffect['metric']) => BigInt(family.stars[0].effects.find(effect => effect.metric === metric)!.value)
+      const weeklyPick = BigInt(content.startingWorkforce.warehouse * content.roles.find(role => role.role === 'warehouse')!.dailyCapacity * 7)
+      expect(weeklyPick).toBe(17_500n)
+      const weeklyGain = id === 'wms' ? weeklyPick * value('pick_capacity') / 10_000n * 500n
+        : id === 'tms' ? weeklyPick * BigInt(content.logisticsPerPackVnd!) * value('transport_cost') / 10_000n
+          : id === 'crm' ? 15_000_000n * value('retention') / 10_000n
+            : id === 'camera_ai' ? 250_000_000n * BigInt(bases.weeklyWarehouseTheftBps) * value('theft_loss') / 100_000_000n
+              : 50n * BigInt(bases.adminMinutesPerOrder * bases.variableAdminVndPerMinute) * value('admin_workload') / 10_000n
+      const sixWeekCost = BigInt(family.basePriceVnd) + 7n * BigInt(family.stars[0].weeklyFeeVnd)
+      expect(6n * weeklyGain).toBeGreaterThan(sixWeekCost)
+      const historical = betaTech.families.find(row => row.id === id)!
+      expect(6n * weeklyGain).toBeLessThan(BigInt(historical.basePriceVnd) + 7n * BigInt(historical.stars[0].weeklyFeeVnd))
+    },
+  )
+
+  it('ERROR T367 TMS upgrade arithmetic seed=1 week=35: lowers the cash ladder without claiming a measured purchase week', () => {
+    const family = betaTechT367.families.find(row => row.id === 'tms')!
+    if (family.kind !== 'PASSIVE') throw new Error('ERROR T367 TMS passive seed=1 week=35')
+    expect(family.basePriceVnd * 6).toBe(3_000_000)
+    for (const target of [2, 3] as const) {
+      const next = family.stars[target - 1]!, current = family.stars[target - 2]!
+      const delta = next.effects[0]!.value - current.effects[0]!.value
+      const weeklyGain = 17_500n * 100n * BigInt(delta) / 10_000n
+      const marginalFee = BigInt(next.weeklyFeeVnd - current.weeklyFeeVnd)
+      expect((weeklyGain - marginalFee) * 17n).toBeGreaterThan(BigInt(target * family.basePriceVnd))
+    }
   })
 })
 
