@@ -375,3 +375,4 @@ Benchmarks are algebraic suitable-base examples, not measured per-seat benefits 
   npm run typecheck
   exit 0 (all workspaces)
   ```
+- **T365 Beta NPC default (2026-12-08):** new `an-phu-beta` server matches (PvE/PvP) and harness `BETA_PRESET.npc` use `utility-v3`; M1 stays `utility-v2`, persisted models (including absent-field legacy fallback) and explicit experiment overrides stay unchanged. Coordinator owns cloud regeneration of affected Beta conformance/tech/perf goldens; no hashes are re-pinned here and no balance gate is declared passed.

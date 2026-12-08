@@ -188,7 +188,7 @@ describe('T355 Beta demand sensitivity', () => {
     expect(rows).toHaveLength(24)
     expect(rows.filter(row => row.week === 13)).toHaveLength(8)
     expect(new Set(rows.map(row => row.week))).toEqual(new Set(checkpoints))
-    expect(initial.mock.calls[0][0]).toMatchObject({ weeks: 52, marketModel: 'logit-v3', npcModel: 'utility-v2', events: 'off' })
+    expect(initial.mock.calls[0][0]).toMatchObject({ weeks: 52, marketModel: 'logit-v3', npcModel: 'utility-v3', events: 'off' })
     expect(initial.mock.calls[0][2].map(row => row.profile)).toEqual(['PLAYER', ...common.profiles])
     expect(setup.mock.calls[0][2]).toBe(base)
     expect(policy).toHaveBeenCalledTimes(52)

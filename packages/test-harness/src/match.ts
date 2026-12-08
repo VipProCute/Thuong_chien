@@ -39,7 +39,7 @@ export type PlayerOptions = {
 export const DEFAULT_MARKET_MODEL = 'logit-v2'
 
 /** Beta release options, same as new server matches (server/src/app.ts makeConfig). Not the default: G1–G4 history stays comparable. */
-export const BETA_PRESET = { weeks: 52, model: 'logit-v3', npc: 'utility-v2', events: 'on', stateRules: 'v2', capacityRule: 'neutral', priceMath: 'integer' } as const
+export const BETA_PRESET = { weeks: 52, model: 'logit-v3', npc: 'utility-v3', events: 'on', stateRules: 'v2', capacityRule: 'neutral', priceMath: 'integer' } as const
 
 /** Content with scenario targets, which switch final scoring on. shortcut: placeholder targets ("to measure", decisions.md T271) until S0 calibration on headless seeds. */
 export function betaContent(content: Content): Content {

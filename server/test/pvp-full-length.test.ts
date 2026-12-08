@@ -248,7 +248,7 @@ it.each([{ humans: 1, weeks: 12 }, { humans: 2, weeks: 52 }, { humans: 8, weeks:
     expect(h.starts()).toBe(1)
     expect(h.resolved).toHaveLength(weeks)
   } finally { await h.app.close() }
-}, 600_000)
+}, 1_800_000) // Beta matches run utility-v3 NPCs since T365: ~10 min for 52 weeks on a cloud core
 
 it.each([false, true])('rejoins after a week-3 deadline with private Beta assets (offline draft committed=%s)', async committed => {
   const h = harness(true)

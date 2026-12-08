@@ -337,7 +337,7 @@ describe('market model selection and compatibility', () => {
   })
 })
 
-// T271: Beta preset (logit-v3, utility-v2, events on, 52 weeks) on An Phu with placeholder scoring targets.
+// Beta preset (logit-v3, utility-v3, events on, 52 weeks) on An Phu with placeholder scoring targets.
 const betaGoldens: string[][] = [
   [
     'c6d118ef', '4d5d4a82', '8204c89c', '4cc1758f', '2b339715', 'a30a0fe6', 'facf0997', 'e5c96f3c', '97814c33', '4ea78c7e', '9349b20e', '29c19e4d', '6b577ea6',
@@ -362,7 +362,8 @@ const betaGoldens: string[][] = [
 describe('Beta preset', () => {
   const beta = betaContent(content)
   const played = new Map<number, MatchResult>()
-  const play = (seed: number) => played.get(seed) ?? played.set(seed, runMatch({ seed, content: beta, ...BETA_PRESET })).get(seed)!
+  // M1 content has no public seat data for utility-v3 setup (T365), so this M1-content regression keeps v2 NPCs.
+  const play = (seed: number) => played.get(seed) ?? played.set(seed, runMatch({ seed, content: beta, ...BETA_PRESET, npc: 'utility-v2' })).get(seed)!
 
   it('ERROR beta-preset seed=1 week=1: harness default stays logit-v2 12 weeks; the preset adds targets only when content has none', () => {
     expect(matchConfig(1, content)).toMatchObject({ marketModel: 'logit-v2', weeks: 12 })
@@ -397,7 +398,7 @@ describe('Beta preset', () => {
 
   it('ERROR beta-parity seed=1 week=52: the server loop (JSON-persisted state, LOCKED resolve) gives the same hashes and ranking', () => {
     const seed = 1, match = play(seed)
-    const config = JSON.parse(JSON.stringify(matchConfig(seed, beta, BETA_PRESET.model, BETA_PRESET.npc, BETA_PRESET.events, BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, BETA_PRESET.weeks)))
+    const config = JSON.parse(JSON.stringify(matchConfig(seed, beta, BETA_PRESET.model, 'utility-v2', BETA_PRESET.events, BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, BETA_PRESET.weeks)))
     const resolveWeek = makeResolveWeek(marketModels)
     let state = createInitialState(config, beta, match.states[0].companies.map(({ id, name, profile }) => ({ id, name, profile })))
     state = startMatch(state, setupPicks(state, config, beta, { regionId: 'industrial', categoryId: 'C07' }), beta, 30_000)
@@ -418,22 +419,22 @@ describe('Beta preset', () => {
 // T220: Beta preset on an-phu-beta with the tech shop on; the player buys DMS directly, focuses it, upgrades it and buys a WMS.
 const techGoldens: string[][] = [
   [
-    '9b569bd7', '07c455cf', 'bf722e47', 'c4664665', '3b63f818', '1e9db980', 'b56a48fc', '5d6e7c4f', '415f65dd', 'f5288fec', 'b684baec', 'd7df58df', '520bce6b',
-    'c9bf09fe', '8a6bf6cf', 'c4de542c', 'c75359b8', '1bb12335', 'ec886c9c', '896ba4e1', 'e0d58d44', 'b3c8d7dd', '44560c03', '94c14b33', '5f69b4e5', 'e714bd2a',
-    '90f03203', 'dbb27c9f', '56225325', '0b4766eb', 'd6dd2f32', '65479b13', 'a62f6dd6', '63e2e95c', '8e44d520', '214fb4fe', 'cd9644ec', '9ab5fd0a', '0eb463fe',
-    'b06b558f', '6966056c', '7dd0797a', 'e358ffe2', 'c619ad0e', '81e3dcda', '4549c7ea', '84a6252d', '42cc8515', '4d452be7', '942e710a', 'd13b8d73', '183a9ac2',
+    '6ec55256', '702c31ce', '3151c4c7', '0a87b301', 'c6c183e0', '92878655', 'b9b21698', '5d9af598', '656cb647', 'c8b59723', '1f39aec0', 'afca1888', 'af7be87b',
+    '66f0505f', 'ca706bf3', 'c2395664', 'b83101cc', '222098b7', '709d1357', '3ee3cb8b', '00a6e254', '6af0ae96', '5c815f13', 'd8a46bcd', '937484d4', 'e1a4b07e',
+    '2279793f', '01b54fc6', 'd513e78f', '7bece08e', '2086efa6', '222b2378', '93d922d4', 'd64d9848', '581765ea', '455c9862', '5b4cd4de', 'a5653528', 'a3d44191',
+    '1d5ec92e', '15294dd6', 'f04510e1', '8794f593', '311f8545', 'a8b040ac', 'a3d533e4', '1cc415c2', '948c6c93', 'a8f7f58a', '5ae6054f', '3a4a008e', 'aae66cbc',
   ],
   [
-    'ca23e877', 'ff32c40b', '90232b6a', 'd50e2d3f', '67c58ce3', 'bd4330d5', '65a34088', '0aedd357', '44dbb0b9', '96b4bc40', 'eaae7782', '125cda4a', '4fd0e1bb',
-    '8bf931d5', '0f7d2db0', '9fdef7c6', 'b11db5cc', '81663b44', '3f51f795', 'd4e56628', 'e30b9c4d', '40c43aab', '077e83c0', 'c1fb29e4', 'eef654b5', '1be297db',
-    'ebac5570', 'abbb1714', '42ffbfb3', '8b3ddc5b', 'ef120ae1', '8693e265', 'edadb362', 'd39f8835', '8a5db6b4', '76cc3a0d', '1bd8877d', 'c3700490', 'de8aefed',
-    'ff580d6f', 'ca8be747', 'eaeddf6b', '393bcacf', '6900d762', '4596018a', 'c1a13b10', '5ede51f5', '8e120493', 'aa62d909', '4fb268de', '65da20fa', '53536b1c',
+    '94cb499f', 'd253a8b9', '3393a1c3', '383820c1', '35bd59bf', '5a328e3e', 'f59c41eb', 'b020d031', '45469794', '731f6c26', '620096a7', 'a92dc2a9', 'adfb4f3f',
+    '71fb2c7b', '273320a5', '8256ae98', '326ee5c3', '2904b547', 'bab9c9de', 'a87a2cd3', '2f1d389b', 'ed7c4bfe', 'fcef7028', 'c69c49c1', '8e153928', 'f008485a',
+    'a88570c5', 'abb85b09', '1b1f39cc', '6052e4b7', 'f0ab28f5', 'b5cd733c', '923eb75a', 'a21deb46', '33b3c37f', '546b9ba1', 'c13c6b34', '24fea950', '31d860c1',
+    '1a1db714', 'c2054abc', 'bda7e783', '60098d13', 'ed30d946', 'ba86d972', 'cb1cd9f9', '093e1d10', '6189304e', '8344d25d', '8d3b84e0', 'e4aaaf11', 'c342b119',
   ],
   [
-    '43948a9b', 'd5bf8388', 'a5c3f978', 'e2819908', 'd353fa56', 'edab2e97', '5b85552a', 'c9c75364', 'cc6e4461', 'dfca526c', 'c5dc43d1', '2d2fa6b4', '77a6ffdd',
-    'faf30ccf', '46e65e9c', '166fdc72', 'c293d3c4', 'e610fd97', 'e5ace282', 'cd7ff550', '13f4a1bd', '99316bc9', '62603956', 'd1163dbd', '826859f2', 'c075ccbe',
-    'e009e807', '2b451d3b', '17080b4e', '5cc8267b', '1e5d9655', 'df52b9b8', '3e1520c6', '85250b25', '86132c08', '4b8751d0', '35faa074', '0dd7585c', '8265b486',
-    'cf649abd', 'bcc167c4', '2d872fe5', '9cb939e6', 'c8e9456b', '3196e17e', '6f3f8916', 'aa67f78d', '0a3f8d93', '322d9e1c', '95adfb4a', 'fcb87d6c', '21f32433',
+    '70fbca65', 'd7c61390', 'cfe8370d', 'd5614bd0', 'cd06eaf1', 'c8f2c6fc', '75a9472f', 'd289b95b', '7c4c05d5', 'a86af50c', 'f8404eaf', '6ee0105e', '682de5ba',
+    '30346ffc', 'c4056e99', '608f5a5a', '41242ac1', '9cc926d9', '5b7cdfe4', 'fef03938', '1c7410c8', 'b00f20a4', '7cf01188', '6db55a0e', '1a145496', '3d73b99a',
+    'fe6f705b', 'aa353e96', '3735a6d8', 'a6a24a34', 'dd7b527d', 'fa803644', 'e086f137', 'a8f708f9', '02ea5e6d', 'ba120e1c', 'c6e26993', '4ee48f1a', '98025461',
+    '881230d9', 'b9561472', '9e36287e', '0bcac0ba', 'bd20c563', 'a801f048', '77d7680f', '68dfd138', 'e68664d3', '901f9149', '275a42c0', '5daa8f91', 'e542f049',
   ],
 ]
 
@@ -471,12 +472,15 @@ describe('Beta preset on an-phu-beta (tech lifecycle)', () => {
     expect(net('tech_asset'), `ERROR tech-asset seed=${seed} week=52`).toBe(player.products.flatMap(row => row.purchasePaymentsVnd).reduce((sum, vnd) => sum + vnd, 0))
     expect(final.ledgerBalances.find(row => row.companyId === 'player')!.balances.tech_fees ?? 0, `ERROR tech-fees seed=${seed} week=52`).toBe(net('tech_fees'))
     expect(final.scoring!.companies.find(row => row.companyId === 'player')!.technologyInvestmentVnd).toBe(net('tech_asset'))
-    for (const npc of final.techState!.companies.filter(row => row.companyId !== 'player')) expect(npc.products, `ERROR tech-npc seed=${seed} week=52`).toEqual([])
+    for (const npc of final.techState!.companies.filter(row => row.companyId !== 'player')) {
+      expect(final.ledgerBalances.find(row => row.companyId === npc.companyId)!.balances.tech_asset ?? 0, `ERROR tech-npc seed=${seed} week=52`)
+        .toBe(npc.products.flatMap(row => row.purchasePaymentsVnd).reduce((sum, vnd) => sum + vnd, 0))
+    }
     const techRows = match.ledger.filter(row => row.companyId === 'player' && row.lines.some(line => line.account === 'tech_asset' || line.account === 'tech_fees'))
     console.log(`tech seed=${seed} purchases=${JSON.stringify(techRows.filter(row => row.lines.some(line => line.account === 'tech_asset')).map(row => [row.week, row.cause, row.lines.map(line => `${line.account}:${line.debit || -line.credit}`).join(' ')]))}`
       + ` upkeepWeeks=${techRows.filter(row => row.cause.includes('upkeep')).length} unpaid=${techRows.filter(row => row.lines.some(line => line.account === 'payable')).length}`)
     console.log(`tech seed=${seed} player=${JSON.stringify(player.products.map(row => [row.productId, row.stars, row.purchasePaymentsVnd, row.equipped]))} tech_asset=${net('tech_asset')} tech_fees=${net('tech_fees')} cash=${final.companies.find(row => row.id === 'player')!.cash}`)
-  }, 600_000)
+  }, 1_800_000) // utility-v3 52-week match: ~10 min on a cloud core (T365/T368)
 
   it('ERROR tech-parity seed=1 week=52: the server loop (JSON-persisted state, LOCKED resolve) gives the same hashes', () => {
     const seed = 1, match = play(seed)
@@ -493,5 +497,5 @@ describe('Beta preset on an-phu-beta (tech lifecycle)', () => {
       state = resolved.state
       previous = resolved.report
     }
-  }, 600_000)
+  }, 1_800_000)
 })

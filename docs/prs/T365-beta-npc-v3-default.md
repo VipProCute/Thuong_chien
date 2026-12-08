@@ -1,0 +1,3 @@
+T365 Beta defaults to utility-v3 NPCs (server new an-phu-beta matches + BETA_PRESET); M1 stays utility-v2
+Saved matches replay with their stored model. M1-content preset tests (beta-golden, beta-parity) pin utility-v2 because M1 has no public seat data for v3 setup. New pins: tech-golden seeds 1-3 x 52 and beta-perf weeks 1-2 (a6c02294, 7ecbde2e), generated on Modal b8eb6bc. v3 52-week tests get 30-minute timeouts (tech-golden, tech-parity, server PvP 52 weeks).
+Tests: server npc-defaults 4 passed; harness beta-experiments/beta-sensitivity/beta-h08 30 passed (worker); Modal 57e66af sim-core 2452 passed; Colab c18dd89 tech-golden seeds 2-3 pass (seed 1 hit the old 10-minute timeout, now 30). Full post-merge check queued on Colab.

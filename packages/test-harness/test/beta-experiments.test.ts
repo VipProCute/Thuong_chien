@@ -134,19 +134,20 @@ describe('T260 Beta experiment definitions and boundaries', () => {
 })
 
 describe('T260 Beta orchestration and measurements', () => {
-  it('ERROR beta-runner seed=9001 week=1..52: pairs arms with 8 seats and records effective config (stubbed resolver, no heavy run)', () => {
-    const experiment = priceExperiment({ seeds: 1, seedFrom: 9001, seats: 1 })
+  it.each([undefined, 'utility-v2'] as const)('ERROR beta-runner seed=9001 week=1..52 npc=%s: pairs arms and records the default or explicit override (stubbed resolver)', npcModel => {
+    const experiment = priceExperiment({ seeds: 1, seedFrom: 9001, seats: 1, ...(npcModel === undefined ? {} : { npcModel }) })
+    const expectedModel = npcModel ?? 'utility-v3'
     const resolve = vi.spyOn(core, 'resolveWeek').mockImplementation(state => ({ state: { ...state, round: state.round }, ledger: [], stateHash: `hash-${state.round}`,
       report: { matchId: state.matchId, companyId: 'player', round: state.round, kpi: { cash: 1, profitLastWeek: 0, marketShareBps: 0 },
         alerts: [], clusterSku: [], revenue: 0, shelfValueSold: 0, cashCollected: 0, receivablesOpen: 0, wages: 0, competitors: [] } }))
     const commands = vi.spyOn(core, 'roundCommands').mockReturnValue([])
     const result = runBetaExperiment(experiment, base, metadata)
     expect(resolve).toHaveBeenCalledTimes(4 * 52)
-    expect(commands.mock.calls.every(([state, stored]) => state.companies.length === 8 && stored.weeks === 52 && stored.npcModel === 'utility-v2' && stored.marketModel === 'logit-v3')).toBe(true)
+    expect(commands.mock.calls.every(([state, stored]) => state.companies.length === 8 && stored.weeks === 52 && stored.npcModel === expectedModel && stored.marketModel === 'logit-v3')).toBe(true)
     expect(result.rows).toHaveLength(4 * 52 * 8)
     expect(result.manifest).toMatchObject({ ...metadata, name: 'beta-price-response', contentName: 'an-phu-beta', contentVersion: base.contentVersion,
       seeds: [9001], seats: experiment.seats, arms: experiment.arms, weeks: 52, profiles, preset: BETA_PRESET, techProductId: null,
-      effectiveConfig: { marketModel: 'logit-v3', npcModel: 'utility-v2', stateRules: 'v2', capacityRule: 'neutral', priceMath: 'integer', events: 'off' } })
+      effectiveConfig: { marketModel: 'logit-v3', npcModel: expectedModel, stateRules: 'v2', capacityRule: 'neutral', priceMath: 'integer', events: 'off' } })
     expect(result.manifest.contentSha256).toMatch(/^[a-f0-9]{64}$/)
     expect(result.manifest.effectiveConfig).not.toHaveProperty('seed')
     expect(new Set(result.rows.map(row => row.profile))).toEqual(new Set(['PLAYER', ...profiles]))
