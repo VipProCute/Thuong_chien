@@ -166,7 +166,8 @@ describe('T355 Beta demand sensitivity', () => {
     }
     expect(() => parseCli(['other'], {})).toThrow()
     const cli = readFileSync(new URL('../src/experiment-cli.ts', import.meta.url), 'utf8')
-    expect(cli).toContain("if (process.argv[2] === 'beta-sensitivity') await (await import('./experiments/beta-sensitivity.ts')).runCli(); else")
+    // Split so server/test/imports.test.ts does not read this expected source line as an import of this file.
+    expect(cli).toContain("if (process.argv[2] === 'beta-sensitivity') await (await import(" + "'./experiments/beta-sensitivity.ts')).runCli(); else")
   })
 
   it('ERROR runner seed=1 week=52: all checkpoints include all standard companies and use only the perturbed content', () => {
