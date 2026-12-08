@@ -267,6 +267,8 @@ const t367Economics: Partial<Record<TechFamily['id'], [number, Triple<number>]>>
 
 export const betaTechT367: TechContent = TechContentSchema.parse({
   ...betaTech,
+  // T370: median candidate 1★ weekly fee; search should not dwarf upkeep.
+  rules: { ...betaTech.rules, rerollCostVnd: 175_000 },
   families: betaTech.families.map(family => {
     const economics = t367Economics[family.id]
     if (!economics) return family
