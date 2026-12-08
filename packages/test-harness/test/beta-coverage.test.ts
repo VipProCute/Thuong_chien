@@ -68,7 +68,7 @@ it('ERROR beta-coverage-parity seed=1 week=1: two real pinned seats reuse all in
   expect(summary(serial.rows)).toContain('FAIL')
   expect(summary(serial.rows, 1)).toContain('PASS')
   expect(base).toEqual(saved)
-}, 120_000)
+}, 600_000) // utility-v3 NPCs since T365 (beta-coverage uses BETA_PRESET)
 
 it('ERROR beta-coverage-crash seed=1 week=1: records a crashed seat and continues, retaining invariant evidence for the next seat', async () => {
   const resolve = core.resolveWeek
@@ -145,7 +145,7 @@ it('ERROR beta-coverage-weekly seed=1 week=1..2: --weekly writes two pinned seat
     vi.doUnmock('../src/experiments/beta-coverage.ts')
     await rm(directory, { recursive: true, force: true })
   }
-}, 120_000)
+}, 600_000)
 
 const good: CoverageRow = { seat: 'industrial-C01', regionId: 'industrial', categoryId: 'C01', seed: 1, status: 'offered', reason: '', weeksCompleted: 52,
   crash: '', invariantFailures: [], bankruptWeek: null, revenueVnd: 100, profitVnd: -10, endingCashVnd: 90, packsSold: 5, stockoutDays: 7 }
