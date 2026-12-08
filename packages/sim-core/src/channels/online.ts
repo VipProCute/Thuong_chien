@@ -120,7 +120,7 @@ export type DispatchInput = {
     id: string; kind: 'MARKETPLACE' | 'D2C'; payment: 'PLATFORM' | 'PREPAID' | 'COD'; cohortId: string; demandOriginId: string
     lines: { skuId: string; qty: number }[]; newCustomer: boolean
   }
-  consumedDemandOriginIds: readonly string[]; day: number; cashVnd: number
+  consumedDemandOriginIds: readonly string[] | ReadonlySet<string>; day: number; cashVnd: number
   matchWeeks?: 12 | 26 | 52 // new hosts must pass config.weeks; absence preserves legacy admission
   pickingRemainingPacks: number // the shared GT/owned/online balance, never a fresh allowance
   rotation: StockRotation
@@ -138,6 +138,56 @@ export type DispatchResult =
  */
 export function dispatchOnlineOrder(input: DispatchInput): DispatchResult {
   const channels = CompanyChannelStateSchema.parse(input.channels)
+  const result = dispatchOrder(input, channels)
+  return result.ok ? { ...result, channels: CompanyChannelStateSchema.parse({ ...channels, onlineOrders: [...channels.onlineOrders, result.order] }) } : result
+}
+
+type DailyDispatchInput = Omit<DispatchInput, 'channels' | 'inventoryLots' | 'consumedDemandOriginIds' | 'order'> & {
+  companyId: string; order: Omit<DispatchInput['order'], 'newCustomer'>
+}
+type DailyDispatchResult = Extract<DispatchResult, { ok: false }> | Omit<Extract<DispatchResult, { ok: true }>, 'inventoryLots'>
+
+/** Owns a validated, mutable copy for one sell-out day; never retain this book across days. */
+export function createOnlineDispatchDay(input: readonly CompanyChannelState[], inventory: readonly InventoryLot[]) {
+  const companies = new Map(input.map(c => {
+    const channels = CompanyChannelStateSchema.parse(c)
+    return [channels.companyId, { channels, ids: new Set(channels.onlineOrders.map(o => o.id)),
+      customers: new Set(channels.onlineOrders.map(o => `${o.kind}:${o.cohortId}`)) }] as const
+  }))
+  const consumed = new Set([...companies.values()].flatMap(c => c.channels.onlineOrders.map(o => o.demandOriginId)))
+  const lots = inventory.map(lot => InventoryLotSchema.parse(lot))
+  if (new Set(lots.map(lot => lot.id)).size !== lots.length) throw new Error('Duplicate inventory lot id')
+  const warehouse = new Map<string, InventoryLot[]>()
+  for (const lot of lots) if (lot.owner.kind === 'COMPANY' && lot.location.kind === 'WAREHOUSE') {
+    const key = `${lot.owner.companyId}:${lot.skuId}`
+    const group = warehouse.get(key)
+    if (group) group.push(lot)
+    else warehouse.set(key, [lot])
+  }
+  const replacements = new Map<string, InventoryLot | null>()
+  const dispatch = (input: DailyDispatchInput): DailyDispatchResult => {
+    const company = companies.get(input.companyId)
+    if (!company) throw new Error('Unknown online company')
+    const { channels, ids, customers } = company
+    const customer = `${input.order.kind}:${input.order.cohortId}`
+    const inventoryLots = input.order.lines.flatMap(line => warehouse.get(`${input.companyId}:${line.skuId}`) ?? [])
+    const result = dispatchOrder({ ...input, channels, inventoryLots, consumedDemandOriginIds: consumed,
+      order: { ...input.order, newCustomer: !customers.has(customer) } }, channels)
+    if (!result.ok) return result
+    if (ids.has(result.order.id)) throw new Error('Duplicate company channel key')
+    if (channels.onlineOrders.length >= 10_000) throw new Error('Too many online orders')
+    const remaining = new Map(result.inventoryLots.map(lot => [lot.id, lot]))
+    for (const lot of inventoryLots) replacements.set(lot.id, remaining.get(lot.id) ?? null)
+    for (const line of input.order.lines) warehouse.set(`${input.companyId}:${line.skuId}`, result.inventoryLots.filter(lot => lot.skuId === line.skuId))
+    channels.onlineOrders.push(result.order)
+    ids.add(result.order.id); consumed.add(result.order.demandOriginId); customers.add(customer)
+    const { inventoryLots: picked, ...dispatched } = result
+    return { ...dispatched, channels }
+  }
+  return { dispatch, inventoryLots: () => lots.flatMap(lot => replacements.has(lot.id) ? replacements.get(lot.id) ?? [] : [lot]) }
+}
+
+function dispatchOrder(input: DispatchInput, channels: CompanyChannelState): DispatchResult {
   const day = SimulationDaySchema.min(1).max(364).parse(input.day)
   const week = weekOf(day)
   const o = input.order
@@ -146,7 +196,9 @@ export function dispatchOnlineOrder(input: DispatchInput): DispatchResult {
   if ((kind === 'MARKETPLACE') !== (o.payment === 'PLATFORM') || (kind === 'D2C' && o.payment !== 'PREPAID' && o.payment !== 'COD')) throw new Error('Payment does not match channel')
   const channel = channels.onlineChannels.find(c => c.kind === kind)
   if (!channel || channel.status === 'CLOSED' || channel.activationWeek > week) return { ok: false, reason: 'CHANNEL_CLOSED' }
-  if (input.consumedDemandOriginIds.includes(IdSchema.parse(o.demandOriginId))) return { ok: false, reason: 'DUPLICATE_DEMAND' }
+  const origin = IdSchema.parse(o.demandOriginId)
+  const consumed = input.consumedDemandOriginIds
+  if (Array.isArray(consumed) ? consumed.includes(origin) : (consumed as ReadonlySet<string>).has(origin)) return { ok: false, reason: 'DUPLICATE_DEMAND' }
   const eligibility = new Map(input.eligibility.map(e => OnlineSkuEligibilitySchema.parse(e)).map(e => [e.skuId, e]))
   const lines = o.lines.map(l => ({ skuId: SkuIdSchema.parse(l.skuId), qty: QtySchema.positive().parse(l.qty) }))
   if (!lines.length || new Set(lines.map(l => l.skuId)).size !== lines.length) throw new Error('Invalid basket')
@@ -192,7 +244,7 @@ export function dispatchOnlineOrder(input: DispatchInput): DispatchResult {
   })
   return {
     ok: true, order, transitLots, inventoryLots: lots, pickingRemainingPacks: input.pickingRemainingPacks - packs,
-    channels: CompanyChannelStateSchema.parse({ ...channels, onlineOrders: [...channels.onlineOrders, order] }),
+    channels,
     entries: post(`online-dispatch-${o.id}`, channels.companyId, day, 'Online order packing and shipping', [[FEE, upfront, 0], ['cash', 0, upfront]]),
   }
 }

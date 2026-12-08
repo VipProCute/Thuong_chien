@@ -1,0 +1,3 @@
+T357 owned-store/online hot paths: day-local indexes instead of per-admit history scans
+Online duplicate-demand/new-customer checks O(NH + N^2) -> O(H + N) per day; order history validated once per day; owned-store transfers/sales use day-local contexts; warehouse/shelf stock summaries indexed. No persisted field, ordering or hash changes.
+Tests (Modal, snapshot 85b634c): sim-core 108 files passed | 1 skipped (incl. new channels-perf operation-count regressions); harness 39 files passed, 2 failed (beta-h04, beta-h05) — the same 12 failures reproduce on main e131fbe (T356 rank traces need scoringV2 in fixtures), fixed separately in T362.

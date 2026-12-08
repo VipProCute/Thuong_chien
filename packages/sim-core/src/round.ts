@@ -22,8 +22,8 @@ import { applySupplyPassiveEffects, type SupplyEffectBases } from './tech/supply
 import { applyPlatformEffects, type PlatformEffectBases } from './tech/platform.ts'
 import { collectOwnResearchReport, getResearchOwnerView } from './tech/data.ts'
 import { activateSites, closeSite, resolveSiteOpenings, weeklySiteCosts } from './channels/sites.ts'
-import { activateOnlineChannels, collectOnlineSettlement, deliverOnlineOrder, dispatchOnlineOrder, plannedReturnDay, returnOnlineOrder, weeklyOnlineFixed } from './channels/online.ts'
-import { sellOwnedShelf, transferOwnedStock } from './channels/retail.ts'
+import { activateOnlineChannels, collectOnlineSettlement, createOnlineDispatchDay, deliverOnlineOrder, plannedReturnDay, returnOnlineOrder, weeklyOnlineFixed } from './channels/online.ts'
+import { createOwnedRetailDay } from './channels/retail.ts'
 import { accrueErpLoanInterest, allocateErpAutoBudget, planErpAutoPurchase, repayErpLoan, reserveErpBudget, suspendErpAutomation } from './tech/erp.ts'
 import { applyChannelCommand, applyErpCommand, applyFinanceCommand, availableCash, hrmsCompany, hrmsContext, hrmsLockEntries, isChannelCommand, isDmsCommand, isErpCommand, isFinanceCommand, isHrmsCommand, operationsFromContent, siteOpeningGate, type RoundOperations } from './validate.ts'
 import { advanceDmsExpansions, applyDmsAutoExpansion, applyDmsCommands, createDmsCreditBook, getDmsSalesCapacity, prepareDmsMarket, prepareDmsPrices, prepareDmsRoundContent, reconcileDmsEntitlements, requireDmsMarketContent, resolveDmsExclusiveSupplier } from './tech/dms.ts'
@@ -1150,30 +1150,47 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     }
     const ownedShelves: ShelfStock[] = []
     const ownedService = new Map<string, number>()
+    const ownedRetail = new Map<string, ReturnType<typeof createOwnedRetailDay>>()
     if (content.channels && state.channelsState) for (const channels of state.channelsState.companies) {
       const company = companies.get(channels.companyId)!
+      if (!channels.retailSites.some(site => site.status === 'OPEN' && site.activationWeek <= state.round)) continue
+      const retail = createOwnedRetailDay(channels)
+      ownedRetail.set(company.id, retail)
+      const warehouseStock = new Map<string, number>()
+      for (const lot of state.inventoryLots) if (lot.owner.kind === 'COMPANY' && lot.owner.companyId === company.id
+        && lot.location.kind === 'WAREHOUSE' && lot.expiryDay >= day) {
+        warehouseStock.set(lot.skuId, checked((warehouseStock.get(lot.skuId) ?? 0) + lot.qty))
+      }
+      const shelfStockBySite = new Map<string, number>()
+      for (const lot of channels.ownedShelfLots) shelfStockBySite.set(lot.location.siteId,
+        checked((shelfStockBySite.get(lot.location.siteId) ?? 0) + lot.qty))
       for (const signed of channels.retailSites.filter(site => site.status === 'OPEN' && site.activationWeek <= state.round)) {
         const site = content.channels.retailSites.find(row => row.id === signed.siteId)!
         for (const sku of content.skus.filter(row => sellingCategory(company, row.categoryId)
           && site.permittedHandling.includes(content.categories.find(category => category.id === row.categoryId)!.storage))) {
           const mix = channels.channelMix.find(row => row.skuId === sku.id)
           if (!mix?.ownedStoreBps) continue
-          const stock = state.inventoryLots.filter(lot => lot.owner.kind === 'COMPANY' && lot.owner.companyId === company.id
-            && lot.location.kind === 'WAREHOUSE' && lot.skuId === sku.id && lot.expiryDay >= day).reduce((sum, lot) => checked(sum + lot.qty), 0)
-          const shelfStock = channels.ownedShelfLots.filter(lot => lot.location.siteId === site.id).reduce((sum, lot) => checked(sum + lot.qty), 0)
+          const stock = warehouseStock.get(sku.id) ?? 0
+          const shelfStock = shelfStockBySite.get(site.id) ?? 0
           const left = Math.max(0, staffCapacity.get(company.id)!.warehouse - (warehouseUsed.get(company.id) ?? 0))
           const qty = Math.min(mulDivFloor(stock, mix.ownedStoreBps, 10_000), Math.max(0, site.shelfCapacityPacks - shelfStock), left)
           if (!qty) continue
-          const moved = transferOwnedStock({ channels, site, day, inventoryLots: state.inventoryLots, sku,
+          const moved = retail.transfer({ site, day, inventoryLots: state.inventoryLots, sku,
             category: content.categories.find(row => row.id === sku.categoryId)!, direction: 'TO_SHELF', warehouseRegionId: company.regionId!,
             qty, pickingRemainingPacks: left, rotation: 'FEFO', movementId: id('owned_move') })
           state.inventoryLots = moved.inventoryLots; channels.ownedShelfLots = moved.channels.ownedShelfLots
+          warehouseStock.set(sku.id, stock - qty); shelfStockBySite.set(site.id, checked(shelfStock + qty))
           warehouseUsed.set(company.id, checked((warehouseUsed.get(company.id) ?? 0) + qty))
           row(company.id, site.clusterId, sku.id).delivered = checked(row(company.id, site.clusterId, sku.id).delivered + qty)
         }
+        const shelfLotsBySku = new Map<string, typeof channels.ownedShelfLots>()
+        for (const lot of channels.ownedShelfLots) if (lot.location.siteId === site.id && lot.receivedDay <= day && lot.expiryDay >= day) {
+          const lots = shelfLotsBySku.get(lot.skuId)
+          if (lots) lots.push(lot)
+          else shelfLotsBySku.set(lot.skuId, [lot])
+        }
         const stocks = content.skus.filter(sku => sellingCategory(company, sku.categoryId)).map(sku => ({ sku,
-          qty: channels.ownedShelfLots.filter(lot => lot.location.siteId === site.id && lot.skuId === sku.id && lot.receivedDay <= day && lot.expiryDay >= day)
-            .reduce((sum, lot) => checked(sum + lot.qty), 0) }))
+          qty: (shelfLotsBySku.get(sku.id) ?? []).reduce((sum, lot) => checked(sum + lot.qty), 0) }))
         const powerOutage = state.riskState?.companies.find(row => row.companyId === company.id)?.incidents.some(row =>
           row.source.kind === 'HAZARD' && row.source.hazardId === 'power_outage' && row.scope.kind === 'REGION'
           && row.scope.regionId === site.regionId && row.startedDay <= day - 1 && day - 1 < row.endsDayExclusive)
@@ -1183,8 +1200,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
           Number.MAX_SAFE_INTEGER, createRng(seedFor(config.seed, `owned-service:${site.id}`, day)))
         stocks.forEach(({ sku }, index) => {
           let remaining = allowed[index]
-          const lots = channels.ownedShelfLots.filter(lot => lot.location.siteId === site.id && lot.skuId === sku.id
-            && lot.receivedDay <= day && lot.expiryDay >= day)
+          const lots = (shelfLotsBySku.get(sku.id) ?? [])
             .sort((a, b) => a.expiryDay - b.expiryDay || a.receivedDay - b.receivedDay || compare(a.id, b.id))
             .flatMap(lot => {
               const qty = Math.min(remaining, lot.qty)
@@ -1218,6 +1234,12 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
         || row.source.kind === 'CYBER' && row.source.threat === 'web_break'
         || row.source.kind === 'HAZARD' && row.source.hazardId === 'datacenter_outage')) ?? false
     const onlineOffers: OnlineOffer[] = []
+    const onlineStock = new Map<string, number>()
+    if (content.channels && state.channelsState) for (const lot of state.inventoryLots) {
+      if (lot.owner.kind !== 'COMPANY' || lot.location.kind !== 'WAREHOUSE' || lot.receivedDay > day || lot.expiryDay < day) continue
+      const key = `${lot.owner.companyId}|${lot.skuId}`
+      onlineStock.set(key, checked((onlineStock.get(key) ?? 0) + lot.qty))
+    }
     if (content.channels && state.channelsState) for (const channels of state.channelsState.companies) {
       const company = companies.get(channels.companyId)!
       for (const price of channels.onlinePrices) {
@@ -1228,28 +1250,26 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
         const mix = channels.channelMix.find(row => row.skuId === price.skuId)
         const allocation = price.kind === 'MARKETPLACE' ? mix?.marketplaceBps : mix?.d2cBps
         if (!allocation) continue
-        const stock = state.inventoryLots.filter(lot => lot.owner.kind === 'COMPANY' && lot.owner.companyId === company.id
-          && lot.location.kind === 'WAREHOUSE' && lot.skuId === price.skuId && lot.receivedDay <= day && lot.expiryDay >= day)
-          .reduce((sum, lot) => checked(sum + lot.qty), 0)
+        const stock = onlineStock.get(`${company.id}|${price.skuId}`) ?? 0
         const qty = mulDivFloor(stock, allocation, 10_000)
         if (qty) onlineOffers.push({ companyId: company.id, kind: price.kind, skuId: price.skuId, qty, priceVnd: price.priceVnd })
       }
     }
+    const dispatchOnline = onlineOffers.length ? createOnlineDispatchDay(state.channelsState!.companies, state.inventoryLots) : undefined
     const online: SellOutInput['online'] = onlineOffers.length ? { offers: onlineOffers, admit: ({ offer, cohortId, demandOriginId, qty }) => {
       const channels = state.channelsState!.companies.find(row => row.companyId === offer.companyId)!
       const company = companies.get(offer.companyId)!
       const digitalBudgets = offer.kind === 'D2C' ? riskBudget(company.id) : []
       const left = Math.min(Math.max(0, staffCapacity.get(company.id)!.warehouse - (warehouseUsed.get(company.id) ?? 0)),
         ...digitalBudgets.map(row => row.left))
-      const dispatched = dispatchOnlineOrder({ channels, inventoryLots: state.inventoryLots, channelContent: content.channels!.onlineChannels,
+      const dispatched = dispatchOnline!.dispatch({ companyId: company.id, channelContent: content.channels!.onlineChannels,
         eligibility: content.channels!.onlineSkuEligibility, day, matchWeeks: config.weeks, cashVnd: company.cash,
-        pickingRemainingPacks: left, rotation: 'FEFO', consumedDemandOriginIds: state.channelsState!.companies.flatMap(row => row.onlineOrders.map(order => order.demandOriginId)),
+        pickingRemainingPacks: left, rotation: 'FEFO',
         order: { id: demandOriginId, kind: offer.kind, payment: offer.kind === 'MARKETPLACE' ? 'PLATFORM' : 'PREPAID',
-          cohortId, demandOriginId, lines: [{ skuId: offer.skuId, qty }],
-          newCustomer: !channels.onlineOrders.some(order => order.kind === offer.kind && order.cohortId === cohortId) } })
+          cohortId, demandOriginId, lines: [{ skuId: offer.skuId, qty }] } })
       if (!dispatched.ok) return false
       for (const budget of digitalBudgets) budget.left -= qty
-      channels.onlineOrders = dispatched.channels.onlineOrders; state.inventoryLots = dispatched.inventoryLots
+      channels.onlineOrders = dispatched.channels.onlineOrders
       warehouseUsed.set(company.id, checked((warehouseUsed.get(company.id) ?? 0) + qty))
       channelEntries(dispatched.entries)
       adminExpense(company, weekday, day)
@@ -1260,6 +1280,8 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     const result = model.sellOutDay({ day, endDay: config.weeks * 7, content: marketContent, shelves: dayShelves, carry, memory, rng, priceMath: config.priceMath, modifiers: modifiers.cohort,
       ...(content.market?.dms ? { campaigns: state.companies.flatMap(company => dmsMarket(company, day).campaigns) } : {}),
       ...(online ? { online } : {}) })
+    // Rebuild in persisted lot order once, rather than copying all stock on every admit.
+    if (dispatchOnline) state.inventoryLots = dispatchOnline.inventoryLots()
     carry = result.carry; memory = result.memory ?? memory
     const missedToday = new Set<string>() // unmet is split by branch; count each cluster x SKU once per day
     for (const miss of result.unmet) {
@@ -1282,7 +1304,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
         const channels = state.channelsState!.companies.find(row => row.companyId === sale.supplierCompanyId)!
         const site = content.channels!.retailSites.find(row => `owned_${row.id}` === sale.outletId)!
         const company = companies.get(sale.supplierCompanyId)!
-        const sold = sellOwnedShelf({ channels, site, day, skuId: sale.skuId, qty: sale.qty,
+        const sold = ownedRetail.get(company.id)!.sell({ site, day, skuId: sale.skuId, qty: sale.qty,
           unitPriceVnd: dayShelves.find(row => row.outletId === sale.outletId && row.skuId === sale.skuId && row.supplierCompanyId === company.id)!.shelfPriceVnd,
           cashVnd: company.cash, ledgerBalances: state.ledgerBalances, serviceUsedPacks: ownedService.get(site.id) ?? 0, rotation: 'FEFO', txId: id('owned_sale') })
         channels.ownedShelfLots = sold.channels.ownedShelfLots; ownedService.set(site.id, sold.serviceUsedPacks)
