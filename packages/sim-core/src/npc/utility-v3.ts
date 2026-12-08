@@ -51,17 +51,26 @@ function forecastFreshStock(supply: { qty: number; arrivalDay: number; expiryDay
 }
 
 // V3-only operational preferences; frozen v1/v2 anchors and downstream policy params retain their meaning.
-export function v3Profile(profile: NpcProfile) {
-  const params = npcParams(profile), policy = profilePolicy(profile)
-  if (profile === 'BRAND_BUILDER') return { params: { ...params, cashPenaltyWeight: npcParams('COVERAGE_BUILDER').cashPenaltyWeight,
-    safetyWeeks: npcParams('DIGITAL_OPTIMIZER').safetyWeeks, carryingWeight: npcParams('COVERAGE_BUILDER').carryingWeight }, policy }
-  if (profile === 'LEAN_OPERATOR') return { params: { ...params, carryingWeight: npcParams('COVERAGE_BUILDER').carryingWeight },
-    policy: { ...policy, covers: [7, 10] } }
+export function v3Profile(profile: NpcProfile, tuning?: Content['npcV3ProfileTuning']) {
+  let params = npcParams(profile), policy = profilePolicy(profile)
+  if (profile === 'BRAND_BUILDER') params = { ...params, cashPenaltyWeight: npcParams('COVERAGE_BUILDER').cashPenaltyWeight,
+    safetyWeeks: npcParams('DIGITAL_OPTIMIZER').safetyWeeks, carryingWeight: npcParams('COVERAGE_BUILDER').carryingWeight }
+  if (profile === 'LEAN_OPERATOR') {
+    params = { ...params, carryingWeight: npcParams('COVERAGE_BUILDER').carryingWeight }
+    policy = { ...policy, covers: [7, 10] }
+  }
+  const override = tuning?.[profile]
+  if (override) {
+    const { covers, ...weights } = override
+    // Optional undefined fields are omissions, not replacements of working defaults.
+    params = { ...params, ...Object.fromEntries(Object.entries(weights).filter(([, value]) => value !== undefined)) }
+    if (covers) policy = { ...policy, covers }
+  }
   return { params, policy }
 }
 
 function operationalCommands(state: MatchState, company: Company, profile: NpcProfile, content: Content, rng: Rng, config?: MatchConfig): Command[] {
-  const { params, policy } = v3Profile(profile)
+  const { params, policy } = v3Profile(profile, content.npcV3ProfileTuning)
   const news = newsBelief(state, company, content, params, config)
   const skus = content.skus.filter(sku => sku.categoryId === company.categoryId)
   if (!skus.length) return []

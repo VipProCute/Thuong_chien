@@ -1,0 +1,3 @@
+T363 utility-v3 profile tuning seam (contracts 0.12.12) and resumable cloud tuner `beta-tune-profiles`
+Optional `Content.npcV3ProfileTuning` (bounded per-profile overrides of v3 operational params, applied last; absent = identical behaviour, goldens unchanged). `beta-tune-profiles`: successive halving on training seeds, disjoint held-out evaluation with Wilson CIs, fsynced JSONL checkpoint per candidate and `--resume`. No tuned values adopted yet.
+Tests: contracts 625 passed (coordinator, local); Modal snapshot 9158a32: sim-core 109 files / 2452 passed | 3 skipped; harness beta-tune-profiles + conformance + beta-npc-strength 3 files / 291 passed | 40 skipped.

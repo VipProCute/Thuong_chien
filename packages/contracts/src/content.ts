@@ -173,6 +173,14 @@ export const ErpAssetOfferSchema = z.strictObject({
   offerId: IdSchema, regionId: RegionIdSchema.optional(), costVnd: MoneyVndSchema.positive(),
   warehouseCapacityUnits: QtySchema.positive(), resaleBps: BpsSchema.max(9999),
 })
+const NpcV3ProfileOverrideSchema = z.strictObject({
+  carryingWeight: z.number().min(0).max(1), cashPenaltyWeight: z.number().min(0).max(20),
+  safetyWeeks: z.number().int().min(0).max(52), shareWeight: z.number().min(0).max(10_000),
+  lowPriceWeight: z.number().min(0).max(10_000_000), tau: z.number().min(1).max(10_000_000),
+  priorElasticity: z.number().min(-8).max(-0.1), newsTrust: z.number().min(0).max(1),
+  warningCoverDays: z.number().int().min(0).max(21),
+  covers: z.array(z.number().int().min(7).max(21)).min(1).max(4),
+}).partial()
 export const ContentSchema = z.strictObject({
   contentVersion: ContentVersionSchema,
   map: z.strictObject({ id: IdSchema, name: z.string().min(1).max(120), version: QtySchema.positive(), width: QtySchema.positive(), height: QtySchema.positive() }),
@@ -224,6 +232,13 @@ export const ContentSchema = z.strictObject({
       .refine(rule => rule.mediumMinScore < rule.thickMinScore, 'Defense band cut-offs must increase'),
     cashBufferWeeks: z.number().int().min(0).max(52), tieBreak: z.literal('seeded'),
   }).optional(),
+  /** V3 operations only; absent preserves historical preferences and candidate grids. */
+  npcV3ProfileTuning: z.strictObject({
+    COST_LEADER: NpcV3ProfileOverrideSchema, COVERAGE_BUILDER: NpcV3ProfileOverrideSchema,
+    DIGITAL_OPTIMIZER: NpcV3ProfileOverrideSchema, SERVICE_CHAMPION: NpcV3ProfileOverrideSchema,
+    BRAND_BUILDER: NpcV3ProfileOverrideSchema, LEAN_OPERATOR: NpcV3ProfileOverrideSchema,
+    BALANCED: NpcV3ProfileOverrideSchema,
+  }).partial().optional(),
   sector: SectorContentSchema.optional(), research: ResearchContentSchema.optional(), finance: FinanceContentSchema.optional(),
   riskSetup: RiskSetupSchema.optional(), sectorSetup: SectorSetupSchema.optional(),
   operations: z.strictObject({
