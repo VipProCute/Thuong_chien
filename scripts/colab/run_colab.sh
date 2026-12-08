@@ -16,7 +16,7 @@ B64=$(printf '%s' "$CMD" | base64 -w0)
 colab() { (cd "$ZAIC" && timeout "${CT:-600}" powershell.exe -NoProfile -Command ".\\scripts\\colab.cmd $C $*" 2>&1 | grep -v '^\[colab\]'); }
 stop() { colab "stop -s $S" | tail -1; colab usage | tail -3; }
 trap 'stop' EXIT
-echo "$(date +%H:%M) $S new"; colab "new -s $S --high-mem" | tail -1
+echo "$(date +%H:%M) $S new"; colab "new -s $S ${TC_COLAB_NEW_FLAGS---high-mem}" | tail -1
 for t in 1 2 3; do
   CT=300 colab "exec -s $S --timeout 120 --env TC_SHA=$SHA --env TC_CMD_B64=$B64 -f '$R/tc_start.py'" | grep -qE "started|already started" && break
   [ $t = 3 ] && { echo "start failed"; exit 1; }
