@@ -1,0 +1,3 @@
+T364 B-2 same-policy repair: techPlayer no longer reserves fixed costs out of the operating policy's cash
+The `tech` arm called service2 with cash minus fixed obligations, the `none` arm with full cash, so a no-purchase pair still diverged (new_urban-C04 −17.2M with zero tech bought). Fixed obligations now constrain only discretionary tech purchases. Audit (no content change): tech1 excludes WMS/TMS (tier 2 even at 1★) and CRM before valuing its retention benefit; rows lack per-family gain inputs; the tv8 run used utility-v2 (BETA_PRESET), see T365.
+Tests: tech-player + beta-tech-value + beta-tech-value-arms 3 files / 79 passed (coordinator, local, 1 worker).
