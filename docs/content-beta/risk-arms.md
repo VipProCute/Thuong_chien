@@ -94,3 +94,38 @@ For subsequent waves, advance all four seed ranges by 12 and use new output dire
 Focused tests cover every named content delta, exact legal EDR1/DR2 purchase prefixes, offer/cash/week-gate failures, insurance/no-tech controls, on-match flush ordering before a later failure, merge round-trip, truncation, duplicate/conflict/incompatible inputs and summary PASS/FAIL/UNMEASURED fixtures. Legacy `beta-risk.test.ts` remains the default-policy/output regression suite. Only the allowed focused tests and root `npm run typecheck` are used locally; no experiment/sweep/plan/tune-npc runs.
 
 No new package-root exports requested. Experiment-local helpers are exported directly from the owned file for focused tests only.
+
+## T359b — purchasable delayed treatments (supersedes week-1-only rules above)
+
+### Acquisition policy
+
+All EDR treatment arms and `dr-1/2/3` now pursue their exact named star level from **week 1 through week 13 inclusive**. They buy a matching legal live offer immediately, then use **at most one paid whole-shop reroll per week** if another required offer is missing and cash permits. No search continues after completion or the deadline. `base`, `dr-0`, cards/hazards controls and insurance arms do not reroll or acquire technology. Insurance enrollment/cancellation remains week 1.
+
+Every named defense/DR family is PASSIVE; current contracts permit direct purchase only for first-lifetime ACTIVE families. Therefore these arms cannot use direct purchase. No synthetic offers, grants, price overrides, extra rerolls or engine/schema changes are introduced. Purchases and rerolls run through `applyTechCommand`, their cumulative cash is reserved before service2 operations, and the full command list is validated on the real opening state.
+
+DR can now progress legally: buy an available vendor product (prefer current same-product duplicates over singleton vendors), keep that same product for subsequent repurchases, and retain intermediate stars across weeks. Duplicate offers may upgrade it in the same week. A 3★ repurchase waits until **week 10**, rather than disqualifying the seed in week 1. Intermediate levels are not presented as an exact DR2/DR3 treatment. `purchaseWeek` is empty until the exact requested build is bought and equipped, then records that completion week in subsequent rows. Equipment changes still take effect the following week.
+
+`purchaseStatus` records each week's acquisition result until completion/deadline. `UNAVAILABLE` in week 1 alone no longer excludes a seed; later offers can complete treatment. Unsuccessful seeds retain their last in-deadline reason (`UNAVAILABLE`, `UNAFFORDABLE`, `NOT_EQUIPPED`, `WEEK_GATE`), and `achievedStars` continues to show the actual build. Calling the policy after week 13 on an incomplete build returns `DEADLINE` without buying/rerolling; the experiment preserves the last actual attempt's reason. Each week's `defensePurchaseVnd` records only new security purchase payments, including delayed/staged payments, never the portfolio's cumulative acquisition total again.
+
+### Paired summaries and evidence
+
+- **B-8:** retain the canonical final top-two **base** player selection. Identify acquisition using the actual completion week, not row order or week-1 status. Compare paired operating profit and direct incident loss from that week through match end, inclusive. Cost includes **all** actual security acquisition payments and incremental tech fees versus base through match end, including unsuccessful search/reroll costs before completion. Thus the search is not free and purchases are not double counted. Per-seed observations expose `purchaseWeek`, `remainingWeeks`, cost, avoided loss and net. No post-purchase benefit is backfilled into earlier weeks.
+- **B-9:** pair each exact DR build with `insurance-on` on the same seed and check control coverage from the actual completion week onward (week-1 enrollment covers week 2). Report per-seed purchase/completion week and remaining weeks alongside the canonical final-score gap. The final score is a cumulative, nonadditive endpoint: this is a **delayed-treatment endpoint comparison**, not a fabricated sum of weekly scores, a post-purchase-only causal score, or a week-1 DR comparison. Earlier intermediate DR levels and insurance history can affect that endpoint.
+- Never-purchased, deadline-missed and otherwise noncompliant pairs remain excluded from economic/score observations and explicitly counted. `purchases` lists paired seeds and completion weeks; `notPurchased` retains acquisition reasons; `excludedSeeds`/`compliantSeeds` describe the analysis cohort. B-8's existing `purchasedSeeds` remains scoped to eligible top-two players; its `purchases` list and evidence line cover all paired players. Existing 2,000-seed/full-duration/complete-compliance confidence gates remain; fixture tests or newly populated estimates do not establish acceptance.
+- Arms-mode summaries add **`evidenceAvailableToday`**: per-arm paired seeds bought / paired seeds, raw hazard incident count, maximum single-hazard gross direct loss as a percentage of positive week-opening cash, and hazard-coincident insolvency transitions. The CLI prints the same line. Counts span selected arm rows, not independent hazard trials, and coincidence is not causation. Causal single-event solvency remains UNMEASURED.
+- Recovery accepts/preserves the new optional experiment-local `purchaseWeek` field and can still read old rows: absent purchase-week metadata is inferred only from a row that actually says `BOUGHT` with the exact equipped stars. Historical week-1 `UNAVAILABLE` rows are never retroactively reclassified as purchases. Keep old/new source snapshots separate under existing shard metadata compatibility rules.
+
+**Evidence available today (supplied historical Colab recovery, main `2743275`, not rerun here):** `defense-1` bought **0/16** seeds and DR compliant seeds were **0** under the old policy; maximum observed single-hazard loss was **2.09%** of week-opening cash, with **0** hazard-coincident insolvency transitions. These are historical raw observations, not new-policy results or proof of causal safety. Fresh compatible cloud runs are needed to measure the delayed-acquisition cohorts.
+
+### T359b verification / limits
+
+Focused fixtures cover first later offer acquisition, completion stopping further search, one paid reroll/cash reservation, inclusive week-13 deadline, progressive same-product DR3 with the week-10 gate, delayed payment/week recording and recovery round-trip, actual-week B-8 windows (including pre-completion search costs), B-9 coverage windows, excluded deadline misses, and delayed DR3 summary eligibility. The prescribed commands are:
+
+```bash
+cd packages/test-harness && npx vitest run test/beta-risk.test.ts test/beta-risk-arms.test.ts --maxWorkers=1
+npm run typecheck -w @tc/test-harness
+```
+
+Verification result: `Test Files 2 passed (2)`; `Tests 36 passed (36)`. Package typecheck completed successfully (`tsc -p . --noEmit`, exit 0).
+
+No experiment/sweep/plan/tune-npc runs, dependency installs, engine/contract edits or balance-result claims. Existing scenario/exposure, conditional-targeting, uncertainty and single-hazard-causation limits above still apply. The week-13 deadline and one-reroll pursuit policy are explicit experimental assumptions, not calibrated balance rules.

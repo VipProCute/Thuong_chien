@@ -41,7 +41,7 @@ export type RiskRow = {
   earlyProtectionSkips: number; alreadyResolvedSkips: number; cooldownSkips: number; activeIncidentSkips: number; noVendorAppSkips: number
   hazardDiagnosticErrors: number; cooldownViolations: number
   majorEvents: number; majorGaps: string; spacingViolations: number; stateHash: string
-  finalScoreBps?: number | ''; purchaseStatus?: string; requestedStars?: number; achievedStars?: number
+  finalScoreBps?: number | ''; purchaseStatus?: string; purchaseWeek?: number | ''; requestedStars?: number; achievedStars?: number
   defensePurchaseVnd?: number; techFeesVnd?: number; operatingProfitVnd?: number
   directRiskLossVnd?: number; lostVolumePacks?: number; openingCashVnd?: number; maxHazardLossPct?: number | ''
   hazardCashDenominatorMissing?: number; hazardInsolvencyTransitions?: number; insolvent?: number
@@ -159,37 +159,47 @@ export function applyRiskArm(base: Content, name: RiskArm): Content {
   return ContentSchema.parse(content)
 }
 
+const purchaseDeadlineWeek = 13
+
 export function riskArmPolicy(name: RiskArm, state: MatchState, content: Content, config: MatchConfig, previous?: WeeklyReport) {
   const player = state.companies.find(row => row.profile === 'PLAYER')!
   const familyId = name.startsWith('dr-') ? 'backup_dr' : ['defense-1', 'defense-visible', 'defense-hidden', 'security-price-half', 'security-price-one-half', 'aggression-low', 'aggression-base', 'aggression-high'].includes(name) ? 'edr' : undefined
   const requestedStars = familyId === 'backup_dr' ? Number(name.slice(-1)) : familyId ? 1 : 0
-  let purchaseStatus = requestedStars ? 'NOT_ATTEMPTED' : 'NOT_REQUESTED', operationalState = state
+  let purchaseStatus = requestedStars ? 'UNAVAILABLE' : 'NOT_REQUESTED', operationalState = state
   const prefix: Command[] = []
-  if (state.round === 1 && requestedStars) {
-    purchaseStatus = requestedStars === 3 ? 'WEEK_GATE' : 'UNAVAILABLE'
-    const initial = state.techState!.companies.find(row => row.companyId === player.id)!
-    const productIds = [...new Set(initial.shop.offers.flatMap(offer => offer.status === 'AVAILABLE'
-      && content.tech!.products.some(product => product.id === offer.productId && product.familyId === familyId) ? [offer.productId] : []))].sort()
-    if (requestedStars < 3) for (const productId of productIds) {
-      let tech = initial, cash = player.cash
-      const buys: Command[] = []
-      for (let star = 1; star <= requestedStars; star++) {
-        const offer = tech.shop.offers.find(row => row.status === 'AVAILABLE' && row.productId === productId)
-        if (!offer || offer.status !== 'AVAILABLE') { purchaseStatus = 'UNAVAILABLE'; break }
-        if (cash < offer.priceVnd) { purchaseStatus = 'UNAFFORDABLE'; break }
-        const command = { type: 'BUY_OFFER' as const, offerId: offer.offerId, equip: true }
-        const bought = applyTechCommand({ seed: config.seed, durationWeeks: config.weeks, content: content.tech!,
-          business: { company: player, content, channels: state.channelsState?.companies.find(row => row.companyId === player.id) } }, tech, command, cash)
-        tech = bought.company; cash = bought.cashVnd; buys.push(command)
-      }
-      if (buys.length === requestedStars && tech.products.some(row => row.productId === productId && row.stars === requestedStars && row.equipped)) {
-        prefix.push(...buys); purchaseStatus = 'BOUGHT'
-        operationalState = { ...state, companies: state.companies.map(row => row.id === player.id ? { ...row, cash } : row),
-          techState: { ...state.techState!, companies: state.techState!.companies.map(row => row.companyId === player.id ? tech : row) } }
-        break
-      }
-      if (buys.length === requestedStars) purchaseStatus = 'NOT_EQUIPPED'
+  if (requestedStars) {
+    let tech = state.techState!.companies.find(row => row.companyId === player.id)!, cash = player.cash
+    let owned = tech.products.find(row => row.familyId === familyId)
+    const ctx = { seed: config.seed, durationWeeks: config.weeks, content: content.tech!,
+      business: { company: player, content, channels: state.channelsState?.companies.find(row => row.companyId === player.id) } }
+    const apply = (command: Parameters<typeof applyTechCommand>[2]) => {
+      const next = applyTechCommand(ctx, tech, command, cash)
+      tech = next.company; cash = next.cashVnd; prefix.push(command)
+      owned = tech.products.find(row => row.familyId === familyId)
     }
+    let rerolled = tech.shop.rerollsUsed > 0
+    while (true) {
+      if (owned?.stars === requestedStars) { purchaseStatus = owned.equipped ? 'BOUGHT' : 'NOT_EQUIPPED'; break }
+      if (state.round > purchaseDeadlineWeek) { purchaseStatus = 'DEADLINE'; break }
+      if (owned?.stars === 2 && state.round < content.tech!.rules.star3MinWeek.weeks26And52) { purchaseStatus = 'WEEK_GATE'; break }
+      if (owned && !owned.equipped || !owned && tech.products.filter(row => row.equipped).length >= content.tech!.rules.capacitySlots[tech.capacityLevel - 1]!) {
+        purchaseStatus = 'NOT_EQUIPPED'; break
+      }
+      const offers = tech.shop.offers.filter(row => row.status === 'AVAILABLE').filter(row => owned ? row.productId === owned.productId
+        : content.tech!.products.some(product => product.id === row.productId && product.familyId === familyId))
+      // Prefer same-product duplicates so a complete legal build is not delayed by choosing a singleton vendor.
+      const offer = offers.sort((a, b) => offers.filter(row => row.productId === b.productId).length - offers.filter(row => row.productId === a.productId).length)[0]
+      if (offer) {
+        if (cash < offer.priceVnd) { purchaseStatus = 'UNAFFORDABLE'; break }
+        apply({ type: 'BUY_OFFER', offerId: offer.offerId, equip: true })
+        continue
+      }
+      if (rerolled) break
+      if (cash < content.tech!.rules.rerollCostVnd) { purchaseStatus = 'UNAFFORDABLE'; break }
+      apply({ type: 'REROLL_SHOP' }); rerolled = true
+    }
+    operationalState = { ...state, companies: state.companies.map(row => row.id === player.id ? { ...row, cash } : row),
+      techState: { ...state.techState!, companies: state.techState!.companies.map(row => row.companyId === player.id ? tech : row) } }
   }
   if (state.round === 1 && (name === 'insurance-on' || name === 'insurance-off')) {
     prefix.push({ type: 'SET_INVENTORY_INSURANCE', enabled: name === 'insurance-on' })
@@ -232,11 +242,14 @@ export function runRiskExperiment(input: z.input<typeof optionsSchema>, base: Co
       state = startMatch(state, players.map(player => ({ companyId: player.id, ...playerSeat })), content, 30_000)
       let previous: WeeklyReport | undefined
       const priorMajor = new Map<string, number>()
-      let purchaseStatus = 'NOT_REQUESTED'
+      let purchaseStatus = 'NOT_REQUESTED', purchaseWeek: number | '' = ''
       for (week = 1; week <= weeks; week++) {
         state = { ...state, round: week, phase: 'PREPARE', phaseDeadline: week * 30_000 }
         const policy = options.arms ? riskArmPolicy(cards as RiskArm, state, content, config, previous) : undefined
-        if (week === 1 && policy) purchaseStatus = policy.purchaseStatus
+        if (policy && !purchaseWeek && week <= purchaseDeadlineWeek) {
+          purchaseStatus = policy.purchaseStatus
+          if (purchaseStatus === 'BOUGHT') purchaseWeek = week
+        }
         const commands = roundCommands(state, config, content, policy?.commands ?? playerPolicy(arm, state, content, config, previous))
         const expected = targetExpectations(state, config, content, commands)
         const resolved = resolveWeek(state, commands, config, content)
@@ -307,9 +320,10 @@ export function runRiskExperiment(input: z.input<typeof optionsSchema>, base: Co
               const insolvent = resolved.state.scoring!.companies.find(row => row.companyId === company.id)!.insolvent
               const hazardLosses = hazards.map(row => MoneyVndSchema.parse(safeSum([row.lostStockCostVnd, row.recoveryFeeVnd])))
               return { finalScoreBps: resolved.report.finalResult?.rankings.find(row => row.companyId === company.id)?.scoreBps ?? '',
-                purchaseStatus: own ? purchaseStatus : 'NPC', requestedStars: own ? policy.requestedStars : 0,
+                purchaseStatus: own ? purchaseStatus : 'NPC', purchaseWeek: own ? purchaseWeek : '', requestedStars: own ? policy.requestedStars : 0,
                 achievedStars: Math.max(0, ...products.filter(row => row.equipped && row.familyId === (cards.startsWith('dr-') ? 'backup_dr' : 'edr')).map(row => row.stars)),
-                defensePurchaseVnd: week === 1 ? MoneyVndSchema.parse(safeSum(products.filter(row => securityFamilies.has(row.familyId)).flatMap(row => row.purchasePaymentsVnd))) : 0,
+                defensePurchaseVnd: MoneyVndSchema.parse(safeSum(products.filter(row => securityFamilies.has(row.familyId)).flatMap(row => row.purchasePaymentsVnd.slice(
+                  state.techState!.companies.find(tech => tech.companyId === company.id)!.products.find(prior => prior.productId === row.productId)?.purchasePaymentsVnd.length ?? 0)))),
                 techFeesVnd: debit('tech_fees'),
                 operatingProfitVnd: safeSum(lines.filter(row => ['revenue', 'cogs', 'wages', 'logistics', 'rent', 'spoilage', 'hiring', 'severance', 'interest', 'channel_fees', 'insurance'].includes(row.account)).map(row => row.credit - row.debit)),
                 directRiskLossVnd: MoneyVndSchema.parse(safeSum(incidents.flatMap(row => [row.lostStockCostVnd, row.recoveryFeeVnd]))),
@@ -345,7 +359,7 @@ export function runRiskExperiment(input: z.input<typeof optionsSchema>, base: Co
         contentSha256: createHash('sha256').update(JSON.stringify(variant)).digest('hex'),
         securityPrices: variant.tech!.families.filter(row => securityFamilies.has(row.id)).map(row => ({ family: row.id, basePriceVnd: row.basePriceVnd })) }
     })() : ({ arm: cards, settings: { ...content.riskSetup!.settings, disruptionEnabled: cards === 'on' } })),
-    ...(options.arms ? { armPolicy: 'service2 operations in every arm; no discretionary tech except exact named EDR/DR purchase at week 1 from available offers, no rerolls or partial builds. Record UNAVAILABLE/UNAFFORDABLE/NOT_EQUIPPED/WEEK_GATE. DR3 cannot be bought before week 10 and is not fabricated. Insurance arms enroll/cancel week 1. Hidden masks NPC target-picker bands only (1000/1001); actual counters unchanged. Security acquisition price only x0.5/1.5, upkeep unchanged. Aggression-low floors thresholds at T340 cautious 80000; base unchanged; high caps thresholds at T340 aggressive 5000; null thresholds unchanged. Sensitivity assumptions, not calibrated rates.' } : {}),
+    ...(options.arms ? { purchaseDeadlineWeek, maxRerollsPerWeek: 1, armPolicy: 'service2 operations in every arm; pursue the named EDR/DR stars from week 1 through week 13 inclusive, buying legal offers immediately and using at most one paid reroll per week when missing an offer. All named families are PASSIVE, so direct purchase is forbidden. DR progresses on the first acquired product, with 3 stars gated until week 10. Record the week the exact equipped build completes; preserve unsuccessful acquisition reasons after the deadline. Reserve all purchase/reroll cash before operations. Insurance arms enroll/cancel week 1. Hidden masks NPC target-picker bands only (1000/1001); actual counters unchanged. Security acquisition price only x0.5/1.5, upkeep unchanged. Aggression-low floors thresholds at T340 cautious 80000; base unchanged; high caps thresholds at T340 aggressive 5000; null thresholds unchanged. Sensitivity assumptions, not calibrated rates.' } : {}),
     scheduleRules: content.riskSetup!.scheduleRules, majorSpacingRounds: content.risk!.hazards.majorEventCooldownRounds,
     measurement: {
       setup: 'Declared same-sector interference scenario: all companies choose industrial/C07 through legal startMatch picks, so the human and NPCs overlap. Production utility-v3 sector-spreading setup is not used; no core setup/economics/rules change. Results measure this scenario, not general NPC strength or whole-map balance.',
@@ -569,19 +583,34 @@ function summarizeRiskArms(allRows: RiskRow[], weeks: 26 | 52, weeksExecuted: nu
     if (before.length !== weeks || after.length !== weeks || new Set(before.map(row => row.week)).size !== weeks || new Set(after.map(row => row.week)).size !== weeks) return []
     return [{ baseline, treatment, before, after }]
   })
+  const acquisition = (group: RiskRow[], stars: number) => {
+    const ordered = [...group].sort((a, b) => a.week - b.week)
+    const bought = ordered.find(row => row.purchaseStatus === 'BOUGHT' && row.achievedStars === stars
+      && row.week <= purchaseDeadlineWeek && (row.purchaseWeek === undefined || row.purchaseWeek === row.week))
+    const lastAttempt = ordered.filter(row => row.week <= purchaseDeadlineWeek).at(-1)
+    return { purchaseWeek: bought?.week ?? null,
+      compliant: bought !== undefined && ordered.filter(row => row.week >= bought.week).every(row => row.achievedStars === stars),
+      reason: bought ? 'NOT_EQUIPPED' : lastAttempt?.purchaseStatus === 'BOUGHT' ? 'NOT_EQUIPPED' : lastAttempt?.purchaseStatus ?? 'UNAVAILABLE' }
+  }
   const defense = [...names].filter(name => ['defense-1', 'defense-visible', 'defense-hidden', 'security-price-half', 'security-price-one-half', 'aggression-low', 'aggression-base', 'aggression-high'].includes(name)).map(name => {
-    const paired = pairs(name as RiskArm), eligible = paired.filter(pair => pair.baseline.finalRank !== '' && pair.baseline.finalRank <= 2)
-    const compliant = eligible.filter(pair => pair.after[0].purchaseStatus === 'BOUGHT' && pair.after[0].achievedStars === 1)
+    const paired = pairs(name as RiskArm).map(pair => ({ ...pair, ...acquisition(pair.after, 1) })),
+      eligible = paired.filter(pair => pair.baseline.finalRank !== '' && pair.baseline.finalRank <= 2)
+    const compliant = eligible.filter(pair => pair.compliant)
     const observations = compliant.map(pair => {
+      const purchaseWeek = pair.purchaseWeek!, before = pair.before.filter(row => row.week >= purchaseWeek), after = pair.after.filter(row => row.week >= purchaseWeek)
+      // Include pursuit costs too: failed rerolls and staged upgrades must not become free when the exact build completes later.
       const costVnd = safeSum([totals(pair.after, 'defensePurchaseVnd'), totals(pair.after, 'techFeesVnd') - totals(pair.before, 'techFeesVnd')])
-      const avoidedLossVnd = totals(pair.after, 'operatingProfitVnd') - totals(pair.before, 'operatingProfitVnd')
-      return { seed: pair.treatment.seed, costVnd, avoidedLossVnd, netVnd: safeSum([avoidedLossVnd, -costVnd]),
-        directAvoidedLossVnd: totals(pair.before, 'directRiskLossVnd') - totals(pair.after, 'directRiskLossVnd') }
+      const avoidedLossVnd = totals(after, 'operatingProfitVnd') - totals(before, 'operatingProfitVnd')
+      return { seed: pair.treatment.seed, purchaseWeek, remainingWeeks: weeks - purchaseWeek + 1, costVnd, avoidedLossVnd, netVnd: safeSum([avoidedLossVnd, -costVnd]),
+        directAvoidedLossVnd: totals(before, 'directRiskLossVnd') - totals(after, 'directRiskLossVnd') }
     })
     const netCI95 = seedInterval(observations.map(row => row.netVnd), `defense:${name}`)
     const measured = weeksExecuted === weeks && paired.length >= 2000 && compliant.length === eligible.length && netCI95 !== null
-    return { arm: name, pairedSeeds: paired.length, topTwoSeeds: eligible.length, purchasedSeeds: compliant.length,
-      notPurchased: eligible.filter(pair => pair.after[0].purchaseStatus !== 'BOUGHT').map(pair => ({ seed: pair.treatment.seed, reason: pair.after[0].purchaseStatus })),
+    return { arm: name, pairedSeeds: paired.length, topTwoSeeds: eligible.length, purchasedSeeds: eligible.filter(pair => pair.purchaseWeek !== null).length,
+      compliantSeeds: compliant.length, excludedSeeds: eligible.length - compliant.length,
+      purchases: paired.filter(pair => pair.purchaseWeek !== null).map(pair => ({ seed: pair.treatment.seed, purchaseWeek: pair.purchaseWeek! })),
+      notPurchased: eligible.filter(pair => pair.purchaseWeek === null).map(pair => ({ seed: pair.treatment.seed, reason: pair.reason })),
+      observations,
       meanCostVnd: observations.length ? safeSum(observations.map(row => row.costVnd)) / observations.length : null,
       meanAvoidedLossVnd: observations.length ? safeSum(observations.map(row => row.avoidedLossVnd)) / observations.length : null,
       meanDirectAvoidedLossVnd: observations.length ? safeSum(observations.map(row => row.directAvoidedLossVnd)) / observations.length : null,
@@ -611,13 +640,19 @@ function summarizeRiskArms(allRows: RiskRow[], weeks: 26 | 52, weeksExecuted: nu
     return { arm: name, pairedSeeds: paired.length, perProfile }
   })
   const scoreComparisons = (['dr-1', 'dr-2', 'dr-3'] as const).map(name => {
-    const paired = pairs(name, 'insurance-on'), compliant = paired.filter(pair => pair.after[0].purchaseStatus === 'BOUGHT'
-      && pair.after[0].achievedStars === Number(name.slice(-1)) && pair.before.every(row => row.week === 1 || row.insuranceEnabled === 1 && row.insuranceCovered === 1)
+    const paired = pairs(name, 'insurance-on').map(pair => ({ ...pair, ...acquisition(pair.after, Number(name.slice(-1))) }))
+    const compliant = paired.filter(pair => pair.compliant
+      && pair.before.filter(row => row.week >= pair.purchaseWeek!).every(row => row.week === 1 || row.insuranceEnabled === 1 && row.insuranceCovered === 1)
       && typeof pair.treatment.finalScoreBps === 'number'
       && typeof pair.baseline.finalScoreBps === 'number' && pair.treatment.finalScoreBps > 0)
-    const gaps = compliant.map(pair => 100 * ((pair.treatment.finalScoreBps as number) - (pair.baseline.finalScoreBps as number)) / (pair.treatment.finalScoreBps as number))
-    const ci95 = seedInterval(gaps, `score:${name}`), measured = paired.length >= 2000 && compliant.length === paired.length && ci95 !== null
-    return { arm: name, control: 'insurance-on', pairedSeeds: paired.length, compliantSeeds: compliant.length,
+    const observations = compliant.map(pair => ({ seed: pair.treatment.seed, purchaseWeek: pair.purchaseWeek!, remainingWeeks: weeks - pair.purchaseWeek! + 1,
+      gapPct: 100 * ((pair.treatment.finalScoreBps as number) - (pair.baseline.finalScoreBps as number)) / (pair.treatment.finalScoreBps as number) }))
+    const gaps = observations.map(row => row.gapPct)
+    const ci95 = seedInterval(gaps, `score:${name}`), measured = weeksExecuted === weeks && paired.length >= 2000 && compliant.length === paired.length && ci95 !== null
+    return { arm: name, control: 'insurance-on', pairedSeeds: paired.length, purchasedSeeds: paired.filter(pair => pair.purchaseWeek !== null).length,
+      compliantSeeds: compliant.length, excludedSeeds: paired.length - compliant.length,
+      purchases: paired.filter(pair => pair.purchaseWeek !== null).map(pair => ({ seed: pair.treatment.seed, purchaseWeek: pair.purchaseWeek! })),
+      notPurchased: paired.filter(pair => pair.purchaseWeek === null).map(pair => ({ seed: pair.treatment.seed, reason: pair.reason })), observations,
       gapPct: gaps.length ? gaps.reduce((sum, value) => sum + value, 0) / gaps.length : null, ci95,
       status: !measured || ci95![0] <= 5 && ci95![1] > 5 ? 'UNMEASURED' : ci95![1] <= 5 ? 'PASS' : 'FAIL' }
   })
@@ -634,18 +669,25 @@ function summarizeRiskArms(allRows: RiskRow[], weeks: 26 | 52, weeksExecuted: nu
     return { arm: name, observed, expected, adjustedCI95,
       status: !measured ? 'UNMEASURED' : adjustedCI95![0] <= 1 && adjustedCI95![1] >= 1 ? 'PASS' : 'FAIL' }
   })
-  return { arms: [...names], summaryArm: 'base',
+  const maxSingleHazardLossPct = losses.length ? losses.reduce((max, value) => Math.max(max, value), 0) : null
+  const hazardIncidents = allRows.reduce((sum, row) => sum + row.hazards, 0)
+  const hazardCoincidentInsolvencyTransitions = allRows.reduce((sum, row) => sum + (row.hazardInsolvencyTransitions ?? 0), 0)
+  const boughtEvidence = [...defense, ...scoreComparisons].filter(row => names.has(row.arm as RiskArm))
+    .map(row => `${row.arm} ${row.purchases.length}/${row.pairedSeeds}`).join('; ')
+  return { arms: [...names], summaryArm: 'base', purchaseDeadlineWeek,
+    evidenceAvailableToday: `Paired seeds bought: ${boughtEvidence || 'no acquisition arms paired'}. Raw hazards: ${hazardIncidents}; max single-hazard loss/week-opening cash: ${maxSingleHazardLossPct === null ? 'unavailable' : `${maxSingleHazardLossPct}%`}; hazard-coincident insolvency transitions: ${hazardCoincidentInsolvencyTransitions} (not causal).`,
     b8: { status: aggregate([aggregate(defense.map(row => row.status)), aggregate(cardShift?.perProfile.map(row => row.status) ?? []), aggregate(targeting.map(row => row.status)),
       ['cards-off', 'defense-visible', 'defense-hidden', 'security-price-half', 'security-price-one-half', 'aggression-low', 'aggression-base', 'aggression-high'].every(name => names.has(name as RiskArm)) ? 'PASS' : 'UNMEASURED']),
       defense, profileWins, targeting,
-      breakEvenBasis: 'Paired top-two BASE player: operating-profit improvement excluding tech fees versus purchase plus incremental tech fees; includes downstream economic effects, not isolated causal incident savings. No liquidation credit.' },
+      breakEvenBasis: 'Paired top-two BASE player: operating-profit improvement excluding tech fees from actual exact-build purchase week through match end, versus all acquisition payments plus incremental tech fees (including pre-purchase pursuit costs). Includes downstream economic effects, not isolated causal incident savings. No liquidation credit.' },
     b9: { status: scoreComparisons.some(row => row.status === 'FAIL') ? 'FAIL' : 'UNMEASURED', scoreStatus: aggregate(scoreComparisons.map(row => row.status)),
       singleHazardSolvencyStatus: 'UNMEASURED', scoreComparisons,
-      maxSingleHazardLossPctOfWeekOpeningCash: losses.length ? losses.reduce((max, value) => Math.max(max, value), 0) : null,
+      scoreBasis: 'Canonical final score endpoint for seeds completing the exact DR build by week 13, with insurance control compliant from the actual purchase week onward (week-1 enrollment covers week 2). Final scores are cumulative, not additive weekly scores: this is a delayed-treatment endpoint contrast, not a post-purchase-only causal score or a week-1 DR comparison.',
+      maxSingleHazardLossPctOfWeekOpeningCash: maxSingleHazardLossPct,
       missingCashDenominators: hazardRows.reduce((sum, row) => sum + (row.hazardCashDenominatorMissing ?? row.hazards), 0),
-      hazardCoincidentInsolvencyTransitions: allRows.reduce((sum, row) => sum + (row.hazardInsolvencyTransitions ?? 0), 0),
+      hazardCoincidentInsolvencyTransitions,
       bankruptciesCausedByOneHazard: null,
-      reason: 'Single-event causal bankruptcy is unavailable: stock loss is noncash, week-opening cash is a proxy, and hazard-off pairs do not isolate delayed insolvency from one event. DR3 week-1 is contract-forbidden; unavailable treatments cannot PASS.' } }
+      reason: 'Single-event causal bankruptcy is unavailable: stock loss is noncash, week-opening cash is a proxy, and hazard-off pairs do not isolate delayed insolvency from one event. DR3 progresses legally and completes no earlier than week 10; unavailable treatments cannot PASS.' } }
 }
 
 export function toRiskCsv(rows: RiskRow[]): string {
@@ -673,6 +715,7 @@ const persistedRowSchema = z.object({
   ...Object.fromEntries(rowNumberFields.map(key => [key, ['expectedTargets', 'declaredHazards', 'earlyProtectedExpected'].includes(key)
     ? z.number().finite().nonnegative() : z.number().int().safe().nonnegative()])),
   finalScoreBps: z.union([z.literal(''), z.number().int().nonnegative()]).optional(), purchaseStatus: z.string().optional(),
+  purchaseWeek: z.union([z.literal(''), z.number().int().min(1).max(purchaseDeadlineWeek)]).optional(),
   ...Object.fromEntries(['requestedStars', 'achievedStars', 'defensePurchaseVnd', 'directRiskLossVnd', 'lostVolumePacks', 'openingCashVnd',
     'hazardCashDenominatorMissing', 'hazardInsolvencyTransitions', 'insolvent', 'insurancePremiumVnd', 'insurancePayoutVnd', 'insuranceClaimsVnd', 'insuranceEnabled', 'insuranceCovered']
     .map(key => [key, z.number().int().safe().nonnegative().optional()])),
@@ -699,6 +742,7 @@ function validateMatchRows(rows: RiskRow[], spec: RiskJournalSpec) {
   if (!rows.length) throw new Error('Empty completed match')
   for (const row of rows) {
     persistedRowSchema.parse(row)
+    if (typeof row.purchaseWeek === 'number' && row.purchaseWeek > row.week) throw new Error('Purchase week cannot be in the future')
     if (row.arm !== 'on' && row.arm !== 'off' && ['finalScoreBps', 'purchaseStatus', 'requestedStars', 'achievedStars',
       'defensePurchaseVnd', 'techFeesVnd', 'operatingProfitVnd', 'directRiskLossVnd', 'lostVolumePacks', 'openingCashVnd',
       'maxHazardLossPct', 'hazardCashDenominatorMissing', 'hazardInsolvencyTransitions', 'insolvent', 'insurancePremiumVnd',
@@ -772,7 +816,10 @@ export async function runCli() {
     console.log(`Beta risk: A05=${result.summary.a05.status} N04=${result.summary.n04.status}; seeds=${options.seeds} weeks=${options.weeks} seats=${options.seats}`)
     console.log(`Targets=${result.summary.a05.targets}; human observed/expected=${result.summary.a05.humanObserved}/${result.summary.a05.humanExpected}; informative human/NPC trials=${result.summary.a05.informativeHumanNpcTrials}; hazards=${result.summary.n04.all.incidents}; mean/company-week=${result.summary.n04.all.meanPerCompanyWeek}; major gap min/median=${result.summary.n04.majorSpacing.minGap}/${result.summary.n04.majorSpacing.medianGap}`)
     console.log(`Cards profile shift=${result.summary.cards.profileShift.status}; paired seeds=${result.summary.cards.profileShift.pairedSeeds}; limit=10pp; arms=${result.summary.arms.join(',')}`)
-    if (options.arms) console.log(`Risk arms: B-8=${result.summary.b8!.status} B-9=${result.summary.b9!.status}; single-hazard causation=${result.summary.b9!.singleHazardSolvencyStatus}`)
+    if (options.arms) {
+      console.log(`Risk arms: B-8=${result.summary.b8!.status} B-9=${result.summary.b9!.status}; single-hazard causation=${result.summary.b9!.singleHazardSolvencyStatus}`)
+      console.log(`Evidence available today: ${result.summary.evidenceAvailableToday}`)
+    }
     console.log(`Elapsed=${result.manifest.elapsedMs}ms; 2000-seed linear estimate=${(result.manifest.elapsedMs / options.seeds * 2000 / 3600000).toFixed(3)}h serial; ${(result.manifest.elapsedMs / options.seeds * 2000 / 4 / 3600000).toFixed(3)}h with 4 ideal independent shards (not a measured speedup)`)
     console.log(`Results: ${directory}`)
   } catch (error) {
