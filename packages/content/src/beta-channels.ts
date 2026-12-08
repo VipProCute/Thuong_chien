@@ -27,20 +27,31 @@ export function createBetaChannels(content: Content): Required<Pick<Content, 'ch
       gt: { startAvailable: true, receivableDays: 7 },
       ownedStore: { requiredActiveStars: { DMS: 2, ERP: 2, TMS: 2 }, existingCommitmentsSurviveDowngrade: true },
     },
-    retailSites: regionSeeds.map(seed => {
-      const cluster = content.clusters.filter(row => row.regionId === seed.regionId)
-        .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)[0]
-      const outlet = content.outlets.filter(row => row.clusterId === cluster?.id)
-        .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)[0]
-      const position = cluster?.position ?? outlet?.position
-      if (!cluster || !position) throw new Error(`Beta channel site needs a positioned cluster or outlet in ${seed.regionId}`)
-      return {
-        id: `site_${seed.regionId}`, name: seed.name, regionId: seed.regionId, clusterId: cluster.id,
-        position: { ...position }, shelfCapacityPacks: 6000, dailyServiceCapacityPacks: 1500,
-        permittedHandling: ['ambient', 'chilled', 'frozen', 'fresh'],
-        openingCostVnd: 20_000_000, weeklyRentVnd: seed.weeklyRentVnd,
-        weeklyFixedCashCostVnd: seed.weeklyRentVnd + 200_000, buildDays: 7, staffRequired: 2,
-      }
+    retailSites: regionSeeds.flatMap(seed => {
+      const clusters = content.clusters.filter(row => row.regionId === seed.regionId)
+        .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+      if (!clusters.length) throw new Error(`Beta channel site needs a positioned cluster or outlet in ${seed.regionId}`)
+      return clusters.map((cluster, index) => {
+        const outlet = content.outlets.filter(row => row.clusterId === cluster.id)
+          .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)[0]
+        const origin = cluster.position ?? outlet?.position
+        if (!origin) throw new Error(`Beta channel site needs a positioned cluster or outlet in ${cluster.id}`)
+        const position = { ...origin }
+        // T361: co-located GT offers merge into one choice point, so keep the store distinct.
+        while (content.outlets.some(row => row.position.x === position.x && row.position.y === position.y)) {
+          position.x = position.x < content.map.width ? position.x + 1 : 0
+          if (position.x === 0) position.y = position.y < content.map.height ? position.y + 1 : 0
+          if (position.x === origin.x && position.y === origin.y) throw new Error(`No free Beta retail site position in ${cluster.id}`)
+        }
+        return {
+          id: `site_${index === 0 ? seed.regionId : cluster.id}`, name: index === 0 ? seed.name : `Cửa hàng ${cluster.name}`,
+          regionId: seed.regionId, clusterId: cluster.id,
+          position, shelfCapacityPacks: 6000, dailyServiceCapacityPacks: 1500,
+          permittedHandling: ['ambient', 'chilled', 'frozen', 'fresh'],
+          openingCostVnd: 20_000_000, weeklyRentVnd: seed.weeklyRentVnd,
+          weeklyFixedCashCostVnd: seed.weeklyRentVnd + 200_000, buildDays: 7, staffRequired: 2,
+        }
+      })
     }),
     onlineChannels: [
       { kind: 'MARKETPLACE', requiredActiveStars: { ERP: 0 }, setupVnd: 0, buildDays: 0,

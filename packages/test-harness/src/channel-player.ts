@@ -1,9 +1,12 @@
-import { mulDivFloor, type Command, type Content, type MatchState, type TechCommand, type TechOwnedProduct, type WeeklyReport } from '@tc/contracts'
+import { MAX_COMMAND_QTY, mulDivFloor, type Command, type Content, type MatchState, type TechCommand, type TechOwnedProduct, type WeeklyReport } from '@tc/contracts'
 import { applyTechCommand, techEffects, type TechContext } from '@tc/sim-core'
 import { playerCommands } from './match.ts'
 import { servicePlayer } from './service-player.ts'
 
-export type ChannelBuild = 'gt-only' | 'chain' | 'hybrid'
+export type ChannelBuild = 'gt-only' | 'gt-owned' | 'cluster-chain' | 'hybrid' | 'replace-one' | 'chain'
+export type CanonicalChannelBuild = Exclude<ChannelBuild, 'chain'>
+
+export const canonicalChannelBuild = (build: ChannelBuild): CanonicalChannelBuild => build === 'chain' ? 'replace-one' : build
 
 /** Baseline replenishment plus one regional store and a marketplace, using only public/owner facts. */
 export function channelPlayer(state: MatchState, content: Content, previous?: WeeklyReport, build?: ChannelBuild): Command[] {
@@ -11,6 +14,8 @@ export function channelPlayer(state: MatchState, content: Content, previous?: We
   const channels = state.channelsState?.companies.find(row => row.companyId === player.id)
   if (!content.channels || !channels || state.phase !== 'PREPARE') return playerCommands(state, content, previous)
   const catalogue = content.channels
+  const arm = build && canonicalChannelBuild(build)
+  const additive = arm === 'gt-owned' || arm === 'cluster-chain' || arm === 'hybrid'
   const commands: Command[] = []
   const wages = player.workforce.reduce((sum, row) => sum + BigInt(row.headcount) * BigInt(row.weeklyWageVnd), 0n)
   const payables = state.payables.filter(row => row.companyId === player.id && row.dueDay <= state.round * 7)
@@ -42,11 +47,33 @@ export function channelPlayer(state: MatchState, content: Content, previous?: We
   const handling = content.categories.find(row => row.id === player.categoryId)?.storage
   const sales = player.workforce.filter(row => row.role === 'sales' && row.effectiveDay <= (state.round - 1) * 7 + 1)
     .reduce((sum, row) => sum + row.headcount, 0)
-  const site = !channels.retailSites.length && content.regions.some(row => row.id === player.regionId && row.open)
-    ? catalogue.retailSites.filter(row => row.regionId === player.regionId && row.staffRequired !== undefined
-      && row.staffRequired <= sales && handling && row.permittedHandling.includes(handling)
-      && (!build || !state.channelsState!.companies.some(company => company.retailSites.some(site => site.siteId === row.id && site.status !== 'CLOSED'))))
-      .sort((a, b) => a.openingCostVnd - b.openingCostVnd || a.id.localeCompare(b.id))[0] : undefined
+  const signed = channels.retailSites.filter(row => row.status !== 'CLOSED')
+  const committed = signed.reduce((sum, row) => sum + (catalogue.retailSites.find(site => site.id === row.siteId)?.staffRequired ?? 0), 0)
+  const homeSites = catalogue.retailSites.filter(row => row.regionId === player.regionId && row.staffRequired !== undefined
+    && handling && row.permittedHandling.includes(handling))
+    .sort((a, b) => a.openingCostVnd - b.openingCostVnd || a.id.localeCompare(b.id))
+  const routeStaff = additive ? content.startingWorkforce.sales : 0
+  const legacySite = homeSites.find(row => row.id === `site_${player.regionId}`) ?? homeSites[0]
+  const site = (arm === 'cluster-chain' || !signed.length) && content.regions.some(row => row.id === player.regionId && row.open)
+    ? homeSites.find(row => ((arm && arm !== 'replace-one') || row.id === legacySite?.id) && (additive || row.staffRequired! <= sales)
+      && (!build || !state.channelsState!.companies.some(company => company.retailSites.some(site => site.siteId === row.id && site.status !== 'CLOSED')))) : undefined
+  const rights = (['dms', 'erp', 'tms'] as const).every(id => (active.find(row => row.familyId === id)?.stars ?? 0)
+    >= needs[id === 'dms' ? 'DMS' : id === 'erp' ? 'ERP' : 'TMS'])
+  const staffTarget = content.startingWorkforce.sales + (additive ? committed
+    + (site && rights && state.round < (ctx?.durationWeeks ?? 52) ? site.staffRequired! : 0) : 0)
+  const staffingContent = additive ? { ...content, startingWorkforce: { ...content.startingWorkforce, sales: staffTarget } } : content
+  const hires = build ? servicePlayer({ ...state, companies: [{ ...player, cash: Number(remaining > 0n ? remaining + 2n * wages : 0n) }] },
+    staffingContent, previous, 14).filter(command => command.type === 'HIRE') : []
+  let hiringReserve = 0n
+  for (const hire of hires) {
+    const rule = content.operations?.hrms?.staffingRules.find(row => row.role === hire.role)
+    const wage = state.hrmsState?.companies.find(row => row.companyId === player.id)?.wagePolicies
+      .find(row => row.regionId === player.regionId && row.role === hire.role)?.weeklyVnd
+      ?? content.regions.find(row => row.id === player.regionId)?.baseWeeklyWageVndByRole?.[hire.role]
+      ?? content.roles.find(row => row.role === hire.role)!.baseWeeklyWageVnd
+    hiringReserve += BigInt(hire.count) * (BigInt(rule?.hireCostPerHeadVnd ?? 0) + 2n * BigInt(wage))
+  }
+  remaining -= hiringReserve
   const tryTech = (command: TechCommand): boolean => {
     if (!tech || !ctx || remaining < 0n) return false
     try {
@@ -91,7 +118,8 @@ export function channelPlayer(state: MatchState, content: Content, previous?: We
     // The engine freezes opening rights before draft purchases; wait until the following week.
     if ((['dms', 'erp', 'tms'] as const).every(id => (active.find(row => row.familyId === id)?.stars ?? 0)
       >= needs[id === 'dms' ? 'DMS' : id === 'erp' ? 'ERP' : 'TMS'])
-      && build !== 'gt-only' && BigInt(site.openingCostVnd) + BigInt(site.weeklyFixedCashCostVnd) <= remaining) {
+      && arm !== 'gt-only' && sales >= routeStaff + committed + site.staffRequired!
+      && BigInt(site.openingCostVnd) + BigInt(site.weeklyFixedCashCostVnd) <= remaining) {
       commands.push({ type: 'OPEN_RETAIL_SITE', siteId: site.id, maxWeeklyRentVnd: site.weeklyRentVnd })
       remaining -= BigInt(site.openingCostVnd) + BigInt(site.weeklyFixedCashCostVnd)
       spent += BigInt(site.openingCostVnd)
@@ -129,8 +157,12 @@ export function channelPlayer(state: MatchState, content: Content, previous?: We
       unresolvedOnline ||= row.weeklyFixedVnd === null || Object.values(row.fulfilment).some(value => value === null)
     }
   }
-  const ownedOpen = build !== 'gt-only' && channels.retailSites.some(row => row.status !== 'CLOSED' && row.activationWeek <= state.round
-    && catalogue.retailSites.some(site => site.id === row.siteId && handling && site.permittedHandling.includes(handling)))
+  const ownedOpen = arm !== 'gt-only' && (!additive || sales >= routeStaff + committed)
+    && channels.retailSites.some(row => (additive ? row.status === 'OPEN' : row.status !== 'CLOSED') && row.activationWeek <= state.round
+      && catalogue.retailSites.some(site => site.id === row.siteId && handling && site.permittedHandling.includes(handling)))
+  const allOpen = arm === 'cluster-chain' && ownedOpen && homeSites.length > 0
+    && content.clusters.filter(row => row.regionId === player.regionId).every(cluster => homeSites.some(site => site.clusterId === cluster.id))
+    && homeSites.every(site => signed.some(row => row.siteId === site.id && row.status === 'OPEN' && row.activationWeek <= state.round))
   for (const sku of content.skus.filter(row => row.categoryId === player.categoryId)) {
     const usable = eligible.some(row => row.skuId === sku.id) ? onlineKinds : []
     for (const kind of usable) {
@@ -142,9 +174,8 @@ export function channelPlayer(state: MatchState, content: Content, previous?: We
     // Keep the non-online allocation if unresolved online terms reject the next mix.
     if (usable.length && unresolvedOnline && ownedOpen) commands.push({ type: 'SET_CHANNEL_MIX', skuId: sku.id,
       gtBps: 5000, ownedStoreBps: 5000, marketplaceBps: 0, d2cBps: 0 })
-    // shortcut: one regional store and equal hybrid shares; upgrade after measuring channel returns.
     const count = 1 + Number(ownedOpen) + usable.length, share = Math.floor(10_000 / count)
-    const chain = build === 'chain' && ownedOpen
+    const chain = (arm === 'replace-one' && ownedOpen) || allOpen
     if (chain) for (const clusterId of new Set(content.outlets.filter(outlet => player.partnerOutletIds.includes(outlet.id)
       && content.clusters.some(cluster => cluster.id === outlet.clusterId && cluster.regionId === player.regionId)).map(outlet => outlet.clusterId))) {
       // GT ships before channel allocations; a zero mix alone cannot protect chain stock/picking.
@@ -152,16 +183,24 @@ export function channelPlayer(state: MatchState, content: Content, previous?: We
         commands.push({ type: 'SET_GT_DELIVERY_LIMIT', clusterId, skuId: sku.id, maxPacksPerDay: 0 })
       }
     }
+    if (additive && !chain) for (const limit of player.policies.deliveryLimits.filter(row => row.skuId === sku.id && row.maxPacksPerDay === 0)) {
+      const requested = state.gtOrders.filter(row => row.companyId === player.id && row.clusterId === limit.clusterId
+        && row.skuId === sku.id && player.partnerOutletIds.includes(row.outletId)).reduce((sum, row) => sum + BigInt(row.remainingQty), 0n)
+      if (requested > 0n) commands.push({ type: 'SET_GT_DELIVERY_LIMIT', clusterId: limit.clusterId, skuId: sku.id,
+        maxPacksPerDay: Number(requested < BigInt(MAX_COMMAND_QTY) ? requested : BigInt(MAX_COMMAND_QTY)) })
+    }
     const mix = { skuId: sku.id, gtBps: chain ? 0 : 10_000 - share * (count - 1), ownedStoreBps: chain ? 10_000 : ownedOpen ? share : 0,
       marketplaceBps: usable.includes('MARKETPLACE') ? share : 0, d2cBps: usable.includes('D2C') ? share : 0 }
     const old = channels.channelMix.find(row => row.skuId === sku.id)
     if ((old || count > 1) && (!old || old.gtBps !== mix.gtBps || old.ownedStoreBps !== mix.ownedStoreBps
       || old.marketplaceBps !== mix.marketplaceBps || old.d2cBps !== mix.d2cBps)) commands.push({ type: 'SET_CHANNEL_MIX', ...mix })
   }
-  const cash = Number(!unknownFixed && BigInt(player.cash) > spent + payables + fixed + fees ? BigInt(player.cash) - spent - payables - fixed - fees : 0n)
+  const cash = Number(!unknownFixed && BigInt(player.cash) > spent + payables + fixed + fees
+    ? BigInt(player.cash) - spent - payables - fixed - fees : 0n)
   // Copy only owner facts used by replenishment/staffing, never hidden market state.
   const operationalState = { companies: [{ ...player, cash }], inventoryLots: state.inventoryLots, purchaseOrders: state.purchaseOrders,
     ...(build ? { round: state.round, hrmsState: state.hrmsState } : {}) } as MatchState
-  commands.push(...(build ? servicePlayer(operationalState, content, previous, 14) : playerCommands(operationalState, content, previous)))
+  commands.push(...(build ? servicePlayer(operationalState, staffingContent, previous, 14)
+    : playerCommands(operationalState, content, previous)))
   return commands
 }

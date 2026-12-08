@@ -1,3 +1,6 @@
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { loadContent } from '@tc/content'
 import { OnlineOrderSchema, type MatchState, type TechOwnedProduct } from '@tc/contracts'
@@ -6,7 +9,7 @@ import { channelPlayer } from '../src/channel-player.ts'
 import { servicePlayer } from '../src/service-player.ts'
 import { BETA_PRESET, matchConfig } from '../src/match.ts'
 import { experimentContent } from '../src/experiments/beta-common.ts'
-import { arms, createExperiment, paybackWeek, runChannelArm, smallOrderEvidence, summarizeChannels } from '../src/experiments/beta-channels.ts'
+import { arms, channelSiteRows, createChannelResolver, createExperiment, paybackWeek, runChannelArm, smallOrderEvidence, summarizeChannelDirectories, summarizeChannels, writeChannelRun } from '../src/experiments/beta-channels.ts'
 
 const beta = experimentContent(loadContent('an-phu-beta'))
 const config = matchConfig(1, beta, BETA_PRESET.model, 'utility-v3', 'off', 'neutral', 'integer', 'v2', 52)
@@ -40,13 +43,16 @@ describe('T341 paired channel experiment', () => {
   it('ERROR arms seed=1 week=5: same pricing, service and prerequisite policy; only channel commands differ on the same funded state', () => {
     const content = beta, state = ready(content), snapshot = structuredClone(state)
     const commands = arms.map(arm => channelPlayer(state, content, undefined, arm))
-    const nonChannel = (rows: typeof commands[number]) => rows.filter(row => !['OPEN_RETAIL_SITE', 'OPEN_ONLINE_CHANNEL', 'SET_ONLINE_PRICE', 'SET_CHANNEL_MIX'].includes(row.type))
-    expect(nonChannel(commands[0])).toEqual(nonChannel(commands[1]))
-    expect(nonChannel(commands[0])).toEqual(nonChannel(commands[2]))
+    const tech = (rows: typeof commands[number]) => rows.filter(row => row.type.includes('TECH') || row.type.startsWith('BUY_'))
+    commands.forEach(rows => expect(tech(rows)).toEqual(tech(commands[0])))
     expect(commands[0].some(row => row.type === 'OPEN_RETAIL_SITE' || row.type === 'OPEN_ONLINE_CHANNEL')).toBe(false)
-    expect(commands[1]).toContainEqual(expect.objectContaining({ type: 'OPEN_RETAIL_SITE' }))
+    for (const rows of commands.slice(1)) {
+      expect(rows).toContainEqual(expect.objectContaining({ type: 'HIRE', role: 'sales', count: 2 }))
+      expect(rows.some(row => row.type === 'OPEN_RETAIL_SITE')).toBe(false)
+    }
     expect(commands[1].some(row => row.type === 'OPEN_ONLINE_CHANNEL')).toBe(false)
-    expect(commands[2].filter(row => row.type === 'OPEN_ONLINE_CHANNEL').map(row => row.kind)).toEqual(['MARKETPLACE', 'D2C'])
+    expect(commands[2].some(row => row.type === 'OPEN_ONLINE_CHANNEL')).toBe(false)
+    expect(commands[3].filter(row => row.type === 'OPEN_ONLINE_CHANNEL').map(row => row.kind)).toEqual(['MARKETPLACE', 'D2C'])
     for (const rows of commands) expect(validateCommands(state, 'player', rows, content, config).rejected).toEqual([])
     expect(state).toEqual(snapshot)
   })
@@ -103,6 +109,8 @@ describe('T341 paired channel experiment', () => {
     const chain = channelPlayer(state, content, undefined, 'chain').filter(row => row.type === 'SET_CHANNEL_MIX')
     expect(chain.length).toBeGreaterThan(0)
     expect(chain.every(row => row.ownedStoreBps === 10_000 && row.gtBps === 0 && row.d2cBps === 0 && row.marketplaceBps === 0)).toBe(true)
+    state.companies[0].workforce.find(row => row.role === 'sales')!.headcount += 2
+    state.hrmsState!.companies[0].groups.find(row => row.role === 'sales')!.headcount += 2
     const hybrid = channelPlayer(state, content, undefined, 'hybrid')
     expect(hybrid).toContainEqual(expect.objectContaining({ type: 'SET_CHANNEL_MIX', gtBps: 2500, ownedStoreBps: 2500, marketplaceBps: 2500, d2cBps: 2500 }))
     for (const price of hybrid.filter(row => row.type === 'SET_ONLINE_PRICE')) {
@@ -124,7 +132,17 @@ describe('T341 paired channel experiment', () => {
     expect(state.gtOrders.some(row => row.companyId === 'player' && row.remainingQty > 0)).toBe(true)
     const commands = channelPlayer(state, beta, undefined, 'chain')
     expect(commands.some(row => row.type === 'SET_GT_DELIVERY_LIMIT')).toBe(true)
-    const resolved = resolveWeek(state, roundCommands(state, config, beta, commands), config, beta)
+    expect(channelPlayer(state, beta, undefined, 'replace-one')).toEqual(commands)
+    const round = roundCommands(state, config, beta, commands)
+    const resolved = resolveWeek(state, round, config, beta)
+    const observed = new Map<string, { admitted: number; sold: number }>()
+    const instrumented = createChannelResolver(observed)(state, round, config, beta)
+    expect(instrumented.stateHash).toBe(resolved.stateHash)
+    expect(observed.size).toBeGreaterThan(0)
+    expect([...observed.keys()].every(key => key.startsWith(`${site.id}|`))).toBe(true)
+    expect([...observed.values()].every(row => row.sold <= row.admitted)).toBe(true)
+    expect([...observed.values()].reduce((sum, row) => sum + row.sold, 0)).toBe(
+      resolved.report.channelRevenue?.find(row => row.channel === 'OWNED_STORE')?.packs ?? 0)
     expect(resolved.ledger.filter(row => row.companyId === 'player' && row.cause === 'Giao hàng GT')).toEqual([])
     expect(resolved.report.channelRevenue?.find(row => row.channel === 'GT')?.packs).toBe(0)
     expect(resolved.state.channelsState!.companies[0].ownedShelfLots.some(row => row.qty > 0)).toBe(true)
@@ -137,9 +155,41 @@ describe('T341 paired channel experiment', () => {
       weeklyRentVnd: site.weeklyRentVnd, weeklyFixedCashCostVnd: site.weeklyFixedCashCostVnd }],
       onlineChannels: [], ownedShelfLots: [], onlineOrders: [], onlinePrices: [], channelMix: [] })
     const gt = channelPlayer(state, beta, undefined, 'gt-only')
-    const chain = channelPlayer(state, beta, undefined, 'chain')
-    expect(chain).toEqual(gt)
-    expect(chain.some(row => row.type === 'OPEN_RETAIL_SITE')).toBe(false)
+    const replacement = channelPlayer(state, beta, undefined, 'replace-one')
+    expect(replacement).toEqual(gt)
+    expect(replacement.some(row => row.type === 'OPEN_RETAIL_SITE')).toBe(false)
+    expect(channelPlayer(state, beta, undefined, 'gt-owned')).toContainEqual(expect.objectContaining({ type: 'HIRE', role: 'sales' }))
+  })
+
+  it('ERROR site-rows seed=1 week=5: keeps per-site/SKU stocks, admissions, sales and allocated wages separate from route payroll', () => {
+    const state = ready(), player = state.companies[0], channels = state.channelsState!.companies[0]
+    const sales = player.workforce.find(row => row.role === 'sales')!
+    sales.headcount = 6
+    const sites = beta.channels!.retailSites.filter(row => row.regionId === player.regionId)
+    channels.retailSites = sites.map(site => ({ siteId: site.id, companyId: player.id, status: 'OPEN', signedWeek: 3,
+      activationWeek: 4, closedWeek: null, openingCostVnd: site.openingCostVnd, weeklyRentVnd: site.weeklyRentVnd,
+      weeklyFixedCashCostVnd: site.weeklyFixedCashCostVnd }))
+    const lot = state.inventoryLots.find(row => row.owner.kind === 'COMPANY' && row.owner.companyId === player.id)!
+    channels.ownedShelfLots = [{ ...lot, id: 't361-shelf', qty: 20, owner: { kind: 'COMPANY', companyId: player.id }, supplierCompanyId: null,
+      location: { kind: 'OWNED_SHELF', companyId: player.id, siteId: sites[0].id } }]
+    const observed = new Map([[`${sites[0].id}|${lot.skuId}`, { admitted: 100, sold: 5 }]])
+    const snapshot = structuredClone(state)
+    const identity = { seat: 'industrial-C07', arm: 'cluster-chain' as const, seed: 1, profitVnd: 123 }
+    const rows = channelSiteRows(beta, state, state, identity, observed)
+    expect(rows).toHaveLength(6)
+    expect(rows[0]).not.toHaveProperty('profitVnd')
+    expect(rows.find(row => row.siteId === sites[0].id && row.skuId === lot.skuId)).toMatchObject({
+      shelfPacks: 20, serviceAdmittedPacks: 100, ownedPacks: 5, staffed: true,
+      storeWagesVnd: 2 * sales.weeklyWageVnd, storeFixedVnd: sites[0].weeklyFixedCashCostVnd })
+    expect(rows.filter(row => row.siteId === sites[1].id).every(row => row.shelfPacks === 0 && row.ownedPacks === 0
+      && row.storeWagesVnd === 2 * sales.weeklyWageVnd)).toBe(true)
+    expect([...new Map(rows.map(row => [row.siteId, row.storeWagesVnd])).values()].reduce((sum, value) => sum + value, 0))
+      .toBe(4 * sales.weeklyWageVnd)
+    expect(state).toEqual(snapshot)
+    channels.retailSites = []; channels.ownedShelfLots = []; sales.headcount = 4
+    const hiring = channelSiteRows(beta, state, state, { seat: 'industrial-C07', arm: 'gt-owned', seed: 1 }, new Map())
+    expect(hiring).toHaveLength(3)
+    expect(hiring.every(row => row.status === 'HIRING' && row.storeWagesVnd === 2 * sales.weeklyWageVnd && row.storeFixedVnd === 0)).toBe(true)
   })
 
   it('ERROR payback seed=1 week=4: unopened/unrecovered is null, threshold is inclusive, first crossing persists', () => {
@@ -165,7 +215,14 @@ describe('T341 paired channel experiment', () => {
     expect(smallOrderEvidence([])).toMatchObject({ worstSmallOrderProfitVnd: null, worstSmallOrderFreightVnd: null })
   })
 
-  it('ERROR smoke seed=1 week=4: runs production-cost paired arms, measures actual payback and counts summary pairs', () => {
+  it('ERROR alias-output seed=1 week=1: emits replace-one rather than the legacy chain spelling', () => {
+    const result = runChannelArm(beta, createExperiment({}, beta).seats[0], 1, 'chain', 1)
+    expect(result.row.arm).toBe('replace-one')
+    expect(result.traces).toHaveLength(1)
+    expect(result.traces[0].arm).toBe('replace-one')
+  }, 120_000)
+
+  it('ERROR smoke seed=1 week=4: runs paired arms and persists finished runs before merging shards', async () => {
     const seat = createExperiment({}, beta).seats[0]
     const results = arms.map(arm => runChannelArm(beta, seat, 1, arm, 4))
     expect(results.every(result => result.traces.length === 4 && result.row.weeks === 4)).toBe(true)
@@ -177,11 +234,11 @@ describe('T341 paired channel experiment', () => {
       expect(row.blockers).not.toContain('Online fulfilment content is unresolved')
     }
     expect(results[0].row.paybackWeek).toBeNull()
-    expect(results[2].row.marketplaceUnlockWeek).toBe(1)
+    expect(results[3].row.marketplaceUnlockWeek).toBe(1)
     expect(results.every(result => result.row.scoreV2Bps === null && result.row.rank === null)).toBe(true)
     expect(results.every(result => result.row.minCashWeek >= 0 && result.row.minCashWeek <= 4)).toBe(true)
     const rows = results.map(result => result.row), summary = summarizeChannels(rows, 4)
-    expect(summary).toHaveLength(6)
+    expect(summary).toHaveLength(8)
     expect(summary.every(group => group.runs === 1)).toBe(true)
     expect(summary.find(group => group.arm === 'gt-only')!.pairedWinWilson95).toBeNull()
     expect(summary.filter(group => group.arm !== 'gt-only').every(group => group.pairedWinWilson95?.length === 2)).toBe(true)
@@ -191,8 +248,8 @@ describe('T341 paired channel experiment', () => {
     const synthetic = rows.map((row, index) => ({ ...row, profitVnd: index === 0 ? 100 : index === 1 ? 200 : 100,
       bankrupt: index === 1, paybackWeek: index === 2 ? 3 : null }))
     const counted = summarizeChannels(synthetic, 4).filter(group => group.seat === 'ALL')
-    expect(counted.map(group => group.viable)).toEqual([1, 0, 1])
-    expect(counted.map(group => group.pairedWinsVsGt)).toEqual([null, 1, 0])
+    expect(counted.map(group => group.viable)).toEqual([1, 0, 1, 1])
+    expect(counted.map(group => group.pairedWinsVsGt)).toEqual([null, 1, 0, 0])
     expect(counted[2].medianPaybackWeek).toBe(3)
     expect(counted[2].realizedBuilds).toBe(0)
     expect(counted[1].pairedWinWilson95![0]).toBeCloseTo(0.2065, 4)
@@ -201,5 +258,26 @@ describe('T341 paired channel experiment', () => {
     expect(twoSeeds.find(group => group.seat === 'ALL' && group.arm === 'gt-only')!.profitVnd).toEqual({ median: 200, p10: 100, p90: 300 })
     const excluded = synthetic.map(row => ({ ...row, onlineEligible: false, ownedUnlockWeek: 2 }))
     expect(summarizeChannels(excluded, 4).find(group => group.seat === 'ALL' && group.arm === 'hybrid')!.realizedBuilds).toBe(1)
+    expect(summarizeChannels(excluded, 4).find(group => group.seat === 'ALL' && group.arm === 'cluster-chain')!.realizedBuilds).toBe(0)
+    const directory = await mkdtemp(join(tmpdir(), 't361-channels-'))
+    const first = join(directory, 'one'), second = join(directory, 'two'), output = join(directory, 'merged')
+    const fingerprint = 'a'.repeat(64)
+    try {
+      await writeChannelRun(first, results[0], fingerprint)
+      expect(await readdir(join(first, 'runs'))).toHaveLength(1)
+      await writeFile(join(first, 'runs', 'unfinished.json.partial'), '{')
+      await expect(summarizeChannelDirectories([first], output, 4)).rejects.toThrow('Missing paired')
+      await writeChannelRun(first, results[0], fingerprint)
+      await expect(writeChannelRun(first, { ...results[0], row: { ...results[0].row, profitVnd: 9 } }, fingerprint)).rejects.toThrow('overwrite')
+      for (const result of results.slice(1)) await writeChannelRun(second, result, fingerprint)
+      const merged = await summarizeChannelDirectories([first, second], output, 4)
+      expect(merged.groups).toEqual(summary)
+      expect(merged.rows).toHaveLength(4)
+      expect((await readFile(join(output, 'weekly.csv'), 'utf8')).trim().split('\n')).toHaveLength(17)
+      expect(await readdir(output)).toEqual(['rows.csv', 'sites.csv', 'summary.json', 'weekly.csv'])
+      await expect(summarizeChannelDirectories([first, second, first], output, 4)).rejects.toThrow('duplicate')
+      await writeChannelRun(second, { ...results[0], row: { ...results[0].row, seed: 2 } }, 'b'.repeat(64))
+      await expect(summarizeChannelDirectories([first, second], output, 4)).rejects.toThrow('fingerprints')
+    } finally { await rm(directory, { recursive: true, force: true }) }
   }, 600_000)
 })

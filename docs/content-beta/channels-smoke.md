@@ -218,3 +218,71 @@ The measured pre-T347 C11 store's **336/7800 = 4.3077%** of cluster packs, at **
 - `git diff --check`: exit 0.
 
 No experiments, sweeps, plans, tuning, installs, engine/harness edits, content-value edits, versions, exports or golden changes are part of T358. The added content test validates the unchanged catalogue/decision table, source demand and point geometry, integer first-pass arithmetic against actual bounded `chooseDay` fixtures, stock-proportional service admission and a one-day case proving no cross-cluster owned reach. These are bounded unit fixtures, not annual matches or payback results.
+
+## T361 — real cluster coverage and GT-retained arms (2026-12-08)
+
+### What changed, and what was not measured
+
+The catalogue now has **12 sites, one per cluster**, rather than five regional sites. Existing `site_<regionId>` identifiers and regional economics remain intact; new sites use `site_<clusterId>`. Positions start at their clusters and deterministically offset if equal to a GT point. This is a **game assumption, to measure**, not a demand increase. Industrial coverage needs two stores; suburban needs four. The full record is in [decisions.md, T361](decisions.md#t361--cluster-sites-and-gt-retained-channel-arms-2026-12-08).
+
+Default paired builds (same seat, seed, initial capital and NPC profiles; p100-c14 shared service policy and prerequisite-tech buyer):
+
+| Output arm | Build / staffing / allocation |
+|---|---|
+| `gt-only` | No new channel; normal route staff; same prerequisite-tech policy. |
+| `gt-owned` | One cheapest compatible unoccupied home-region site, no online. Hire `staffRequired` **above** normal GT-route staff, respecting HRMS delay/limits/churn/cash. Once OPEN and staffed, command 5000 GT / 5000 owned per industry SKU. No zero-GT caps. |
+| `cluster-chain` | Sequentially build every home-region cluster's site, hiring staff for each and retaining paid route staff. GT stays available until **all** home sites are OPEN and staffed; only then command 10000 owned and explicit zero GT delivery caps. No free layoffs after switching. A staffing shortage returns to GT and restores valid delivery caps bounded by actual partner orders. |
+| `hybrid` | GT-retained `gt-owned`, plus eligible marketplace/D2C; equal shares among GT, staffed OPEN owned, and eligible active online channels. |
+| `replace-one` (optional negative control) | Historical one-store/no-GT policy using existing sales staff. Legacy input `chain` is accepted and **output as `replace-one`**. |
+
+**Naming:** T361 asks for the literal `chain` both as the genuine new chain and as the old replacement alias. Those meanings cannot share one input. The new arm is explicitly named `cluster-chain`; `chain` preserves legacy semantics. Default is four arms, not five; select the optional control with `--arms gt-only,chain` (or `gt-only,replace-one`).
+
+GT orders still ship before owned transfers and share warehouse picking. Command weights are not realized volume guarantees. The original SKU/site fill order remains unchanged; per-site rows reveal whether earlier sites drain available goods. Publicly occupied sites are excluded before reserving bid capex; if another company prevents complete home coverage, the chain does not report a realized full build or shut GT down. Extra employees are hired, not taken from routes; normal route headcount remains on payroll even after the all-owned switch.
+
+### Rows, payback and interruption safety
+
+- `rows.csv`: whole-company profit, daily minimum cash/week, sticky insolvency (`bankrupt`), all channel opening weeks, `allSitesOpenWeek`, capex/fees, allocated `storeWagesVnd`, channel contribution/payback, final rank/score when W52 finishes, and online order loss evidence.
+- `weekly.csv`: cumulative run metrics plus weekly company P&L/cash, owned revenue/packs/COGS/spoilage, inclusive site fixed costs, closing shelf packs, sales headcount, actual ledger payroll and state hash.
+- `sites.csv`: one row per owned/pending-hire site and category SKU per week, with closing shelf packs, **actual service-admitted packs summed over the week**, actual owned sales, p100 shelf quote, site status/activation/staffing, inclusive fixed cost and allocated wages. Admission/sales are observed through the existing swappable market-model seam without changing model inputs, RNG or results. Closing shelf stock is **not** daily pre-service stock; visits/conversion are not available. Site fixed costs and wages repeat across SKU rows: **deduplicate `(seat, arm, seed, week, siteId)` before adding costs**.
+- Store wages are an explicit accounting allocation of opening active sales wage groups to sites, after reserving normal GT route headcount (`replace-one` reserves none), including paid employees waiting for their next bid. Engine groups are not tagged by store. Allocated wages now reduce channel contribution/payback; shared route payroll/logistics/tech remain excluded. Whole-company P&L already includes all payroll. Historical T341/T347 payback excluded store payroll and is not directly comparable.
+- Each finished arm is schema-validated and immediately written to `runs/<seat>-<seed>-<canonical-arm>.json` via `.partial` then rename **before scheduling its next job**. The startup `manifest.json` survives incomplete shards. Exact repeat checkpoint writes are idempotent; different results cannot overwrite an existing run. An unfinished arm has no published checkpoint; completed peers survive a 12-hour interruption.
+- `--summarize <dir>...` merges those files into the CSVs and summary. It ignores `.partial` files, validates row/trace shape and weeks, and rejects duplicate run keys, mismatched content/source/config/commit fingerprints or missing paired arms. It does not infer missing results or call them losses. Use fresh output directories for new execution shards; an existing manifest is not silently overwritten. Full-run summaries require W52 for every supplied row.
+
+### Kaggle commands — coordinator only, never run on the user's PC
+
+Pin the **same source/content/commit snapshot** on every shard. Start with **one seat × four arms × one seed × 52 weeks**, using four cores; the target is **< 6 hours**, not a runtime measured by this task. Do not put all four default seats into one time-limited notebook. Each command below is a separate notebook/session; the first industrial command is a smoke, not a multi-seed acceptance sample.
+
+```sh
+TC_THREADS=4 npm run experiment -w packages/test-harness -- beta-channels --seeds 1 --seed-from 1 --seats industrial-C11 --output-dir /kaggle/working/t361-industrial-c11-s1
+TC_THREADS=4 npm run experiment -w packages/test-harness -- beta-channels --seeds 1 --seed-from 1 --seats industrial-C15 --output-dir /kaggle/working/t361-industrial-c15-s1
+TC_THREADS=4 npm run experiment -w packages/test-harness -- beta-channels --seeds 1 --seed-from 1 --seats industrial-C07 --output-dir /kaggle/working/t361-industrial-c07-s1
+TC_THREADS=4 npm run experiment -w packages/test-harness -- beta-channels --seeds 1 --seed-from 1 --seats industrial-C10 --output-dir /kaggle/working/t361-industrial-c10-s1
+```
+
+For confirmation, repeat **one seat/seed per shard**, varying `--seed-from` (1…20) and retaining `--seeds 1`; use dense/sparse offered seats, including suburban where the four-site build can actually be funded. An unoffered seat is rejected rather than substituted. Move/download all published `runs/` directories and startup manifests before the notebook expires; copy completed files even if other arms are still running. A seed can be merged from separate incomplete directories once their union has all required arms.
+
+Merge downloaded shards on Kaggle (no simulation is executed by summarize):
+
+```sh
+npm run experiment -w packages/test-harness -- beta-channels --summarize /kaggle/input/t361-results/industrial-c11-s1 /kaggle/input/t361-results/industrial-c15-s1 /kaggle/input/t361-results/industrial-c07-s1 /kaggle/input/t361-results/industrial-c10-s1 --output-dir /kaggle/working/t361-summary
+```
+
+Optional historical negative-control comparison, separately fingerprinted and paired:
+
+```sh
+TC_THREADS=4 npm run experiment -w packages/test-harness -- beta-channels --arms gt-only,chain --seeds 1 --seed-from 1 --seats industrial-C11 --output-dir /kaggle/working/t361-replace-one-s1
+npm run experiment -w packages/test-harness -- beta-channels --arms gt-only,replace-one --summarize /kaggle/input/t361-results/replace-one-s1 --output-dir /kaggle/working/t361-replace-one-summary
+```
+
+Do not label M10 or B-10 passed from these code changes or bounded tests. Acceptance still needs realized complete builds, payback by W52 on most independent seeds, solvent positive company results, and paired wins/losses rather than universal dominance. Physical hybrids do not replace B-10's separately isolated online arms. **Beta content hashes may change; coordinator owns snapshot versioning and Beta golden regeneration.** M1, contracts, engine and legacy golden arrays are untouched; old saves need their pinned prior Beta snapshot.
+
+### T361 local verification
+
+- `npm test -w @tc/content`: exit 0; `Test Files 17 passed (17)`; `Tests 246 passed (246)` (content worker). Includes unique IDs, exact cluster coverage, stable first-site values, collision offsets and the updated T358 count assertion.
+- `npx vitest run packages/test-harness/test/beta-channels.test.ts packages/test-harness/test/channel-player.test.ts`: exit 0; `Test Files 2 passed (2)`; `Tests 28 passed (28)` (486.08 s). Includes the four-arm four-week smoke, per-site accounting fixture, six/eight-week staffing/coverage fixtures, schema-validated partial writes and shard merge/rejection cases, plus observer-vs-original state-hash equality.
+- After adding the explicit output-alias assertion, `npx vitest run packages/test-harness/test/beta-channels.test.ts -t 'alias-output|site-rows|chain-deliveries'`: exit 0; `Test Files 1 passed (1)`; `Tests 3 passed | 10 skipped (13)` (20.09 s). The filtered run deliberately skips the four-week smoke already covered above; the three selected cases cover alias output, stock/admission/sales/wage separation, and unchanged resolver hashes.
+- Final policy-only rerun: `npx vitest run packages/test-harness/test/channel-player.test.ts`: exit 0; `Test Files 1 passed (1)`; `Tests 16 passed (16)` (9.98 s).
+- Final root `npm run typecheck`: exit 0; all seven workspaces completed without diagnostics. An intermediate check caught the new test fixture's inventory-owner union; the fixture was narrowed explicitly and the final check passes.
+- `git diff --check`: exit 0.
+
+No experiments, sweeps, plans, NPC tuning, installs, commits or full-harness suite were run. No annual viability or runtime claim follows from these bounded tests. New direct-module exports are `canonicalChannelBuild`, `CanonicalChannelBuild`, `ChannelSiteTrace`, `createChannelResolver`, `channelSiteRows`, `writeChannelRun` and `summarizeChannelDirectories`; **no root export wiring is requested**.
