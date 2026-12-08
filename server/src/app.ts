@@ -54,8 +54,8 @@ export interface ServerDeps {
 const MAX_MATCHES_PER_OWNER = 20 // shortcut: no time window; replace with real rate limiting when the server is public
 // New matches name their market model; saves without the field replay on logit-v1 (round.ts fallback). Beta preset since T271 (was logit-v2 after G1).
 const DEFAULT_MARKET_MODEL = 'logit-v3'
-// New matches use the Beta utility NPCs (T271, was utility-v1); saves without npcModel keep rules-v1.
-const DEFAULT_NPC_MODEL = 'utility-v2'
+// New Beta matches use v3; M1 keeps v2 and saves without npcModel keep rules-v1.
+const DEFAULT_NPC_MODEL = 'utility-v3'
 // On for new matches since gate G3 passed (T61, 2026-11-28); saves without the field stay off.
 const DEFAULT_EVENTS = 'on'
 
@@ -387,7 +387,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   const makeConfig = (id: string, version: string, mode: MatchConfig['mode'], content: Content, weeks: MatchConfig['weeks'] = 52): MatchConfig => {
     const seed = randomBytes(4).readUInt32BE(), starts = content.scenarioStarts ?? []
     return { matchId: id, seed, contentVersion: version, weeks, prepareSeconds: 30, mode,
-      marketModel: DEFAULT_MARKET_MODEL, npcModel: DEFAULT_NPC_MODEL, events: DEFAULT_EVENTS, capacityRule: 'neutral', priceMath: 'integer', stateRules: 'v2',
+      marketModel: DEFAULT_MARKET_MODEL, npcModel: version === 'an-phu-beta' ? DEFAULT_NPC_MODEL : 'utility-v2', events: DEFAULT_EVENTS, capacityRule: 'neutral', priceMath: 'integer', stateRules: 'v2',
       ...(starts.length ? { startWeekOfYear: starts[createRng(seedFor(seed, 'start-week', 0)).nextInt(starts.length)] } : {}) }
   }
 
