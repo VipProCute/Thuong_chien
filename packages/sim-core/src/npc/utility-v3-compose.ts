@@ -114,12 +114,20 @@ export function composeV3(state: MatchState, companyId: string, content: Content
     return { cash, tech }
   }
 
+  // The channel policy and composer validate the same draft against the same opening snapshot.
+  const validations = new Map<string, CommandValidationResult>()
   const validate = (commands: Command[]): CommandValidationResult => {
-    const result = validateCommands(state, companyId, commands, content, config)
+    const key = JSON.stringify(commands)
+    const cached = validations.get(key)
+    if (cached) return cached
+    let result = validateCommands(state, companyId, commands, content, config)
+    let valid = false
     if (commands.length <= 50 && !result.rejected.length && result.accepted.length === commands.length) {
-      try { if (replay(commands).cash >= 0n) return result } catch { /* Reservation failures reject the whole candidate. */ }
+      try { valid = replay(commands).cash >= 0n } catch { /* Reservation failures reject the whole candidate. */ }
     }
-    return { accepted: [], rejected: commands.map(command => ({ command, reason: 'NPC cumulative reservation or human validation failed' })) }
+    if (!valid) result = { accepted: [], rejected: commands.map(command => ({ command, reason: 'NPC cumulative reservation or human validation failed' })) }
+    validations.set(key, result)
+    return result
   }
   let commands: Command[] = []
   const offer = (additions: Command[]) => {
@@ -127,7 +135,11 @@ export function composeV3(state: MatchState, companyId: string, content: Content
     const draft = [...commands, ...additions]
     if (!validate(draft).rejected.length) commands = draft
   }
-  for (const command of baseCommands.slice(0, 50)) offer([command])
+  const base = baseCommands.slice(0, 50)
+  // Prices/limits cannot release cash or change fees, so a fully valid PO-only spend also validates every prefix.
+  if (base.length && base.every(command => ['SET_PRICE_INDEX', 'SET_PRICE', 'SET_GT_DELIVERY_LIMIT', 'PLACE_PO'].includes(command.type))
+    && !validate(base).rejected.length) commands = base
+  else for (const command of base) offer([command])
   let budget: ReturnType<typeof replay>
   try { budget = replay(commands) } catch { return commands }
   if (budget.cash < 0n) return commands

@@ -1,0 +1,3 @@
+T368 utility-v3 hot paths: validate operational drafts once, reuse per-decision results, index SKU offers/lead times/supply once
+Decisions, RNG continuation and hashes unchanged (frozen command/RNG digest across all seven profiles at weeks 2/26/52; tech-golden seeds 2-3 pass with the T365 pins). Measured on Colab 8-core: tech-golden 52-week match 800-908 s -> 559-635 s (~30 % faster); still ~10 min per v3 match, more work in T368b.
+Tests: sim-core v3 + policy tests 9 files / 157 passed, beta-perf 4 passed, harness beta-npc-strength 9 passed (worker); Colab c18dd89 conformance tech-golden seeds 2-3 pass.
