@@ -1,7 +1,7 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-12-05 night, session 8 (coordinator Opus, workers gpt-6.1-sol/terra). Everything accepted is on `main` and pushed to GitHub (contracts **0.12.11**).
+Last update: 2026-12-08 morning, session 9 (coordinator Opus, workers gpt-6.1-sol/terra). Everything accepted is on `main` and pushed to GitHub (contracts **0.12.11**).
 **Heavy runs go to Modal, not the user's machine** (user, 2026-12-01): `python -m modal run --detach scripts/modal/tune_npc.py --label <name> [--cmd "<npm command>"] --cores N --budget-usd X` ships `git archive $TC_REF` and caps cost by timeout. Modal Starter gives 30 USD credit per month (reset on the 1st); the user's cap is the 30 USD credit, max 25 USD per run. Logs and results: volume `tc-tune-npc` (`python -m modal volume get tc-tune-npc run-<sha>-<label>.log .`). Spend today ~0.1 USD before the big runs.
 Also read before any market, content-balance or engine work: `docs/PLAN-MARKET.md` (status table, gates G1–G4) and `docs/ENGINE-INTEGRATION.md` (how market models plug in). For NPCs: `docs/model/npc-utility-v1.md`.
 
@@ -67,6 +67,15 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
 - Worktree note: a fresh worktree has no `node_modules`; create junctions `node_modules/@tc/*` → the worktree packages before trusting cross-package tests (PowerShell `New-Item -ItemType Junction`).
 
 **Suites on the clean branch at the pause (2026-11-30 ~17:10):** contracts 246, content 11, web 153, server 193 (+4 Postgres skipped, run with `--no-file-parallelism`), sim-core 637 (+1 skipped, serial). Harness: see the merge commit message. Two sim-core cases and one stock-days case are skipped until T82 brings week-1 orders back (`shortcut:` comments).
+
+## Session 9 (2026-12-08) — balance on the cloud only
+- **User 2026-12-08:** never run balance simulations on the user's PC ("đơ máy"); use Kaggle/Colab (and Modal credit). `run-worker.sh` no longer allows `npm run experiment|sweep|plan|tune-npc` for workers. Goal: finish as much balance as possible today.
+- **Fetched:** Kaggle `tc-sp1..4-87b6130` seat par (4 seeds, ~10 h per seed per notebook; content stale since d49531b, not used) in `I:/AnhTu/Side_Project/_tc_kaggle_out/`; `tc-n04a-ff49235` N04 26 weeks × 4 seats, 2,000 seeds in 4 shards: 2,720 hazards, 0.0131/company-week, major gap min 4, no spacing/cooldown violation (per-shard verdict UNMEASURED: needs one merged 2,000-seed summary); `tc-n04b-d90e352` (52 w × 8 seats, 4×125 seeds) **lost**: hit the 11 h15 guard and beta-risk wrote rows only at the end.
+- **Rule from that loss:** cloud shards are sized for < 8 h, and experiments write rows per finished match (T359/T360/T361 add `--summarize <dirs>` merges). `scripts/cloud/shards.sh N START STEP <cmd with {i} {from}>` runs N seeded shards in parallel on one box.
+- **Merged:** T358 (diagnosis: one owned store reaches only its cluster, ~8 % first-pass share against six GT points; the old one-store/no-GT `chain` arm is a negative control, not M10), T360 (`beta-tech-value --arms none,tech,tech1,reroll-one,reroll-max`, re-scoring B-7, checkpoints + `--summarize`; gate-off/focus-15 UNMEASURED: contracts fix them).
+- **CTO ruling (M10):** a chain build = owned stores added to GT, one store per cluster served; content gets one site per cluster (T361).
+- **Running (started ~09:30):** Kaggle `tc-sp1..3-e131fbe` (seat par seeds 1–3, ETA ~20:00), `tc-chan-e131fbe` (beta-channels seed 1, slow after T347), `tc-r52-e131fbe` (beta-risk 52 w × 8 seats, 4×70 seeds, cards on); Colab `tc-tv8` (beta-tech-value 8 seeds, 3 h cap); Modal `t360arms` at 0d34d4c (16 seeds × 4 seats × 5 arms, cap 1 USD; Modal December spend 27.57 USD before it). Workers (gpt-6.1-sol, fresh lanes `.claude/worktrees/l8-*` at e131fbe): T357 owned/online perf (`l8-perf`), T359 risk arms B-8/B-9 (`l8-npc`), T361 chain arms (`l8-chan`).
+- **Next:** accept T357/T359/T361; fetch cloud runs; merge par seeds → new par table → v2 NPC strength (weak BRAND/LEAN); channels 20 seeds with T361 arms; risk arms; N04 merged verdict.
 
 ## Session 8 (2026-12-04 night → midday) — merged on `main`, contracts **0.11.9**
 - **Merged (UI):** W09 risk/data panels live; T257 sector-switch UI; W10 mounted (one shared draft queue); W11 six review fixes; W12 ERP 2★/3★ controls; W13 report shows own stock-out days + day-1 GT card. Browser check (Sonnet, real app, desktop + 375 px): PvE 52-week match, panels, ERP locks, report all PASS, no console errors.
