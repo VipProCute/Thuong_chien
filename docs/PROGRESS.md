@@ -1,7 +1,7 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-12-08 morning, session 9 (coordinator Opus, workers gpt-6.1-sol/terra). Everything accepted is on `main` and pushed to GitHub (contracts **0.12.11**).
+Last update: 2026-12-09 morning, session 10 (coordinator Opus, workers gpt-6.1-sol/terra). Everything accepted is on `main` and pushed to GitHub (contracts **0.12.13**).
 **Heavy runs go to Modal, not the user's machine** (user, 2026-12-01): `python -m modal run --detach scripts/modal/tune_npc.py --label <name> [--cmd "<npm command>"] --cores N --budget-usd X` ships `git archive $TC_REF` and caps cost by timeout. Modal Starter gives 30 USD credit per month (reset on the 1st); the user's cap is the 30 USD credit, max 25 USD per run. Logs and results: volume `tc-tune-npc` (`python -m modal volume get tc-tune-npc run-<sha>-<label>.log .`). Spend today ~0.1 USD before the big runs.
 Also read before any market, content-balance or engine work: `docs/PLAN-MARKET.md` (status table, gates G1–G4) and `docs/ENGINE-INTEGRATION.md` (how market models plug in). For NPCs: `docs/model/npc-utility-v1.md`.
 
@@ -68,6 +68,17 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
 
 **Suites on the clean branch at the pause (2026-11-30 ~17:10):** contracts 246, content 11, web 153, server 193 (+4 Postgres skipped, run with `--no-file-parallelism`), sim-core 637 (+1 skipped, serial). Harness: see the merge commit message. Two sim-core cases and one stock-days case are skipped until T82 brings week-1 orders back (`shortcut:` comments).
 
+## Session 10 (2026-12-09) — cleanup after the 12-08 evening shutdown
+- **12-08 afternoon merges (main 0246737, contracts 0.12.13):** T370 reroll cost seam (1..5,000,000 VND; opt-in `t367` catalogue 175,000), T368 v3 hot paths, T365 Beta defaults to utility-v3 (M1 stays v2), T371 beta-coverage test timeouts 10 min, T359b risk arms buy defense/DR as soon as obtainable.
+- **T368b** (zod re-parsing in hot loops, sim-core only, worker report green on focused tests) is on pushed branch `verify/t368b` (5de883a = main 0246737 + the lane diff). Colab `tc-v368b` verification failed to start on 12-08 (3 Colab assignments busy); relaunched 12-09: full sim-core + tech-golden + PvP 52-week. Merge when green; compare tech-golden time with T368's 1,760 s (Colab 8 cores).
+- **Cloud results fetched (all Kaggle notebooks hit the 11 h15 guard):**
+  - seat par `tc-sp1..3-e131fbe`: only 8 of 291 jobs per notebook (~45 min per 52-week v3 match on 4 cores). Seat par at this size is not feasible until v3 is faster; rows in `_tc_kaggle_out/sp*-e131fbe/run.log` (`ROW {...}`).
+  - `tc-r52-e131fbe` beta-risk 52 w × 8 seats: 196/280 matches completed but **no rows** (e131fbe predates T359's per-match rows). Lost again; rerun only at ≥ main 2e9c51b.
+  - `tc-chan-e131fbe` beta-channels seed 1: 8/12 jobs, pre-T361 arms (stale). Chain still loses: C10 −284M, C11 −299M, C15 −275M; gt-only C15 +953M, C11 +329M, C10 −253M.
+  - Colab `tc-tvcur`/`tc-tvcand` (tech-value current vs `--catalogue t367`, 8 shards × 1 seed): 0 rows after 3 h, then the VMs were reclaimed when the PC shut down (the poller died, so they were never downloaded). Colab now 0 active, ~195 CU.
+- **Cleanup:** removed 18 spare worktrees (`l8-*`, `l9-*`, `lane-*`, `diag*`, `fix-lane`, `server-lane`, `s4-gates`, `r15-bottleneck`, stray `.claude/l9-perf`); every one's working state is saved as `refs/backup/2026-12-09/<name>` (restore with `git worktree add <dir> refs/backup/2026-12-09/<name>`). Session worktrees under `.claude/worktrees/continue-project-*` etc. were left for the desktop app.
+- **Lesson:** a background `run_colab.sh` dies with the PC; its VM is reclaimed without download. Before a shutdown, fetch or stop Colab runs; Kaggle keeps running on its own.
+
 ## Session 9 (2026-12-08) — balance on the cloud only
 - **User 2026-12-08:** never run balance simulations on the user's PC ("đơ máy"); use Kaggle/Colab (and Modal credit). `run-worker.sh` no longer allows `npm run experiment|sweep|plan|tune-npc` for workers. Goal: finish as much balance as possible today.
 - **Fetched:** Kaggle `tc-sp1..4-87b6130` seat par (4 seeds, ~10 h per seed per notebook; content stale since d49531b, not used) in `I:/AnhTu/Side_Project/_tc_kaggle_out/`; `tc-n04a-ff49235` N04 26 weeks × 4 seats, 2,000 seeds in 4 shards: 2,720 hazards, 0.0131/company-week, major gap min 4, no spacing/cooldown violation (per-shard verdict UNMEASURED: needs one merged 2,000-seed summary); `tc-n04b-d90e352` (52 w × 8 seats, 4×125 seeds) **lost**: hit the 11 h15 guard and beta-risk wrote rows only at the end.
@@ -113,7 +124,7 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
 - **12-05 19:00 stop (PC off):** Colab `tc-chtv` stopped by hand after 3 h at 3/12 jobs (beta-channels is ~1 h per seat-arm on 8 cores, too slow for Colab's low CU balance, 1.75 CU left). Partial T347 result, seed 1: C15 gt-only +952.8M; C15 chain -274.8M (payback w37); C10 chain -283.8M (payback w13). Chain still loses money after T347, so the channels triage stays open. Kaggle `tc-sp1..4-87b6130` and `tc-n04b-d90e352` still RUNNING in the cloud: fetch with `run_kaggle.py fetch` next session. Next: on free Kaggle slots, shard `beta-channels` by seat, then the queued 20-seed runs above.
 - **12-05 evening merges:** T355 `beta-sensitivity` (B-5; 1-seed W13 smoke: C19 folds 2.25×/2.78×/2.11× for β+20 %/λ+20 %/demand−20 %, FAIL), T354 `beta-ablation` (B-4; 1-seed C01: reallocation = 99.9 % of the gap, tech arms 0 % because the player bought no tech there), T356 B-6 rank traces in `beta-npc-strength` (1 seed: week-4 Spearman 0.52 PASS, last→top-2 8.3 % FAIL). Cloud commands are in `ablation-smoke.md`, `sensitivity-smoke.md` and `rank-smoke.md`; queue them on Kaggle as slots free.
 - **Still open (non-balance):** N04 full run (Kaggle), S19 500-seed run, Neon staging rehearsal + Google OAuth client (user), Render free-plan CPU check for 8-company weeks. Balance: A05 (needs B-8 NPC aggression), M10/B-1..B-10, seat par, v2 strength re-run, tier 3–4 tech reachability.
-- **Worktrees:** `server-lane`, `diag-lane`, `fix-lane`, `diag2` (session 8 spares, detached, may hold copies of merged files); `r15-bottleneck`, `project-modal-check-b8ddf2` (old, merged). Remove with the user's OK.
+- **Worktrees:** spares removed in session 10 (backups in `refs/backup/2026-12-09/*`).
 
 ## In flight (session 7, 2026-12-02 ~12:30) — Beta build, Claude = CTO/PMO
 - **Read first:** `docs/PLAN-BETA.md`, `docs/tasks/BETA-COMMON.md`, `docs/content-beta/decisions.md` (R12/R13 rulings at the end), `docs/beta-gates.md`, reviews `docs/reviews/r12..r14-*.md`.
