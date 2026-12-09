@@ -1,13 +1,13 @@
 import {
-  MoneyVndSchema, OwnerMatchStateSchema, OwnerOnlineOrderSchema, PublicContentSchema, RiskOwnerProjectionSchema,
+  CommandSchema, MoneyVndSchema, OwnerMatchStateSchema, OwnerOnlineOrderSchema, PublicContentSchema, RiskOwnerProjectionSchema,
   type Command, type CommandValidationResult, type Company, type Content, type MatchConfig, type MatchState, type Rng,
 } from '@tc/contracts'
-import { activateOnlineChannels } from '../channels/online.ts'
+import { activateOnlineChannelsValidated as activateOnlineChannels } from '../channels/online.ts'
 import { activateSites } from '../channels/sites.ts'
 import { applyTechCommand, isTechCommand, techEffects, type TechContext } from '../tech/lifecycle.ts'
 import { applySupplyPassiveEffects } from '../tech/supply.ts'
 import { accrueErpLoanInterest } from '../tech/erp.ts'
-import { applyChannelCommand, availableCash, isChannelCommand, operationsFromContent, riskOpening, validateCommands } from '../validate.ts'
+import { applyChannelCommandValidated as applyChannelCommand, availableCash, isChannelCommand, operationsFromContent, riskOpening, validateCommands } from '../validate.ts'
 import { legalTargets } from '../risk/intelligence.ts'
 import { decideChannelRiskCommands } from './channel-risk-policy.ts'
 import { decideNpcSectorCommands } from './sector-policy.ts'
@@ -57,11 +57,15 @@ export function composeV3(state: MatchState, companyId: string, content: Content
   // shortcut: reserve the public modifier upper bound without inspecting hidden events; use owner supplier quotes when contracted.
   const costBps = config?.events === 'on' ? publicContent.modifierClampBps?.max ?? 20_000 : 10_000
 
+  const reservations = new Map<string, { cash: bigint; tech: typeof openingTech; channels: typeof openingChannels; count: number }>()
   function replay(commands: Command[]) {
-    let cash = openingCash
-    let tech = openingTech
-    let channels = openingChannels
-    for (const command of commands) {
+    const key = JSON.stringify(commands)
+    // Candidate drafts usually append one command; reuse the immutable transition prefix, before weekly fees.
+    const saved = reservations.get(key) ?? reservations.get(JSON.stringify(commands.slice(0, -1)))
+    let cash = saved?.cash ?? openingCash
+    let tech = saved ? saved.tech : openingTech
+    let channels = saved ? saved.channels : openingChannels
+    for (const command of commands.slice(saved?.count ?? 0)) {
       if (isTechCommand(command)) {
         if (!tech || !techContext) throw new Error('Missing tech slice')
         const arrears = command.type === 'PAY_TECH_ARREARS'
@@ -73,7 +77,9 @@ export function composeV3(state: MatchState, companyId: string, content: Content
         cash += BigInt(step.cashVnd) - (cash > 0n ? cash : 0n)
         tech = step.company
       } else if (isChannelCommand(command)) {
-        const step = applyChannelCommand({ channels, company, command, content, week: state.round,
+        const parsed = CommandSchema.parse(command)
+        if (!isChannelCommand(parsed)) throw new Error('Channels are not enabled')
+        const step = applyChannelCommand({ channels, company, command: parsed, content, week: state.round,
           activeStars: { DMS: stars('dms'), CRM: stars('crm'), ERP: stars('erp'), TMS: stars('tms') },
           cashVnd: cash, sitesState: state.channelsState, seed: config?.seed })
         channels = step.channels
@@ -96,6 +102,7 @@ export function composeV3(state: MatchState, companyId: string, content: Content
       }
       if (cash < 0n) throw new Error('Shared cash reservation exhausted')
     }
+    reservations.set(key, { cash, tech, channels, count: commands.length })
     if (tech && techContext && state.round < techContext.durationWeeks) {
       cash -= tech.products.filter(row => row.equipped && row.lastUpkeepWeek < state.round
         && (row.arrears.length === 0 || row.suspendedFromWeek === null || row.suspendedFromWeek > state.round))
@@ -120,11 +127,13 @@ export function composeV3(state: MatchState, companyId: string, content: Content
     const key = JSON.stringify(commands)
     const cached = validations.get(key)
     if (cached) return cached
-    let result = validateCommands(state, companyId, commands, content, config)
     let valid = false
-    if (commands.length <= 50 && !result.rejected.length && result.accepted.length === commands.length) {
+    // A reservation failure already rejects the whole draft; do not run the human validator for it too.
+    if (commands.length <= 50) {
       try { valid = replay(commands).cash >= 0n } catch { /* Reservation failures reject the whole candidate. */ }
     }
+    let result: CommandValidationResult = valid ? validateCommands(state, companyId, commands, content, config) : { accepted: [], rejected: [] }
+    valid = valid && !result.rejected.length && result.accepted.length === commands.length
     if (!valid) result = { accepted: [], rejected: commands.map(command => ({ command, reason: 'NPC cumulative reservation or human validation failed' })) }
     validations.set(key, result)
     return result

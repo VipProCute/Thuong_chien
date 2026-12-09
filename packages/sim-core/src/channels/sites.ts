@@ -7,6 +7,8 @@ import type { LedgerEntry, MatchChannelState, RetailSiteState } from '@tc/contra
 import { createRng, seedFor } from '../rng/index.ts'
 
 const WeekSchema = z.number().int().min(1).max(52)
+const ActivationWeekSchema = z.number().int().min(1).max(53)
+const SeedSchema = z.number().int()
 const StarSchema = z.number().int().min(0).max(3).nullable()
 const HandlingSchema = RetailSiteContentSchema.shape.permittedHandling.element
 
@@ -52,13 +54,28 @@ const byKey = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
  * (seed-rotated on ties) and the winner signs at its own committed rent (first price).
  */
 export function resolveSiteOpenings(input: SiteOpeningInput): SiteOpeningResult {
-  const seed = z.number().int().parse(input.seed)
+  const seed = SeedSchema.parse(input.seed)
   const week = WeekSchema.parse(input.week)
-  const need = ChannelOpeningRulesSchema.parse(input.rules).ownedStore.requiredActiveStars
-  const sites = new Map(input.sites.map(s => RetailSiteContentSchema.parse(s)).map(s => [s.id, s]))
-  if (sites.size !== input.sites.length) throw new Error('Duplicate site id')
-  const regions = new Set(input.openRegionIds.map(r => RegionIdSchema.parse(r)))
+  const rules = ChannelOpeningRulesSchema.parse(input.rules)
+  const sites = input.sites.map(s => RetailSiteContentSchema.parse(s))
+  if (new Set(sites.map(s => s.id)).size !== sites.length) throw new Error('Duplicate site id')
+  const openRegionIds = input.openRegionIds.map(r => RegionIdSchema.parse(r))
   const state = MatchChannelStateSchema.parse(input.state)
+  const companies = input.companies.map(c => CompanyGateSchema.parse(c))
+  const bids = input.bids.map(b => BidSchema.parse(b))
+  const result = resolveSiteOpeningsValidated({ seed, week, rules, sites, openRegionIds, state, companies, bids })
+  return { ...result, state: MatchChannelStateSchema.parse(result.state) }
+}
+
+/** Internal engine transition; catalogue and channel history have already crossed their validation boundaries. */
+export function resolveSiteOpeningsValidated(input: SiteOpeningInput): SiteOpeningResult {
+  const seed = SeedSchema.parse(input.seed)
+  const week = WeekSchema.parse(input.week)
+  const state = input.state
+  const need = input.rules.ownedStore.requiredActiveStars
+  const sites = new Map(input.sites.map(s => [s.id, s]))
+  if (sites.size !== input.sites.length) throw new Error('Duplicate site id')
+  const regions = new Set(input.openRegionIds)
   const gates = new Map(input.companies.map(c => CompanyGateSchema.parse(c)).map(c => [c.companyId, c]))
   const taken = new Set(state.companies.flatMap(c => c.retailSites.filter(s => s.status !== 'CLOSED').map(s => s.siteId)))
   const bids = input.bids.map(b => BidSchema.parse(b)).sort((a, b) => byKey(a.siteId, b.siteId) || byKey(a.companyId, b.companyId))
@@ -124,30 +141,38 @@ export function resolveSiteOpenings(input: SiteOpeningInput): SiteOpeningResult 
       if (loser !== winner) released.push({ companyId: loser.companyId, siteId, amountVnd: loser.site.openingCostVnd })
     }
   }
-  return {
-    state: MatchChannelStateSchema.parse({
-      companies: state.companies.map(c => added.has(c.companyId) ? {
-        ...c, retailSites: [...c.retailSites.filter(s => !added.get(c.companyId)!.some(row => row.siteId === s.siteId)), ...added.get(c.companyId)!],
-      } : c),
-    }),
-    entries, signed, rejected, released,
+  const next = {
+    companies: state.companies.map(c => added.has(c.companyId) ? {
+      ...c, retailSites: [...c.retailSites.filter(s => !added.get(c.companyId)!.some(row => row.siteId === s.siteId)), ...added.get(c.companyId)!],
+    } : c),
   }
+  if (next.companies.some(c => c.retailSites.length > 1000)) MatchChannelStateSchema.parse(next)
+  return { state: next, entries, signed, rejected, released }
 }
 
 /** BUILDING sites whose activation week has arrived become OPEN. Needs no technology: downgrades never close sites. */
 export function activateSites(input: MatchChannelState, week: number): MatchChannelState {
   const state = MatchChannelStateSchema.parse(input)
-  const w = z.number().int().min(1).max(53).parse(week)
-  return MatchChannelStateSchema.parse({
+  return activateSitesValidated(state, week)
+}
+
+/** Internal engine transition on an already validated channel slice. */
+export function activateSitesValidated(state: MatchChannelState, week: number): MatchChannelState {
+  const w = ActivationWeekSchema.parse(week)
+  return {
     companies: state.companies.map(c => ({
       ...c, retailSites: c.retailSites.map(s => s.status === 'BUILDING' && s.activationWeek <= w ? { ...s, status: 'OPEN' as const } : s),
     })),
-  })
+  }
 }
 
 /** Rent posts separately so it is never counted again in the remaining channel fixed cost. */
 export function weeklySiteCosts(input: MatchChannelState, week: number): LedgerEntry[] {
-  const state = MatchChannelStateSchema.parse(input)
+  return weeklySiteCostsValidated(MatchChannelStateSchema.parse(input), week)
+}
+
+/** Internal engine costs on an already validated channel slice. */
+export function weeklySiteCostsValidated(state: MatchChannelState, week: number): LedgerEntry[] {
   const w = WeekSchema.parse(week)
   return state.companies.flatMap(c => {
     const open = c.retailSites.filter(s => s.status === 'OPEN' && s.activationWeek <= w)
@@ -169,18 +194,23 @@ export function weeklySiteCosts(input: MatchChannelState, week: number): LedgerE
 
 /** Closing refuses remaining shelf stock and writes off the asset's full carrying value (no Beta depreciation). */
 export function closeSite(input: MatchChannelState, companyId: string, siteId: string, week: number): { state: MatchChannelState; entries: LedgerEntry[] } {
-  const state = MatchChannelStateSchema.parse(input)
+  const result = closeSiteValidated(MatchChannelStateSchema.parse(input), companyId, siteId, week)
+  return { ...result, state: MatchChannelStateSchema.parse(result.state) }
+}
+
+/** Internal engine transition; stock checks and generated postings remain authoritative. */
+export function closeSiteValidated(state: MatchChannelState, companyId: string, siteId: string, week: number): { state: MatchChannelState; entries: LedgerEntry[] } {
   const w = WeekSchema.parse(week)
   const company = state.companies.find(c => c.companyId === companyId)
   const site = company?.retailSites.find(s => s.siteId === siteId)
   if (!company || !site || site.status === 'CLOSED') throw new Error('Site is not owned or already closed')
   if (company.ownedShelfLots.some(l => l.location.siteId === siteId && l.qty > 0)) throw new Error('Site still holds stock')
   return {
-    state: MatchChannelStateSchema.parse({
+    state: {
       companies: state.companies.map(c => c !== company ? c : {
         ...c, retailSites: c.retailSites.map(s => s === site ? { ...s, status: 'CLOSED' as const, closedWeek: Math.max(w, s.signedWeek) } : s),
       }),
-    }),
+    },
     entries: site.openingCostVnd > 0 ? [LedgerEntrySchema.parse({
       txId: IdSchema.parse(`site-close-${companyId}-${siteId}-w${w}`), companyId, week: w, day: 1,
       cause: 'Retail site closing write-off',
