@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { loadContent } from '@tc/content'
-import { OnlineOrderSchema, type MatchState, type TechOwnedProduct } from '@tc/contracts'
+import { OnlineOrderSchema, type CompanyChannelState, type LedgerEntry, type MatchState, type OnlineOrder, type TechOwnedProduct } from '@tc/contracts'
 import { createInitialState, resolveWeek, roundCommands, startMatch, validateCommands } from '@tc/sim-core'
 import { channelPlayer } from '../src/channel-player.ts'
 import { servicePlayer } from '../src/service-player.ts'
@@ -206,7 +206,7 @@ describe('T341 paired channel experiment', () => {
     expect(paybackWeek(null, 1, true, 0, 0)).toBe(1)
   })
 
-  it('ERROR freight seed=1 week=1: one-pack loss includes snapshot COGS, freight and returned-fee refunds', () => {
+  it('ERROR T372b freight seed=1 week=2: final one-pack outcomes survive pruning once, including fees and refunds', () => {
     const order = OnlineOrderSchema.parse({ id: 'order', companyId: 'player', kind: 'MARKETPLACE', payment: 'PLATFORM', status: 'DELIVERED',
       cohortId: 'cohort', demandOriginId: 'need', lines: [{ skuId: 'sku', qty: 1, unitPriceVnd: 100 }],
       allocations: [{ lotId: 'lot', skuId: 'sku', qty: 1 }], transitLots: [{ id: 'lot', skuId: 'sku', qty: 1,
@@ -215,10 +215,41 @@ describe('T341 paired channel experiment', () => {
       placedDay: 1, dispatchedDay: 1, deliveredDay: 2, refusedDay: null, returnedDay: null, grossVnd: 100, recognizedRevenueVnd: 100,
       fees: { platformVnd: 10, paymentVnd: 0, packingVnd: 10, sellerShippingVnd: 40, returnHandlingVnd: 0, marketingVnd: 0 },
       settlement: { dueDay: 9, amountVnd: 90, outstandingVnd: 90 } })
-    expect(smallOrderEvidence([order])).toMatchObject({ onlineOrders: 1, smallOnlineOrders: 1, smallOnlineLosses: 1,
+    const channels = (orders: OnlineOrder[]): CompanyChannelState => ({ companyId: 'player', retailSites: [], onlineChannels: [], ownedShelfLots: [], channelMix: [], onlinePrices: [], onlineOrders: orders })
+    const terms = beta.channels!.onlineChannels.map(row => ({ ...row, fulfilment: { ...row.fulfilment, returnRateBps: 0 } }))
+    const settled = { ...order, settlement: { ...order.settlement!, outstandingVnd: 0 } }
+    expect(smallOrderEvidence(undefined, channels([settled]), [], terms, 2)).toMatchObject({ onlineOrders: 1, smallOnlineOrders: 1, smallOnlineLosses: 1,
       worstSmallOrderProfitVnd: -15, worstSmallOrderFreightVnd: 40 })
-    expect(smallOrderEvidence([{ ...order, status: 'RETURNED', recognizedRevenueVnd: 0, returnedDay: 4 }])).toMatchObject({ worstSmallOrderProfitVnd: -50 })
-    expect(smallOrderEvidence([])).toMatchObject({ worstSmallOrderProfitVnd: null, worstSmallOrderFreightVnd: null })
+    expect(smallOrderEvidence(undefined, channels([{ ...settled, status: 'RETURNED', recognizedRevenueVnd: 0, returnedDay: 4 }]), [], terms, 2))
+      .toMatchObject({ worstSmallOrderProfitVnd: -50 })
+    expect(smallOrderEvidence(undefined, channels([]), [], terms, 2)).toMatchObject({ worstSmallOrderProfitVnd: null, worstSmallOrderFreightVnd: null })
+    expect(smallOrderEvidence(undefined, channels([order]), [], terms, 1).onlineOrders).toBe(0)
+    const empty = { onlineOrders: 0, smallOnlineOrders: 0, smallOnlineLosses: 0, worstSmallOrderProfitVnd: null, worstSmallOrderFreightVnd: null }
+    expect(smallOrderEvidence(channels([settled]), channels([]), [], terms, 3)).toEqual(empty)
+    expect(smallOrderEvidence(channels([settled]), channels([settled]), [], terms, 3)).toEqual(empty)
+    const entries: LedgerEntry[] = [{ txId: 'online-return-order', companyId: 'player', week: 2, day: 2, cause: 'Delivered online order returned', lines: [
+      { account: 'revenue', debit: 100, credit: 0 }, { account: 'receivable', debit: 0, credit: 90 },
+      { account: 'channel_fees', debit: 0, credit: 10 }, { account: 'inventory', debit: 55, credit: 0 },
+      { account: 'cogs', debit: 0, credit: 55 }, { account: 'channel_fees', debit: 20, credit: 0 }, { account: 'cash', debit: 0, credit: 20 },
+    ] }]
+    const returned = { ...order, status: 'RETURNED' as const, recognizedRevenueVnd: 0, returnedDay: 9,
+      fees: { ...order.fees, returnHandlingVnd: 20 }, settlement: { ...order.settlement!, outstandingVnd: 0 } }
+    const retained = smallOrderEvidence(channels([order]), channels([returned]), entries, terms, 2)
+    expect(retained).toMatchObject({ onlineOrders: 1, smallOnlineOrders: 1, smallOnlineLosses: 1, worstSmallOrderProfitVnd: -70, worstSmallOrderFreightVnd: 40 })
+    expect(smallOrderEvidence(channels([order]), channels([]), entries, terms, 2)).toEqual(retained)
+    expect(smallOrderEvidence(channels([returned]), channels([]), [], terms, 3)).toEqual(empty)
+    const inTransit = { ...order, status: 'IN_TRANSIT' as const, deliveredDay: null, recognizedRevenueVnd: 0, settlement: null,
+      fees: { ...order.fees, platformVnd: 0 } }
+    const delivered: LedgerEntry[] = [{ txId: 'online-deliver-order', companyId: 'player', week: 2, day: 1, cause: 'Online order delivered', lines: [
+      { account: 'revenue', debit: 0, credit: 100 }, { account: 'receivable', debit: 90, credit: 0 }, { account: 'channel_fees', debit: 10, credit: 0 },
+      { account: 'cogs', debit: 55, credit: 0 }, { account: 'inventory', debit: 0, credit: 55 },
+    ] }]
+    expect(smallOrderEvidence(channels([inTransit]), channels([]), delivered, terms, 2))
+      .toEqual(smallOrderEvidence(channels([inTransit]), channels([settled]), delivered, terms, 2))
+    const refused = { ...inTransit, status: 'REFUSED' as const, refusedDay: 7 }
+    const handling: LedgerEntry[] = [{ txId: 'online-return-order', companyId: 'player', week: 2, day: 1, cause: 'Refused online order returned',
+      lines: [{ account: 'channel_fees', debit: 20, credit: 0 }, { account: 'cash', debit: 0, credit: 20 }] }]
+    expect(smallOrderEvidence(channels([refused]), channels([]), handling, terms, 2)).toMatchObject({ onlineOrders: 1, worstSmallOrderProfitVnd: -70 })
   })
 
   it('ERROR alias-output seed=1 week=1: emits replace-one rather than the legacy chain spelling', () => {

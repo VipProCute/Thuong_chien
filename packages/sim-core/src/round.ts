@@ -25,7 +25,8 @@ import { activateSitesValidated as activateSites, closeSiteValidated as closeSit
 import {
   activateOnlineChannelsValidated as activateOnlineChannels, collectOnlineSettlementValidated as collectOnlineSettlement,
   createOnlineDispatchDayValidated as createOnlineDispatchDay, deliverOnlineOrderValidated as deliverOnlineOrder,
-  plannedReturnDayValidated as plannedReturnDay, returnOnlineOrderValidated as returnOnlineOrder, weeklyOnlineFixedValidated as weeklyOnlineFixed,
+  plannedReturnDayValidated as plannedReturnDay, pruneOnlineOrdersValidated as pruneOnlineOrders,
+  returnOnlineOrderValidated as returnOnlineOrder, weeklyOnlineFixedValidated as weeklyOnlineFixed,
 } from './channels/online.ts'
 import { createOwnedRetailDayValidated as createOwnedRetailDay } from './channels/retail.ts'
 import { accrueErpLoanInterest, allocateErpAutoBudget, planErpAutoPurchase, repayErpLoan, reserveErpBudget, suspendErpAutomation } from './tech/erp.ts'
@@ -71,7 +72,17 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
   const state: MatchState = structuredClone(input)
   // Channel history and catalogue cross the round boundary once, not on every order/day/candidate.
   const channelTerms = content.tech ? content.channels : content.channels && PublicChannelContentSchema.parse(content.channels)
-  if (state.channelsState) state.channelsState = MatchChannelStateSchema.parse(state.channelsState)
+  if (state.channelsState) {
+    state.channelsState = MatchChannelStateSchema.parse(state.channelsState)
+    const customerKeys = new Set(content.cohorts.flatMap(cohort => ['MARKETPLACE', 'D2C'].map(kind => `${kind}:${cohort.id}`)))
+    for (const company of state.channelsState.companies) {
+      if (company.onlineCustomerKeys?.some(key => !customerKeys.has(key))
+        || company.onlineOrders.some(order => !customerKeys.has(`${order.kind}:${order.cohortId}`))) throw new Error('Online customer key is not in content')
+    }
+    // Drop only orders already final at the end of last week, so nothing that changes this week ever disappears from the week's states.
+    if (channelTerms && state.round > 1) state.channelsState.companies = state.channelsState.companies
+      .map(channels => pruneOnlineOrders(channels, channelTerms.onlineChannels, state.round - 1))
+  }
   if (state.sectorState && !content.sector) throw new Error('Sector state requires matching sector content')
   if (state.round < 1 || state.round > config.weeks || state.matchId !== config.matchId || state.contentVersion !== config.contentVersion || content.contentVersion !== config.contentVersion) throw new Error('Invalid round configuration')
   // Legacy rules never prune settled invoices or blocked POs, so state would grow for a whole year.
@@ -1277,6 +1288,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
       if (!dispatched.ok) return false
       for (const budget of digitalBudgets) budget.left -= qty
       channels.onlineOrders = dispatched.channels.onlineOrders
+      if (dispatched.channels.onlineCustomerKeys !== undefined) channels.onlineCustomerKeys = dispatched.channels.onlineCustomerKeys
       warehouseUsed.set(company.id, checked((warehouseUsed.get(company.id) ?? 0) + qty))
       channelEntries(dispatched.entries)
       adminExpense(company, weekday, day)

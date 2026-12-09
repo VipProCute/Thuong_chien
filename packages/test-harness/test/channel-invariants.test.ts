@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fixtureContentMini, type Account, type OnlineOrder, type WeeklyReport } from '@tc/contracts'
+import { fixtureBetaContent, fixtureContentMini, type Account, type OnlineOrder, type WeeklyReport } from '@tc/contracts'
 import { createInitialState, setupPicks, startMatch } from '@tc/sim-core'
 import { checkInvariants } from '../src/invariants.ts'
 import { matchConfig, type MatchResult } from '../src/match.ts'
@@ -121,6 +121,50 @@ describe('channel stock conservation', () => {
     result.states[1].inventoryLots[0].qty += 10
     result.reports[0].clusterSku[0].shelfSold = 10
     expect(errors(result)).toEqual([])
+  })
+
+  it.each(['RETURNED', 'REFUSED', 'CANCELLED', 'DELIVERED'] as const)('ERROR pruned-%s seed=1 week=1: final opening orders move no packs', status => {
+    const result = fixture()
+    result.content.channels = structuredClone(fixtureBetaContent.channels)
+    for (const channel of result.content.channels!.onlineChannels) channel.fulfilment.returnRateBps = 0
+    move(result, 0, 'IN_TRANSIT')
+    result.states[0].inventoryLots[0].qty += 10
+    const order = result.states[0].channelsState!.companies[0].onlineOrders[0]
+    order.status = status
+    order.deliveredDay = status === 'DELIVERED' || status === 'RETURNED' ? 0 : null
+    order.refusedDay = status === 'REFUSED' ? 0 : null
+    order.returnedDay = status === 'RETURNED' || status === 'REFUSED' ? 0 : null
+    order.recognizedRevenueVnd = status === 'DELIVERED' ? order.grossVnd : 0
+    order.settlement = order.deliveredDay === null ? null : { dueDay: 0, amountVnd: order.grossVnd, outstandingVnd: 0 }
+    if (status === 'CANCELLED') { order.dispatchedDay = null; order.allocations = []; order.transitLots = [] }
+    expect(errors(result)).toEqual([])
+    if (status === 'DELIVERED') {
+      order.settlement!.outstandingVnd = 1
+      expect(errors(result)).toContain('ERROR online-order seed=1 week=1 company=player order=order missing live order')
+      order.settlement!.outstandingVnd = 0
+      order.settlement!.dueDay = 8
+      expect(errors(result)).toContain('ERROR online-order seed=1 week=1 company=player order=order missing live order')
+      order.settlement!.dueDay = 0
+      for (const channel of result.content.channels!.onlineChannels) {
+        channel.fulfilment.returnRateBps = 10_000; channel.fulfilment.returnDelayDays = 8
+      }
+      expect(errors(result)).toContain('ERROR online-order seed=1 week=1 company=player order=order missing live order')
+    }
+  })
+
+  it.each(['IN_TRANSIT', 'REFUSED'] as const)('ERROR missing-%s seed=1 week=1: even restored stock cannot justify dropping a live opening order', status => {
+    const result = fixture()
+    move(result, 0, status)
+    expect(errors(result)).toContain('ERROR online-order seed=1 week=1 company=player order=order missing live order')
+  })
+
+  it('ERROR missing-placed seed=1 week=1: unshipped orders cannot disappear even without a pack imbalance', () => {
+    const result = fixture()
+    move(result, 0, 'IN_TRANSIT')
+    result.states[0].inventoryLots[0].qty += 10
+    const order = result.states[0].channelsState!.companies[0].onlineOrders[0]
+    order.status = 'PLACED'; order.dispatchedDay = null; order.allocations = []; order.transitLots = []
+    expect(errors(result)).toEqual(['ERROR online-order seed=1 week=1 company=player order=order missing live order'])
   })
 
   it('ERROR owned-expiry seed=1 week=1: expiring owned lots use the existing expiry bound', () => {

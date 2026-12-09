@@ -142,13 +142,13 @@ export function weeklyRows(arm: BetaArm, seat: Seat, seed: number, before: Match
     const tech = state.techState?.companies.find(row => row.companyId === company.id)
     const channels = state.channelsState?.companies.find(row => row.companyId === company.id)
     const prior = before.channelsState?.companies.find(row => row.companyId === company.id)
+    const onlineKinds = new Map([...(prior?.onlineOrders ?? []), ...(channels?.onlineOrders ?? [])].map(order => [order.id, order.kind]))
     const onlineRevenue = (kind: 'MARKETPLACE' | 'D2C') => {
-      if (!channels || prior?.onlineOrders.some(order => order.kind === kind && order.recognizedRevenueVnd > 0
-        && !channels.onlineOrders.some(current => current.id === order.id))) return ''
-      return safeSum([
-        ...channels.onlineOrders.filter(order => order.kind === kind).map(order => order.recognizedRevenueVnd),
-        ...(prior?.onlineOrders.filter(order => order.kind === kind).map(order => -order.recognizedRevenueVnd) ?? []),
-      ])
+      if (!channels) return ''
+      return safeSum(ledger.filter(entry => entry.companyId === company.id && entry.week === week
+        && (entry.cause === 'Online order delivered' || entry.cause === 'Delivered online order returned')
+        && onlineKinds.get(entry.txId.replace(/^online-(deliver|return)-/, '')) === kind)
+        .flatMap(entry => entry.lines).filter(line => line.account === 'revenue').map(line => line.credit - line.debit))
     }
     const insolvent = state.scoring?.companies.find(row => row.companyId === company.id)?.insolvent
     const ranked = report.finalResult?.rankings.find(row => row.companyId === company.id)
@@ -381,14 +381,14 @@ export function runBetaExperiment(experiment: BetaExperiment, base: Content, met
       tech: usesTechPlayer
         ? 'tech: service2 pricing/order/staffing algorithm plus report-driven purchases (WMS when picking binds, TMS when variable GT freight is material, HRMS only for funded 2-star training, DMS expansion only when gain beats cost, existing ERP controls); upgrades from week 10, no rerolls. tech1: same policy restricted to tier-1 families at 1 star, no ERP/upgrades. none: unchanged service2. Purchases preserve operating commitments, marginal upkeep and two payrolls; fees are P&L, purchases capitalized. Each arm uses its declared price index/cover days.'
         : 'One direct enabled DMS 1-star purchase, equipped in week 1; no upgrades, rerolls or unlocked-control advantage. Same 100/14 operations.',
-      channels: 'GT packs from recentSales; online recognized revenue snapshot deltas (net returns). Owned-store revenue is unavailable, not zero.',
+      channels: 'GT packs from recentSales; online ledger revenue postings (net returns), attributed by opening/closing order IDs. Owned-store revenue is unavailable, not zero.',
       wins: 'NPC strength splits canonical final-rank ties; profit is used only to select the training plan.',
       gates: 'G1: strict falling median packs at 95/100/105/110 and midpoint elasticity [-3.5,-0.7] per sampled industry/region. G2: W6–52 positive profit, W4–52 fill 60–90%, max plan median net margin <=25%; diagnostic restatement, not full Beta acceptance.',
     },
     limits: [
       'Small sampled-seat defaults are diagnostics, never full 5-region/20-industry acceptance; enumerate --seats/--seat-from for coverage.',
       `Events/seasons/cards/hazards/cyber are off for balance isolation (risk content removed); NPC model: ${npcModel}.`,
-      'NPC fill is unavailable without per-NPC reports; owned-store channel attribution and pruned online-order accounting need engine telemetry.',
+      'NPC fill is unavailable without per-NPC reports; owned-store channel attribution needs engine telemetry.',
       usesTechPlayer
         ? 'Technology is a fixed sensible policy, not an optimal-policy search. tech1 isolates a tier-1 1-star portfolio, not individual-family causal ROI; events/risks off leaves security passives unmeasured. Reserve protects discretionary spending, not solvency under all future operating losses.'
         : 'Tech trial measures one paid DMS1 holding policy, not all families/star levels or optimal technology use; effects require engine integration.',

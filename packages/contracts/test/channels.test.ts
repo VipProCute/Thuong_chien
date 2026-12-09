@@ -89,6 +89,17 @@ describe('T203 channel contracts', () => {
     expect(CompanyChannelStateSchema.parse({ companyId: 'p1', retailSites: [], onlineChannels: [], ownedShelfLots: [], channelMix: [], onlinePrices: [], onlineOrders: [] }).onlineOrders).toEqual([])
   })
 
+  it('ERROR T372 old payloads omit customer memory and new keys stay sorted, unique and internal seed=1 week=2', () => {
+    expect(CompanyChannelStateSchema.parse(state)).not.toHaveProperty('onlineCustomerKeys')
+    expect(OwnerChannelStateSchema.parse(ownerState)).not.toHaveProperty('onlineCustomerKeys')
+    const onlineCustomerKeys = ['D2C:cohort_1', 'MARKETPLACE:cohort_1']
+    expect(CompanyChannelStateSchema.parse({ ...state, onlineCustomerKeys }).onlineCustomerKeys).toEqual(onlineCustomerKeys)
+    for (const keys of [['D2C:cohort_1', 'D2C:cohort_1'], [...onlineCustomerKeys].reverse(), ['GT:cohort_1'], ['D2C:../bad'], ['D2C:']]) {
+      reject(CompanyChannelStateSchema, { ...state, onlineCustomerKeys: keys }, 'T372 invalid customer keys')
+    }
+    reject(OwnerChannelStateSchema, { ...ownerState, onlineCustomerKeys }, 'T372 hidden customer keys')
+  })
+
   it('retains missing measurements as null, not free shipping or zero COD refusal', () => {
     expect(OnlineFulfilmentContentSchema.parse(fulfilment)).toEqual(fulfilment)
     expect(CodContentSchema.parse({ refusalBps: null, settlementDaysAfterDelivery: null }).refusalBps).toBeNull()

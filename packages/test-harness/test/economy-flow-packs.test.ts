@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { fixtureBetaMatchState, type WeeklyReport, type MatchState, type OnlineOrder } from '@tc/contracts'
+import { fixtureBetaContent, fixtureBetaMatchState, type WeeklyReport, type MatchState, type OnlineOrder } from '@tc/contracts'
 import { packGraph } from '../src/economy-flow.ts'
 
 function report(delivered: number, ownedPacks = 0): WeeklyReport {
@@ -56,6 +56,50 @@ it('ERROR packs-mixed seed=1 week=1: mixed delivered totals are not mislabeled G
   refused.id = 'refused'; refused.status = 'REFUSED'; refused.deliveredDay = null; refused.refusedDay = 3; refused.settlement = null
   end.channelsState!.companies[0].onlineOrders = [refused]
   expect(packGraph([start, end], [report(0)]).edges).toContainEqual(expect.objectContaining({ from: 'MARKETPLACE', to: 'returned', packs: 3 }))
+})
+
+it.each(['RETURNED', 'REFUSED', 'CANCELLED', 'DELIVERED'] as const)('ERROR packs-pruned-%s seed=1 week=1: final opening orders add no movements', status => {
+  const start = structuredClone(fixtureBetaMatchState), end = structuredClone(start)
+  const channelContent = structuredClone(fixtureBetaContent.channels!.onlineChannels)
+  for (const channel of channelContent) channel.fulfilment.returnRateBps = 0
+  const order: OnlineOrder = {
+    id: 'old_order', companyId: 'company_player', kind: 'MARKETPLACE', payment: 'PLATFORM', status,
+    lines: [{ skuId: 'noodle_cup', qty: 3, unitPriceVnd: 100 }],
+    allocations: status === 'CANCELLED' ? [] : [{ lotId: 'lot_opening', skuId: 'noodle_cup', qty: 3 }],
+    placedDay: 0, dispatchedDay: status === 'CANCELLED' ? null : 0,
+    deliveredDay: status === 'DELIVERED' || status === 'RETURNED' ? 0 : null,
+    refusedDay: status === 'REFUSED' ? 0 : null, returnedDay: status === 'RETURNED' || status === 'REFUSED' ? 0 : null,
+    grossVnd: 300, recognizedRevenueVnd: status === 'DELIVERED' ? 300 : 0,
+    fees: { platformVnd: 0, paymentVnd: 0, packingVnd: 0, sellerShippingVnd: 0, returnHandlingVnd: 0, marketingVnd: 0 },
+    settlement: status === 'DELIVERED' || status === 'RETURNED' ? { dueDay: 0, amountVnd: 300, outstandingVnd: 0 } : null,
+    cohortId: 'factory_households', demandOriginId: 'old_origin',
+  }
+  start.channelsState!.companies[0].onlineOrders = [order]
+  const graph = packGraph([start, end], [report(0)], channelContent)
+  expect(graph.edges).toEqual([])
+  expect(graph.residuals).toEqual([])
+  if (status === 'DELIVERED') {
+    order.settlement!.outstandingVnd = 1
+    expect(() => packGraph([start, end], [report(0)], channelContent)).toThrow('Missing live online order company=company_player week=1 order=old_order')
+    order.settlement!.outstandingVnd = 0
+    order.settlement!.dueDay = 8
+    expect(() => packGraph([start, end], [report(0)], channelContent)).toThrow('Missing live online order')
+    order.settlement!.dueDay = 0
+    for (const channel of channelContent) {
+      channel.fulfilment.returnRateBps = 10_000; channel.fulfilment.returnDelayDays = 8
+    }
+    expect(() => packGraph([start, end], [report(0)], channelContent)).toThrow('Missing live online order')
+  }
+  if (status === 'REFUSED') {
+    order.returnedDay = null
+    expect(() => packGraph([start, end], [report(0)], channelContent)).toThrow('Missing live online order')
+  }
+  if (status === 'CANCELLED') {
+    order.status = 'PLACED'
+    expect(() => packGraph([start, end], [report(0)], channelContent)).toThrow('Missing live online order')
+    order.status = 'CANCELLED'; order.placedDay = 1
+    expect(() => packGraph([start, end], [report(0)], channelContent)).toThrow('Missing live online order')
+  }
 })
 
 it('ERROR packs-owned seed=1 week=1: keeps owned and transit stock in separate pools and marks missing movement residuals', () => {

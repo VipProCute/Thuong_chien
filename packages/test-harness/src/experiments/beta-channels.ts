@@ -8,8 +8,9 @@ import { availableParallelism } from 'node:os'
 import { Worker } from 'node:worker_threads'
 import { z } from 'zod'
 import { loadContent } from '@tc/content'
-import { ContentSchema, SeedSchema, type Content, type LedgerEntry, type MatchState, type OnlineOrder, type WeeklyReport } from '@tc/contracts'
+import { ContentSchema, SeedSchema, type CompanyChannelState, type Content, type LedgerEntry, type MatchState, type OnlineChannelContent, type WeeklyReport } from '@tc/contracts'
 import { createInitialState, makeResolveWeek, marketModels, roundCommands, setupPicks, startMatch, validateCommands } from '@tc/sim-core'
+import { pruneOnlineOrdersValidated } from '../../../sim-core/src/channels/online.ts'
 import { canonicalChannelBuild, channelPlayer, type CanonicalChannelBuild, type ChannelBuild } from '../channel-player.ts'
 import { median } from '../experiment.ts'
 import { BETA_PRESET, matchConfig } from '../match.ts'
@@ -72,14 +73,30 @@ export function paybackWeek(previous: number | null, week: number, opened: boole
   return previous ?? (opened && contributionVnd >= capexVnd ? week : null)
 }
 
-export function smallOrderEvidence(orders: OnlineOrder[]) {
-  const completed = orders.filter(row => ['DELIVERED', 'RETURNED', 'REFUSED'].includes(row.status))
+export function smallOrderEvidence(opening: CompanyChannelState | undefined, closing: CompanyChannelState | undefined,
+  entries: LedgerEntry[], terms: readonly OnlineChannelContent[], week: number) {
+  const liveIds = (channels: CompanyChannelState | undefined, horizon: number) => new Set(channels
+    // Ignore retention age: current-week orders can be final too, but the engine retains them until next week.
+    ? pruneOnlineOrdersValidated({ ...channels, onlineOrders: channels.onlineOrders.map(order => ({ ...order, placedDay: 0 })) }, terms, horizon).onlineOrders.map(order => order.id) : [])
+  const openingLive = liveIds(opening, week - 1), closingLive = liveIds(closing, week)
+  const alreadyFinal = new Set(opening?.onlineOrders.filter(order => !openingLive.has(order.id)).map(order => order.id))
+  const closingIds = new Set(closing?.onlineOrders.map(order => order.id))
+  const orders = new Map([...(opening?.onlineOrders ?? []), ...(closing?.onlineOrders ?? [])].map(order => [order.id, order]))
+  const completed = [...orders.values()].filter(order => order.status !== 'CANCELLED' && !alreadyFinal.has(order.id) && !closingLive.has(order.id))
   const small = completed.filter(row => safeSum(row.lines.map(line => line.qty)) === 1)
+  const prunedPostings = new Map<string, LedgerEntry[]>()
+  for (const entry of entries.filter(entry => entry.week === week && entry.companyId === (closing ?? opening)?.companyId)) {
+    if (!/^online-(deliver|return|settle)-/.test(entry.txId)) continue
+    const id = entry.txId.replace(/^online-(deliver|return|settle)-/, '')
+    const rows = prunedPostings.get(id) ?? []; rows.push(entry); prunedPostings.set(id, rows)
+  }
   const measured = small.flatMap(order => {
     if (!order.transitLots) return []
     const cogs = order.status === 'DELIVERED' ? safeSum(order.transitLots.map(lot => safeSum([lot.qty * lot.unitCostVnd, lot.costRemainderVnd]))) : 0
     const fees = safeSum(Object.entries(order.fees).filter(([key]) => order.status !== 'RETURNED' || !['platformVnd', 'paymentVnd'].includes(key)).map(([, value]) => value))
-    return [{ profit: safeSum([order.recognizedRevenueVnd, -cogs, -fees]), freight: order.fees.sellerShippingVnd }]
+    // A pruned order's opening snapshot needs this week's delivery/return P&L; retained copies already include it.
+    const delta = closingIds.has(order.id) ? 0 : contribution(prunedPostings.get(order.id) ?? [])
+    return [{ profit: safeSum([order.recognizedRevenueVnd, -cogs, -fees, delta]), freight: order.fees.sellerShippingVnd }]
   }).sort((a, b) => a.profit - b.profit)
   return { onlineOrders: completed.length, smallOnlineOrders: small.length, smallOnlineLosses: measured.filter(row => row.profit < 0).length,
     worstSmallOrderProfitVnd: measured[0]?.profit ?? null, worstSmallOrderFreightVnd: measured[0]?.freight ?? null }
@@ -157,7 +174,7 @@ export function runChannelArm(content: Content, seat: Seat, seed: number, arm: C
     endingCashVnd: initialCash, equippedPortfolio: '', siteBids: 0, unsignedSiteBids: 0,
     techCapexVnd: 0, techFeesVnd: 0, paybackWeek: null, bankrupt: false, scoreV2Bps: null, rank: null,
     onlineOrders: 0, smallOnlineOrders: 0, smallOnlineLosses: 0, worstSmallOrderProfitVnd: null, worstSmallOrderFreightVnd: null, blockers: '' }
-  const traces: ChannelTrace[] = [], siteTraces: ChannelSiteTrace[] = [], blockers = new Set<string>(), orders = new Map<string, OnlineOrder>()
+  const traces: ChannelTrace[] = [], siteTraces: ChannelSiteTrace[] = [], blockers = new Set<string>()
   const observed = new Map<string, { admitted: number; sold: number }>()
   const resolveWeek = createChannelResolver(observed)
   let previous: WeeklyReport | undefined, week = 0
@@ -217,8 +234,15 @@ export function runChannelArm(content: Content, seat: Seat, seed: number, arm: C
       const final = resolved.report.finalResult?.rankings.find(company => company.companyId === 'player')
       row.scoreV2Bps = final?.v2 ? final.scoreBps : null
       row.rank = final?.rank ?? null
-      channels?.onlineOrders.forEach(order => orders.set(order.id, order))
-      Object.assign(row, smallOrderEvidence([...orders.values()]))
+      const evidence = smallOrderEvidence(state.channelsState?.companies.find(row => row.companyId === 'player'),
+        channels, entries, content.channels?.onlineChannels ?? [], week)
+      row.onlineOrders += evidence.onlineOrders
+      row.smallOnlineOrders += evidence.smallOnlineOrders
+      row.smallOnlineLosses += evidence.smallOnlineLosses
+      if (evidence.worstSmallOrderProfitVnd !== null && (row.worstSmallOrderProfitVnd === null || evidence.worstSmallOrderProfitVnd < row.worstSmallOrderProfitVnd)) {
+        row.worstSmallOrderProfitVnd = evidence.worstSmallOrderProfitVnd
+        row.worstSmallOrderFreightVnd = evidence.worstSmallOrderFreightVnd
+      }
       row.weeks = week; row.blockers = [...blockers].sort().join('; ')
       const player = resolved.state.companies.find(company => company.id === 'player')!
       const ownedSales = entries.filter(entry => entry.cause === 'Owned store consumer sale')
@@ -434,7 +458,7 @@ export async function runCli() {
         profit: 'All ledger P&L accounts via weeklyRows, including tech upkeep and online setup expensed by the engine. Fixed/tech assets are not expenses.',
         payback: 'First observed OPEN week with cumulative owned+online contribution >= cumulative site capex plus online setup. Contribution = recognized revenue - COGS - channel fees - site rent/fixed costs - owned spoilage - allocated store wages, excluding setup to avoid double counting. Shared route payroll/logistics/tech excluded; tech capex/fees separately recorded. Null if unopened or never recovered. Free opened channel may pay back at zero contribution. Earlier crossing stays even if later losses occur.',
         owned: 'Weekly site/SKU closing shelf stock from channel lots; service-admitted packs and owned sales observed at the unchanged market-model seam. Site fixed costs and allocated wages repeat across SKU rows: deduplicate by site/week before summing. Wages allocate opening active sales workforce wage groups in site catalogue order after reserving normal GT route staff (replace-one reserves none), including paid staff awaiting a bid. This is an accounting allocation, not engine staff identities. Company payroll is independently ledger-measured. Quotes use p100. No visits/conversion inferred.',
-        online: 'Online contribution includes fulfilment, returns, fixed fees and setup; excludes shared overhead. One-pack terminal orders expose exact snapshot COGS+fees, with refunded payment/platform fees excluded on returns. No completed measured orders = null loss example, not proof of profitability or no freight loss.',
+        online: 'Online contribution includes fulfilment, returns, fixed fees and setup; excludes shared overhead. Orders count once when final under the engine pruning rule, ignoring retention age; opening/closing IDs plus ledger P&L recover orders pruned that week. One-pack final orders expose exact snapshot COGS+fees, with refunded payment/platform fees excluded on returns. No completed measured orders = null loss example, not proof of profitability or no freight loss.',
         summary: 'Profit median and nearest-rank p10/p90; viable = profit > 0 and no sticky scoring insolvency. Realized-build counts separately prevent failed openings from masquerading as viability. Payback median conditions on recovery. Paired profit wins are strict, ties in denominator. Wilson 95% per seat uses independent seeds; ALL pools correlated seats and is descriptive only.',
       }, limits: ['Small sampled-seat smoke, not M10/B-10 acceptance. Sequential home-region site expansion, no policy optimization.',
         'Uses the supplied production catalogue without synthetic fulfilment substitutions; any unresolved terms remain command blockers. Assumption-filled costs are measurement candidates, not researched tariffs or balance acceptance.',
