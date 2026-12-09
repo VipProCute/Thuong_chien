@@ -1,4 +1,4 @@
-import { LedgerBalancesSchema, LedgerEntrySchema, RiskIncidentSchema, RiskMatchStateSchema, RiskWarningSchema, mulDivFloor } from '@tc/contracts'
+import { MatchChannelStateSchema, PublicChannelContentSchema, LedgerBalancesSchema, LedgerEntrySchema, RiskIncidentSchema, RiskMatchStateSchema, RiskWarningSchema, mulDivFloor } from '@tc/contracts'
 import { getDisruptionCardRejection, resolveDisruptionCards, type DisruptionCardPlay } from './risk/cards.ts'
 import { planCardRound, traceNotices, traceReorderMultipliers } from './risk/intelligence.ts'
 import { resolveCyberIncidents, type CyberIncidentInput } from './risk/cyber.ts'
@@ -21,9 +21,13 @@ import { settleTechArrear } from './tech/maintenance.ts'
 import { applySupplyPassiveEffects, type SupplyEffectBases } from './tech/supply.ts'
 import { applyPlatformEffects, type PlatformEffectBases } from './tech/platform.ts'
 import { collectOwnResearchReport, getResearchOwnerView } from './tech/data.ts'
-import { activateSites, closeSite, resolveSiteOpenings, weeklySiteCosts } from './channels/sites.ts'
-import { activateOnlineChannels, collectOnlineSettlement, createOnlineDispatchDay, deliverOnlineOrder, plannedReturnDay, returnOnlineOrder, weeklyOnlineFixed } from './channels/online.ts'
-import { createOwnedRetailDay } from './channels/retail.ts'
+import { activateSitesValidated as activateSites, closeSiteValidated as closeSite, resolveSiteOpeningsValidated as resolveSiteOpenings, weeklySiteCostsValidated as weeklySiteCosts } from './channels/sites.ts'
+import {
+  activateOnlineChannelsValidated as activateOnlineChannels, collectOnlineSettlementValidated as collectOnlineSettlement,
+  createOnlineDispatchDayValidated as createOnlineDispatchDay, deliverOnlineOrderValidated as deliverOnlineOrder,
+  plannedReturnDayValidated as plannedReturnDay, returnOnlineOrderValidated as returnOnlineOrder, weeklyOnlineFixedValidated as weeklyOnlineFixed,
+} from './channels/online.ts'
+import { createOwnedRetailDayValidated as createOwnedRetailDay } from './channels/retail.ts'
 import { accrueErpLoanInterest, allocateErpAutoBudget, planErpAutoPurchase, repayErpLoan, reserveErpBudget, suspendErpAutomation } from './tech/erp.ts'
 import { applyChannelCommand, applyErpCommand, applyFinanceCommand, availableCash, hrmsCompany, hrmsContext, hrmsLockEntries, isChannelCommand, isDmsCommand, isErpCommand, isFinanceCommand, isHrmsCommand, operationsFromContent, siteOpeningGate, type RoundOperations } from './validate.ts'
 import { advanceDmsExpansions, applyDmsAutoExpansion, applyDmsCommands, createDmsCreditBook, getDmsSalesCapacity, prepareDmsMarket, prepareDmsPrices, prepareDmsRoundContent, reconcileDmsEntitlements, requireDmsMarketContent, resolveDmsExclusiveSupplier } from './tech/dms.ts'
@@ -65,6 +69,9 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
   if (content.tech) content = prepareDmsRoundContent(content)
   const operations = hostOperations ?? operationsFromContent(content, input)
   const state: MatchState = structuredClone(input)
+  // Channel history and catalogue cross the round boundary once, not on every order/day/candidate.
+  const channelTerms = content.tech ? content.channels : content.channels && PublicChannelContentSchema.parse(content.channels)
+  if (state.channelsState) state.channelsState = MatchChannelStateSchema.parse(state.channelsState)
   if (state.sectorState && !content.sector) throw new Error('Sector state requires matching sector content')
   if (state.round < 1 || state.round > config.weeks || state.matchId !== config.matchId || state.contentVersion !== config.contentVersion || content.contentVersion !== config.contentVersion) throw new Error('Invalid round configuration')
   // Legacy rules never prune settled invoices or blocked POs, so state would grow for a whole year.
@@ -651,7 +658,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
   }
   if (content.channels && state.channelsState) {
     channelEntries(weeklySiteCosts(state.channelsState, state.round), true)
-    for (const row of state.channelsState.companies) channelEntries(weeklyOnlineFixed(row, content.channels.onlineChannels, state.round), true)
+    for (const row of state.channelsState.companies) channelEntries(weeklyOnlineFixed(row, channelTerms!.onlineChannels, state.round), true)
   }
   fixedChannelsBilled = true
   for (const company of state.companies) {
@@ -868,12 +875,12 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     if (content.channels && state.channelsState) for (const channels of state.channelsState.companies) {
       channels.onlineOrders = channels.onlineOrders.map(saved => {
         let order = saved
-        const terms = content.channels!.onlineChannels.find(row => row.kind === order.kind)!
+        const terms = channelTerms!.onlineChannels.find(row => row.kind === order.kind)!
         if (order.status === 'IN_TRANSIT') {
           if (terms.fulfilment.deliveryDays === null) throw new Error('Unresolved online content: deliveryDays')
           if (day >= order.dispatchedDay! + terms.fulfilment.deliveryDays) {
             // Invalid legacy transit cannot be silently sold, lost, or advanced beyond match end.
-            const delivered = deliverOnlineOrder({ order, channelContent: content.channels!.onlineChannels, day, seed: config.seed })
+            const delivered = deliverOnlineOrder({ order, channelContent: channelTerms!.onlineChannels, day, seed: config.seed })
             order = delivered.order; channelEntries(delivered.entries)
             if (order.status === 'DELIVERED') {
               onlineSectorSale(order)
@@ -888,10 +895,10 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
             }
           }
         }
-        const returnDay = plannedReturnDay(order, content.channels!.onlineChannels, config.seed)
+        const returnDay = plannedReturnDay(order, channelTerms!.onlineChannels, config.seed)
         if (returnDay !== null && day >= returnDay) {
           if (order.status === 'DELIVERED') onlineSectorSale(order, true)
-          const returned = returnOnlineOrder({ order, channelContent: content.channels!.onlineChannels,
+          const returned = returnOnlineOrder({ order, channelContent: channelTerms!.onlineChannels,
             inventoryLots: state.inventoryLots, day, seed: config.seed })
           order = returned.order; state.inventoryLots = returned.inventoryLots; channelEntries(returned.entries)
         }
@@ -1262,7 +1269,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
       const digitalBudgets = offer.kind === 'D2C' ? riskBudget(company.id) : []
       const left = Math.min(Math.max(0, staffCapacity.get(company.id)!.warehouse - (warehouseUsed.get(company.id) ?? 0)),
         ...digitalBudgets.map(row => row.left))
-      const dispatched = dispatchOnline!.dispatch({ companyId: company.id, channelContent: content.channels!.onlineChannels,
+      const dispatched = dispatchOnline!.dispatch({ companyId: company.id, channelContent: channelTerms!.onlineChannels,
         eligibility: content.channels!.onlineSkuEligibility, day, matchWeeks: config.weeks, cashVnd: company.cash,
         pickingRemainingPacks: left, rotation: 'FEFO',
         order: { id: demandOriginId, kind: offer.kind, payment: offer.kind === 'MARKETPLACE' ? 'PLATFORM' : 'PREPAID',

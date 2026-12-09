@@ -30,6 +30,10 @@ function uniqueLots(lots: readonly RetailLot[]) {
 export function splitRetailLot<T extends RetailLot>(input: T, qty: number): { taken: T; remaining: T | null; costVnd: number } {
   const lot = parseLot(input)
   QtySchema.positive().parse(qty)
+  return splitValidatedLot(lot, qty)
+}
+
+function splitValidatedLot<T extends RetailLot>(lot: T, qty: number): { taken: T; remaining: T | null; costVnd: number } {
   if (qty > lot.qty) throw new Error('Insufficient lot stock')
   const remainder = qty === lot.qty ? lot.costRemainderVnd : 0
   return {
@@ -56,7 +60,7 @@ export function consumeRetailStock<T extends RetailLot>(
   const replacements = new Map<string, T | null>()
   for (const lot of ordered) {
     if (remaining === 0) break
-    const split = splitRetailLot(lot, Math.min(remaining, lot.qty))
+    const split = splitValidatedLot(lot, Math.min(remaining, lot.qty))
     replacements.set(lot.id, split.remaining)
     picks.push({ lot: split.taken, costVnd: split.costVnd })
     cost += BigInt(split.costVnd)
@@ -102,7 +106,12 @@ export function transferOwnedStock(input: TransferInput) {
 
 /** Owns a validated copy so each move/sale need not reparse unrelated online history. */
 export function createOwnedRetailDay(input: CompanyChannelState) {
-  let channels = CompanyChannelStateSchema.parse(input)
+  return createOwnedRetailDayValidated(CompanyChannelStateSchema.parse(input))
+}
+
+/** Internal day book for the round's validated channel slice; transitions replace rather than mutate it. */
+export function createOwnedRetailDayValidated(input: CompanyChannelState) {
+  let channels = input
   return {
     transfer(input: Omit<TransferInput, 'channels'>) {
       const result = transferStock({ ...input, channels })

@@ -9,6 +9,35 @@ import { utilityV3 } from '../src/npc/utility-v3.ts'
 import { createRng } from '../src/rng/index.ts'
 import * as validation from '../src/validate.ts'
 
+it('ERROR v3-reservation-precheck seed=7 week=1: impossible site and D2C candidates skip the full human validator', () => {
+  const state = structuredClone(fixtureBetaMatchState), content = structuredClone(fixtureBetaContent)
+  const company = state.companies[0]!
+  company.profile = 'BALANCED'
+  state.channelsState!.companies[0].onlineChannels = []
+  for (const channel of content.channels!.onlineChannels) {
+    channel.weeklyFixedVnd = 0
+    channel.fulfilment = { packingPerOrderVnd: 0, sellerShippingPerOrderVnd: 0, returnHandlingPerOrderVnd: 0,
+      returnRateBps: 0, returnDelayDays: 1, newCustomerMarketingPerOrderVnd: 0, deliveryDays: 1 }
+  }
+  for (const site of content.channels!.retailSites) { site.openingCostVnd = 0; site.weeklyRentVnd = 0; site.weeklyFixedCashCostVnd = 0 }
+  const validator = vi.spyOn(validation, 'validateCommands')
+  const transition = vi.spyOn(validation, 'applyChannelCommandValidated')
+  try {
+    const config = { ...fixtureMatchConfig, contentVersion: content.contentVersion, weeks: 52 as const, events: 'off' as const }
+    const commands = composeV3(state, company.id, content, createRng(7), [{ type: 'SET_PRICE_INDEX', indexBps: 10000 }], config)
+    expect(validator.mock.calls.length).toBeGreaterThan(0)
+    expect(transition.mock.calls.some(([input]) => input.command.type === 'OPEN_RETAIL_SITE')).toBe(true)
+    expect(transition.mock.calls.some(([input]) => input.command.type === 'OPEN_ONLINE_CHANNEL' && input.command.kind === 'D2C')).toBe(true)
+    expect(validator.mock.calls.flatMap(call => call[2]).some(command => command.type === 'OPEN_RETAIL_SITE'
+      || command.type === 'OPEN_ONLINE_CHANNEL' && command.kind === 'D2C')).toBe(false)
+    expect(commands.some(command => command.type === 'OPEN_ONLINE_CHANNEL' && command.kind === 'MARKETPLACE')).toBe(true)
+    expect(transition.mock.calls.filter(([input]) => input.command.type === 'OPEN_ONLINE_CHANNEL' && input.command.kind === 'MARKETPLACE')).toHaveLength(1)
+    expect(validation.validateCommands(state, company.id, commands, content, config).rejected).toEqual([])
+  } finally {
+    vi.restoreAllMocks()
+  }
+})
+
 it('ERROR v3-work seed=7 week=2,26,52: bounds draft validation and supplier scans without changing bytes or RNG', () => {
   const validator = vi.spyOn(validation, 'validateCommands')
   const bytes: string[] = []

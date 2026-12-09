@@ -11,6 +11,9 @@ import type { StockRotation } from './retail.ts'
 const FEE = 'channel_fees' as const
 const KindSchema = OnlineChannelKindSchema
 const StarSchema = z.number().int().min(0).max(3).nullable()
+const OpeningWeekSchema = z.number().int().min(1).max(52)
+const OpeningStarsSchema = z.strictObject({ DMS: StarSchema, CRM: StarSchema })
+const DispatchDaySchema = SimulationDaySchema.min(1).max(364)
 const weekOf = (day: number) => Math.floor((day - 1) / 7) + 1
 const dayOf = (day: number) => (day - 1) % 7 + 1
 const bps = (value: number, rate: number) => safe(BigInt(value) * BigInt(rate) / 10_000n) // floor: rounding never favours the seller
@@ -28,8 +31,9 @@ function post(txId: string, companyId: string, day: number, cause: string, rows:
   const lines = rows.filter(([, debit, credit]) => debit > 0 || credit > 0).map(([account, debit, credit]) => ({ account, debit, credit }))
   return lines.length ? [LedgerEntrySchema.parse({ txId: IdSchema.parse(txId), companyId, week: weekOf(day), day: dayOf(day), cause, lines })] : []
 }
+const parseContent = (all: readonly OnlineChannelContent[]) => all.map(c => OnlineChannelContentSchema.parse(c))
 const content = (all: readonly OnlineChannelContent[], kind: 'MARKETPLACE' | 'D2C') => {
-  const row = all.map(c => OnlineChannelContentSchema.parse(c)).find(c => c.kind === kind)
+  const row = all.find(c => c.kind === kind)
   if (!row) throw new Error('Missing online channel content')
   return row
 }
@@ -71,8 +75,17 @@ export function openOnlineChannel(input: {
 }): OpenOnlineResult {
   const channels = CompanyChannelStateSchema.parse(input.channels)
   const kind = KindSchema.parse(input.kind)
-  const week = z.number().int().min(1).max(52).parse(input.week)
-  const stars = z.strictObject({ DMS: StarSchema, CRM: StarSchema }).parse(input.activeStars)
+  const week = OpeningWeekSchema.parse(input.week)
+  const activeStars = OpeningStarsSchema.parse(input.activeStars)
+  return openOnlineChannelValidated({ ...input, channels, kind, week, activeStars, channelContent: parseContent(input.channelContent) })
+}
+
+/** Internal transition for channel slices and content validated by the command/round boundary. */
+export function openOnlineChannelValidated(input: Parameters<typeof openOnlineChannel>[0]): OpenOnlineResult {
+  const channels = input.channels
+  const kind = KindSchema.parse(input.kind)
+  const week = OpeningWeekSchema.parse(input.week)
+  const stars = OpeningStarsSchema.parse(input.activeStars)
   const row = content(input.channelContent, kind)
   need(row.weeklyFixedVnd, 'weeklyFixedVnd')
   if (channels.onlineChannels.some(c => c.kind === kind && c.status !== 'CLOSED')) return { ok: false, reason: 'ALREADY_OPEN' }
@@ -83,31 +96,40 @@ export function openOnlineChannel(input: {
   return {
     ok: true,
     // A reopened kind replaces its CLOSED row; its old orders stay in the ledger of record.
-    channels: CompanyChannelStateSchema.parse({ ...channels, onlineChannels: [...channels.onlineChannels.filter(c => c.kind !== kind), opened] }),
+    channels: { ...channels, onlineChannels: [...channels.onlineChannels.filter(c => c.kind !== kind), opened] },
     entries: post(`online-setup-${channels.companyId}-${kind}-w${week}`, channels.companyId, week * 7 - 6, 'Online channel setup', [[FEE, row.setupVnd, 0], ['cash', 0, row.setupVnd]]),
   }
 }
 
 export function activateOnlineChannels(input: CompanyChannelState, week: number): CompanyChannelState {
-  const channels = CompanyChannelStateSchema.parse(input)
-  return CompanyChannelStateSchema.parse({
+  return activateOnlineChannelsValidated(CompanyChannelStateSchema.parse(input), week)
+}
+
+export function activateOnlineChannelsValidated(channels: CompanyChannelState, week: number): CompanyChannelState {
+  return {
     ...channels, onlineChannels: channels.onlineChannels.map(c => c.status === 'BUILDING' && c.activationWeek <= week ? { ...c, status: 'OPEN' as const } : c),
-  })
+  }
 }
 
 /** Closing stops new orders only; existing orders, settlements and returns carry on. */
 export function closeOnlineChannel(input: CompanyChannelState, kind: 'MARKETPLACE' | 'D2C', week: number): CompanyChannelState {
-  const channels = CompanyChannelStateSchema.parse(input)
+  return CompanyChannelStateSchema.parse(closeOnlineChannelValidated(CompanyChannelStateSchema.parse(input), kind, week))
+}
+
+export function closeOnlineChannelValidated(channels: CompanyChannelState, kind: 'MARKETPLACE' | 'D2C', week: number): CompanyChannelState {
   const row = channels.onlineChannels.find(c => c.kind === kind && c.status !== 'CLOSED')
   if (!row) throw new Error('Online channel is not open')
-  return CompanyChannelStateSchema.parse({
+  return {
     ...channels, onlineChannels: channels.onlineChannels.map(c => c === row ? { ...c, status: 'CLOSED' as const, closedWeek: Math.max(week, c.openedWeek) } : c),
-  })
+  }
 }
 
 /** Weekly fixed fee for channels that are open this week; building and closed channels cost nothing. */
 export function weeklyOnlineFixed(input: CompanyChannelState, channelContent: readonly OnlineChannelContent[], week: number): LedgerEntry[] {
-  const channels = CompanyChannelStateSchema.parse(input)
+  return weeklyOnlineFixedValidated(CompanyChannelStateSchema.parse(input), parseContent(channelContent), week)
+}
+
+export function weeklyOnlineFixedValidated(channels: CompanyChannelState, channelContent: readonly OnlineChannelContent[], week: number): LedgerEntry[] {
   const total = channels.onlineChannels.filter(c => c.status === 'OPEN' && c.activationWeek <= week)
     .reduce((sum, c) => sum + BigInt(need(content(channelContent, c.kind).weeklyFixedVnd, 'weeklyFixedVnd')), 0n)
   return post(`online-fixed-${channels.companyId}-w${week}`, channels.companyId, week * 7 - 6, 'Online weekly fixed fee', [[FEE, safe(total), 0], ['cash', 0, safe(total)]])
@@ -138,7 +160,9 @@ export type DispatchResult =
  */
 export function dispatchOnlineOrder(input: DispatchInput): DispatchResult {
   const channels = CompanyChannelStateSchema.parse(input.channels)
-  const result = dispatchOrder(input, channels)
+  DispatchDaySchema.parse(input.day)
+  KindSchema.parse(input.order.kind)
+  const result = dispatchOrder({ ...input, channelContent: parseContent(input.channelContent) }, channels)
   return result.ok ? { ...result, channels: CompanyChannelStateSchema.parse({ ...channels, onlineOrders: [...channels.onlineOrders, result.order] }) } : result
 }
 
@@ -149,13 +173,23 @@ type DailyDispatchResult = Extract<DispatchResult, { ok: false }> | Omit<Extract
 
 /** Owns a validated, mutable copy for one sell-out day; never retain this book across days. */
 export function createOnlineDispatchDay(input: readonly CompanyChannelState[], inventory: readonly InventoryLot[]) {
+  const book = createOnlineDispatchDayValidated(input.map(c => CompanyChannelStateSchema.parse(c)), inventory.map(l => InventoryLotSchema.parse(l)))
+  return { ...book, dispatch(input: DailyDispatchInput) {
+    DispatchDaySchema.parse(input.day)
+    KindSchema.parse(input.order.kind)
+    return book.dispatch({ ...input, channelContent: parseContent(input.channelContent) })
+  } }
+}
+
+/** Internal day book: the round owns validated channel slices and engine-built inventory. */
+export function createOnlineDispatchDayValidated(input: readonly CompanyChannelState[], inventory: readonly InventoryLot[]) {
   const companies = new Map(input.map(c => {
-    const channels = CompanyChannelStateSchema.parse(c)
+    const channels = { ...c, onlineOrders: [...c.onlineOrders] }
     return [channels.companyId, { channels, ids: new Set(channels.onlineOrders.map(o => o.id)),
       customers: new Set(channels.onlineOrders.map(o => `${o.kind}:${o.cohortId}`)) }] as const
   }))
   const consumed = new Set([...companies.values()].flatMap(c => c.channels.onlineOrders.map(o => o.demandOriginId)))
-  const lots = inventory.map(lot => InventoryLotSchema.parse(lot))
+  const lots = [...inventory]
   if (new Set(lots.map(lot => lot.id)).size !== lots.length) throw new Error('Duplicate inventory lot id')
   const warehouse = new Map<string, InventoryLot[]>()
   for (const lot of lots) if (lot.owner.kind === 'COMPANY' && lot.location.kind === 'WAREHOUSE') {
@@ -188,7 +222,7 @@ export function createOnlineDispatchDay(input: readonly CompanyChannelState[], i
 }
 
 function dispatchOrder(input: DispatchInput, channels: CompanyChannelState): DispatchResult {
-  const day = SimulationDaySchema.min(1).max(364).parse(input.day)
+  const day = DispatchDaySchema.parse(input.day)
   const week = weekOf(day)
   const o = input.order
   const kind = KindSchema.parse(o.kind)
@@ -254,9 +288,13 @@ const draw = (seed: number, stream: string, orderId: string, day: number) => cre
 
 /** Delivery outcome: marketplace and prepaid always deliver; COD may be refused by seeded draw. Revenue and COGS book once, on success. */
 export function deliverOnlineOrder(input: { order: OnlineOrder; channelContent: readonly OnlineChannelContent[]; transitLots?: readonly InventoryLot[]; day: number; seed: number }): OrderStep {
-  const order = OnlineOrderSchema.parse(input.order)
+  return deliverOnlineOrderValidated({ ...input, order: OnlineOrderSchema.parse(input.order), channelContent: parseContent(input.channelContent) })
+}
+
+export function deliverOnlineOrderValidated(input: Parameters<typeof deliverOnlineOrder>[0]): OrderStep {
+  const order = input.order
   const row = content(input.channelContent, order.kind)
-  const day = SimulationDaySchema.min(1).max(364).parse(input.day)
+  const day = DispatchDaySchema.parse(input.day)
   if (order.status !== 'IN_TRANSIT') throw new Error('Order is not in transit')
   if (day < order.dispatchedDay! + need(row.fulfilment.deliveryDays, 'deliveryDays')) throw new Error('Order has not arrived yet')
   if (order.fulfilmentEndDay !== undefined && day + completionDelay(row, order.payment) > order.fulfilmentEndDay) throw new Error('Delivery cannot complete before match boundary')
@@ -285,7 +323,10 @@ export function deliverOnlineOrder(input: { order: OnlineOrder; channelContent: 
 
 /** Deterministic from the order id, so the host stores nothing: refused orders always travel back; delivered ones by returnRateBps. */
 export function plannedReturnDay(order: OnlineOrder, channelContent: readonly OnlineChannelContent[], seed: number): number | null {
-  const o = OnlineOrderSchema.parse(order)
+  return plannedReturnDayValidated(OnlineOrderSchema.parse(order), parseContent(channelContent), seed)
+}
+
+export function plannedReturnDayValidated(o: OnlineOrder, channelContent: readonly OnlineChannelContent[], seed: number): number | null {
   const f = content(channelContent, o.kind).fulfilment
   if (o.status === 'REFUSED' && o.returnedDay === null) return o.refusedDay! + need(f.returnDelayDays, 'returnDelayDays')
   if (o.status !== 'DELIVERED') return null
@@ -296,6 +337,11 @@ export function plannedReturnDay(order: OnlineOrder, channelContent: readonly On
 export function collectOnlineSettlement(input: OnlineOrder, day: number): OrderStep {
   const order = OnlineOrderSchema.parse(input)
   SimulationDaySchema.min(1).max(order.fulfilmentEndDay ?? 364).parse(day)
+  return collectOnlineSettlementValidated(order, day)
+}
+
+export function collectOnlineSettlementValidated(order: OnlineOrder, day: number): OrderStep {
+  if (day > (order.fulfilmentEndDay ?? 364)) SimulationDaySchema.min(1).max(order.fulfilmentEndDay ?? 364).parse(day)
   const s = order.settlement
   if (order.status !== 'DELIVERED' || !s || s.outstandingVnd === 0 || day < s.dueDay) return { order, entries: [] }
   return {
@@ -312,10 +358,14 @@ export function returnOnlineOrder(input: {
   order: OnlineOrder; channelContent: readonly OnlineChannelContent[]; transitLots?: readonly InventoryLot[]
   inventoryLots: readonly InventoryLot[]; day: number; seed: number
 }): OrderStep & { inventoryLots: InventoryLot[] } {
-  const order = OnlineOrderSchema.parse(input.order)
+  return returnOnlineOrderValidated({ ...input, order: OnlineOrderSchema.parse(input.order), channelContent: parseContent(input.channelContent) })
+}
+
+export function returnOnlineOrderValidated(input: Parameters<typeof returnOnlineOrder>[0]): OrderStep & { inventoryLots: InventoryLot[] } {
+  const order = input.order
   const row = content(input.channelContent, order.kind)
   const day = SimulationDaySchema.min(1).max(order.fulfilmentEndDay ?? 364).parse(input.day)
-  const due = plannedReturnDay(order, input.channelContent, input.seed)
+  const due = plannedReturnDayValidated(order, input.channelContent, input.seed)
   if (due === null || day < due) throw new Error('Order has no return due')
   const lots = orderLots(order, input.transitLots)
   const handling = need(row.fulfilment.returnHandlingPerOrderVnd, 'returnHandlingPerOrderVnd')
