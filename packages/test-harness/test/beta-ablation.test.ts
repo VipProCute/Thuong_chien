@@ -2,7 +2,11 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadContent } from '@tc/content'
-import { ContentSchema, type Content } from '@tc/contracts'
+import { ContentSchema, TechCommandSchema, type Content } from '@tc/contracts'
+import { applyTechCommand, validateCommands } from '@tc/sim-core'
+import { lockTechCompany } from '../../sim-core/src/tech/lifecycle.ts'
+import { equippedFixture } from './b4-equipped.fixture.ts'
+import { b4EquippedPlayer, b4Equipment, b4Portfolio } from '../src/b4-equipped-player.ts'
 import * as common from '../src/experiments/beta-common.ts'
 import { createExperiment as techExperiment } from '../src/experiments/beta-tech-value.ts'
 import {
@@ -52,6 +56,123 @@ function restored(arm: AblationArm, changed: Content): Content {
 }
 
 const group = (rows: common.BetaRow[], arm: AblationArm, seat = 'ALL') => summarizeAblation(rows).groups.find(row => row.arm === arm && row.seat === seat)!
+
+describe('T397 equipped ablation', () => {
+  it('ERROR equipped CLI seed=1 week=0: opt-in only, explicit tech matches historical default', () => {
+    expect(parseCli(['beta-ablation', '--player', 'tech']).experiment).toEqual(createExperiment())
+    expect(parseCli(['beta-ablation', '--player', 'b4-equipped']).experiment.arms)
+      .toEqual(arms.map(id => ({ id, priceIndexBps: 10000, coverDays: 14, player: 'service2', b4Equipped: true })))
+    expect(common.BetaPlayerSchema.safeParse('b4-equipped').success).toBe(false)
+  })
+
+  it('ERROR paid schedule seed=1 week=1..5: legal purchases, focus, cash, upkeep and identical replay even with zero effects', () => {
+    const schedules: import('@tc/contracts').Command[][] = []
+    for (const arm of arms) {
+      const f = equippedFixture(), variant = ablateContent(f.content, arm), player = f.state.companies[0]!
+      const openingCash = player.cash
+      let fees = 0
+      for (let week = 1; week <= 4; week++) {
+        f.state.round = week
+        const tech = f.state.techState!.companies[0]!
+        const productId = week <= 2 ? 'vin_wms' : 'vin_tms', targetStars = week % 2 ? 1 : 2
+        tech.shop.rerollsUsed = 3
+        tech.shop.offers = tech.shop.offers.map((offer, index) => index === 1
+          ? { offerId: offer.offerId, slot: offer.slot, generatedWeek: week, refreshIndex: 3,
+            status: 'AVAILABLE', productId, targetStars: targetStars as 1 | 2, priceVnd: 20_000_000 * targetStars }
+          : { offerId: offer.offerId, slot: offer.slot, generatedWeek: week, refreshIndex: 3,
+            status: 'EMPTY', reason: 'NO_ELIGIBLE_PRODUCT' })
+        const result = b4EquippedPlayer(f.state, variant, f.config, undefined, 0, arm === 'base' ? undefined : schedules[week - 1])
+        expect(validateCommands(f.state, player.id, result.commands, variant, f.config).rejected).toEqual([])
+        if (arm === 'base') schedules.push(result.schedule)
+        else expect(result.schedule).toEqual(schedules[week - 1])
+        const ctx = { seed: 1, content: variant.tech!, durationWeeks: 52 as const, business: { company: player, content: variant } }
+        for (const command of result.schedule) {
+          const step = applyTechCommand(ctx, f.state.techState!.companies[0]!, TechCommandSchema.parse(command), player.cash)
+          f.state.techState!.companies[0] = step.company; player.cash = step.cashVnd
+        }
+        const locked = lockTechCompany(ctx, f.state.techState!.companies[0]!, player.cash)
+        fees += player.cash - locked.cashVnd
+        player.cash = locked.cashVnd; f.state.techState!.companies[0] = locked.company
+      }
+      f.state.round = 5
+      const equipment = b4Equipment(f.state, variant, f.config)
+      expect(equipment.activeProducts.map(row => ({ productId: row.productId, stars: row.stars }))).toEqual(b4Portfolio)
+      expect(equipment.vendors.find(row => row.vendorId === 'vin')?.activeThreshold).toBe(4)
+      expect(openingCash - player.cash - fees).toBe(130_000_000)
+      expect(fees).toBeGreaterThan(0)
+      if (arm === 'no-tms') expect(equipment.activeProducts.some(row => row.familyId === 'tms' && row.stars === 2)).toBe(true)
+    }
+    expect(schedules.flat().some(command => command.type === 'SET_TECH_FOCUS')).toBe(true)
+  })
+
+  it('ERROR reroll seed=1 week=1: real rerolls are capped, paid, and replay failure never selects a replacement offer', () => {
+    const f = equippedFixture(), player = f.state.companies[0]!
+    f.state.techState!.companies[0]!.shop.offers = f.state.techState!.companies[0]!.shop.offers.map(offer => ({
+      offerId: offer.offerId, slot: offer.slot, generatedWeek: 1, refreshIndex: 0, status: 'EMPTY', reason: 'NO_ELIGIBLE_PRODUCT',
+    }))
+    const result = b4EquippedPlayer(f.state, f.content, f.config, undefined, 0)
+    const rerolls = result.schedule.filter(command => command.type === 'REROLL_SHOP')
+    expect(rerolls.length).toBeGreaterThan(0)
+    expect(rerolls.length).toBeLessThanOrEqual(3)
+    let cash = player.cash, tech = f.state.techState!.companies[0]!, paid = 0
+    for (const command of result.schedule) {
+      const step = applyTechCommand({ seed: 1, content: f.content.tech!, durationWeeks: 52, business: { company: player, content: f.content } },
+        tech, TechCommandSchema.parse(command), cash)
+      if (command.type === 'REROLL_SHOP') paid += cash - step.cashVnd
+      tech = step.company; cash = step.cashVnd
+    }
+    expect(paid).toBe(rerolls.length * f.content.tech!.rules.rerollCostVnd)
+    const failed = b4EquippedPlayer(f.state, f.content, f.config, undefined, 0,
+      [{ type: 'BUY_OFFER', offerId: 'missing-base-offer', equip: true }])
+    expect(failed.schedule).toEqual([])
+    expect(failed.failure).not.toBe('')
+  })
+
+  it('ERROR runner replay seed=1 week=1: base commands reach every variant job with the same seat/seed key', () => {
+    const call = vi.spyOn(common, 'runBetaExperiment').mockImplementation((experiment) => ({
+      rows: fixture().filter(row => row.arm === experiment.arms[0].id).map(row => ({ ...row,
+        techSchedule: JSON.stringify([{ type: 'REROLL_SHOP' }]), exposure: 'incomplete' as const })),
+      manifest: {} as common.BetaManifest,
+    }))
+    runAblationExperiment(createExperiment({ player: 'b4-equipped', seeds: 1, seats: 1 }), content,
+      { gitCommit: 'fixture', contractsVersion: 'test', startedAt: 'fixture' }, { testWeeks: 1 })
+    expect(call.mock.calls[0][3]).toEqual({ testWeeks: 1 })
+    for (const args of call.mock.calls.slice(1)) expect(args[3]?.b4Replay?.['seat-a|1|0'][1]).toEqual([{ type: 'REROLL_SHOP' }])
+  })
+
+  it('ERROR exposure failure seed=1 week=1: unfunded/missing offers stay visible, no fallback or free passive purchase', () => {
+    const f = equippedFixture()
+    f.state.companies[0]!.cash = 0
+    const failed = b4EquippedPlayer(f.state, f.content, f.config, undefined, 0,
+      [{ type: 'BUY_DIRECT_ACTIVE', productId: 'vin_dms', equip: true }])
+    expect(failed).toMatchObject({ complete: false, schedule: [] })
+    expect(failed.failure).toContain('surplus')
+    vi.stubEnv('TC_THREADS', '1')
+    const thin = { ...f.content, startingCashVnd: 0 }
+    const run = common.runBetaExperiment(createExperiment({ player: 'b4-equipped', seeds: 1, seats: 1 }), thin,
+      { gitCommit: 'fixture', contractsVersion: 'test', startedAt: 'fixture' }, { testWeeks: 1 })
+    expect(run.rows.every(row => row.exposure === 'incomplete' && row.exposureReason)).toBe(true)
+    expect(run.rows.filter(row => row.profile === 'PLAYER').every(row => row.techPortfolio && row.techSchedule)).toBe(true)
+    expect(common.toBetaCsv(run.rows)).toContain('techPortfolio')
+  }, 30_000)
+
+  it('ERROR exposure gate seed=1..3 week=1..52: excludes incomplete/short common windows, counts mechanisms and handles zero eligible cohorts', () => {
+    const equipped = (seed: number) => fixture(seed).map(row => ({ ...row, exposure: 'complete' as const,
+      wmsLive: 1, tmsLive: 1, synergyLive: 1, pantryLive: 0, reallocationLive: 1 }))
+    const incomplete = equipped(2).map(row => ({ ...row, exposure: 'incomplete' as const }))
+    const short = equipped(3).map(row => ({ ...row, tmsLive: Number(row.week > 27) }))
+    const result = summarizeAblation([...equipped(1), ...incomplete, ...short])
+    expect(result.exposure).toMatchObject({ cohorts: 3, included: 1, incomplete: 1, insufficient: 1,
+      mechanisms: { tms: { commonCohorts: 2 }, pantry: { runs: 0 } } })
+    expect(result.groups.find(row => row.arm === 'no-tms' && row.seat === 'ALL')?.pairs).toBe(1)
+    expect(summarizeAblation(incomplete)).toMatchObject({ scoreRule: 'UNMEASURED', dominanceRule: 'UNMEASURED' })
+    expect(summary(incomplete)).toContain('incomplete=1')
+    const boundary = equipped(1).map(row => ({ ...row, tmsLive: Number(row.week >= 27) }))
+    expect(summarizeAblation(boundary).exposure?.included).toBe(1)
+    const disjoint = equipped(1).map(row => ({ ...row, wmsLive: Number(row.week <= 26), tmsLive: Number(row.week > 26) }))
+    expect(summarizeAblation(disjoint).exposure?.included).toBe(0)
+  })
+})
 
 describe('T354 one-mechanism-off ablations', () => {
   it('ERROR baseline seed=1..2 week=0: exact tech-value seats, seeds, flags and tech policy; no extra treatment controls', () => {

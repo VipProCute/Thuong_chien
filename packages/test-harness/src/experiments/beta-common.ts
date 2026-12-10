@@ -13,6 +13,7 @@ import { median } from '../experiment.ts'
 import { servicePlayer } from '../service-player.ts'
 import { service2Player } from '../service2-player.ts'
 import { techPlayer } from '../tech-player.ts'
+import { b4EquippedPlayer, b4Equipment, b4Portfolio, b4RunKey, type B4Schedule } from '../b4-equipped-player.ts'
 import { PlayerSeatSchema, publicBestSeat, type PlayerSeat } from './beta-player-seat.ts'
 
 export { channelPlayer } from '../channel-player.ts'
@@ -21,7 +22,7 @@ export const profiles = CompanyProfileSchema.options.filter(profile => profile !
 export type Seat = { id: string; regionId: string; categoryId: string }
 export const BetaPlayerSchema = z.enum(['service', 'service2', 'baseline', 'tech', 'tech1'])
 export type BetaPlayer = z.infer<typeof BetaPlayerSchema>
-export type BetaArm = { id: string; priceIndexBps: number; coverDays: number; buyTech?: boolean; player?: BetaPlayer }
+export type BetaArm = { id: string; priceIndexBps: number; coverDays: number; buyTech?: boolean; player?: BetaPlayer; b4Equipped?: boolean }
 export type BetaExperiment = {
   name: string; contentName: 'an-phu-beta'; weeks: 52; seeds: number[]; seats: Seat[]; arms: BetaArm[]
   preset: typeof BETA_PRESET; events: 'on' | 'off'; risks: 'off'; summary: (rows: BetaRow[]) => string
@@ -36,6 +37,8 @@ export type BetaRow = {
   techInvestmentVnd: number; techFeesVnd: number; ownedTech: number; equippedTech: number
   marketplaceRevenueVnd: number | ''; d2cRevenueVnd: number | ''; ownedStoreRevenueVnd: ''
   finalRank: number | ''; stateHash: string
+  exposure?: 'complete' | 'incomplete'; exposureReason?: string; techSchedule?: string; techPortfolio?: string; techVendors?: string
+  wmsLive?: number; tmsLive?: number; synergyLive?: number; pantryLive?: number; reallocationLive?: number
   rankTrace?: string
   profileShift?: number; setupSlot?: number; assignedSeat?: string
   chosenSeat?: string; inSeatRank?: number | ''; bestSeatNpcScoreBps?: number | ''; seatScoreGapBps?: number | ''
@@ -48,7 +51,7 @@ export type BetaManifest = BetaMetadata & {
   name: string; contentName: string; contentVersion: string; contentSha256: string; node: string; elapsedMs: number
   seeds: number[]; weeks: 52; seats: Seat[]; arms: BetaArm[]; preset: typeof BETA_PRESET
   effectiveConfig: Omit<MatchConfig, 'seed' | 'matchId'>; profiles: typeof profiles; techProductId: string | null
-  playerPolicies: Record<string, BetaPlayer>
+  playerPolicies: Record<string, BetaPlayer | 'b4-equipped'>
   npcModel?: string; trainingSeeds?: number[]; holdoutSeeds?: number[]
   rotateProfiles?: boolean; diagnostics?: boolean; playerSeat?: PlayerSeat
   measurement: Record<string, string>; limits: string[]
@@ -179,7 +182,7 @@ export function weeklyRows(arm: BetaArm, seat: Seat, seed: number, before: Match
   })
 }
 
-type BetaJob = { seed: number; seat: Seat; arm: BetaArm; profileShift?: number }
+type BetaJob = { seed: number; seat: Seat; arm: BetaArm; profileShift?: number; b4Replay?: B4Schedule }
 type BetaWork = { jobs: BetaJob[]; content: Content; npcModel: string; events: BetaExperiment['events']; weeks: number; diagnostics?: boolean; playerSeat?: PlayerSeat; rankTrace?: boolean }
 type PoolData = BetaWork & { port: import('node:worker_threads').MessagePort; signal: Int32Array; count: number; url: string }
 type PoolMessage = { progress: string } | { results: BetaRow[][] } | { error: string }
@@ -224,11 +227,52 @@ function runBetaJob(job: BetaJob, work: Omit<BetaWork, 'jobs'>): BetaRow[] {
     const chosen = work.playerSeat === 'public-best' ? publicBestSeat(content) : seat
     state = startMatch(state, setupPicks(state, config, content, { regionId: chosen.regionId, categoryId: chosen.categoryId }), content, 30_000)
     let previous: WeeklyReport | undefined
+    let replayFailure = '', lastFailure = ''
+    const activeWeeks = new Map<string, number>()
     for (week = 1; week <= weeks; week++) {
       state = { ...state, round: week, phase: 'PREPARE', phaseDeadline: week * 30_000 }
-      const commands = roundCommands(state, config, content, playerPolicy(arm, state, content, config, previous))
+      const equipment = arm.b4Equipped ? b4Equipment(state, content, config) : undefined
+      const equipped = arm.b4Equipped ? b4EquippedPlayer(state, content, config, previous, arm.coverDays,
+        job.b4Replay === undefined ? undefined : replayFailure ? [] : job.b4Replay[week] ?? []) : undefined
+      if (equipped) {
+        lastFailure = equipped.failure
+        if (job.b4Replay !== undefined && equipped.failure) replayFailure ||= `week ${week}: ${equipped.failure}`
+      }
+      const policy = equipped ? [...(week === 1 ? [{ type: 'SET_PRICE_INDEX' as const, indexBps: arm.priceIndexBps }] : []), ...equipped.commands]
+        : playerPolicy(arm, state, content, config, previous)
+      const commands = roundCommands(state, config, content, policy)
       const resolved = resolveWeek(state, commands, config, content)
       const weekly = weeklyRows(arm, seat, seed, state, resolved, work.diagnostics ? job.profileShift ?? 0 : undefined)
+      if (equipment && equipped) {
+        if (resolved.report.commandsDropped) replayFailure ||= `week ${week}: commands dropped during resolution`
+        for (const product of equipment.activeProducts) {
+          const key = `${product.productId}:${product.stars}`
+          if (!activeWeeks.has(key)) activeWeeks.set(key, week)
+        }
+        const player = state.companies.find(row => row.profile === 'PLAYER')!
+        const after = resolved.state.techState!.companies.find(row => row.companyId === player.id)!
+        const category = content.market?.categories.find(row => row.categoryId === player.categoryId)
+        for (const row of weekly) Object.assign(row, {
+          exposure: 'incomplete', exposureReason: '',
+          techSchedule: row.profile === 'PLAYER' ? JSON.stringify(equipped.schedule) : '',
+          techPortfolio: row.profile === 'PLAYER' ? JSON.stringify(after.products.map(product => ({ ...product,
+            owned: true, active: equipment.activeProducts.some(active => active.productId === product.productId),
+            activeStars: equipment.activeProducts.find(active => active.productId === product.productId)?.stars ?? null,
+            upkeepPaidVnd: safeSum(resolved.ledger.filter(entry => entry.companyId === player.id && entry.cause === `Tech upkeep ${product.productId}`)
+              .flatMap(entry => entry.lines).filter(line => line.account === 'cash').map(line => line.credit - line.debit)),
+            activeFromWeek: activeWeeks.get(`${product.productId}:1`) ?? null,
+            currentStarActiveFromWeek: activeWeeks.get(`${product.productId}:${product.stars}`) ?? null,
+            starActiveWeeks: Object.fromEntries([1, 2, 3].flatMap(star => activeWeeks.has(`${product.productId}:${star}`)
+              ? [[star, activeWeeks.get(`${product.productId}:${star}`)]] : [])),
+          }))) : '',
+          techVendors: row.profile === 'PLAYER' ? JSON.stringify(equipment.vendors) : '',
+          wmsLive: Number(equipment.activeProducts.some(product => product.productId === 'vin_wms' && product.stars === 2)),
+          tmsLive: Number(equipment.activeProducts.some(product => product.productId === 'vin_tms' && product.stars === 2)),
+          synergyLive: Number(equipment.vendors.some(vendor => vendor.vendorId === 'vin' && vendor.activeThreshold === 4)),
+          pantryLive: Number(Boolean(category?.pantry?.maxWeeks && player.policies.priceIndexBps < 10000)),
+          reallocationLive: Number(Boolean(category?.substitution && category.substitution.sameOutletBps + category.substitution.otherOutletBps > 0)),
+        })
+      }
       const scoring = resolved.state.scoring
       if (work.rankTrace && content.scoringV2 && content.scoringTargets && scoring) {
         // Score a finished copy at this report horizon without changing the simulation or its hash.
@@ -245,6 +289,15 @@ function runBetaJob(job: BetaJob, work: Omit<BetaWork, 'jobs'>): BetaRow[] {
       }
       rows.push(...weekly)
       state = resolved.state; previous = resolved.report
+    }
+    if (arm.b4Equipped) {
+      const final = rows.filter(row => row.profile === 'PLAYER').at(-1)!
+      const complete = !replayFailure && b4Portfolio.every(target => activeWeeks.has(`${target.productId}:${target.stars}`))
+        && final.wmsLive === 1 && final.tmsLive === 1 && final.synergyLive === 1
+      for (const row of rows) {
+        row.exposure = complete ? 'complete' : 'incomplete'
+        row.exposureReason = complete ? '' : replayFailure || lastFailure || 'Portfolio not fully active at endpoint'
+      }
     }
   } catch (cause) {
     throw new Error(`ERROR beta-job ${jobLabel(job)} week=${week}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
@@ -319,10 +372,11 @@ function parallelBetaRows(work: BetaWork, count: number): BetaRow[] {
 
 // The legacy runMatch fixes four participants; Beta uses the same shared engine entry points with all seven profiles.
 export function runBetaExperiment(experiment: BetaExperiment, base: Content, metadata: BetaMetadata,
-  options: { testWeeks?: number } = {}): { rows: BetaRow[]; manifest: BetaManifest } {
+  options: { testWeeks?: number; b4Replay?: Record<string, B4Schedule> } = {}): { rows: BetaRow[]; manifest: BetaManifest } {
   z.array(SeedSchema).nonempty().parse(experiment.seeds)
   z.array(z.strictObject({ id: z.string().regex(/^[A-Za-z0-9._-]+$/), priceIndexBps: PriceIndexBpsSchema,
-    coverDays: z.number().int().positive().max(52), buyTech: z.boolean().optional(), player: BetaPlayerSchema.optional() })).nonempty().parse(experiment.arms)
+    coverDays: z.number().int().positive().max(52), buyTech: z.boolean().optional(), player: BetaPlayerSchema.optional(), b4Equipped: z.boolean().optional() })).nonempty().parse(experiment.arms)
+  if (experiment.arms.some(arm => arm.b4Equipped) && experiment.name !== 'beta-ablation') throw new Error('b4-equipped requires beta-ablation')
   if (experiment.weeks !== 52 || base.contentVersion !== loadContent('an-phu-beta').contentVersion
     || !experiment.seats.length || new Set(experiment.seeds).size !== experiment.seeds.length
     || new Set(experiment.arms.map(arm => arm.id)).size !== experiment.arms.length
@@ -341,11 +395,16 @@ export function runBetaExperiment(experiment: BetaExperiment, base: Content, met
   const started = performance.now(), content = experimentContent(base, events)
   const rotateProfiles = z.boolean().optional().parse(experiment.rotateProfiles)
   const playerSeat = PlayerSeatSchema.default('fixed').parse(experiment.playerSeat)
+  const usesEquipped = experiment.arms.some(arm => arm.b4Equipped)
   const usesTechPlayer = experiment.arms.some(arm => arm.player === 'tech' || arm.player === 'tech1')
   const diagnostics = z.boolean().optional().parse(experiment.diagnostics) || rotateProfiles || usesTechPlayer || experiment.arms.some(arm => arm.player === 'service2') || playerSeat === 'public-best'
   const shifts = rotateProfiles ? profiles.map((_, index) => index) : [undefined]
   const jobs = experiment.seats.flatMap(seat => experiment.seeds.flatMap(seed => shifts.flatMap(profileShift =>
-    experiment.arms.map(arm => ({ seed, seat, arm, ...(profileShift === undefined ? {} : { profileShift }) })))))
+    experiment.arms.map(arm => {
+      const replay = options.b4Replay?.[b4RunKey(seat.id, seed, profileShift)]
+      if (options.b4Replay && !replay) throw new Error(`ERROR b4-missing-replay seed=${seed} week=1`)
+      return { seed, seat, arm, ...(profileShift === undefined ? {} : { profileShift }), ...(replay ? { b4Replay: replay } : {}) }
+    }))))
   const work = { jobs, content, npcModel, events: experiment.events, weeks, diagnostics, playerSeat, rankTrace: experiment.name === 'beta-npc-strength' }
   const rows = requested > 1 && jobs.length > 1 ? parallelBetaRows(work, requested) : jobs.flatMap((job, index) => {
     const started = performance.now(), rows = runBetaJob(job, work)
@@ -360,7 +419,7 @@ export function runBetaExperiment(experiment: BetaExperiment, base: Content, met
     elapsedMs: Math.round(performance.now() - started), seeds: [...experiment.seeds], weeks: 52,
     seats: experiment.seats, arms: experiment.arms, preset: BETA_PRESET, effectiveConfig, profiles,
     techProductId: experiment.arms.some(arm => arm.buyTech) ? techProduct(content) ?? null : null,
-    playerPolicies: Object.fromEntries(experiment.arms.map(arm => [arm.id, arm.player ?? 'baseline'])),
+    playerPolicies: Object.fromEntries(experiment.arms.map(arm => [arm.id, arm.b4Equipped ? 'b4-equipped' : arm.player ?? 'baseline'])),
     npcModel, ...(experiment.trainingSeeds ? { trainingSeeds: experiment.trainingSeeds } : {}),
     ...(experiment.holdoutSeeds ? { holdoutSeeds: experiment.holdoutSeeds } : {}),
     ...(rotateProfiles ? { rotateProfiles: true } : {}), ...(diagnostics ? { diagnostics: true } : {}),
@@ -380,7 +439,9 @@ export function runBetaExperiment(experiment: BetaExperiment, base: Content, met
       profit: 'Ledger credits minus debits of all P&L accounts, including interest, channel_fees, tech_fees and insurance; tech purchases are assets.',
       fill: 'GT shelfSold-weighted demandServedBps; no demand/unavailable NPC report = blank; aggregate W4–52 by shelfSold, then median seeds.',
       bankrupt: 'Sticky canonical scoring insolvency (two-round overdue obligation); unavailable = blank. Unpaid wages are a separate proxy.',
-      tech: usesTechPlayer
+      tech: usesEquipped
+        ? 'b4-equipped: paid Vin DMS1 + ERP1 + WMS2 + TMS2, service2 operating policy/reserves. Base acquisition commands replayed on exact weeks; failures are incomplete. Opening active products govern live-week telemetry; draft ownership, payments, arrears and suspension are retained in techPortfolio. techFeesVnd includes upkeep and rerolls as canonical P&L; acquisition is capitalized.'
+        : usesTechPlayer
         ? 'tech: service2 pricing/order/staffing algorithm plus report-driven purchases (WMS when picking binds, TMS when variable GT freight is material, HRMS only for funded 2-star training, DMS expansion only when gain beats cost, existing ERP controls); upgrades from week 10, no rerolls. tech1: same policy restricted to tier-1 families at 1 star, no ERP/upgrades. none: unchanged service2. Purchases preserve operating commitments, marginal upkeep and two payrolls; fees are P&L, purchases capitalized. Each arm uses its declared price index/cover days.'
         : 'One direct enabled DMS 1-star purchase, equipped in week 1; no upgrades, rerolls or unlocked-control advantage. Same 100/14 operations.',
       channels: 'GT packs from recentSales; online ledger revenue postings (net returns), attributed by opening/closing order IDs. Owned-store revenue is unavailable, not zero.',
@@ -393,7 +454,9 @@ export function runBetaExperiment(experiment: BetaExperiment, base: Content, met
         ? `Events/seasons are on with content scenario starts chosen by the seeded start-week stream; cards/hazards/cyber are off (risk content removed); NPC model: ${npcModel}.`
         : `Events/seasons/cards/hazards/cyber are off for balance isolation (risk content removed); NPC model: ${npcModel}.`,
       'NPC fill is unavailable without per-NPC reports; owned-store channel attribution needs engine telemetry.',
-      usesTechPlayer
+      usesEquipped
+        ? 'Equipment exposure is not ROI: capacity/backlog, delivered freight and actual household pantry/retry activity must be inspected separately. This fixed service2 price policy adds no pantry price-cut cohort; pantry is not certified exposed. No production content or NPC policy changes.'
+        : usesTechPlayer
         ? `Technology is a fixed sensible policy, not an optimal-policy search. tech1 isolates a tier-1 1-star portfolio, not individual-family causal ROI; ${events === 'on' ? 'risks' : 'events/risks'} off leaves security passives unmeasured. Reserve protects discretionary spending, not solvency under all future operating losses.`
         : 'Tech trial measures one paid DMS1 holding policy, not all families/star levels or optimal technology use; effects require engine integration.',
       'NPC strength thresholds are diagnostic point estimates; small or correlated samples cannot establish full Beta acceptance.',
