@@ -172,3 +172,18 @@ Same 48 seeds, 52 weeks × 8 seats; arms `defense-1`, `security-price-half`, `ag
 | ×1 | 25 % | 45/48 | 26.8M | 3.2M | −29.1 … −18.2M | FAIL |
 
 Max single-hazard loss 1.91 % of week-opening cash and 0 hazard-coincident insolvencies in every cell. **Reading:** card damage moves avoided loss (×1 3.2M → ×2 6.0M → ×4 9.1M → ×8 11.0M) but the cost floor is ~20M of **shop rerolls** (5M each until EDR is offered; week rows show 1–4 rerolls before purchase), so security price and fee cuts cannot reach break-even. Next grid (T380 `--reroll-cost-vnd 175000`, the t367 candidate) on Actions at 3aa227d: labels `g2-r175-*`.
+
+## B-8 grid 2, reroll 175k (GitHub Actions, 3aa227d, coordinator 2026-12-10)
+
+Same design (26 w × 8 seats × 48 seeds, base vs `defense-1`, match-wide scales) with `--reroll-cost-vnd 175000` (the t367 candidate).
+
+| Card fee | Security cost | Compliant | Mean cost | Mean avoided | Net 95 % CI | B-8 | Player base wins |
+|---|---|---|---|---|---|---|---|
+| ×1 | 100 % | 45/48 | 25.0M | 3.2M | −23.0 … −20.3M | FAIL | 46/48 |
+| ×4 | 100 % | 42/48 | 25.0M | 9.1M | −20.1 … −11.1M | FAIL | 39/48 |
+| ×4 | 50 % | 42/48 | 12.9M | 9.1M | −8.0 … +1.1M | straddles 0 | 39/48 |
+| ×2 | 50 % | 45/48 | 12.9M | 6.0M | −9.2 … −4.0M | FAIL | 46/48 |
+| ×4 | 25 % | 42/48 | 6.8M | 9.1M | −1.9 … +7.1M | straddles 0 | 39/48 |
+| ×2 | 25 % | 45/48 | 6.8M | 6.0M | −3.1 … +2.1M | straddles 0 | 46/48 |
+
+Max single-hazard loss ≤ 1.88 % of week-opening cash, 0 hazard-coincident insolvencies. **Reading:** with cheap rerolls the cost is purchase + fees, and at 25 % security price 1★ defense breaks even. **Candidate:** reroll 175k, security 25 %, card recovery fee ×2 (break-even point estimate −0.5M); ×4 also breaks even but lowers the player's base wins 46 → 39 of 48, a risk for the 10 pp profile-shift band. Confirmation wave (seeds 49–144, arms `defense-1,cards-off`) on Actions: `g3-r175-f2-c2500`, `g3-r175-f4-c2500`.
