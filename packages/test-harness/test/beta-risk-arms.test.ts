@@ -445,6 +445,8 @@ it('ERROR T377 match-wide scales raise card recovery fees and cut security price
   expect(edr(scaled).basePriceVnd).toBe(edr(base).basePriceVnd / 4)
   expect(edr(scaled).stars.map(star => star.weeklyFeeVnd)).toEqual(edr(base).stars.map(star => Math.round(star.weeklyFeeVnd / 4)))
   expect(scaled.tech!.families.find(row => row.id === 'erp')).toEqual(base.tech!.families.find(row => row.id === 'erp'))
+  expect(riskContent(loadContent('an-phu-beta'), { rerollCostVnd: 175_000 }).tech!.rules.rerollCostVnd).toBe(175_000)
+  expect(() => createExperiment({ rerollCostVnd: 5_000_001 })).toThrow()
   expect(() => createExperiment({ cardFeeX: 9 })).toThrow()
   expect(() => createExperiment({ securityCostBps: 499 })).toThrow()
 })
