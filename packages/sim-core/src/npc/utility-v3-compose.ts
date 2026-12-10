@@ -227,6 +227,10 @@ export function composeV3(state: MatchState, companyId: string, content: Content
     if (!history.length) return commands
     // shortcut: own report profit proxies operating contribution; split recurring/one-off costs when owner report lines exist.
     const stay = SignedMoneyVndSchema.parse(Number(history.reduce((sum, row) => sum + BigInt(row.netProfitVnd), 0n) / BigInt(history.length)))
+    const ownProxy = publicSeatContribution(publicContent, company.regionId!, company.categoryId!)
+    if (ownProxy === null || ownProxy <= 0) return commands
+    // Scale public upside by our own realized performance so SETUP optimism cannot drive routine pivots.
+    const calibration = Math.max(0, Math.min(1, stay / ownProxy))
     // shortcut: full book value of owner-held stock is the liquidation-loss ceiling; refine when owner recovery quotes exist.
     const liquidationLossVnd = money([...state.inventoryLots.filter(row => row.owner.kind === 'COMPANY' && row.owner.companyId === companyId),
       ...(openingChannels?.ownedShelfLots ?? [])].reduce((sum, row) => sum + BigInt(row.qty) * BigInt(row.unitCostVnd) + BigInt(row.costRemainderVnd), 0n))
@@ -242,7 +246,7 @@ export function composeV3(state: MatchState, companyId: string, content: Content
           return [{ targetCategoryId: quote.toCategoryId, targetStorageAvailable: true,
             costs: { refitVnd: quote.refitVnd, storageVnd: quote.storageVnd,
               openingStockVnd: quote.openingStockVnd, twoWeekOperatingVnd: quote.twoWeekOperatingVnd },
-            weeklyContributionVnd: SignedMoneyVndSchema.parse(Math.floor(estimate)), liquidationLossVnd }]
+            weeklyContributionVnd: SignedMoneyVndSchema.parse(Math.floor(estimate * calibration)), liquidationLossVnd }]
         }) } }))
   }
   return commands
