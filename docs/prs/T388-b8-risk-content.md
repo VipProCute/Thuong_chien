@@ -1,0 +1,3 @@
+T388 B-8 content: security families at 12.5 % price and fees, card recovery fees ×3, consultant fee 175k
+Kaggle grid 4 at 4f0c5b6 (26 w × 8 seats × 48 seeds): ×3 / 12.5 % / 175k gives 1★ defense net +0.5…+6.8M (PASS, 45 compliant seeds), cards on/off profile shift ≤ 4.2 pp, targeting fair (90 vs 90), max single hazard 1.83 % of week-opening cash, 0 insolvencies. S3 keeps its historical rules. Risk provenance doc updated by the coordinator.
+Worker gpt-6.1-terra: content 274 passed, 3 failed (2 whole-content checksums re-pinned by the coordinator from Actions, 1 provenance doc fixed); typecheck 0.
