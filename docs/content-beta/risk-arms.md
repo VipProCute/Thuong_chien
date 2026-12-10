@@ -145,3 +145,15 @@ NPCs play ~40 cards per match (≈ 26 succeed). Raw hazards 4,284; max single-ha
 **CTO ruling (sample size):** the ≥ 2,000-seed floor above is replaced, for B-8 break-even and B-9, by a decision rule: at least 40 compliant paired seeds and a 95 % seed-bootstrap CI that lies wholly on one side of the threshold. A CI that straddles the threshold adds seeds in waves of 48 until it does not (or 480 seeds, then UNMEASURED). A05 targeting fairness and the profile-shift band keep their own counts. T375 applies it in `summarizeRisk` (B-8 break-even, B-9 score gaps). Re-summarized riskx: B-8 FAIL; B-9 dr-1 PASS, overall UNMEASURED until dr-2/dr-3 run.
 
 **Reading:** B-8 **FAIL** — 1★ defense costs ~13× what it saves; cards hurt too little for prevention to pay. B-9 **PASS for DR-1** (upper bound −4.4 % ≤ 5 %), and DR-1 is not worth buying either. Both say the same thing: risk losses are too small relative to security/DR prices. Next: arms `security-price-half`, `aggression-high` on the same 48 seeds to see which knob reaches break-even, then a content change (card damage or security price) with T295 economy-flow before/after.
+
+## Exploration 2026-12-10 wave 2 (Kaggle `tc-riskw2-0fbbb87`, coordinator)
+
+Same 48 seeds, 52 weeks × 8 seats; arms `defense-1`, `security-price-half`, `aggression-high` (+ base). Summarized with T375 (≥ 40 compliant seeds).
+
+| Arm | Compliant | Mean cost | Mean avoided loss | Net 95 % CI | B-8 |
+|---|---|---|---|---|---|
+| `defense-1` | 45/48 | 50.3M | 3.9M | −52.5M … −40.4M | FAIL |
+| `security-price-half` | 45/48 | 40.3M | 3.9M | −42.5M … −30.5M | FAIL |
+| `aggression-high` | 45/48 | 50.3M | −15.6M | −73.1M … −58.7M | FAIL |
+
+**Reading:** halving the security base price only removes 10M of the 50M cost (half the 20M purchase); the other ~30M is weekly tech fees, which the knob does not touch. Raising NPC aggression makes the defended player lose *more* than its undefended pair; a negative avoided loss points at targeting moving onto the buyer or at noise, so it does not help break-even. Knobs (2) and (3) of GDD §7 fail. The GDD target is a **26-week** match, while waves 1–2 ran 52 weeks. Next: wave 3 `tc-riskw3-c104e8a` = knob (1) `defense-visible` vs `defense-hidden`, with `defense-1` and `security-price-half` at 26 weeks. If that still fails, the remaining D10 lever is card impact ("tác động", PO-approved as a default to tune by B-8).
