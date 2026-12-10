@@ -157,3 +157,16 @@ Same 48 seeds, 52 weeks × 8 seats; arms `defense-1`, `security-price-half`, `ag
 | `aggression-high` | 45/48 | 50.3M | −15.6M | −73.1M … −58.7M | FAIL |
 
 **Reading:** halving the security base price only removes 10M of the 50M cost (half the 20M purchase); the other ~30M is weekly tech fees, which the knob does not touch. Raising NPC aggression makes the defended player lose *more* than its undefended pair; a negative avoided loss points at targeting moving onto the buyer or at noise, so it does not help break-even. Knobs (2) and (3) of GDD §7 fail. The GDD target is a **26-week** match, while waves 1–2 ran 52 weeks. Next: wave 3 `tc-riskw3-c104e8a` = knob (1) `defense-visible` vs `defense-hidden`, with `defense-1` and `security-price-half` at 26 weeks. If that still fails, the remaining D10 lever is card impact ("tác động", PO-approved as a default to tune by B-8).
+
+## B-8 tuning grid, reroll 5M (Colab, 47fc22d, coordinator 2026-12-10)
+
+26 weeks × 8 seats × 48 seeds, base vs `defense-1`, T377 match-wide scales (`--card-fee-x`, `--security-cost-bps`) so base and treatment share content.
+
+| Card fee | Security cost | Compliant | Mean cost | Mean avoided | Net 95 % CI | B-8 |
+|---|---|---|---|---|---|---|
+| ×4 | 50 % | 42/48 | 32.6M | 9.1M | −30.9 … −16.2M | FAIL |
+| ×8 | 50 % | 32/48 | 34.5M | 11.0M | −34.0 … −13.7M | UNMEASURED (< 40 compliant) |
+| ×4 | 25 % | 42/48 | 26.5M | 9.1M | −24.9 … −10.1M | FAIL |
+| ×2 | 25 % | 45/48 | 26.8M | 6.0M | −26.8 … −14.9M | FAIL |
+
+Max single-hazard loss 1.91 % of week-opening cash and 0 hazard-coincident insolvencies in every cell. **Reading:** card damage moves avoided loss (×2 6.0M → ×4 9.1M → ×8 11.0M) but the cost floor is ~20M of **shop rerolls** (5M each until EDR is offered; week rows show 1–4 rerolls before purchase), so security price and fee cuts cannot reach break-even. Next grid (T380 `--reroll-cost-vnd 175000`, the t367 candidate) on Actions at 3aa227d: labels `g2-r175-*`.
