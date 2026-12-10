@@ -1,7 +1,7 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-12-11 05:55, session 12 (coordinator Opus). `main` = e95fc36 (T396), pushed (contracts **0.12.16**); `verify/s12f` = T397 + T398 on top (merge when `v12k-1d60150` harness is green; T397 alone was green in `v12j-72c4116`).
+Last update: 2026-12-11 06:00, session 12 (coordinator Opus). `main` = T398 merge + PROGRESS, pushed (contracts **0.12.16**); harness green in `v12k-1d60150`.
 **Heavy runs go to Modal, not the user's machine** (user, 2026-12-01): `python -m modal run --detach scripts/modal/tune_npc.py --label <name> [--cmd "<npm command>"] --cores N --budget-usd X` ships `git archive $TC_REF` and caps cost by timeout. Modal Starter gives 30 USD credit per month (reset on the 1st); the user's cap is the 30 USD credit, max 25 USD per run. Logs and results: volume `tc-tune-npc` (`python -m modal volume get tc-tune-npc run-<sha>-<label>.log .`). Spend today ~0.1 USD before the big runs.
 Also read before any market, content-balance or engine work: `docs/PLAN-MARKET.md` (status table, gates G1–G4) and `docs/ENGINE-INTEGRATION.md` (how market models plug in). For NPCs: `docs/model/npc-utility-v1.md`.
 
