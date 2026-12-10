@@ -22,7 +22,7 @@ describe('T369 one-operator store candidate (no match or experiment)', () => {
     const unchanged = { ...content, channels: { ...content.channels!, retailSites: content.channels!.retailSites
       .map(({ staffRequired: _staff, ...row }) => row) } }
     expect(createHash('sha256').update(JSON.stringify(unchanged)).digest('hex'))
-      .toBe('6f9e0562addc86635bfc91dec4c18167e443784cd15eb2fe8a2767e687c27186')
+      .toBe('3a644934e582ecccfcf4d25ea5639b11db6ae133226bd59603ddeda449aa7e08')
     expect(content.startingWorkforce.sales, 'ERROR T369 paid routes are not reused by store').toBe(2)
     expect(wage).toBe(2_000_000)
     expect(site.staffRequired! * wage + site.weeklyFixedCashCostVnd).toBe(4_000_000)

@@ -30,7 +30,7 @@ it('ERROR beta-perf seed=1 week=1..2: eight companies stay within the threefold 
   // utility-v3 (T365): ~7.7 s alone on this PC, 13.4 s on Kaggle inside the full suite; 24 s catches a 3x regression.
   expect(timings.reduce((sum, ms) => sum + ms, 0), 'ERROR beta-perf seed=1 week=1..2').toBeLessThan(24_000)
   // T388/T389 content
-  expect(hashes, 'ERROR beta-perf-hash seed=1 week=1..2').toEqual(['57b75841', '5ee0575e'])
+  expect(hashes, 'ERROR beta-perf-hash seed=1 week=1..2').toEqual(['48f3e6ed', 'df33c11e'])
 }, 60_000)
 
 it('ERROR beta-pantry-batch seed=1 week=1: sequential purchases match standalone snapshots and conserve future debits', () => {

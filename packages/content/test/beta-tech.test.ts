@@ -249,7 +249,7 @@ describe('T370 content-priced rerolls', () => {
   })
   // T388/T389 content
   it.each([
-    ['an-phu-beta', '811a17d289cdee7cf8b22ce403b2f2caf210b98e6d5245a46d5357c822e01862'],
+    ['an-phu-beta', '27b38b79700e5c82ad3ac5f4beaefe427277a419b2624977d77f943037387446'],
     ['an-phu-m1', '19f2d07091a5ada4fa4e27227cddc2bc9efd462c6e2cc2ece8361d1258075bf5'],
   ])('ERROR T370 registered checksum %s: preserves every serialized content byte', (version, checksum) => {
     expect(createHash('sha256').update(JSON.stringify(loadContent(version))).digest('hex')).toBe(checksum)

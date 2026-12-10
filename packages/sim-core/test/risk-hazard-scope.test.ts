@@ -94,5 +94,5 @@ test('ERROR risk hazard all targets present preserves the existing hash seed=11 
   // Captured before the dispatch fix, with every scheduled warehouse present.
   // T306 adds research latestFreeRow to Beta state; T303's hazard filter itself kept 42ffa642 before that. T262d and T262e content move it again.
   // T388/T389 content
-  expect(result.stateHash, 'ERROR risk-hazard-hash seed=11 week=5').toBe('edf4a88e')
+  expect(result.stateHash, 'ERROR risk-hazard-hash seed=11 week=5').toBe('51f01c1a')
 })
