@@ -64,6 +64,19 @@ describe('T316a scoring v2 contracts', () => {
     }
   })
 
+  it('ERROR scoring v2 accepts an optional bounded seat-share window without inserting a default', () => {
+    expect(JSON.stringify(ScoringV2Schema.parse(scoringV2))).toBe(JSON.stringify(scoringV2))
+    expect(ScoringV2Schema.parse(scoringV2)).not.toHaveProperty('seatShareWeeks')
+    for (const seatShareWeeks of [1, 4, 52]) {
+      const value = { ...scoringV2, seatShareWeeks }
+      expect(ScoringV2Schema.parse(value)).toEqual(value)
+      expect(ContentSchema.parse({ ...content, scoringV2: value }).scoringV2).toEqual(value)
+    }
+    for (const seatShareWeeks of [0, 53, 1.5, '4', null, NaN, Infinity]) {
+      expect(ScoringV2Schema.safeParse({ ...scoringV2, seatShareWeeks }).success).toBe(false)
+    }
+  })
+
   it('ERROR scoring v2 rejects malformed config and annual par overflow', () => {
     for (const costOfCapitalBps of [-1, 5001, 0.5, '1000', null, NaN, Infinity]) {
       expect(ScoringV2Schema.safeParse({ ...scoringV2, costOfCapitalBps }).success).toBe(false)

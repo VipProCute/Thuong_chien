@@ -58,7 +58,8 @@ function requireCompanyRows(rows: { companyId: string }[], companyIds: Set<strin
 
 function v2Components(row: RankedCompany, weeks: ScoringWeek[], config: ScoringV2, startingCashVnd: number): NonNullable<RankedCompany['v2']> {
   let parAnnualSum = 0n, shareNumerator = 0n, shareDenominator = 1n, tradingWeeks = 0n
-  for (const week of weeks) {
+  const orderedWeeks = config.seatShareWeeks === undefined ? weeks : [...weeks].sort((a, b) => b.round - a.round)
+  for (const week of orderedWeeks) {
     const own = week.companies.find(company => company.companyId === row.companyId)!
     if (!own.regionId || !own.categoryId) throw new Error(`Missing scoring v2 seat for ${row.companyId} week ${week.round}`)
     const seat = week.companies.filter(company => company.regionId === own.regionId && company.categoryId === own.categoryId)
@@ -67,7 +68,7 @@ function v2Components(row: RankedCompany, weeks: ScoringWeek[], config: ScoringV
     if (!par) throw new Error(`Missing scoring v2 par for ${own.regionId}/${own.categoryId} occupancy ${occupancy}`)
     parAnnualSum += BigInt(par.profitVnd)
     const sold = seat.reduce((sum, company) => sum + BigInt(company.shelfValueSold), 0n)
-    if (sold === 0n) continue
+    if (sold === 0n || (config.seatShareWeeks !== undefined && tradingWeeks >= BigInt(config.seatShareWeeks))) continue
     shareNumerator = shareNumerator * sold + BigInt(own.shelfValueSold) * BigInt(seat.length) * shareDenominator
     shareDenominator *= sold
     tradingWeeks++

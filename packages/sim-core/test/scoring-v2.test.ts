@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { expect, it } from 'vitest'
 import { RankedCompanySchema, fixtureInventoryCase, type ScoringV2 } from '@tc/contracts'
 import { scoreFinalMatch, SCORING_V2_WEIGHTS_BPS, type FinalScoringInput } from '../src/scoring.ts'
@@ -52,6 +53,12 @@ it('ERROR scoring-v2 hand-computed shared and solo seats, every component and we
   input.state.companies.reverse(); input.companies.reverse(); input.weeks.reverse()
   for (const week of input.weeks) week.companies.reverse()
   expect(scoreFinalMatch(input)).toEqual(result)
+})
+
+it('ERROR scoring-v2 absent seatShareWeeks preserves existing fixture bytes week=52', () => {
+  const input = fixture()
+  expect(input.scoringV2).not.toHaveProperty('seatShareWeeks')
+  expect(createHash('sha256').update(JSON.stringify(scoreFinalMatch(input))).digest('hex')).toMatchInlineSnapshot(`"f52c197fab576aec4d441b59adcc8cf2f5b04f69cf39bac09f2a8fc3505e0de2"`)
 })
 
 it.each([[8999, 'D'], [9000, 'C'], [9699, 'C'], [9700, 'B'], [10299, 'B'], [10300, 'A'], [10999, 'A'], [11000, 'S']] as const)(
@@ -144,6 +151,71 @@ it('ERROR scoring-v2 weekly seat shares skip empty seats, average fractions exac
   input.weeks.forEach(week => { week.companies.forEach(row => { row.shelfValueSold = 0 }) })
   expect(own(input).v2!.seatShareBps).toBe(0)
   expect(own(input, 'c').v2!.seatShareBps).toBe(0)
+})
+
+it('ERROR scoring-v2 trailing four rewards late share without changing full-history financials week=8', () => {
+  const input = fixture(8)
+  for (const week of input.weeks) {
+    week.companies[0].shelfValueSold = week.round <= 4 ? 10 : 80
+    week.companies[1].shelfValueSold = week.round <= 4 ? 90 : 20
+  }
+  const full = own(input)
+  input.scoringV2.seatShareWeeks = 4
+  const before = structuredClone(input), recent = own(input)
+  expect(full.v2!.seatShareBps).toBe(9000)
+  expect(recent.v2!.seatShareBps).toBe(16000)
+  expect(recent.scoreBps).toBe(full.scoreBps + 1400)
+  expect(recent.v2).toEqual({ ...full.v2, seatShareBps: 16000,
+    componentsBps: { ...full.v2!.componentsBps, seatShare: 16000 },
+    weightedPartsBps: { ...full.v2!.weightedPartsBps, seatShare: 3200 } })
+  expect(recent.cumulativeProfitVnd).toBe(1100)
+  expect(recent.componentsBps).toEqual(full.componentsBps)
+  expect(recent.weightedPartsBps).toEqual(full.weightedPartsBps)
+  expect(input).toEqual(before)
+  const result = scoreFinalMatch(input)
+  input.weeks.reverse()
+  expect(scoreFinalMatch(input)).toEqual(result)
+})
+
+it('ERROR scoring-v2 trailing window skips zero seat trade, not zero own trade, and averages exact fractions week=8', () => {
+  const input = fixture(8)
+  input.scoringV2.seatShareWeeks = 4
+  const sales = [[100, 0], [100, 0], [0, 100], [2, 1], [1, 2], [0, 0], [9, 1], [0, 0]]
+  for (const [index, week] of input.weeks.entries()) {
+    week.companies[0].shelfValueSold = sales[index][0]
+    week.companies[1].shelfValueSold = sales[index][1]
+  }
+  // Trading weeks 3, 4, 5, 7: 2 * (0 + 2/3 + 1/3 + 9/10) / 4 = .95.
+  expect(own(input).v2!.seatShareBps).toBe(9500)
+  input.weeks.reverse()
+  expect(own(input).v2!.seatShareBps).toBe(9500)
+})
+
+it.each([[1, 13333], [4, 10000], [52, 10000]])(
+  'ERROR scoring-v2 window=%i averages available trading weeks or returns zero week=3', (seatShareWeeks, expected) => {
+    const input = fixture(3)
+    input.scoringV2.seatShareWeeks = seatShareWeeks
+    input.weeks[0].companies[0].shelfValueSold = 1
+    input.weeks[0].companies[1].shelfValueSold = 2
+    input.weeks[1].companies[0].shelfValueSold = 2
+    input.weeks[1].companies[1].shelfValueSold = 1
+    input.weeks[2].companies.forEach(row => { row.shelfValueSold = 0 })
+    expect(own(input).v2!.seatShareBps).toBe(expected)
+    expect(own(input, 'c').v2!.seatShareBps).toBe(10000)
+    input.weeks.forEach(week => { week.companies.forEach(row => { row.shelfValueSold = 0 }) })
+    expect(own(input).v2!.seatShareBps).toBe(0)
+    expect(own(input, 'c').v2!.seatShareBps).toBe(0)
+  },
+)
+
+it.each(['seat', 'par'])('ERROR scoring-v2 trailing window still validates early %s week=8', kind => {
+  const input = fixture(8)
+  input.scoringV2.seatShareWeeks = 4
+  if (kind === 'seat') {
+    delete input.weeks[0].companies[0].regionId
+    delete input.weeks[0].companies[0].categoryId
+  } else input.weeks[0].companies[0].regionId = 'missing'
+  expect(() => scoreFinalMatch(input)).toThrow(kind === 'seat' ? /Missing scoring v2 seat/ : /Missing scoring v2 par/)
 })
 
 it('ERROR scoring-v2 sector and region switches use each historical seat and occupancy week=3', () => {
