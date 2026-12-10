@@ -208,7 +208,7 @@ describe('tech shop states and mockup sections', () => {
     const tree = draw(props({ owner: sold }))
     expect(text(tree)).toContain('Đã mua hết 5 sản phẩm.')
     for (let i = 0; i < 5; i++) disabled(tree, `shop-sold-${i}`, 'Đã bán')
-    expect(text(tree)).toContain('Ô này không tự đầy lại trong vòng; sẽ được làm mới vào tuần sau.')
+    expect(text(tree)).toContain('Ô này không tự đầy lại trong vòng; tuần sau sẽ có đề xuất mới.')
   })
   it('fails closed for an offer with missing catalogue data and supports retry', () => {
     const p = props({ content: { ...content, products: content.products.filter(p => p.id !== 'viettel_dms') } })
@@ -277,7 +277,7 @@ describe('offer confirmation, draft cash and shop actions', () => {
     const tree = draw(p)
     const ledger = text(panel(tree, 'Giao dịch nháp vòng này'))
     expect(ledger).toContain('Mua Tre Xanh WMS · −20 tr')
-    expect(ledger).toContain('Làm mới 2 lần · 10 trKhông hoàn')
+    expect(ledger).toContain('Thuê tư vấn 2 lần · 10 trKhông hoàn')
     expect(ledger).toContain('38 tr → 18 tr (dự thảo)')
     expect(text(tree)).toContain('1/8')
     click(action(tree, 'draft-old-offer'))
@@ -325,7 +325,7 @@ describe('offer confirmation, draft cash and shop actions', () => {
   })
   it.each(['exhausted', 'cash'])('disables reroll when %s', kind => {
     const owner = projection([], 10, {}, kind === 'exhausted' ? { rerollsUsed: 3, offers: projection().company.shop.offers.map(o => ({ ...o, refreshIndex: 3 })) } : {})
-    disabled(draw(props({ owner, cash: kind === 'cash' ? 0 : 500_000_000 })), 'reroll', kind === 'exhausted' ? 'Đã hết lượt làm mới tuần này' : 'Không đủ tiền mặt dự thảo')
+    disabled(draw(props({ owner, cash: kind === 'cash' ? 0 : 500_000_000 })), 'reroll', kind === 'exhausted' ? 'Đã hết lượt thuê tư vấn tuần này' : 'Không đủ tiền mặt dự thảo')
   })
   it.each(['locked', 'pending'])('disables all economy controls while %s and preserves input state', kind => {
     const p = props({ owner: projection([owned('viettel_dms', true), owned('viettel_wms')]), ...(kind === 'locked' ? { lockedReason: 'Đã chốt kế hoạch' } : { pendingAction: 'reroll' }) })
@@ -640,7 +640,7 @@ describe('W17 tech shop gate render evidence', () => {
     const offers = original.map((offer, i) => i === 1 ? sold : offer)
     const tree = draw(props({ owner: projection([], 10, {}, { offers, lockedForWeek: 11 }) }))
     expect(html(offerCard(tree, 1))).toContain('Giữ sang vòng sau')
-    expect(text(offerCard(tree, 2))).toContain('sẽ được làm mới vào tuần sau')
+    expect(text(offerCard(tree, 2))).toContain('tuần sau sẽ có đề xuất mới')
     disabled(tree, 'shop-sold-wms', 'Đã bán')
     expect(text(tree)).toContain('Đã khóa · giữ tới tuần 11')
     resetHooks()

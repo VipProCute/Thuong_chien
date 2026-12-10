@@ -36,9 +36,11 @@ const BusinessSchema = z.strictObject({ company: CompanySchema,
     .transform(channels => CompanyChannelStateSchema.parse({ ...channels,
       ownedShelfLots: [], channelMix: [], onlinePrices: [], onlineOrders: [] })).optional() })
 
+const ApplicabilityWeekSchema = z.number().int().min(1).max(52)
+
 /** Eligible business bases, not positive losses or incidents; absent business facts never expose catalogue scopes. */
 export function techApplicabilityKeys(content: TechContent, business?: TechContext['business'], week = 1): string[] {
-  z.number().int().min(1).max(52).parse(week)
+  ApplicabilityWeekSchema.parse(week)
   if (!business) return []
   const { company, content: data, channels } = BusinessSchema.parse(business)
   if (channels && channels.companyId !== company.id) throw new Error('Tech channel exposure belongs to another company')
