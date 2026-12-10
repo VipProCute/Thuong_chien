@@ -7,6 +7,10 @@ import {
 import { resolveVendorStacks } from './vendors.ts'
 import { sellTechInventory, type TechInventoryUpdate } from './inventory.ts'
 
+const ApplicabilityKeysSchema = z.array(IdSchema).max(100)
+const HistoryWeeksSchema = z.number().int().min(0).max(52)
+const VendorRuntimeSchema = z.strictObject({ hasEligibleReceivables: z.boolean(), hasMarketing: z.boolean() }).optional()
+
 type EquipmentInput = {
   company: TechCompanyState
   content: TechContent
@@ -68,8 +72,8 @@ export function equipTechInventory(input: EquipmentInput & {
 /** Draft preview or effective-week snapshot only: resolve must use techProductsForWeek, never the live draft. */
 export function resolveTechEquipment(input: TechEquipmentInput): TechEquipmentResolution {
   const { company, content } = readEquipment(input)
-  const keys = z.array(IdSchema).max(100).parse(input.applicabilityKeys)
-  const historyWeeks = z.number().int().min(0).max(52).parse(input.historyWeeks)
+  const keys = ApplicabilityKeysSchema.parse(input.applicabilityKeys)
+  const historyWeeks = HistoryWeeksSchema.parse(input.historyWeeks)
   if (historyWeeks >= company.shop.week) throw new Error('Tech prerequisites require completed history only')
   const candidates = company.products.filter(owned => {
     const product = content.products.find(product => product.id === owned.productId)!
@@ -94,7 +98,7 @@ export function resolveTechEquipment(input: TechEquipmentInput): TechEquipmentRe
     }
   }
   const activeProducts = candidates.filter(product => active.has(product.familyId))
-  const runtime = z.strictObject({ hasEligibleReceivables: z.boolean(), hasMarketing: z.boolean() }).optional().parse(input.vendorRuntime)
+  const runtime = VendorRuntimeSchema.parse(input.vendorRuntime)
   const vendors = resolveVendorStacks(content, activeProducts, meets, keys, runtime)
   return {
     slotsUsed: company.products.filter(product => product.equipped).length,
