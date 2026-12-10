@@ -289,7 +289,7 @@ describe('server rejection display, locks and undo', () => {
     const rejections = elements(p.draftLedger, n => String(n.props.className).split(' ').includes('tc-tech-rejection'))
     expect(rejections).toHaveLength(1)
     expect(rejections[0]!.props.role).toBe('alert')
-    expect(text(rejections[0])).toContain('Làm mới cửa hàng')
+    expect(text(rejections[0])).toContain('Thuê tư vấn tìm giải pháp')
     expect(text(rejections[0])).toContain(reason)
     expect(elements(p.draftLedger, n => n.props.role === 'alert')).toHaveLength(1)
     expect(p.actionErrors?.reroll).toBe(reason)

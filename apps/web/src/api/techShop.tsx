@@ -23,7 +23,7 @@ function commandLabel(command: TechCommand, content: TechContent): string {
   switch (command.type) {
     case 'BUY_OFFER': return 'Mua / nâng cấp theo ô cửa hàng'
     case 'BUY_DIRECT_ACTIVE': return `Mua trực tiếp ${name}`
-    case 'REROLL_SHOP': return 'Làm mới cửa hàng'
+    case 'REROLL_SHOP': return 'Thuê tư vấn tìm giải pháp'
     case 'LOCK_SHOP': return command.locked ? 'Khóa cửa hàng' : 'Bỏ khóa cửa hàng'
     case 'SET_TECH_FOCUS': return command.productId ? `Nhắm nâng cấp ${name}` : 'Bỏ nhắm nâng cấp'
     case 'EQUIP_TECH': return `Trang bị / đổi nhà cung cấp ${name}${command.sellReplaced ? ', bán bản cũ' : ''}`

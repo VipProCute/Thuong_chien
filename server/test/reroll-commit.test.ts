@@ -15,7 +15,7 @@ const seed = 323
 const dirs: string[] = []
 const content = loadContent('an-phu-beta')
 const reroll: Command = { type: 'REROLL_SHOP' }
-const message = 'Lượt đổi cửa hàng đã chốt; phải giữ nguyên trước các lệnh công nghệ khác và không được hoàn phí.'
+const message = 'Lượt thuê tư vấn đã chốt; phải giữ nguyên trước các lệnh công nghệ khác và không được hoàn phí.'
 const cookieOf = (header: string | string[] | undefined) => String(header).split(';')[0]!
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
 
