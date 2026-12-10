@@ -262,6 +262,11 @@ export const betaTech: TechContent = TechContentSchema.parse({
       ...family, basePriceVnd: security[0],
       stars: family.stars.map((star, index) => ({ ...star, weeklyFeeVnd: security[1][index]! })),
     }
+    // T394 B-2 (Actions tv14-t367-crm-8be775d): adopt measured CRM economics without changing effects.
+    if (family.id === 'crm') return {
+      ...family, basePriceVnd: 1_500_000,
+      stars: family.stars.map((star, index) => ({ ...star, weeklyFeeVnd: [30_000, 60_000, 120_000][index]! })),
+    }
     // T348 game assumptions, to measure; fixed ACTIVE unlocks have no passive magnitudes to inflate.
     if (family.kind === 'ACTIVE') return {
       ...family, basePriceVnd: family.basePriceVnd / 5,

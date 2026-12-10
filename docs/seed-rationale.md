@@ -1603,6 +1603,8 @@ Array paths use channel kind where needed and `[*]` otherwise. All money is inte
 | `channels.onlineChannels[MARKETPLACE].settlementDays` | 7 days | GDD §4.12/§15: platform settlement delay. |
 | `channels.onlineChannels[D2C].requiredActiveStars.DMS` | 1 star | GDD §4.12/§15: equipped DMS opening prerequisite. |
 | `channels.onlineChannels[D2C].requiredActiveStars.CRM` | 1 star | GDD §4.12/§15: equipped CRM opening prerequisite. |
+| `tech.families[crm].basePriceVnd` | 1,500,000 | T394 B-2, Actions `tv14-t367-crm-8be775d`: adopt T367 CRM acquisition price; baseline remains 15,000,000. |
+| `tech.families[crm].stars[*].weeklyFeeVnd` | 30,000 / 60,000 / 120,000 | T394 B-2, Actions `tv14-t367-crm-8be775d`: T367 fees for 1★ / 2★ / 3★; baseline remains 300,000 / 600,000 / 1,200,000. |
 | `channels.onlineChannels[D2C].setupVnd` | 20_000_000 | GDD §4.12/§15: web setup payment. |
 | `channels.onlineChannels[D2C].buildDays` | 7 days | GDD §4.12/§15: activates the week after opening is locked. |
 | `channels.onlineChannels[D2C].weeklyFixedVnd` | 2_000_000 | GDD §4.12/§15: recurring D2C fixed expense. |
