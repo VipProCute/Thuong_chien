@@ -21,11 +21,12 @@ const fixedEngine = { ...engine, createInitialState: (...args: Parameters<typeof
   return engine.createInitialState(...args)
 } }
 
-function harness(week = 1) {
+function harness(week = 1, content?: ReturnType<typeof loadContent>) {
   const dir = mkdtempSync(join(tmpdir(), 'tc-tech-')); dirs.push(dir)
   const dbPath = join(dir, 'game.sqlite')
   const db = sqliteDb(dbPath)
-  const app = buildServer({ engine: fixedEngine, loadContent, db, dbPath, now: () => now })
+  const app = buildServer({ engine: fixedEngine,
+    loadContent: version => content && version === content.contentVersion ? content : loadContent(version), db, dbPath, now: () => now })
   onTestFailed(({ task }) => { console.error(`ERROR ${task.name} seed=${seed} week=${week}`) })
   return { app, db, dbPath }
 }
@@ -182,7 +183,9 @@ it('buys, rerolls and sells in a preview without mutating cash/board; saves and 
 })
 
 it('rejects unavailable offers and overspending before projecting accepted commands only', async () => {
-  const h = harness()
+  const content = structuredClone(loadContent('an-phu-beta'))
+  content.tech!.rules.rerollCostVnd = 5_000_000 // Keep the low-cash scenario unable to fund both rerolls.
+  const h = harness(1, content)
   try {
     const { id, cookie, state } = await createStart(h)
     const commands: Command[] = [...Array.from({ length: 5 }, (): Command => ({ type: 'REROLL_SHOP' })),
@@ -196,7 +199,7 @@ it('rejects unavailable offers and overspending before projecting accepted comma
     const preview = await h.app.inject({ method: 'GET', url: `/api/matches/${id}/rounds/1/draft/preview`, headers: { cookie } })
     expect(preview.statusCode).toBe(200)
     expect(preview.json().state.tech.company.shop.rerollsUsed).toBe(3)
-    expect(preview.json().state.company.cash).toBe(state.company.cash - 15_000_000)
+    expect(preview.json().state.company.cash).toBe(state.company.cash - 3 * content.tech!.rules.rerollCostVnd)
     const normalized = await h.app.inject({ method: 'PUT', url: `/api/matches/${id}/rounds/1/draft`, headers: { cookie }, payload: {
       round: 1, expectedVersion: draft.json().version, idempotencyKey: 'keep-accepted-rerolls', commands: draft.json().accepted,
     } })
@@ -206,7 +209,7 @@ it('rejects unavailable offers and overspending before projecting accepted comma
     const { state: poor, config } = await saved(h, second.id)
     poor.companies[0]!.cash = 5_000_000
     const spending: Command[] = [{ type: 'REROLL_SHOP' }, { type: 'REROLL_SHOP' }]
-    const checked = engine.validateCommands(poor, 'player', spending, loadContent('an-phu-beta'), config)
+    const checked = engine.validateCommands(poor, 'player', spending, content, config)
     expect(checked.rejected.length).toBeGreaterThan(0)
     await h.db.run('UPDATE matches SET state_json=? WHERE id=?', JSON.stringify(poor), second.id)
     const overspent = await h.app.inject({ method: 'PUT', url: `/api/matches/${second.id}/rounds/1/draft`, headers: { cookie: second.cookie }, payload: {
@@ -217,7 +220,7 @@ it('rejects unavailable offers and overspending before projecting accepted comma
     expect(overspent.json().rejected).toEqual(checked.rejected)
     const poorPreview = await h.app.inject({ method: 'GET', url: `/api/matches/${second.id}/rounds/1/draft/preview`, headers: { cookie: second.cookie } })
     expect(poorPreview.statusCode).toBe(200)
-    expect(poorPreview.json().state.company.cash).toBe(5_000_000 - checked.accepted.length * 5_000_000)
+    expect(poorPreview.json().state.company.cash).toBe(poor.companies[0]!.cash - checked.accepted.length * content.tech!.rules.rerollCostVnd)
   } finally { await h.app.close() }
 })
 

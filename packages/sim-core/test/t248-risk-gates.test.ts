@@ -235,7 +235,7 @@ describe('V06', () => {
     const incident = hit.state.riskState!.companies.find(row => row.companyId === 'b')!.incidents[0]
     expect(incident.endsDayExclusive - incident.startedDay).toBe(3)
     expect(incident.lostVolumePacks).toBe(12)
-    expect(incident.recoveryFeeVnd).toBe(6_000_000)
+    expect(incident.recoveryFeeVnd).toBe(betaRisk.cards.find(row => row.id === malware.cardId)!.recoveryFeeVnd)
     expect(delivered(baseline, 'b')).toBe(70)
     expect(delivered(baseline, 'b') - delivered(hit, 'b')).toBe(12)
     const unequipped = play(state, 8, { a: [malware], b: [{ type: 'UNEQUIP_TECH', productId: 'bkav_ngfw' }] })
@@ -273,7 +273,7 @@ describe('V06', () => {
     const withoutVendor = resolveCard('SOC/SIEM', false).effects[0]
     expect(withoutVendor.endsDayExclusive - withoutVendor.startedDay).toBe(3)
     expect(Math.floor(70 * right.capacityCutBps * 2 / 70_000)).toBe(6)
-    expect(right.recoveryFeeVnd).toBe(6_000_000)
+    expect(right.recoveryFeeVnd).toBe(betaRisk.cards.find(row => row.id === malware.cardId)!.recoveryFeeVnd)
     expect(resolveCard('SOC/SIEM').state.cardResolutions).toEqual(resolveCard('SOC/SIEM', false).state.cardResolutions)
     expect(resolveCard('EDR').state.cardResolutions).toEqual(resolveCard('EDR', false).state.cardResolutions)
   })

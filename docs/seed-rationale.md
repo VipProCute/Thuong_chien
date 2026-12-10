@@ -1654,18 +1654,18 @@ Paths use catalogue ids instead of array indices; other arrays use zero-based in
 | Field | Value | Source / reason |
 |---|---|---|
 | `betaRisk.cards.channel_jam.costVnd` | `6000000` | GDD §7.5, §15:1542 — fixed card price. |
-| `betaRisk.cards.channel_jam.recoveryFeeVnd` | `4000000` | GDD §7.5, §15:1542 — separate recovery fee, not lost revenue. |
+| `betaRisk.cards.channel_jam.recoveryFeeVnd` | `12000000` | GDD §7.5, §15:1542 — separate recovery fee, not lost revenue; ×3 by T388 (B-8 grid 4, Kaggle 4f0c5b6). |
 | `betaRisk.cards.channel_jam.days` | `2` | GDD §7.5, §15:1542 — digital-channel interruption days. |
 | `betaRisk.cards.channel_jam.throughputCutBps` | `6000` | GDD §7.5, §15:1542 — affected digital throughput reduction. |
 | `betaRisk.cards.web_break.costVnd` | `6000000` | GDD §7.5, §15:1543 — fixed card price. |
-| `betaRisk.cards.web_break.recoveryFeeVnd` | `4000000` | GDD §7.5, §15:1543 — separate recovery fee. |
+| `betaRisk.cards.web_break.recoveryFeeVnd` | `12000000` | GDD §7.5, §15:1543 — separate recovery fee; ×3 by T388 (B-8 grid 4, Kaggle 4f0c5b6). |
 | `betaRisk.cards.web_break.days` | `2` | GDD §7.5, §15:1543 — no new D2C web orders during interruption. |
 | `betaRisk.cards.malware.costVnd` | `8000000` | GDD §7.5, §15:1544 — fixed card price. |
-| `betaRisk.cards.malware.recoveryFeeVnd` | `6000000` | GDD §7.5, §15:1544 — separate recovery fee. |
+| `betaRisk.cards.malware.recoveryFeeVnd` | `18000000` | GDD §7.5, §15:1544 — separate recovery fee; ×3 by T388 (B-8 grid 4, Kaggle 4f0c5b6). |
 | `betaRisk.cards.malware.days` | `3` | GDD §7.5, §15:1544 — affected processing days. |
 | `betaRisk.cards.malware.capacityCutBps` | `5000` | GDD §7.5, §15:1544 — admin/warehouse order-processing reduction. |
 | `betaRisk.cards.data_lock.costVnd` | `12000000` | GDD §7.5, §15:1545 — fixed card price. |
-| `betaRisk.cards.data_lock.recoveryFeeVnd` | `10000000` | GDD §7.5, §15:1545 — separate recovery fee. |
+| `betaRisk.cards.data_lock.recoveryFeeVnd` | `30000000` | GDD §7.5, §15:1545 — separate recovery fee; ×3 by T388 (B-8 grid 4, Kaggle 4f0c5b6). |
 | `betaRisk.cards.data_lock.days` | `3` | GDD §7.5, §15:1545 — manual-mode days. |
 | `betaRisk.disruption.enabledFromRound` | `8` | GDD §7.5, §15:1531 — card unlock. |
 | `betaRisk.disruption.baseSuccessBps` | `7000` | GDD §7.5, §15:1533 — before correct-type prevention. |
