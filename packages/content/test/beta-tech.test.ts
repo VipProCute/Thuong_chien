@@ -124,6 +124,21 @@ const scopesAndCaps: Record<TechEffect['metric'], [TechEffect['scope'], number]>
 
 const emptyPrerequisites = { equippedFamilyIds: [], minHistoryWeeks: 0, minPaidActiveApps: 0 }
 
+// T388 B-8 grid 4 (Kaggle 4f0c5b6): pin each scaled family in both adopted catalogues.
+it.each([
+  ['anti_ddos', 1_250_000, [18_750, 37_500, 75_000]],
+  ['waf', 1_250_000, [18_750, 37_500, 75_000]],
+  ['edr', 2_500_000, [25_000, 50_000, 100_000]],
+  ['backup_dr', 2_500_000, [25_000, 50_000, 100_000]],
+  ['ngfw', 2_500_000, [25_000, 50_000, 100_000]],
+  ['soc_siem', 2_500_000, [25_000, 50_000, 100_000]],
+] as const)('ERROR T388 security economics %s', (id, price, fees) => {
+  for (const tech of [betaTech, betaTechT367]) {
+    const family = tech.families.find(row => row.id === id)!
+    expect([family.basePriceVnd, family.stars.map(star => star.weeklyFeeVnd)]).toEqual([price, fees])
+  }
+})
+
 describe('T345 adopted technology economics and availability', () => {
   it('ERROR T345 schedule seed=1 week=9: opts only full Beta into earlier high-tier availability', () => {
     expect(betaTech.shopTierWeightsByWeek).toEqual([
@@ -148,7 +163,8 @@ describe('T345 adopted technology economics and availability', () => {
       ['ai_forecast', 25_000_000, [500_000, 1_000_000, 2_000_000]],
       ['rpa', 20_000_000, [300_000, 600_000, 1_200_000]],
       ['ipaas', 20_000_000, [300_000, 600_000, 1_200_000]],
-      ['soc_siem', 20_000_000, [200_000, 400_000, 800_000]],
+      // T388 B-8 grid 4 (Kaggle 4f0c5b6): SOC/SIEM also uses scaled adopted economics.
+      ['soc_siem', 2_500_000, [25_000, 50_000, 100_000]],
     ] as const
     for (const [id, price, fees] of expected) {
       const family = betaTech.families.find(row => row.id === id)!
@@ -160,9 +176,11 @@ describe('T345 adopted technology economics and availability', () => {
       expect({ ...family, basePriceVnd: legacy.basePriceVnd, stars: legacy.stars }).toEqual(legacy)
       expect(betaTech.rules.purchaseMultipliers.map(multiplier => multiplier * price)).toEqual([price, price * 2, price * 3])
     }
-    expect(betaTech.families.filter(row => row.tier <= 2 && row.kind === 'PASSIVE'))
-      .toEqual(betaTechBaseline.families.filter(row => row.tier <= 2 && row.kind === 'PASSIVE'))
-    expect(betaTech.rules).toEqual(betaTechBaseline.rules)
+    // T388 B-8 grid 4 (Kaggle 4f0c5b6): only security economics and the consultant fee diverge here.
+    const unchanged = (row: typeof betaTech.families[number]) => row.tier <= 2 && row.kind === 'PASSIVE'
+      && !['anti_ddos', 'waf', 'edr', 'backup_dr', 'ngfw'].includes(row.id)
+    expect(betaTech.families.filter(unchanged)).toEqual(betaTechBaseline.families.filter(unchanged))
+    expect({ ...betaTech.rules, rerollCostVnd: betaTechBaseline.rules.rerollCostVnd }).toEqual(betaTechBaseline.rules)
     expect(betaTech.products).toEqual(betaTechBaseline.products)
     expect(betaTech.vendors).toEqual(betaTechBaseline.vendors)
     expect(loadContent('an-phu-beta').tech).toEqual(betaTech)
@@ -192,7 +210,8 @@ describe('T348 active-app value assumptions', () => {
       const baseline = betaTechBaseline.families.find(row => row.id === family.id)!
       if (baseline.kind !== 'PASSIVE') throw new Error(`ERROR T348 passive kind seed=1 week=52 family=${family.id}`)
       expect(family.stars.map(star => star.effects)).toEqual(baseline.stars.map(star => star.effects))
-      if (family.tier <= 2) expect(family).toEqual(baseline)
+      // T388 B-8 grid 4 (Kaggle 4f0c5b6): low-tier security costs are no longer baseline costs.
+      if (family.tier <= 2 && !['anti_ddos', 'waf', 'edr', 'backup_dr', 'ngfw'].includes(family.id)) expect(family).toEqual(baseline)
       expect(family.basePriceVnd).toBeGreaterThan(0)
       expect(family.stars.every(star => star.weeklyFeeVnd > 0)).toBe(true)
     }
@@ -206,14 +225,12 @@ describe('T348 active-app value assumptions', () => {
 })
 
 describe('T370 content-priced rerolls', () => {
-  it('ERROR T370 reroll economics: charges the median candidate 1★ fee and retains every other shop rule', () => {
-    const fees = betaTechT367.families.map(family => family.stars[0].weeklyFeeVnd).sort((a, b) => a - b)
-    expect(fees).toHaveLength(20)
-    expect([fees[9], fees[10]]).toEqual([150_000, 200_000])
-    expect(betaTechT367.rules.rerollCostVnd).toBe((fees[9]! + fees[10]!) / 2)
+  // T388 B-8 grid 4 (Kaggle 4f0c5b6): the former median is now the adopted fixed consultant fee.
+  it('ERROR T370 reroll economics: retains other shop rules and historical fees', () => {
     expect(betaTechT367.rules.rerollCostVnd).toBe(175_000)
-    expect({ ...betaTechT367.rules, rerollCostVnd: betaTech.rules.rerollCostVnd }).toEqual(betaTech.rules)
-    for (const tech of [loadContent('an-phu-beta').tech!, betaTechBaseline, betaTechS3]) {
+    expect(loadContent('an-phu-beta').tech!.rules.rerollCostVnd).toBe(175_000)
+    expect(betaTechT367.rules).toEqual(betaTech.rules)
+    for (const tech of [betaTechBaseline, betaTechS3]) {
       expect(tech.rules.rerollCostVnd).toBe(5_000_000)
       expect(tech.rules.maxRerollsPerWeek).toBe(3)
     }
@@ -412,7 +429,8 @@ describe('T226 full Beta technology catalogue', () => {
     expect(betaTechS3.products.map(p => p.id), 'ERROR T226 S3 products').toEqual(betaTech.products.filter(p =>
       ['dms', 'erp', 'hrms', 'wms', 'tms'].includes(p.familyId) && ['viettel', 'vnpt', 'misa'].includes(p.vendorId)).map(p => p.id))
     expect(betaTechS3.products, 'ERROR T226 S3 SKU count').toHaveLength(12)
-    expect(betaTechS3.rules, 'ERROR T226 S3 rules').toEqual(betaTech.rules)
+    // T388 B-8 grid 4 (Kaggle 4f0c5b6): S3 retains its historical consultant fee.
+    expect(betaTechS3.rules, 'ERROR T226 S3 rules').toEqual(betaTechBaseline.rules)
     for (const vendor of betaTechS3.vendors) {
       const full = betaTech.vendors.find(v => v.id === vendor.id)!
       expect(vendor.thresholds.map(t => ({ ...t, enabled: true })), `ERROR T226 S3 thresholds ${vendor.id}`).toEqual(full.thresholds)

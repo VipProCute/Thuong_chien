@@ -1,25 +1,26 @@
 import { RiskContentSchema, type RiskContent } from '@tc/contracts'
 
 export const betaRisk: RiskContent = RiskContentSchema.parse({
+  // T388 B-8 grid 4 (Kaggle 4f0c5b6): triple recovery fees without changing card costs.
   cards: [
     {
       id: 'channel_jam', name: 'Gây nghẽn kênh số', needs: 'digital_order_channel',
-      costVnd: 6_000_000, recoveryFeeVnd: 4_000_000, days: 2, throughputCutBps: 6000,
+      costVnd: 6_000_000, recoveryFeeVnd: 12_000_000, days: 2, throughputCutBps: 6000,
       counters: [{ family: 'Anti-DDoS', stage: 'impact' }, { family: 'Cloud', stage: 'recovery' }],
     },
     {
       id: 'web_break', name: 'Phá cổng web', needs: 'd2c_web',
-      costVnd: 6_000_000, recoveryFeeVnd: 4_000_000, days: 2, stopsNewOrders: true,
+      costVnd: 6_000_000, recoveryFeeVnd: 12_000_000, days: 2, stopsNewOrders: true,
       counters: [{ family: 'WAF', stage: 'prevention' }, { family: 'SOC/SIEM', stage: 'recovery' }],
     },
     {
       id: 'malware', name: 'Sự cố máy trạm', needs: 'any',
-      costVnd: 8_000_000, recoveryFeeVnd: 6_000_000, days: 3, capacityCutBps: 5000,
+      costVnd: 8_000_000, recoveryFeeVnd: 18_000_000, days: 3, capacityCutBps: 5000,
       counters: [{ family: 'EDR', stage: 'prevention' }, { family: 'SOC/SIEM', stage: 'recovery' }, { family: 'Backup/DR', stage: 'impact' }],
     },
     {
       id: 'data_lock', name: 'Khóa dữ liệu', needs: 'vendor_app',
-      costVnd: 12_000_000, recoveryFeeVnd: 10_000_000, days: 3, manualMode: true, disablesAutomation: true,
+      costVnd: 12_000_000, recoveryFeeVnd: 30_000_000, days: 3, manualMode: true, disablesAutomation: true,
       counters: [{ family: 'EDR', stage: 'prevention' }, { family: 'Backup/DR', stage: 'recovery' }],
     },
   ],

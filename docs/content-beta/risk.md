@@ -15,10 +15,10 @@ All unlock at round 8 subject to scenario enablement. Card IDs are exactly §15 
 
 | Card ID | Display name / English description | Target must have | Unlock | `cost_vnd` | Undefended effect | Duration | `recovery_fee_vnd` | Main / secondary defense | Sources |
 |---|---|---|---|---|---|---|---|---|---|
-| channel_jam | Gây nghẽn kênh số / Digital-channel jam | D2C web OR DMS ≥1★ order portal (`digital_order_channel`) | Round 8 | 6,000,000 | Digital order throughput −60% (`throughput_cut_bps=6000`); other channels unaffected by this description | 2 days | 4,000,000 | Anti-DDoS / Cloud | §7.5:683; §15:1542 |
-| web_break | Phá cổng web / Web-portal disruption | D2C web (`d2c_web`) | Round 8 | 6,000,000 | Web accepts no new orders; treatment of in-flight orders: to measure | 2 days | 4,000,000 | WAF / SOC | §7.5:684; §15:1543 |
-| malware | Cài mã độc / Abstract malware incident | Any company (`any`, business workstations) | Round 8 | 8,000,000 | Admin and warehouse order-processing capacity −50% (`capacity_cut_bps=5000`) | 3 days | 6,000,000 | EDR / SOC, Backup | §7.5:685; §15:1544 |
-| data_lock | Khóa dữ liệu / Data interruption | At least one vendor app ≥1★ (`vendor_app`) | Round 8 | 12,000,000 | Vendor apps temporarily use free 0★ manual mode; automatic policies off | 3 days (`manual_mode_days`) | 10,000,000 | EDR reduces success probability; Backup/DR reduces loss | §7.5:686; §15:1545 |
+| channel_jam | Gây nghẽn kênh số / Digital-channel jam | D2C web OR DMS ≥1★ order portal (`digital_order_channel`) | Round 8 | 6,000,000 | Digital order throughput −60% (`throughput_cut_bps=6000`); other channels unaffected by this description | 2 days | 12,000,000 | Anti-DDoS / Cloud | §7.5:683; §15:1542 |
+| web_break | Phá cổng web / Web-portal disruption | D2C web (`d2c_web`) | Round 8 | 6,000,000 | Web accepts no new orders; treatment of in-flight orders: to measure | 2 days | 12,000,000 | WAF / SOC | §7.5:684; §15:1543 |
+| malware | Cài mã độc / Abstract malware incident | Any company (`any`, business workstations) | Round 8 | 8,000,000 | Admin and warehouse order-processing capacity −50% (`capacity_cut_bps=5000`) | 3 days | 18,000,000 | EDR / SOC, Backup | §7.5:685; §15:1544 |
+| data_lock | Khóa dữ liệu / Data interruption | At least one vendor app ≥1★ (`vendor_app`) | Round 8 | 12,000,000 | Vendor apps temporarily use free 0★ manual mode; automatic policies off | 3 days (`manual_mode_days`) | 30,000,000 | EDR reduces success probability; Backup/DR reduces loss | §7.5:686; §15:1545 |
 
 ## Card rules and shields
 

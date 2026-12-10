@@ -187,3 +187,16 @@ Same design (26 w × 8 seats × 48 seeds, base vs `defense-1`, match-wide scales
 | ×2 | 25 % | 45/48 | 6.8M | 6.0M | −3.1 … +2.1M | straddles 0 | 46/48 |
 
 Max single-hazard loss ≤ 1.88 % of week-opening cash, 0 hazard-coincident insolvencies. **Reading:** with cheap rerolls the cost is purchase + fees, and at 25 % security price 1★ defense breaks even. **Candidate:** reroll 175k, security 25 %, card recovery fee ×2 (break-even point estimate −0.5M); ×4 also breaks even but lowers the player's base wins 46 → 39 of 48, a risk for the 10 pp profile-shift band. Confirmation wave (seeds 49–144, arms `defense-1,cards-off`) on Actions: `g3-r175-f2-c2500`, `g3-r175-f4-c2500`.
+
+## Grid 4 and adoption
+
+Kaggle `tc-b8-*-4f0c5b6`, 26 weeks × 8 seats × 48 seeds, compared base, `defense-1` and `cards-off`; all cells use a 175k consultant fee.
+
+| Card recovery fee | Security acquisition and upkeep | 1★ defense cost | Avoided loss | Net 95% CI | Max profile shift | Verdict |
+|---|---|---|---|---|---|---|
+| ×2 | 12.5% | 3.8M | 4.8M | −1.1 … +3.2M | 6.2 pp | straddles |
+| ×2 | 10% | 3.2M | 4.8M | −0.5 … +3.8M | 6.2 pp | straddles |
+| ×3 | 12.5% | 3.8M | 7.3M | +0.5 … +6.8M | 4.2 pp | PASS; adopted |
+| ×3 | 17.5% | 5.0M | 7.3M | −0.7 … +5.6M | 4.2 pp | straddles |
+
+T388 adopts the ×3 / 12.5% / 175k cell in default Beta and the T367 candidate: security prices and each star's weekly fee are scaled from the previously adopted catalogue, disruption recovery fees are tripled, and card purchase costs are unchanged. The historical baseline and S3 rules remain available. Earlier ×4 shifted PLAYER −19.8 pp, outside the 10 pp band. Targeting was 90 player hits versus 90 expected; maximum single-hazard loss was 1.83% of week-opening cash, with zero observed insolvencies. The sample and scenario limits above still apply; these observations do not prove single-event causal safety.

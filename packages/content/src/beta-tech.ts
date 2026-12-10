@@ -233,9 +233,21 @@ export const betaTechBaseline: TechContent = TechContentSchema.parse({
   }))),
 })
 
+// T388 B-8 grid 4 (Kaggle 4f0c5b6): scale adopted security acquisition and upkeep to 12.5%.
+const securityEconomics: Partial<Record<TechFamily['id'], [number, Triple<number>]>> = {
+  anti_ddos: [1_250_000, [18_750, 37_500, 75_000]],
+  waf: [1_250_000, [18_750, 37_500, 75_000]],
+  edr: [2_500_000, [25_000, 50_000, 100_000]],
+  backup_dr: [2_500_000, [25_000, 50_000, 100_000]],
+  ngfw: [2_500_000, [25_000, 50_000, 100_000]],
+  soc_siem: [2_500_000, [25_000, 50_000, 100_000]],
+}
+
 // T345 game assumptions, to measure; the baseline remains available for paired experiments.
 export const betaTech: TechContent = TechContentSchema.parse({
   ...betaTechBaseline,
+  // T388 B-8 grid 4 (Kaggle 4f0c5b6): adopt the 175k consultant fee.
+  rules: { ...betaTechBaseline.rules, rerollCostVnd: 175_000 },
   shopTierWeightsByWeek: [
     { fromWeek: 1, weightsBps: [7500, 2500, 0, 0] },
     { fromWeek: 5, weightsBps: [5500, 3500, 10_000, 0] },
@@ -244,6 +256,12 @@ export const betaTech: TechContent = TechContentSchema.parse({
     { fromWeek: 26, weightsBps: [2000, 3500, 10_000, 5000] },
   ],
   families: betaTechBaseline.families.map(family => {
+    // T388 B-8 grid 4 (Kaggle 4f0c5b6): preserve effects while adopting security economics.
+    const security = securityEconomics[family.id]
+    if (security) return {
+      ...family, basePriceVnd: security[0],
+      stars: family.stars.map((star, index) => ({ ...star, weeklyFeeVnd: security[1][index]! })),
+    }
     // T348 game assumptions, to measure; fixed ACTIVE unlocks have no passive magnitudes to inflate.
     if (family.kind === 'ACTIVE') return {
       ...family, basePriceVnd: family.basePriceVnd / 5,
@@ -283,7 +301,8 @@ export const betaTechT367: TechContent = TechContentSchema.parse({
 export const S3_FAMILIES = betaTechBaseline.families.filter(family => ['dms', 'erp', 'hrms', 'wms', 'tms'].includes(family.id))
 
 export const betaTechS3: TechContent = TechContentSchema.parse({
-  profile: 'S3', rules: betaTech.rules, families: S3_FAMILIES,
+  // T388 B-8 grid 4 (Kaggle 4f0c5b6): retain historical S3 rules while adopting the Beta fee.
+  profile: 'S3', rules: betaTechBaseline.rules, families: S3_FAMILIES,
   vendors: betaTech.vendors.filter(v => ['viettel', 'vnpt', 'misa'].includes(v.id)).map(v => ({
     ...v, thresholds: v.thresholds.map(t => ({ ...t, enabled: t.count === (v.id === 'viettel' ? 3 : 2) })),
   })),
