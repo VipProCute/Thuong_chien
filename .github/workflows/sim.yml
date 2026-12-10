@@ -1,0 +1,61 @@
+# Balance simulations on GitHub-hosted runners (user, 2026-12-10). Manual dispatch only: one matrix job per shard.
+# Launch/fetch with scripts/gha/sim.sh. In cmd, {i} = shard index, {from} = start + i*step (same as scripts/cloud/shards.sh).
+name: sim
+on:
+  workflow_dispatch:
+    inputs:
+      label: { description: 'Run label (artifact prefix)', required: true }
+      ref: { description: 'Commit SHA to run', required: true }
+      cmd: { description: 'Command run from the repo root; {i} and {from} are substituted', required: true }
+      shards: { description: 'Number of shards (1-20)', required: true, default: '4' }
+      start: { description: 'First {from}', required: true, default: '1' }
+      step: { description: '{from} step per shard', required: true, default: '1' }
+      threads: { description: 'TC_THREADS per job', required: true, default: '4' }
+run-name: sim ${{ inputs.label }} @ ${{ inputs.ref }}
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.m.outputs.shards }}
+    steps:
+      - id: m
+        env: { N: '${{ inputs.shards }}' }
+        run: |
+          [[ "$N" =~ ^[0-9]+$ ]] && (( N >= 1 && N <= 20 )) || { echo "shards must be 1..20"; exit 1; }
+          echo "shards=$(seq -s, 0 $((N - 1)) | sed 's/^/[/;s/$/]/')" >> "$GITHUB_OUTPUT"
+  run:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        i: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ inputs.ref }}' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '26.14.0', cache: npm }
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: simulate
+        env:
+          CMD: ${{ inputs.cmd }}
+          I: ${{ matrix.i }}
+          START: ${{ inputs.start }}
+          STEP: ${{ inputs.step }}
+          TC_THREADS: ${{ inputs.threads }}
+        run: |
+          from=$((START + I * STEP))
+          c=${CMD//\{i\}/$I}; c=${c//\{from\}/$from}
+          mkdir -p packages/test-harness/results
+          echo "=== shard $I from=$from :: $c"
+          bash -c "$c" 2>&1 | tee packages/test-harness/results/run-$I.log
+          exit "${PIPESTATUS[0]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ inputs.label }}-${{ matrix.i }}
+          path: packages/test-harness/results/
+          retention-days: 14
