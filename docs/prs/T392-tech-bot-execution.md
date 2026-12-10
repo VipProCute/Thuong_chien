@@ -1,0 +1,3 @@
+T392 tech bot keeps one executable DMS plan, releases stranded staff, prices HRMS training downtime
+R26 ranks 1–2: the expansion plan is persisted and re-validated weekly; when it stops being executable the bot cancels it and lays off surplus sales if keeping them costs more than severance; no target swap with an old forecast; target value = public outlets × own per-outlet contribution after margin/freight, capped by remaining picking headroom; HRMS training is deferred when downtime loss beats the gain.
+Worker gpt-6.1-sol: tech-player + beta-tech-value-arms 88 passed; typecheck 0. B-2 measured on Actions (see PROGRESS).

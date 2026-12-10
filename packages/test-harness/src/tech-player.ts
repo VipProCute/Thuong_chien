@@ -15,7 +15,7 @@ export const TechDecisionSchema = z.strictObject({
   totalCostVnd: SignedMoneyVndSchema, surplusVnd: SignedMoneyVndSchema,
   detail: z.string().min(1).optional(),
   decision: z.enum(['BUY', 'SKIP']), reason: z.enum(['BOUGHT', 'NO_REPORT', 'NO_LIVE_GAIN', 'TIER1_ONLY',
-    'ALREADY_OWNED', 'MAX_STARS', 'UNVALUED_UPGRADE', 'HORIZON', 'NOT_PROFITABLE', 'NO_OFFER', 'PATH_UNFUNDED', 'BLOCKED']),
+    'ALREADY_OWNED', 'MAX_STARS', 'UNVALUED_UPGRADE', 'HORIZON', 'NOT_PROFITABLE', 'NO_OFFER', 'PATH_UNFUNDED', 'BLOCKED', 'CANCELLED', 'TRAINING_DEFERRED']),
 })
 export type TechDecision = z.infer<typeof TechDecisionSchema>
 
@@ -55,13 +55,18 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
     const available = stock(sku.id)
     return sum + (unfilled < available ? unfilled : available)
   }, 0n)
-  const procurement = skus.reduce((sum, sku) => {
-    const offers = content.suppliers.flatMap(row => row.offers.filter(offer => offer.skuId === sku.id))
-    const cost = offers.length ? Math.min(...offers.map(row => row.unitCostVnd)) : sku.wholesalePriceVnd
-    const packs = report?.clusterSku.filter(row => row.skuId === sku.id).reduce((total, row) => total + BigInt(row.delivered), 0n) ?? 0n
-    return sum + packs * BigInt(cost)
-  }, 0n)
-  const gross = report ? BigInt(report.channelRevenue?.find(row => row.channel === 'GT')?.revenueVnd ?? report.revenue) - procurement - freight : 0n
+  const gtRevenue = BigInt(report?.channelRevenue?.find(row => row.channel === 'GT')?.revenueVnd ?? report?.revenue ?? 0)
+  const ledger = state.ledgerBalances.find(row => row.companyId === player.id)?.balances
+  // shortcut: cumulative own COGS/revenue prices GT margin; use weekly channel COGS when reports expose it.
+  const procurement = ledger && ledger.revenue < 0 ? gtRevenue * BigInt(ledger.cogs) / -BigInt(ledger.revenue)
+    : skus.reduce((sum, sku) => {
+      const lots = state.inventoryLots.filter(row => row.skuId === sku.id && row.owner.kind === 'COMPANY' && row.owner.companyId === player.id)
+      const qty = lots.reduce((total, row) => total + BigInt(row.qty), 0n)
+      const value = lots.reduce((total, row) => total + BigInt(row.qty) * BigInt(row.unitCostVnd) + BigInt(row.costRemainderVnd), 0n)
+      const packs = report?.clusterSku.filter(row => row.skuId === sku.id).reduce((total, row) => total + BigInt(row.delivered), 0n) ?? 0n
+      return sum + (qty ? (packs * value + qty - 1n) / qty : packs * BigInt(sku.wholesalePriceVnd))
+    }, 0n)
+  const gross = gtRevenue - procurement - freight
   const margin = delivered && gross > 0n ? gross / delivered : 0n
   const effects = [...opening.flatMap(row => {
     const family = catalogue.families.find(family => family.id === row.familyId)!
@@ -108,13 +113,35 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
     program.role === 'warehouse' && !program.requiresExpert && !program.requiresManager && program.capacityBonusBps > skill
     && day + 1 + program.durationDays < state.techState!.durationWeeks * 7)
     .sort((a, b) => a.costPerHeadVnd - b.costPerHeadVnd || a.id.localeCompare(b.id))[0] : undefined
+  const hrmsOwned = tech.products.find(row => row.familyId === 'hrms' && row.equipped)
+  const upgradeOffer = tech.shop.offers.some(row => row.status === 'AVAILABLE' && row.targetStars === 2 && row.productId === hrmsOwned?.productId)
+  const upgradeWait = stars('hrms') >= 2 ? 0 : stars('hrms') === 1 && upgradeOffer ? 1
+    : (stars('hrms') ? 0 : 1) + catalogue.rules.focusGuaranteeAfterMisses + 2
+  const trainingStart = day + upgradeWait * 7 + 1
+  const baselineOrders = delivered + state.gtOrders.filter(row => row.companyId === player.id && row.deliveryDay < day)
+    .reduce((sum, row) => sum + BigInt(row.remainingQty), 0n)
+  let trainingDetail = `Training unavailable; upgradeWaitWeeks=${upgradeWait}`
+  let trainingFeasible = false
   const trainingGain = training ? (() => {
     const base = BigInt(content.roles.find(row => row.role === training.role)!.dailyCapacity)
-    const extra = base * BigInt(training.capacityBonusBps - skill) * BigInt(10_000 + pickBonus) / 100_000_000n * 7n
+    const team = Math.max(0, ...(hrms?.groups.filter(row => row.role === 'warehouse' && row.regionId === trainee?.regionId
+      && row.effectiveDay <= trainingStart && row.manager && row.manager.effectiveDay <= trainingStart)
+      .map(row => row.manager!.teamCapacityBonusBps) ?? []))
+    const cap = content.operations!.hrms!.advancedContent.capacityBonusCapBps
+    const before = Math.min(cap, skill + team), after = Math.min(cap, training.capacityBonusBps + team)
+    const extra = base * BigInt(after - before) * BigInt(10_000 + pickBonus) / 100_000_000n * 7n
     const usable = extra < backlog ? extra : backlog
-    const productiveWeeks = Math.max(0, weeksLeft - Math.ceil((training.durationDays + 1) / 7))
-    const downtime = base * BigInt(10_000 + skill) * BigInt(10_000 + pickBonus) / 100_000_000n * BigInt(training.durationDays)
-    return (usable * BigInt(productiveWeeks) - downtime) * margin - BigInt(training.costPerHeadVnd)
+    const productiveWeeks = Math.max(0, weeksLeft - upgradeWait - Math.ceil((training.durationDays + 1) / 7))
+    const perDay = base * BigInt(10_000 + before) * BigInt(10_000 + pickBonus) / 100_000_000n
+    let lost = 0n
+    trainingFeasible = productiveWeeks > 0
+    for (let elapsed = 0; elapsed < training.durationDays; elapsed++) {
+      const capacity = dailyPick(trainingStart + elapsed) - perDay
+      const demand = (baselineOrders + 6n) / 7n
+      if (capacity < demand) { lost += demand - capacity; trainingFeasible = false }
+    }
+    trainingDetail = `Training ${training.id}: upgradeWaitWeeks=${upgradeWait}, productiveWeeks=${productiveWeeks}, lostFulfilmentVnd=${lost * margin}, baselineSustained=${trainingFeasible}`
+    return usable * BigInt(productiveWeeks) * margin - lost * margin - BigInt(training.costPerHeadVnd)
   })() : 0n
   const upkeep = () => tech!.products.filter(row => row.equipped).reduce((sum, row) => sum
     + BigInt(catalogue.families.find(family => family.id === row.familyId)!.stars[row.stars - 1]!.weeklyFeeVnd), 0n)
@@ -159,9 +186,11 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
   const storage = content.categories.find(row => row.id === player.categoryId)!.storage
   const hasHrms = tech.products.some(row => row.familyId === 'hrms')
   const expansionBlocks: string[] = hasHrms ? ['HRMS regional transfers are not valued; no home-only expansion staffing plan'] : []
-  // shortcut: own fulfilled home demand proxies a new region; replace with observed regional trials when reports expose them.
-  const expansionPlan = report && dms && !dms.expansions.length && !hasHrms && salesRole.dailyCapacity > 0 && hrms && salesRule
-    ? content.operations?.dms?.expansionTerms.flatMap(terms => {
+  const plannedRegion = dms?.salesAssignments.find(row => row.regionId !== player.regionId)?.regionId
+  const cancelledPlan = Boolean(dms?.salesAssignments.length && !plannedRegion && !dms.expansions.length)
+  // Assignments persist the chosen target before hiring; a home-only assignment marks abandonment.
+  const expansionPlan = report && dms && !dms.expansions.length && !cancelledPlan && !hasHrms && salesRole.dailyCapacity > 0 && hrms && salesRule
+    ? content.operations?.dms?.expansionTerms.filter(terms => !plannedRegion || terms.regionId === plannedRegion).flatMap(terms => {
       const blocked = (reason: string) => { expansionBlocks.push(`${terms.id}: ${reason}`); return [] }
       if (terms.regionId === player.regionId) return blocked('not a paid cross-region path')
       if (!content.regions.some(row => row.id === terms.regionId && row.open)) return blocked('region closed')
@@ -176,42 +205,55 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
       if (headcount + baseHires + hires > limit || totalSales + hires > MAX_COMMAND_HEADCOUNT) return blocked(`sales limit: need=${headcount + baseHires + hires}, limit=${limit}`)
       const readyDay = Math.max(day, ...salesGroups.map(row => row.effectiveDay),
         hires + baseHires ? day + salesRule.hireDelayDays : day)
-      const waitWeeks = Math.max(stars('dms') ? 0 : 1, hires ? 1 : 0, Math.ceil((readyDay - day) / 7))
+      const waitWeeks = (stars('dms') ? 0 : 1) + Math.max(hires ? Math.max(1, Math.ceil(salesRule.hireDelayDays / 7)) : 0, Math.ceil((readyDay - day) / 7))
       const addedSales = Math.max(0, homeSales + awaySales - content.startingWorkforce.sales)
       const replacements = (BigInt(addedSales) * BigInt(staffing?.advancedContent.churnBpsByRole.sales ?? 0) * BigInt(weeksLeft + 1) + 9999n) / 10_000n
       const productiveWeeks = Math.max(0, weeksLeft - waitWeeks - Math.ceil(terms.leadTimeDays / 7)
         - Number(replacements) * (1 + Math.ceil(salesRule.hireDelayDays / 7)))
-      const weekly = delivered * BigInt(terms.outletIds.length) / BigInt(player.partnerOutletIds.length)
+      const sold = report.clusterSku.reduce((sum, row) => sum + BigInt(Math.min(row.delivered, row.shelfSold)), 0n)
+      const observed = sold * BigInt(terms.outletIds.length) / BigInt(player.partnerOutletIds.length)
+      const executionDay = day + waitWeeks * 7 + terms.leadTimeDays
+      const capacity = Array.from({ length: 7 }, (_, index) => dailyPick(executionDay + index)).reduce((sum, value) => sum + value, 0n)
+      const headroom = capacity > baselineOrders ? capacity - baselineOrders : 0n
+      const weekly = observed < headroom ? observed : headroom
       if (!productiveWeeks) return blocked(`no productive horizon: waitWeeks=${waitWeeks}, leadTimeDays=${terms.leadTimeDays}`)
-      if (delivered + backlog + weekly > dailyPick(day + waitWeeks * 7) * 7n) return blocked('insufficient picking headroom after home backlog')
+      if (!weekly || !margin) return blocked('no deliverable contribution after home backlog')
       const hireCost = BigInt(hires) * BigInt(salesRule.hireCostPerHeadVnd)
       const addedWages = BigInt(addedSales) * BigInt(salesWage)
       const replacementCost = replacements * BigInt(salesRule.hireCostPerHeadVnd)
       const futureCost = BigInt(terms.costVnd) + hireCost + replacementCost + addedWages * BigInt(weeksLeft + 1)
       // Fund two weeks of incremental stock/freight without changing service2's base orders.
-      const workingCash = (procurement + freight) * BigInt(terms.outletIds.length) * 2n / BigInt(player.partnerOutletIds.length)
+      const workingCash = delivered ? ((procurement + freight) * weekly * 2n + delivered - 1n) / delivered : 0n
       const cash = BigInt(terms.costVnd) + hireCost + replacementCost + 2n * addedWages + workingCash
       const gain = weekly * margin * BigInt(productiveWeeks)
-      return [{ terms, awaySales, hires, waitWeeks, productiveWeeks, addedWages, futureCost, cash, gain }]
+      return [{ terms, awaySales, hires, waitWeeks, productiveWeeks, weekly, addedWages, futureCost, cash, gain }]
     }).sort((a, b) => {
       const difference = (b.gain - b.futureCost) - (a.gain - a.futureCost)
       return difference > 0n ? 1 : difference < 0n ? -1 : a.terms.id.localeCompare(b.terms.id)
     })[0] : undefined
-  const expansionDetail = expansionPlan ? `Expansion ${expansionPlan.terms.id}: hires=${expansionPlan.hires}, waitWeeks=${expansionPlan.waitWeeks}, productiveWeeks=${expansionPlan.productiveWeeks}, addedWagesVnd=${expansionPlan.addedWages}, expansionVnd=${expansionPlan.terms.costVnd}, pathCashVnd=${expansionPlan.cash}`
+  const expansionDetail = expansionPlan ? `Expansion ${expansionPlan.terms.id}: hires=${expansionPlan.hires}, waitWeeks=${expansionPlan.waitWeeks}, productiveWeeks=${expansionPlan.productiveWeeks}, deliverablePacks=${expansionPlan.weekly}, marginVnd=${margin}, addedWagesVnd=${expansionPlan.addedWages}, expansionVnd=${expansionPlan.terms.costVnd}, pathCashVnd=${expansionPlan.cash}`
     : dms?.expansions.length ? 'Expansion already committed; no second expansion valued'
       : expansionBlocks.join('; ') || 'No feasible expansion: missing own report, DMS/staffing state or expansion terms'
   const expansionHire: Command | undefined = expansionPlan?.hires
     ? { type: 'HIRE', role: 'sales', count: expansionPlan.hires, regionId: player.regionId! } : undefined
   let expansionFunded = false, expansionFailure = ''
   const fundExpansion = () => {
-    if (!expansionPlan || expansionPlan.cash > remaining) return false
-    const path: Command[] = expansionHire ? [expansionHire] : []
-    // Opening entitlements are frozen: buying DMS today cannot authorize today's expansion.
-    if (stars('dms') && !expansionPlan.waitWeeks) path.push(
-      { type: 'SET_SALES_ASSIGNMENT', assignments: [
-        { regionId: player.regionId!, headcount: sales - expansionPlan.awaySales },
-        { regionId: expansionPlan.terms.regionId, headcount: expansionPlan.awaySales }] },
-      { type: 'EXPAND_OUTLETS', regionId: expansionPlan.terms.regionId, budgetVnd: expansionPlan.terms.costVnd })
+    if (!expansionPlan) return false
+    if (expansionPlan.cash > remaining) {
+      expansionFailure = `Path cash ${expansionPlan.cash} exceeds protected surplus ${remaining}`
+      return false
+    }
+    const path: Command[] = []
+    // Opening entitlements are frozen; never hire until the target can be persisted in DMS.
+    if (stars('dms')) {
+      const away = expansionPlan.waitWeeks ? 0 : expansionPlan.awaySales
+      path.push({ type: 'SET_SALES_ASSIGNMENT', assignments: [
+        { regionId: player.regionId!, headcount: sales - away },
+        { regionId: expansionPlan.terms.regionId, headcount: away }] })
+      if (expansionHire) path.push(expansionHire)
+      if (!expansionPlan.waitWeeks) path.push(
+        { type: 'EXPAND_OUTLETS', regionId: expansionPlan.terms.regionId, budgetVnd: expansionPlan.terms.costVnd })
+    }
     expansionFailure = validateCommands(state, player.id, [...commands, ...path], content, config).rejected.map(row => row.reason).join('; ')
     if (expansionFailure) return false
     commands.push(...path)
@@ -291,6 +333,27 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
     }
   }
   if (stars('dms') && expansionPlan && expansionPlan.gain > expansionPlan.futureCost + dmsFee * BigInt(weeksLeft)) fundExpansion()
+  if (!committedExpansion && stars('dms') && (cancelledPlan || plannedRegion && report && !expansionFunded)) {
+    const home = Math.max(content.startingWorkforce.sales, Math.ceil(player.partnerOutletIds.length / salesRole.dailyCapacity))
+    const churn = staffing?.advancedContent.churnBpsByRole.sales ?? 0
+    const remainder = hrms?.advanced?.churnRemainders.find(row => row.regionId === player.regionId && row.role === 'sales')?.remainder ?? 0
+    const departures = Math.floor((totalSales * churn * Math.ceil((salesRule?.hireDelayDays ?? 7) / 7) + remainder) / 10_000)
+    const surplus = Math.max(0, sales - home - departures)
+    const severance = BigInt(surplus) * BigInt(salesRule?.severancePerHeadVnd ?? 0)
+    let toRelease = surplus
+    const weeklySaving = (hrms?.groups ?? []).reduce((sum, row) => {
+      if (row.role !== 'sales' || row.regionId !== player.regionId || row.effectiveDay > day
+        || row.training && row.training.startDay <= day && row.training.endDay > day) return sum
+      const count = Math.min(toRelease, row.headcount)
+      toRelease -= count
+      return sum + BigInt(count) * BigInt(row.weeklyWageVnd + (row.manager?.weeklyAllowanceVnd ?? 0))
+    }, 0n)
+    const keeping = weeklySaving * BigInt(weeksLeft + 1)
+    const released = surplus > 0 && keeping > severance && add({ type: 'LAYOFF', role: 'sales', count: surplus, regionId: player.regionId! }, severance)
+    const reset = add({ type: 'SET_SALES_ASSIGNMENT', assignments: [{ regionId: player.regionId!, headcount: sales - (released ? surplus : 0) }] })
+    const cause = expansionFailure || (expansionPlan ? `Contribution ${expansionPlan.gain} no longer covers path ${expansionPlan.futureCost} plus remaining fees ${dmsFee * BigInt(weeksLeft)}` : expansionDetail)
+    maintenance = { reason: 'CANCELLED', detail: `Cancelled expansion ${plannedRegion ?? 'previous plan'}: ${cause}; surplusSales=${surplus}, keepingVnd=${keeping}, severanceVnd=${severance}, released=${released}, assignmentsReset=${reset}` }
+  }
   const valuedFamilies = new Set<string>()
   const shop = () => {
     for (const family of families) {
@@ -298,7 +361,7 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
       const owned = tech.products.find(row => row.familyId === family.id && row.equipped)
       const target = family.id === 'dms' && owned ? owned.stars : Math.min(3, owned ? owned.stars + 1 : 1)
       let gain = 0n, futureCost = 0n, price = 0, marginalFees = 0n
-      let detail = family.id === 'dms' ? expansionDetail : ''
+      let detail = family.id === 'dms' ? expansionDetail : family.id === 'hrms' ? trainingDetail : ''
       const available = remaining
       const record = (reason: TechDecision['reason'], bought = false) => {
         if (onDecision) {
@@ -330,6 +393,10 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
         detail = 'HRMS would remove destination sales capacity without a valued regional transfer plan'
         record('NO_LIVE_GAIN'); continue
       }
+      if (family.id === 'hrms' && training && !trainingFeasible) {
+        gain = trainingGain
+        record('TRAINING_DEFERRED'); continue
+      }
       if (family.id === 'dms' && owned) {
         price = 0; marginalFees = dmsFee
         if (maintenance) { detail = maintenance.detail; record(maintenance.reason); continue }
@@ -337,8 +404,8 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
         detail += expansionFunded ? '; path funded; waiting for staff/licence or issuing expansion' : '; path not funded'
         if (expansionFailure) detail += '; ' + expansionFailure
         record(!report ? 'NO_REPORT' : !expansionPlan || gain <= 0n ? 'NO_LIVE_GAIN'
-          : gain <= futureCost + dmsFee * BigInt(weeksLeft) ? 'NOT_PROFITABLE' : expansionFailure ? 'BLOCKED'
-            : !expansionFunded ? 'PATH_UNFUNDED' : 'ALREADY_OWNED')
+          : gain <= futureCost + dmsFee * BigInt(weeksLeft) ? 'NOT_PROFITABLE' : expansionPlan.cash > available ? 'PATH_UNFUNDED'
+            : expansionFailure ? 'BLOCKED' : !expansionFunded ? 'PATH_UNFUNDED' : 'ALREADY_OWNED')
         continue
       }
       if (tier1Only && family.tier !== 1) { record('TIER1_ONLY'); continue }
@@ -376,7 +443,7 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
         const extra = before ? repeat * BigInt(Math.max(0, after - before)) / BigInt(before) : 0n
         const headroom = weeklyPick > delivered + backlog ? weeklyPick - delivered - backlog : 0n
         gain = (extra < headroom ? extra : headroom) * margin * BigInt(weeksLeft)
-      } else if (family.id === 'hrms' && !tier1Only && trainingGain > 0n) {
+      } else if (family.id === 'hrms' && !tier1Only && trainingFeasible && trainingGain > 0n) {
         gain = trainingGain
         if (target === 1) futureCost = BigInt(2 * family.basePriceVnd) + BigInt(family.stars[1].weeklyFeeVnd - next.weeklyFeeVnd) * BigInt(weeksLeft)
       } else if (family.id === 'dms' && expansionPlan) {
@@ -407,7 +474,7 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
       if (bought && family.id === 'dms') fundExpansion()
       record(bought ? 'BOUGHT' : 'BLOCKED', bought)
     }
-    const focus = tech.products.find(row => row.equipped && row.familyId === 'hrms' && row.stars < 2 && trainingGain > 0n)
+    const focus = tech.products.find(row => row.equipped && row.familyId === 'hrms' && row.stars < 2 && trainingFeasible && trainingGain > 0n)
       ?? tech.products.find(row => row.equipped && ['wms', 'tms', 'crm', 'camera_ai', 'rpa'].includes(row.familyId) && row.stars < 3 && valuedFamilies.has(row.familyId))
     if (!tier1Only && focus && tech.shop.focusProductId !== focus.productId) buy({ type: 'SET_TECH_FOCUS', productId: focus.productId })
   }
@@ -421,7 +488,7 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
       const command = commands[index]!
       if (command.type === 'HIRE') commands[index] = { ...command, regionId: player.regionId! }
     }
-    if (stars('hrms') >= 2 && training && trainingGain > 0n) {
+    if (stars('hrms') >= 2 && training && trainingFeasible && trainingGain > 0n) {
       add({ type: 'TRAIN_STAFF', regionId: player.regionId!, programId: training.id, count: 1 }, BigInt(training.costPerHeadVnd))
     }
   }
