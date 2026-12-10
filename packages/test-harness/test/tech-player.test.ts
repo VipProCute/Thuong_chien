@@ -61,6 +61,179 @@ function fixture(seed = 1, regionId = 'industrial', categoryId = 'C01') {
 }
 const purchases = (commands: Command[]) => commands.filter(row => row.type === 'BUY_DIRECT_ACTIVE' || row.type === 'BUY_OFFER')
 
+function dmsFixture() {
+  const f = fixture()
+  f.state.gtOrders = []
+  f.report.clusterSku[0]!.delivered = Math.floor(f.capacity / 4)
+  f.report.revenue = f.report.clusterSku[0]!.delivered * 100_000
+  f.report.kpi.profitLastWeek = f.report.revenue / 2
+  const storage = f.content.categories.find(row => row.id === f.player.categoryId)!.storage
+  const terms = f.content.operations!.dms!.expansionTerms.find(row => row.regionId !== f.player.regionId
+    && row.outletIds.some(id => f.content.outlets.some(outlet => outlet.id === id
+      && (outlet.storageCapabilities ? outlet.storageCapabilities[storage] : outlet.storage === storage))))!
+  const outletId = terms.outletIds.find(id => f.content.outlets.some(outlet => outlet.id === id
+    && (outlet.storageCapabilities ? outlet.storageCapabilities[storage] : outlet.storage === storage)))!
+  f.content.operations!.dms!.expansionTerms = [{ ...terms, costVnd: 1_000_000, requiredSales: 1, outletIds: [outletId] }]
+  const decisions: TechDecision[] = []
+  const decide = (coverDays = 0) => {
+    decisions.length = 0
+    const commands = techPlayer(f.state, f.content, f.report, coverDays, f.config, true, 'none', row => decisions.push(row))
+    expect(validateCommands(f.state, f.player.id, commands, f.content, f.config).rejected).toEqual([])
+    return { commands, decision: decisions.find(row => row.familyId === 'dms')! }
+  }
+  return { ...f, decisions, decide }
+}
+
+describe('T385 funded DMS expansion', () => {
+  it('ERROR dms-plan-accepted seed=1 week=10: includes extra hires, all incremental wages, project cost and fees', () => {
+    const f = dmsFixture(), { commands, decision } = f.decide()
+    expect(decision.reason).toBe('BOUGHT')
+    expect(decision.estimatedGainVnd).toBeGreaterThan(decision.totalCostVnd)
+    const wage = f.content.regions.find(row => row.id === f.player.regionId)!.baseWeeklyWageVndByRole!.sales!
+    const hireCost = f.content.operations!.hrms!.staffingRules.find(row => row.role === 'sales')!.hireCostPerHeadVnd
+    const fee = f.content.tech!.families.find(row => row.id === 'dms')!.stars[0].weeklyFeeVnd
+    const replacements = Math.ceil(f.content.operations!.hrms!.advancedContent.churnBpsByRole.sales * 43 / 10_000)
+    expect(decision.futureCostVnd).toBe(1_000_000 + (1 + replacements) * hireCost + 43 * wage + fee)
+    expect(decision.remainingFeesVnd).toBe(42 * fee)
+    expect(decision.detail).toContain('hires=1')
+    expect(commands).toContainEqual({ type: 'HIRE', role: 'sales', count: 1, regionId: f.player.regionId })
+    expect(commands.some(row => row.type === 'EXPAND_OUTLETS' || row.type === 'SET_SALES_ASSIGNMENT')).toBe(false)
+    const expectedBase = service2Player(f.state, f.content, f.report, 14)
+    const withOrders = f.decide(14).commands
+    expect(withOrders.filter(row => row.type === 'PLACE_PO' || row.type === 'SET_PRICE_INDEX')).toEqual(expectedBase.filter(row => row.type === 'PLACE_PO' || row.type === 'SET_PRICE_INDEX'))
+  })
+
+  it.each(['wages', 'fees'] as const)('ERROR dms-plan-not-profitable seed=1 week=10: rejects contribution below %s', cost => {
+    const f = dmsFixture()
+    if (cost === 'wages') f.content.regions.find(row => row.id === f.player.regionId)!.baseWeeklyWageVndByRole!.sales = 1_000_000_000
+    else f.content.tech!.families.find(row => row.id === 'dms')!.stars[0].weeklyFeeVnd = 1_000_000_000
+    const { commands, decision } = f.decide()
+    expect(decision.reason).toBe('NOT_PROFITABLE')
+    expect(decision.estimatedGainVnd).toBeLessThan(decision.totalCostVnd)
+    expect(purchases(commands)).toEqual([])
+    expect(commands.some(row => row.type === 'HIRE')).toBe(false)
+  })
+
+  it.each(['picking', 'sales-limit', 'closed', 'storage', 'lead-time', 'hire-delay', 'no-margin'] as const)(
+    'ERROR dms-plan-unusable seed=1 week=10: %s has no live gain', kind => {
+      const f = dmsFixture(), terms = f.content.operations!.dms!.expansionTerms[0]!
+      if (kind === 'picking') f.report.clusterSku[0]!.delivered = f.capacity
+      if (kind === 'sales-limit') f.content.operations!.hrms!.regionLimits.find(row => row.regionId === f.player.regionId && row.role === 'sales')!.maxHeadcount = 2
+      if (kind === 'closed') f.content.regions.find(row => row.id === terms.regionId)!.open = false
+      if (kind === 'storage') terms.outletIds = [...f.player.partnerOutletIds]
+      if (kind === 'lead-time') terms.leadTimeDays = 364
+      if (kind === 'hire-delay') f.content.operations!.hrms!.staffingRules.find(row => row.role === 'sales')!.hireDelayDays = 364
+      if (kind === 'no-margin') f.report.revenue = 0
+      const { commands, decision } = f.decide()
+      expect(decision.reason).toBe('NO_LIVE_GAIN')
+      expect(decision.detail).toBeTruthy()
+      expect(purchases(commands)).toEqual([])
+    })
+
+  it('ERROR dms-path-unfunded seed=1 week=10: an affordable licence cannot consume expansion/stock or payroll cash', () => {
+    const f = dmsFixture()
+    const wages = f.player.workforce.reduce((sum, row) => sum + row.headcount * row.weeklyWageVnd, 0)
+    f.player.cash = 2 * wages + Number(riskFixedReserve(f.state, f.player, f.content)) + 5_000_000
+    const { commands, decision } = f.decide()
+    expect(decision.reason).toBe('PATH_UNFUNDED')
+    expect(decision.detail).toContain('pathCashVnd=')
+    expect(purchases(commands)).toEqual([])
+  })
+
+  it('ERROR dms-blocked-and-no-offer seed=1 week=10: logs engine rejection and an unavailable previously owned product', () => {
+    const f = dmsFixture()
+    f.own('erp', 1)
+    for (const family of ['crm', 'wms', 'tms']) {
+      const buy = f.offer(`vnpt_${family}`)
+      Object.assign(f.tech, applyTechCommand(f.ctx, f.tech, buy, f.player.cash).company)
+    }
+    const blocked = f.decide().decision
+    expect(blocked.reason).toBe('BLOCKED'); expect(blocked.detail).toContain('capacity')
+    f.tech.products = []; f.tech.everOwnedActiveFamilies = []
+    f.own('dms', 1)
+    f.tech.products.find(row => row.familyId === 'dms')!.equipped = false
+    // The full arm can reconsider a benched licence; tech1 deliberately never repurchases it.
+    const decisions: TechDecision[] = []
+    techPlayer(f.state, f.content, f.report, 0, f.config, false, 'none', row => decisions.push(row))
+    expect(decisions.find(row => row.familyId === 'dms')).toMatchObject({ reason: 'NO_OFFER', detail: expect.any(String) })
+  })
+
+  it('ERROR dms-plan-command-lifecycle seed=1 week=10: purchase and hire resolve, then the paid expansion validates with opening DMS', () => {
+    const f = dmsFixture(), { commands } = f.decide()
+    f.state.researchState!.throughRound = 9
+    f.state.researchState!.companies.forEach(row => { row.throughRound = 9 })
+    const result = resolveWeek(f.state, commands.map(command => ({ companyId: f.player.id, command })), f.config, f.content)
+    expect(result.report.commandsDropped).not.toBe(true)
+    const next = result.state
+    next.round = 11; next.phase = 'PREPARE'
+    const report = { ...f.report, round: 10 }
+    const decisions: TechDecision[] = []
+    const operating = techPlayer(next, f.content, report, 0, f.config, true, 'none', row => decisions.push(row))
+    expect(validateCommands(next, f.player.id, operating, f.content, f.config).rejected).toEqual([])
+    expect(operating.some(row => row.type === 'HIRE')).toBe(false)
+    expect(operating).toContainEqual({ type: 'EXPAND_OUTLETS', regionId: f.content.operations!.dms!.expansionTerms[0]!.regionId, budgetVnd: 1_000_000 })
+    expect(operating.some(row => row.type === 'SET_SALES_ASSIGNMENT')).toBe(true)
+    expect(decisions.find(row => row.familyId === 'dms')!).toMatchObject({ targetStars: 1, priceVnd: 0, detail: expect.stringContaining('path funded') })
+    const expanded = resolveWeek(next, operating.map(command => ({ companyId: f.player.id, command })), f.config, f.content)
+    expect(expanded.report.commandsDropped).not.toBe(true)
+    expect(expanded.state.dmsState!.companies[0]!.expansions).toHaveLength(1)
+  })
+
+  it('ERROR dms-pending-hire seed=1 week=10: counts pending hires once and waits without issuing invalid assignments', () => {
+    const f = dmsFixture(); f.own('dms', 1)
+    f.player.workforce.push({ ...f.player.workforce.find(row => row.role === 'sales')!, headcount: 1, effectiveDay: 80 })
+    f.state.hrmsState!.companies[0]!.groups.push({ ...f.state.hrmsState!.companies[0]!.groups.find(row => row.role === 'sales')!, headcount: 1, effectiveDay: 80, payrollFromDay: 80 })
+    const { commands, decision } = f.decide()
+    expect(commands.some(row => row.type === 'HIRE' || row.type === 'EXPAND_OUTLETS' || row.type === 'SET_SALES_ASSIGNMENT')).toBe(false)
+    expect(decision.detail).toContain('hires=0')
+    expect(decision.detail).toContain('waitWeeks=3')
+  })
+
+  it('ERROR dms-hrms-path seed=1 week=10: no home-only expansion with HRMS and no HRMS purchase that disables destination routing', () => {
+    const f = dmsFixture(); f.own('hrms', 1)
+    expect(f.decide().decision).toMatchObject({ reason: 'NO_LIVE_GAIN', detail: expect.stringContaining('HRMS regional transfers') })
+    f.tech.products = []; f.tech.everOwnedActiveFamilies = []
+    f.own('dms', 1)
+    f.report.clusterSku[0]!.delivered = f.capacity
+    f.state.gtOrders = [{ id: 'backlog', companyId: f.player.id, outletId: f.player.partnerOutletIds[0]!, clusterId: f.report.clusterSku[0]!.clusterId,
+      skuId: f.sku.id, qty: 100, remainingQty: 100, wholesalePriceVnd: f.sku.wholesalePriceVnd, shelfPriceVnd: f.sku.shelfPriceVnd,
+      orderedDay: 56, deliveryDay: 57, receivableDays: 7 }]
+    const decisions: TechDecision[] = []
+    techPlayer(f.state, f.content, f.report, 0, f.config, false, 'none', row => decisions.push(row))
+    expect(decisions.find(row => row.familyId === 'hrms')).toMatchObject({ reason: 'NO_LIVE_GAIN', detail: expect.stringContaining('destination sales capacity') })
+  })
+
+  it.each([true, false])('ERROR dms-maintain-staff seed=1 week=10: replaces expansion churn after commitment with protected cash (funded=%s)', funded => {
+    const f = dmsFixture(); f.own('dms', 1)
+    const terms = f.content.operations!.dms!.expansionTerms[0]!
+    f.state.dmsState!.companies[0]!.expansions = [{ ...terms, committedDay: 64 - terms.leadTimeDays, readyDay: 64, completedDay: 64 }]
+    f.player.partnerOutletIds.push(...terms.outletIds)
+    if (!funded) f.player.cash = 2 * f.player.workforce.reduce((sum, row) => sum + row.headcount * row.weeklyWageVnd, 0)
+      + Number(riskFixedReserve(f.state, f.player, f.content))
+    const { commands, decision } = f.decide()
+    expect(commands.some(row => row.type === 'HIRE' && row.role === 'sales' && row.count === 1)).toBe(funded)
+    expect(decision.reason).toBe(funded ? 'ALREADY_OWNED' : 'PATH_UNFUNDED')
+    expect(decision.detail).toContain(`staffingFunded=${funded}`)
+    if (funded) {
+      f.player.workforce.push({ ...f.player.workforce.find(row => row.role === 'sales')!, headcount: 1 })
+      f.state.hrmsState!.companies[0]!.groups.push({ ...f.state.hrmsState!.companies[0]!.groups.find(row => row.role === 'sales')!, headcount: 1 })
+      const restored = f.decide().commands
+      expect(restored.some(row => row.type === 'HIRE')).toBe(false)
+      expect(restored).toContainEqual({ type: 'SET_SALES_ASSIGNMENT', assignments: [
+        { regionId: f.player.regionId!, headcount: 2 }, { regionId: terms.regionId, headcount: 1 }] })
+    }
+  })
+
+  it('ERROR tech-family-coverage seed=1 week=10: excluded families are logged instead of silently filtered', () => {
+    const f = dmsFixture()
+    f.content.tech!.families.find(row => row.id === 'dms')!.enabled = false
+    f.decide()
+    expect(new Set(f.decisions.map(row => row.familyId)).size).toBe(f.content.tech!.families.length)
+    expect(f.decisions.find(row => row.familyId === 'dms')).toMatchObject({ reason: 'BLOCKED', detail: 'Family disabled' })
+    expect(f.decisions.some(row => row.detail === 'Family not applicable to own business')).toBe(true)
+  })
+})
+
 describe('T367 live benefits and decisions', () => {
   it.each(['crm', 'wms', 'camera_ai', 'rpa'] as const)('ERROR tech-player-live-%s seed=1 week=10: values only an observable eligible base', familyId => {
     const f = fixture()
@@ -194,6 +367,7 @@ describe('T353 techPlayer', () => {
     expect(commands).toContainEqual({ type: 'SET_TECH_FOCUS', productId: 'fpt_hrms' })
     expect(commands.some(row => row.type === 'TRAIN_STAFF')).toBe(false)
     f.report.clusterSku[0]!.delivered = 1
+    f.report.revenue = 1
     expect(purchases(f.run())).toEqual([])
   })
 
@@ -329,7 +503,7 @@ describe('T353 techPlayer', () => {
 
   it('ERROR tech-player-dms-gain seed=1 week=10: buys and then uses expansion only with spare pick capacity and positive expected margin', () => {
     const f = fixture()
-    f.report.clusterSku[0]!.delivered = Math.floor(f.capacity / 4)
+    f.report.clusterSku[0]!.delivered = Math.floor(f.capacity / 40)
     f.player.partnerOutletIds = f.player.partnerOutletIds.slice(0, 1)
     const storage = f.content.categories.find(row => row.id === f.player.categoryId)!.storage
     const terms = f.content.operations!.dms!.expansionTerms.find(row => row.regionId !== f.player.regionId

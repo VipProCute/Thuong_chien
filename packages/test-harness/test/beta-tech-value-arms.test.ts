@@ -49,6 +49,26 @@ function fixture(arm: TechArm = 'tech', seed = 1): TechCheckpoint {
     provenance: { contentSha256: '0'.repeat(64), sourceSha256: { fixture: '0'.repeat(64) }, preset: JSON.stringify(BETA_PRESET), node: process.version } })
 }
 
+describe('T385 CRM-only catalogue', () => {
+  it('ERROR tech-value-crm-only seed=1 week=1: CLI selects only CRM acquisition and fees, without mutating source content', () => {
+    expect(parseCli(['beta-tech-value', '--catalogue', 't367-crm']).experiment?.catalogue).toBe('t367-crm')
+    const base = loadContent('an-phu-beta'), before = structuredClone(base)
+    const current = techValueContent(base), candidate = techValueContent(base, 't367-crm')
+    const expected = structuredClone(current)
+    const crm = expected.tech!.families.find(row => row.id === 'crm')!
+    crm.basePriceVnd = 1_500_000
+    crm.stars.forEach((star, index) => { star.weeklyFeeVnd = [30_000, 60_000, 120_000][index]! })
+    expect(candidate).toEqual(expected)
+    expect(candidate.tech!.rules.rerollCostVnd).toBe(current.tech!.rules.rerollCostVnd)
+    expect(ContentSchema.safeParse(candidate).success).toBe(true)
+    expect(base).toEqual(before)
+    expect(() => techValueContent({ ...base, tech: undefined }, 't367-crm')).toThrow('requires technology content')
+    const missingCrm = structuredClone(base)
+    missingCrm.tech!.families = missingCrm.tech!.families.filter(row => row.id !== 'crm')
+    expect(() => techValueContent(missingCrm, 't367-crm')).toThrow('requires a CRM family')
+  })
+})
+
 describe('T367 opt-in telemetry and content', () => {
   it('ERROR tech-decision-csv seed=1 week=1: disabled telemetry preserves old bytes; enabled appends validated columns', () => {
     const checkpoint = fixture(), rows = checkpoint.rows

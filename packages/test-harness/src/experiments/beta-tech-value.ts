@@ -110,7 +110,7 @@ export const scoringArms = ['50/20/15/15', '45/30/15/10', '60/15/15/10'] as cons
 export const accountingArms = ['asset', 'expense'] as const
 
 const techOptionsSchema = z.strictObject({ decisions: z.boolean().optional(),
-  npcModel: z.enum(['utility-v2', 'utility-v3']).optional(), catalogue: z.enum(['current', 't367']).optional() })
+  npcModel: z.enum(['utility-v2', 'utility-v3']).optional(), catalogue: z.enum(['current', 't367', 't367-crm']).optional() })
 
 export function createExperiment(input: BetaOptions & { arms?: string[]; decisions?: boolean; npcModel?: string; catalogue?: string } = {}) {
   const { arms, decisions, npcModel, catalogue, ...options } = input
@@ -364,9 +364,19 @@ export function decisionColumns(decisions?: TechDecision[]) {
   return { techDecisionCount: checked.length, techDecisions: JSON.stringify(checked) }
 }
 
-export function techValueContent(base: Content, catalogue: 'current' | 't367' = 'current') {
-  z.enum(['current', 't367']).parse(catalogue)
-  return experimentContent(catalogue === 'current' ? base : ContentSchema.parse({ ...base, tech: structuredClone(betaTechT367) }))
+export function techValueContent(base: Content, catalogue: 'current' | 't367' | 't367-crm' = 'current') {
+  z.enum(['current', 't367', 't367-crm']).parse(catalogue)
+  if (catalogue === 'current') return experimentContent(base)
+  const tech = structuredClone(catalogue === 't367' ? betaTechT367 : base.tech)
+  if (catalogue === 't367-crm') {
+    if (!tech) throw new Error('CRM catalogue requires technology content')
+    const crm = betaTechT367.families.find(row => row.id === 'crm')!
+    const row = tech.families.find(row => row.id === 'crm')
+    if (!row) throw new Error('CRM catalogue requires a CRM family')
+    row.basePriceVnd = crm.basePriceVnd
+    row.stars.forEach((star, index) => { star.weeklyFeeVnd = crm.stars[index]!.weeklyFeeVnd })
+  }
+  return experimentContent(ContentSchema.parse({ ...base, tech }))
 }
 
 export function runTechValueExperiment(experiment: ReturnType<typeof createExperiment>, base: Content, metadata: BetaMetadata, directory: string) {
