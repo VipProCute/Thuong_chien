@@ -4,6 +4,20 @@ import { applyTechCommand, riskFixedReserve, techApplicabilityKeys, techEffects,
 import { BETA_PRESET, matchConfig } from './match.ts'
 import { service2Player } from './service2-player.ts'
 
+// Share the authoritative paid/equipped transition with the fixed-portfolio diagnostic.
+export function paidTechStep(ctx: TechContext, tech: import('@tc/contracts').TechCompanyState, command: TechCommand, cash: number) {
+  const step = applyTechCommand(ctx, tech, command, cash)
+  if ((command.type === 'BUY_DIRECT_ACTIVE' || command.type === 'BUY_OFFER') && command.equip) {
+    const offer = command.type === 'BUY_OFFER' ? tech.shop.offers.find(row => row.offerId === command.offerId) : undefined
+    const productId = command.type === 'BUY_DIRECT_ACTIVE' ? command.productId
+      : offer?.status === 'AVAILABLE' ? offer.productId : undefined
+    if (!step.company.products.some(row => row.productId === productId && row.equipped)) {
+      throw new Error('Purchase would leave the valued product unequipped (IT capacity or family slot)')
+    }
+  }
+  return step
+}
+
 export const TechRerollPolicySchema = z.enum(['none', 'one', 'max'])
 export type TechRerollPolicy = z.infer<typeof TechRerollPolicySchema>
 
@@ -267,16 +281,7 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
     buyFailure = ''
     if (remaining < 0n) { buyFailure = 'Protected operating surplus exhausted'; return false }
     try {
-      const step = applyTechCommand(ctx, tech!, command, Number(remaining))
-      if ((command.type === 'BUY_DIRECT_ACTIVE' || command.type === 'BUY_OFFER') && command.equip) {
-        const selectedOffer = command.type === 'BUY_OFFER' ? tech.shop.offers.find(row => row.offerId === command.offerId) : undefined
-        const productId = command.type === 'BUY_DIRECT_ACTIVE' ? command.productId
-          : selectedOffer?.status === 'AVAILABLE' ? selectedOffer.productId : undefined
-        if (!step.company.products.some(row => row.productId === productId && row.equipped)) {
-          buyFailure = 'Purchase would leave the valued product unequipped (IT capacity or family slot)'
-          return false
-        }
-      }
+      const step = paidTechStep(ctx, tech!, command, Number(remaining))
       const old = tech
       tech = step.company
       const nextFees = upkeep(), cost = remaining - BigInt(step.cashVnd) + nextFees - fees
