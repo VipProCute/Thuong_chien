@@ -376,3 +376,7 @@ Benchmarks are algebraic suitable-base examples, not measured per-seat benefits 
   exit 0 (all workspaces)
   ```
 - **T365 Beta NPC default (2026-12-08):** new `an-phu-beta` server matches (PvE/PvP) and harness `BETA_PRESET.npc` use `utility-v3`; M1 stays `utility-v2`, persisted models (including absent-field legacy fallback) and explicit experiment overrides stay unchanged. Coordinator owns cloud regeneration of affected Beta conformance/tech/perf goldens; no hashes are re-pinned here and no balance gate is declared passed.
+
+## PO ruling: seat share over the last 4 weeks (2026-12-10, "4 tuần cuối cũng được")
+- Scoring v2's 20 % seat-share part averages the **last 4 trading weeks** of the company's own region × industry share, not every week (R23 lever L2: full-history share made a week-26 last company need ~70 % second-half share just to tie; 0/112 comebacks in `npcs-a9052e8`). Profit vs par, EVA, resilience, weights, clamp and tiers are unchanged.
+- Versioned as optional `scoringV2.seatShareWeeks` (contracts 0.12.16); absent = full history, so older content and saves replay unchanged. Beta content sets 4 (T387).
