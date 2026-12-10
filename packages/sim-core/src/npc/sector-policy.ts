@@ -85,9 +85,9 @@ export function decideNpcSectorCommands(input: NpcSectorPolicyInput): SwitchSect
       + BigInt(quote.storageVnd) + BigInt(candidate.liquidationLossVnd))
     const foregone = checked((stay > 0n ? stay : 0n) * BigInt(preparationWeeks))
     const improvement = checked(checked(target - stay) * BigInt(horizon - preparationWeeks))
-    // Keep positive-surplus hysteresis plus an investment-sized safety margin; working capital is not an expense.
+    // Cost recovery plus strictly positive surplus is the hysteresis; working capital is not an expense.
     const gain = checked(checked(improvement - foregone) - investment)
-    if (gain > 0n && gain >= investment && (!best || gain > best.gain
+    if (gain > 0n && (!best || gain > best.gain
       || (gain === best.gain && candidate.targetCategoryId < best.targetCategoryId))) {
       best = { targetCategoryId: candidate.targetCategoryId, gain }
     }
