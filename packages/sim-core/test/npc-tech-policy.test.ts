@@ -234,19 +234,22 @@ describe('NPC public tech policy', () => {
       const commands = decideNpcTechCommands(context, view)
       expect(commands[0], `ERROR first-reroll seed=${seed} week=10`).toEqual({ type: 'REROLL_SHOP' })
       expect(commands.filter(command => command.type === 'REROLL_SHOP').length).toBeLessThanOrEqual(3)
-      expect(replay(view, commands, context).cashVnd).toBeLessThanOrEqual(view.cashVnd - 5_000_000)
+      expect(replay(view, commands, context).cashVnd).toBeLessThanOrEqual(view.cashVnd - context.content.rules.rerollCostVnd)
     }
   })
 
   it('ERROR tech-reroll-cost seed=11 week=10: search costs and existing reroll limits cannot be ignored', () => {
     const view = input(company(), [estimate('viettel_wms', 5_000_000, 5_000_000, 5_000_000)])
+    const content = structuredClone(betaTech)
+    content.rules.rerollCostVnd = 5_000_000
+    const context = { ...ctx, content }
     // 4.5M net * 5 weeks = 22.5M: a 20M purchase plus a 5M search fails payback.
-    expect(decideNpcTechCommands(ctx, view)).toEqual([])
+    expect(decideNpcTechCommands(context, view)).toEqual([])
     const exhausted = company()
     exhausted.shop.rerollsUsed = 3
     exhausted.shop.offers = exhausted.shop.offers.map(offer => ({ ...offer, refreshIndex: 3 }))
     const rich = input(exhausted, [estimate('viettel_wms', 50_000_000, 50_000_000, 50_000_000)])
-    expect(decideNpcTechCommands(ctx, rich)).toEqual([])
+    expect(decideNpcTechCommands(context, rich)).toEqual([])
   })
 
   it('ERROR tech-direct-active seed=11 week=10: first lifetime ACTIVE purchase uses the public premium', () => {
@@ -316,7 +319,10 @@ describe('NPC public tech policy', () => {
     state.shop.rerollsUsed = 1
     state.shop.offers = state.shop.offers.map(offer => ({ ...offer, refreshIndex: 1 }))
     const view = input(state, [estimate('viettel_wms', 5_000_000, 5_000_000, 5_000_000)])
-    expect(decideNpcTechCommands(ctx, view)).toEqual([])
+    const content = structuredClone(betaTech)
+    // The prior search must push the visible purchase beyond its payback budget.
+    content.rules.rerollCostVnd = 5_000_000
+    expect(decideNpcTechCommands({ ...ctx, content }, view)).toEqual([])
   })
 
   it('ERROR tech-public-purity seed=11 week=10: frozen inputs, repeat calls and catalogue/estimate ordering have identical commands', () => {

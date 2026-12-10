@@ -19,7 +19,8 @@ const message = 'Lượt thuê tư vấn đã chốt; phải giữ nguyên trư�
 const cookieOf = (header: string | string[] | undefined) => String(header).split(';')[0]!
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
 
-function harness(fallback = false) {
+function harness(fallback = false, matchContent = content) {
+  const loadMatchContent = (version: string) => version === matchContent.contentVersion ? matchContent : loadContent(version)
   const dir = mkdtempSync(join(tmpdir(), 'tc-reroll-')); dirs.push(dir)
   const dbPath = join(dir, 'game.sqlite')
   let now = 1_800_000_000_000
@@ -38,10 +39,10 @@ function harness(fallback = false) {
     restart: async () => {
       await h.app.close()
       h.db = sqliteDb(dbPath)
-      h.app = buildServer({ engine: fixedEngine, loadContent, db: h.db, dbPath, now: () => now })
+      h.app = buildServer({ engine: fixedEngine, loadContent: loadMatchContent, db: h.db, dbPath, now: () => now })
     },
   }
-  h.app = buildServer({ engine: fixedEngine, loadContent, db: h.db, dbPath, now: () => now })
+  h.app = buildServer({ engine: fixedEngine, loadContent: loadMatchContent, db: h.db, dbPath, now: () => now })
   onTestFailed(({ task }) => { console.error(`ERROR ${task.name} seed=${seed} week=1`) })
   return h
 }
@@ -86,10 +87,9 @@ async function ready(h: Harness, r: Awaited<ReturnType<typeof start>>, cookie: s
 async function assertFee(h: Harness, id: string, companyId: string, count: number) {
   const rows = await h.db.all<{ entry_json: string }>('SELECT entry_json FROM ledger_entries WHERE match_id=? AND company_id=?', id, companyId)
   const fees = rows.map(row => JSON.parse(row.entry_json) as LedgerEntry).filter(entry => entry.cause === 'Làm mới cửa hàng công nghệ')
-  expect(content.tech!.rules.rerollCostVnd).toBe(5_000_000)
   expect(fees).toHaveLength(count)
-  expect(fees.flatMap(entry => entry.lines).filter(line => line.account === 'cash').reduce((sum, line) => sum + line.credit, 0)).toBe(count * 5_000_000)
-  expect(fees.flatMap(entry => entry.lines).filter(line => line.account === 'tech_fees').reduce((sum, line) => sum + line.debit, 0)).toBe(count * 5_000_000)
+  expect(fees.flatMap(entry => entry.lines).filter(line => line.account === 'cash').reduce((sum, line) => sum + line.credit, 0)).toBe(count * content.tech!.rules.rerollCostVnd)
+  expect(fees.flatMap(entry => entry.lines).filter(line => line.account === 'tech_fees').reduce((sum, line) => sum + line.debit, 0)).toBe(count * content.tech!.rules.rerollCostVnd)
 }
 
 it.each([false, true].flatMap(pvp => [1, 2].map(count => ({ pvp, count }))))(
@@ -114,7 +114,7 @@ it.each([false, true].flatMap(pvp => [1, 2].map(count => ({ pvp, count }))))(
         const view = await preview(h, r)
         expect(view.tech!.company.shop.rerollsUsed).toBe(n)
         expect(view.tech!.company.shop.offers.every(offer => offer.refreshIndex === n)).toBe(true)
-        expect(view.company.cash).toBe(r.state.company.cash - n * 5_000_000)
+        expect(view.company.cash).toBe(r.state.company.cash - n * content.tech!.rules.rerollCostVnd)
         expect(view.tech!.company.shop.offers.map(offer => offer.offerId)).not.toEqual(r.state.tech!.company.shop.offers.map(offer => offer.offerId))
         const before = await h.db.get('SELECT * FROM drafts WHERE match_id=? AND company_id=?', r.id, r.companyId)
         for (const invalid of [commands.slice(1), [{ type: 'SET_TECH_FOCUS', productId: null }, ...commands] as Command[]]) {
@@ -227,7 +227,9 @@ it.each(['pve-deadline', 'pvp-deadline', 'takeover-ready', 'takeover-deadline', 
 )
 
 it('S10 ERROR other spending cannot invalidate a committed reroll seed=323 week=1', async () => {
-  const h = harness()
+  const content = structuredClone(loadContent('an-phu-beta'))
+  content.tech!.rules.rerollCostVnd = 5_000_000 // Keep a reroll expensive enough for a PO to consume its reserved cash.
+  const h = harness(false, content)
   try {
     const r = await start(h, false)
     const row = await h.db.get<{ state_json: string }>('SELECT state_json FROM matches WHERE id=?', r.id)
@@ -235,7 +237,7 @@ it('S10 ERROR other spending cannot invalidate a committed reroll seed=323 week=
     // Isolate the cash reservation check from HRMS's separate payroll projection.
     delete state.hrmsState
     const company = state.companies[0]!
-    company.cash += 5_000_000 - Number(engine.availableCash(state, company,
+    company.cash += content.tech!.rules.rerollCostVnd - Number(engine.availableCash(state, company,
       state.financeState?.companies.find(row => row.companyId === company.id)))
       + (state.riskState ? Number(engine.riskFixedReserve(state, company, content)) : 0)
     await h.db.run('UPDATE matches SET state_json=? WHERE id=?', JSON.stringify(state), r.id)

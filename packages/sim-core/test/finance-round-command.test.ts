@@ -101,10 +101,13 @@ describe('shared finance round-command helper and validator', () => {
 
   test('ERROR finance-borrow-and-tech-share-cash seed=11 week=2', () => {
     const state = withCash(opening(), 0)
+    const expensive = structuredClone(content)
+    // Exhaust the loan with one reroll so the PO cannot reuse its reserved cash.
+    expensive.tech!.rules.rerollCostVnd = 5_000_000
     const loan = { ...borrow, principalVnd: 5_000_000 }
     const reroll: Command = { type: 'REROLL_SHOP' }
-    expect(check(state, [loan, reroll, po]).accepted.map(row => row.command)).toEqual([loan, reroll])
-    expect(check(state, [reroll, loan, reroll]).accepted.map(row => row.command)).toEqual([loan, reroll])
+    expect(check(state, [loan, reroll, po], expensive).accepted.map(row => row.command)).toEqual([loan, reroll])
+    expect(check(state, [reroll, loan, reroll], expensive).accepted.map(row => row.command)).toEqual([loan, reroll])
   })
 
   test('ERROR finance-entitlement-frozen-before-draft seed=11 week=2', () => {

@@ -1,0 +1,2 @@
+T390 tests follow the T387–T389 content (consultant fee 175k, security 12.5 %, card recovery ×3, new par)
+Literals now read content values; branches that need an expensive reroll build an explicit fixture; Beta-content state hashes re-pinned. seed-rationale recovery-fee rows updated by the coordinator. Worker gpt-6.1-sol: contracts 641, web 1016, server 344 | 18 skipped, nine sim-core files 139, beta-risk-arms 19, typecheck 0; content only the provenance doc (fixed).

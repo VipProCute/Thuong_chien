@@ -25,5 +25,6 @@ it.each(['an-phu-m1', 'an-phu-beta'])('ERROR scoring-v1-replay %s seed=316 week=
     finalResult = report.finalResult
     expect(state.scoring?.weeks.every(week => week.companies.every(row => !('regionId' in row) && !('categoryId' in row))) ?? true).toBe(true)
   }
+  // T388/T389 content
   expect({ hashes, finalResult }).toMatchSnapshot()
 }, 60_000)

@@ -2,6 +2,7 @@ import { Children, isValidElement, type ReactElement, type ReactNode } from 'rea
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TechContentSchema, TechFeatureSchema, TechOwnerProjectionSchema, type TechCompanyState, type TechContent, type TechOwnedProduct, type TechOwnerProjection, type TechShopState } from '@tc/contracts'
+import { formatVnd } from '@tc/ui'
 import { betaTech } from '../../../packages/content/src/beta-tech.ts'
 import { resolveTechEquipment } from '../../../packages/sim-core/src/tech/equipment.ts'
 import TechShop, { TechDraftCash, TechShopShortcut, type TechEstimate, type TechShopProps } from '../src/screens/tech-shop/index.tsx'
@@ -277,7 +278,7 @@ describe('offer confirmation, draft cash and shop actions', () => {
     const tree = draw(p)
     const ledger = text(panel(tree, 'Giao dịch nháp vòng này'))
     expect(ledger).toContain('Mua Tre Xanh WMS · −20 tr')
-    expect(ledger).toContain('Thuê tư vấn 2 lần · 10 trKhông hoàn')
+    expect(ledger).toContain(`Thuê tư vấn 2 lần · ${formatVnd(2 * content.rules.rerollCostVnd)}Không hoàn`)
     expect(ledger).toContain('38 tr → 18 tr (dự thảo)')
     expect(text(tree)).toContain('1/8')
     click(action(tree, 'draft-old-offer'))

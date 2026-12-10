@@ -116,7 +116,7 @@ describe('tech lifecycle in the shared round', () => {
     expect(validateCommands(state, 'player', [{ type: 'REROLL_SHOP' }, { type: 'BUY_OFFER', offerId: fresh.offerId, equip: true }], content, config).rejected).toEqual([])
 
     const week1 = play(state, 1, rerolls)
-    expect(sum(week1.ledger, 'tech_fees')).toBe(15_000_000)
+    expect(sum(week1.ledger, 'tech_fees')).toBe(3 * content.tech!.rules.rerollCostVnd)
     expect(slice(week1.state).shop).toMatchObject({ week: 2, rerollsUsed: 0 })
 
     const shop = slice(state).shop
@@ -226,6 +226,6 @@ describe('tech lifecycle in the shared round', () => {
     expect(company.products[0]!.equipped).toBe(false)
     expect(balance(live, 'tech_asset')).toBe(company.products.flatMap(row => row.purchasePaymentsVnd).reduce((total, vnd) => total + vnd, 0))
     expect(balance(live, 'tech_fees')).toBe(fees)
-    expect(fees).toBe(50_000_000 + 5_000_000 + 5 * fee(company.products[0]!.productId))
+    expect(fees).toBe(50_000_000 + content.tech!.rules.rerollCostVnd + 5 * fee(company.products[0]!.productId))
   })
 })

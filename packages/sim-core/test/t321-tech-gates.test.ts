@@ -178,7 +178,7 @@ describe('T321 Beta shared-round shop acceptance', () => {
     const resumed = play(saved(state), 1, [reroll])
     expect(resumed.stateHash).toBe(retained.stateHash)
     expect(resumed.ledger).toEqual(retained.ledger)
-    expect(sum(retained.ledger, 'tech_fees')).toBe(5_000_000)
+    expect(sum(retained.ledger, 'tech_fees')).toBe(catalogue.rules.rerollCostVnd)
     expect(slice(retained.state).products).toEqual([])
     expect(slice(saved(retained.state)).shop).toEqual(slice(retained.state).shop)
     // The shared round resets the weekly counter only when advancing to next week's shop.
@@ -229,7 +229,7 @@ describe('T321 Beta shared-round shop acceptance', () => {
     const focus: TechCommand = { type: 'SET_TECH_FOCUS', productId: trial.productId }
     const result = play(state, 2, [focus, reroll, reroll, reroll])
     expect(result.validation.rejected).toEqual([])
-    expect(sum(result.ledger.filter(row => row.cause === 'Làm mới cửa hàng công nghệ'), 'cash')).toBe(-15_000_000)
+    expect(sum(result.ledger.filter(row => row.cause === 'Làm mới cửa hàng công nghệ'), 'cash')).toBe(-3 * catalogue.rules.rerollCostVnd)
     expect(slice(result.state).shop.offers[4]).toMatchObject({ status: 'AVAILABLE', productId: trial.productId, targetStars: 2 })
     expect(slice(result.state).shop.focusMisses).toBe(0)
     const other = ids.find(id => id !== trial.productId)!
