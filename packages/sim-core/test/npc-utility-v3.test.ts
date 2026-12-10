@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fixtureContentMini, fixtureInventoryCase, fixtureMatchConfig, type Command, type Content, type MatchState } from '@tc/contracts'
+import { fixtureContentMini, fixtureInventoryCase, fixtureMatchConfig, MAX_COMMAND_QTY, type Command, type Content, type MatchState } from '@tc/contracts'
 import { betaTech } from '../../content/src/beta-tech.ts'
 import { decideNpcCommands, pickNpcSetup } from '../src/npc/index.ts'
 import { visibleV3History } from '../src/npc/utility-v3.ts'
@@ -9,6 +9,7 @@ import { createRng } from '../src/rng/index.ts'
 import { createTechState } from '../src/tech/lifecycle.ts'
 import { validateCommands } from '../src/validate.ts'
 import { setupPicks, roundCommands } from '../src/run-round.ts'
+import { resolveWeek } from '../src/round.ts'
 
 const companyId = fixtureInventoryCase.companyId
 const config = { ...fixtureMatchConfig, npcModel: 'utility-v3', stateRules: 'v2' as const }
@@ -228,6 +229,61 @@ describe('utility-v3 arrival-aware supply', () => {
     state.companies[0]!.cash = Number.MAX_SAFE_INTEGER
     content.suppliers.forEach(row => { row.offers[0]!.unitCostVnd = Number.MAX_SAFE_INTEGER })
     expect(purchases(decide(state, content))).toEqual([])
+  })
+})
+
+describe('utility-v3 GT delivery caps', () => {
+  it.each([180, 3])('ERROR no opening requests leave new daily orders deliverable with SKU life=%i seed=7 week=2', expiryDays => {
+    const state = fixture(), content = structuredClone(fixtureContentMini)
+    state.companies[0]!.profile = 'PLAYER'
+    state.companies[0]!.policies.deliveryLimits = []
+    content.skus[0]!.expiryDays = expiryDays
+    stock(state, 100)
+    state.inventoryLots[0]!.receivedDay = 8
+    state.inventoryLots[0]!.expiryDay = 8 + expiryDays
+    const roundConfig = { ...config, seed: 7, capacityRule: 'neutral' as const }
+    const before = structuredClone({ state, content })
+    const commands = decideNpcCommands(state, companyId, content, createRng(7), config.npcModel, roundConfig, 'LEAN_OPERATOR')
+    expect(state.gtOrders).toEqual([])
+    expect(commands.filter(row => row.type === 'SET_GT_DELIVERY_LIMIT')).toEqual([])
+    expect(validateCommands(state, companyId, commands, content, roundConfig).rejected).toEqual([])
+    const result = resolveWeek(state, commands.map(command => ({ companyId, command })), roundConfig, content)
+    expect(result.report.clusterSku.reduce((sum, row) => sum + row.delivered, 0)).toBeGreaterThan(0)
+    expect(result.state.companies[0]!.policies.deliveryLimits).toEqual([])
+    expect({ state, content }).toEqual(before)
+  })
+
+  it('ERROR positive opening requests do not create a new snapshot cap seed=7 week=2', () => {
+    const state = fixture()
+    state.companies[0]!.policies.deliveryLimits = []
+    state.gtOrders = structuredClone(fixtureInventoryCase.state.gtOrders)
+    expect(decide(state).filter(row => row.type === 'SET_GT_DELIVERY_LIMIT')).toEqual([])
+  })
+
+  it.each([
+    [180, 0, 2500, 2500],
+    [3, 0, 120, 120],
+    [180, 5, 120, 120],
+    [180, 0, MAX_COMMAND_QTY + 1, MAX_COMMAND_QTY],
+    [180, 120, 120, null],
+    [180, 200, 120, null],
+    [180, 0, 0, null],
+    [180, 60, 0, null],
+  ] as const)('ERROR existing cap life=%i old=%i opening=%i only lifts to a larger legal value seed=7 week=2', (expiryDays, oldCap, requested, expected) => {
+    const state = fixture(), content = structuredClone(fixtureContentMini)
+    content.skus[0]!.expiryDays = expiryDays
+    state.companies[0]!.policies.deliveryLimits[0]!.maxPacksPerDay = oldCap
+    state.gtOrders = requested ? [{ ...structuredClone(fixtureInventoryCase.state.gtOrders[0]!),
+      qty: requested, remainingQty: requested, orderedDay: 7, deliveryDay: 8 }] : []
+    const before = structuredClone({ state, content }), commands = decide(state, content)
+    expect(commands.filter(row => row.type === 'SET_GT_DELIVERY_LIMIT')).toEqual(expected === null ? [] : [
+      { type: 'SET_GT_DELIVERY_LIMIT', clusterId: 'factory_gate', skuId: 'noodle_cup', maxPacksPerDay: expected },
+    ])
+    expect(validateCommands(state, companyId, commands, content, config).rejected).toEqual([])
+    expect({ state, content }).toEqual(before)
+    if (oldCap === 0 && requested === 0) expect(validateCommands(state, companyId, [
+      { type: 'SET_GT_DELIVERY_LIMIT', clusterId: 'factory_gate', skuId: 'noodle_cup', maxPacksPerDay: 1 },
+    ], content, config).rejected).toHaveLength(1)
   })
 })
 

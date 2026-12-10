@@ -219,11 +219,13 @@ function operationalCommands(state: MatchState, company: Company, profile: NpcPr
   for (const [index, weight] of weights.entries()) { draw -= weight; if (draw < 0) { chosen = candidates[index]!; break } }
   const commands: Command[] = [{ type: 'SET_PRICE_INDEX', indexBps: chosen.indexBps }, ...chosen.purchases]
   for (const cluster of content.clusters.filter(row => row.regionId === company.regionId && outlets.some(outlet => outlet.clusterId === row.id))) {
-    for (const { sku, lead } of items) {
-      // Fresh requests can appear after PREPARE; a zero snapshot cap would block delivery until the stock expires.
-      if (sku.expiryDays < lead + 7 + Math.min(...policy.covers)) continue
+    for (const { sku } of items) {
+      const existing = company.policies.deliveryLimits.find(row => row.clusterId === cluster.id && row.skuId === sku.id)
+      if (!existing) continue
       const requested = orders.filter(row => row.clusterId === cluster.id && row.skuId === sku.id).reduce((sum, row) => sum + row.remainingQty, 0)
-      commands.push({ type: 'SET_GT_DELIVERY_LIMIT', clusterId: cluster.id, skuId: sku.id, maxPacksPerDay: Math.min(requested, warehouseCapacity, MAX_COMMAND_QTY) })
+      // shortcut: stored zero caps cannot be lifted without opening requests; needs an engine reset command.
+      const maxPacksPerDay = Math.min(requested, MAX_COMMAND_QTY)
+      if (maxPacksPerDay > existing.maxPacksPerDay) commands.push({ type: 'SET_GT_DELIVERY_LIMIT', clusterId: cluster.id, skuId: sku.id, maxPacksPerDay })
     }
   }
   return commands

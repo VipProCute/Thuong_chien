@@ -25,6 +25,7 @@ function fixture() {
   state.companies[0]!.cash = 100_000_000
   content.tech = structuredClone(betaTech)
   content.logisticsPerPackVnd = 100_000 // Synthetic observed freight makes the real TMS catalogue investment repay.
+  content.skus[0]!.shelfPriceVnd = 400_000 // Channel margin must also cover that freight and its weekly fee.
   state.recentSales = [{ day: 7, outletId: 'gt_factory_01', skuId: 'noodle_cup', supplierCompanyId: id, qty: 1000 }]
   state.techState!.companies[0]!.shop = {
     week: 2, rerollsUsed: 3, lockedForWeek: null, focusProductId: null, focusMisses: 0,
@@ -148,7 +149,7 @@ describe('utility-v3 shared policy composition', () => {
   it('ERROR channel pricing follows the current operational index seed=11 week=2', () => {
     const view = fixture()
     const commands = decide(view, [{ type: 'SET_PRICE_INDEX', indexBps: 11000 }])
-    expect(commands).toContainEqual({ type: 'SET_ONLINE_PRICE', skuId: 'noodle_cup', kind: 'MARKETPLACE', priceVnd: 13_200 })
+    expect(commands).toContainEqual({ type: 'SET_ONLINE_PRICE', skuId: 'noodle_cup', kind: 'MARKETPLACE', priceVnd: 440_000 })
   })
 
   it('ERROR money overflow in owner ROI is rejected, never rounded into a legal estimate seed=11 week=2', () => {

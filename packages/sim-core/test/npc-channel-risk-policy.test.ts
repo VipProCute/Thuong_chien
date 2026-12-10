@@ -5,7 +5,7 @@ import {
 } from '@tc/contracts'
 import { decideChannelRiskCommands, type NpcChannelRiskInput, type NpcChannelRiskAccess } from '../src/npc/channel-risk-policy.ts'
 import { createRng } from '../src/rng/index.ts'
-import { openOnlineChannel } from '../src/channels/online.ts'
+import { dispatchOnlineOrder, openOnlineChannel } from '../src/channels/online.ts'
 import { resolveSiteOpenings } from '../src/channels/sites.ts'
 import { getDisruptionCardRejection, type DisruptionCardContext } from '../src/risk/cards.ts'
 import { counterWindowFor, legalTargets, planCardRound } from '../src/risk/intelligence.ts'
@@ -24,6 +24,7 @@ const tuning = {
 function fixture(companyId = 'npc3', profile: CompanyProfile = 'DIGITAL_OPTIMIZER', round = 8): NpcChannelRiskInput {
   const { cohorts: _cohorts, market: _market, events: _events, eventRules: _eventRules, onlineReach: _reach, ...publicContent } = structuredClone(fixtureBetaContent)
   const content = PublicContentSchema.parse(publicContent)
+  content.skus[0]!.shelfPriceVnd = 1_000_000 // Synthetic profitable basket isolates legality/risk tests from the ROI rejection cases below.
   content.channels!.onlineChannels.forEach(row => {
     row.weeklyFixedVnd ??= 0
     row.fulfilment = { packingPerOrderVnd: 3000, sellerShippingPerOrderVnd: 9000, returnHandlingPerOrderVnd: 4000,
@@ -152,6 +153,121 @@ describe('NPC public channel/risk policy', () => {
     expect(commands).toContainEqual({ type: 'SET_CHANNEL_MIX', skuId: 'noodle_cup', gtBps: 5000, ownedStoreBps: 0, marketplaceBps: 5000, d2cBps: 0 })
     expect(commands.some(row => row.type === 'SET_ONLINE_PRICE' && row.kind === 'D2C')).toBe(false)
     expect(accessFor(input).validate(commands).rejected).toEqual([])
+  })
+
+  it('ERROR negative one-pack marketplace economics block opening despite cash seed=1 week=8', () => {
+    const input = fixture()
+    input.content.skus[0]!.shelfPriceVnd = 6500
+    input.content.suppliers[0]!.offers[0]!.unitCostVnd = 3600
+    const commands = decide(input)
+    expect(commands).not.toContainEqual({ type: 'OPEN_ONLINE_CHANNEL', kind: 'MARKETPLACE' })
+    expect(commands.some(row => row.type === 'SET_CHANNEL_MIX' && row.marketplaceBps > 0)).toBe(false)
+  })
+
+  it('ERROR positive contribution opens but fixed fees and landed freight are not free seed=1 week=8', () => {
+    const input = fixture()
+    const market = input.content.channels!.onlineChannels.find(row => row.kind === 'MARKETPLACE')!
+    input.content.skus[0]!.shelfPriceVnd = 30_000
+    market.weeklyFixedVnd = 50_000
+    // 10 one-pack orders × (30000 - 5400 - 7300 - 12000) = 53000 before fixed fees.
+    expect(decide(input)).toContainEqual({ type: 'OPEN_ONLINE_CHANNEL', kind: 'MARKETPLACE' })
+    market.weeklyFixedVnd = 53_000
+    expect(decide(input)).not.toContainEqual({ type: 'OPEN_ONLINE_CHANNEL', kind: 'MARKETPLACE' })
+    market.weeklyFixedVnd = 0
+    input.content.logisticsPerPackVnd = 20_000
+    expect(decide(input)).not.toContainEqual({ type: 'OPEN_ONLINE_CHANNEL', kind: 'MARKETPLACE' })
+    input.content.logisticsPerPackVnd = 300
+    input.content.skus.push({ ...input.content.skus[0]!, id: 'unsupplied' })
+    input.content.channels!.onlineSkuEligibility.push({ ...input.content.channels!.onlineSkuEligibility[0]!, skuId: 'unsupplied' })
+    input.content.skus[0]!.shelfPriceVnd = 6500
+    expect(decide(input).some(row => row.type === 'OPEN_ONLINE_CHANNEL')).toBe(false)
+  })
+
+  it('ERROR own zero sell-out and picking capacity can veto a public-demand opening seed=1 week=8', () => {
+    const input = fixture()
+    input.previousReport!.clusterSku = [{ clusterId: 'factory_gate', skuId: 'noodle_cup', delivered: 0,
+      shelfSold: 0, warehouseStock: 100, shelfStock: 0, stockoutDays: 0 }]
+    expect(decide(input).some(row => row.type === 'OPEN_ONLINE_CHANNEL' || row.type === 'OPEN_RETAIL_SITE')).toBe(false)
+    input.previousReport!.clusterSku = []
+    input.state.company.workforce = input.state.company.workforce.filter(row => row.role !== 'warehouse')
+    expect(decide(input).some(row => row.type === 'OPEN_ONLINE_CHANNEL' || row.type === 'OPEN_RETAIL_SITE')).toBe(false)
+  })
+
+  it('ERROR channel ROI money overflow is rejected even without risk enabled seed=1 week=8', () => {
+    const input = fixture(), access = accessFor(input)
+    delete input.state.risk
+    input.content.skus[0]!.shelfPriceVnd = 1_000_000_000_000_000
+    expect(() => decide(input, 1, access)).toThrow('overflow')
+  })
+
+  it('ERROR D2C marketing and returns count against weekly contribution seed=1 week=8', () => {
+    const input = fixture()
+    input.content.skus[0]!.shelfPriceVnd = 30_000
+    const direct = input.content.channels!.onlineChannels.find(row => row.kind === 'D2C')!
+    direct.weeklyFixedVnd = 0
+    expect(decide(input)).not.toContainEqual({ type: 'OPEN_ONLINE_CHANNEL', kind: 'D2C' })
+    direct.fulfilment.newCustomerMarketingPerOrderVnd = 0
+    expect(decide(input)).toContainEqual({ type: 'OPEN_ONLINE_CHANNEL', kind: 'D2C' })
+    direct.fulfilment.returnRateBps = 10_000
+    expect(decide(input)).not.toContainEqual({ type: 'OPEN_ONLINE_CHANNEL', kind: 'D2C' })
+  })
+
+  it('ERROR owned store needs shelf contribution above its full fixed cash cost seed=1 week=8', () => {
+    const input = fixture()
+    const site = input.content.channels!.retailSites[0]!
+    input.content.skus[0]!.shelfPriceVnd = 120_000
+    expect(decide(input).some(row => row.type === 'OPEN_RETAIL_SITE')).toBe(false)
+    site.weeklyFixedCashCostVnd = site.weeklyRentVnd
+    expect(decide(input).some(row => row.type === 'OPEN_RETAIL_SITE')).toBe(true)
+    site.dailyServiceCapacityPacks = 1
+    expect(decide(input).some(row => row.type === 'OPEN_RETAIL_SITE')).toBe(false)
+  })
+
+  it('ERROR negative expected open channels get zero mix without close commands seed=1 week=8', () => {
+    const input = fixture()
+    const companyId = input.state.company.id
+    const site = input.content.channels!.retailSites[0]!
+    input.state.channels!.onlineChannels = [
+      { companyId, kind: 'MARKETPLACE', status: 'OPEN', openedWeek: 1, activationWeek: 1, closedWeek: null },
+      { companyId, kind: 'D2C', status: 'OPEN', openedWeek: 1, activationWeek: 2, closedWeek: null },
+    ]
+    input.state.channels!.retailSites = [{ companyId, siteId: site.id, status: 'OPEN', signedWeek: 1, activationWeek: 2,
+      closedWeek: null, openingCostVnd: site.openingCostVnd, weeklyRentVnd: site.weeklyRentVnd, weeklyFixedCashCostVnd: site.weeklyFixedCashCostVnd }]
+    input.state.channels!.channelMix = [{ skuId: 'noodle_cup', gtBps: 2500, ownedStoreBps: 2500, marketplaceBps: 2500, d2cBps: 2500 }]
+    input.content.skus[0]!.shelfPriceVnd = 6500
+    const commands = decide(input)
+    expect(commands).toContainEqual({ type: 'SET_CHANNEL_MIX', skuId: 'noodle_cup', gtBps: 10_000, ownedStoreBps: 0, marketplaceBps: 0, d2cBps: 0 })
+    expect(commands.some(row => row.type === 'CLOSE_ONLINE_CHANNEL' || row.type === 'CLOSE_RETAIL_SITE')).toBe(false)
+  })
+
+  it('ERROR own dispatched baskets can establish positive economics without assuming large cold-start orders seed=1 week=8', () => {
+    const input = fixture()
+    input.content.skus[0]!.shelfPriceVnd = 12_000
+    const companyId = input.state.company.id
+    input.state.channels!.onlineChannels = [{ companyId, kind: 'MARKETPLACE', status: 'OPEN', openedWeek: 1, activationWeek: 1, closedWeek: null }]
+    input.state.channels!.onlinePrices = [{ skuId: 'noodle_cup', kind: 'MARKETPLACE', priceVnd: 12_000 }]
+    expect(decide(input).some(row => row.type === 'SET_CHANNEL_MIX' && row.marketplaceBps > 0)).toBe(false)
+    const dispatched = dispatchOnlineOrder({ channels: CompanyChannelStateSchema.parse(input.state.channels),
+      inventoryLots: input.state.inventoryLots, channelContent: input.content.channels!.onlineChannels,
+      eligibility: input.content.channels!.onlineSkuEligibility, day: 43, cashVnd: input.state.company.cash,
+      pickingRemainingPacks: 1000, rotation: 'FEFO', consumedDemandOriginIds: [],
+      order: { id: 'own-order', kind: 'MARKETPLACE', payment: 'PLATFORM', cohortId: 'factory_households',
+        demandOriginId: 'own-demand', newCustomer: false, lines: [{ skuId: 'noodle_cup', qty: 10 }] } })
+    expect(dispatched.ok).toBe(true)
+    if (!dispatched.ok) return
+    const { cohortId: _cohort, demandOriginId: _origin, ...ownOrder } = dispatched.order
+    input.state.channels!.onlineOrders = [ownOrder]
+    expect(decide(input).some(row => row.type === 'SET_CHANNEL_MIX' && row.marketplaceBps > 0)).toBe(true)
+  })
+
+  it('ERROR profitable channel never grants a loss-making SKU a share seed=1 week=8', () => {
+    const input = fixture()
+    input.content.skus.push({ ...input.content.skus[0]!, id: 'bad', shelfPriceVnd: 6500 })
+    input.content.suppliers[0]!.offers.push({ ...input.content.suppliers[0]!.offers[0]!, skuId: 'bad' })
+    input.content.channels!.onlineSkuEligibility.push({ ...input.content.channels!.onlineSkuEligibility[0]!, skuId: 'bad' })
+    const commands = decide(input)
+    expect(commands).toContainEqual({ type: 'OPEN_ONLINE_CHANNEL', kind: 'MARKETPLACE' })
+    expect(commands).toContainEqual({ type: 'SET_CHANNEL_MIX', skuId: 'bad', gtBps: 10_000, ownedStoreBps: 0, marketplaceBps: 0, d2cBps: 0 })
   })
 
   it('ERROR manual tech, staff and storage gates are shared, not bypassed seed=2 week=8', () => {
