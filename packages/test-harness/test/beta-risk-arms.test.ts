@@ -421,7 +421,7 @@ it('ERROR beta-risk-delayed-dr3-summary seed=1 week=10: DR3 qualifies after lega
 })
 
 it('ERROR beta-risk-arms-gates seed=1 week=26: gate-sized fixtures exercise break-even and 5 percent PASS/FAIL without asserting causal safety', () => {
-  const rows = Array.from({ length: 2000 }, (_, index) => ['base', 'defense-1', 'insurance-on', 'dr-1'].flatMap(arm => summaryRows(index + 1, arm as RiskRow['arm'], arm === 'insurance-on' ? 960 : 1000))).flat()
+  const rows = Array.from({ length: 40 }, (_, index) => ['base', 'defense-1', 'insurance-on', 'dr-1'].flatMap(arm => summaryRows(index + 1, arm as RiskRow['arm'], arm === 'insurance-on' ? 960 : 1000))).flat()
   const pass = summarizeRisk(rows, 26)
   expect(pass.b8?.defense[0].status).toBe('PASS')
   expect(pass.b9?.scoreComparisons[0].status).toBe('PASS')
@@ -433,4 +433,7 @@ it('ERROR beta-risk-arms-gates seed=1 week=26: gate-sized fixtures exercise brea
   const fail = summarizeRisk(rows, 26)
   expect(fail.b8?.defense[0].status).toBe('FAIL')
   expect(fail.b9?.scoreComparisons[0].status).toBe('FAIL')
+  const few = summarizeRisk(rows.filter(row => row.seed < 40), 26)
+  expect(few.b8?.defense[0].status).toBe('UNMEASURED')
+  expect(few.b9?.scoreComparisons[0].status).toBe('UNMEASURED')
 }, 30_000)

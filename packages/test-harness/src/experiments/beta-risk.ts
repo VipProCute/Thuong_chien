@@ -522,6 +522,9 @@ function summarizeLegacyRisk(allRows: RiskRow[], weeks: 26 | 52, weeksExecuted: 
   }
 }
 
+// CTO 2026-12-10 (risk-arms.md): B-8 break-even and B-9 decide once the CI clears the threshold; noncompliant seeds stay counted, not required.
+const GATE_SEEDS = 40
+
 export function summarizeRisk(allRows: RiskRow[], weeks: 26 | 52, weeksExecuted: number = weeks) {
   if (!allRows.length) throw new Error('ERROR beta-risk-empty seed=none week=0')
   const companyWeeks = new Map<string, Set<number>>(), counts = new Map<string, number>()
@@ -605,7 +608,7 @@ function summarizeRiskArms(allRows: RiskRow[], weeks: 26 | 52, weeksExecuted: nu
         directAvoidedLossVnd: totals(before, 'directRiskLossVnd') - totals(after, 'directRiskLossVnd') }
     })
     const netCI95 = seedInterval(observations.map(row => row.netVnd), `defense:${name}`)
-    const measured = weeksExecuted === weeks && paired.length >= 2000 && compliant.length === eligible.length && netCI95 !== null
+    const measured = weeksExecuted === weeks && compliant.length >= GATE_SEEDS && netCI95 !== null
     return { arm: name, pairedSeeds: paired.length, topTwoSeeds: eligible.length, purchasedSeeds: eligible.filter(pair => pair.purchaseWeek !== null).length,
       compliantSeeds: compliant.length, excludedSeeds: eligible.length - compliant.length,
       purchases: paired.filter(pair => pair.purchaseWeek !== null).map(pair => ({ seed: pair.treatment.seed, purchaseWeek: pair.purchaseWeek! })),
@@ -648,7 +651,7 @@ function summarizeRiskArms(allRows: RiskRow[], weeks: 26 | 52, weeksExecuted: nu
     const observations = compliant.map(pair => ({ seed: pair.treatment.seed, purchaseWeek: pair.purchaseWeek!, remainingWeeks: weeks - pair.purchaseWeek! + 1,
       gapPct: 100 * ((pair.treatment.finalScoreBps as number) - (pair.baseline.finalScoreBps as number)) / (pair.treatment.finalScoreBps as number) }))
     const gaps = observations.map(row => row.gapPct)
-    const ci95 = seedInterval(gaps, `score:${name}`), measured = weeksExecuted === weeks && paired.length >= 2000 && compliant.length === paired.length && ci95 !== null
+    const ci95 = seedInterval(gaps, `score:${name}`), measured = weeksExecuted === weeks && compliant.length >= GATE_SEEDS && ci95 !== null
     return { arm: name, control: 'insurance-on', pairedSeeds: paired.length, purchasedSeeds: paired.filter(pair => pair.purchaseWeek !== null).length,
       compliantSeeds: compliant.length, excludedSeeds: paired.length - compliant.length,
       purchases: paired.filter(pair => pair.purchaseWeek !== null).map(pair => ({ seed: pair.treatment.seed, purchaseWeek: pair.purchaseWeek! })),
