@@ -58,7 +58,7 @@ describe('v3 public sector recovery composition', () => {
     expect(decide(view, [price, po])).toEqual(commands)
   })
 
-  it('ERROR forty percent own realization discounts a target with fifty percent raw upside seed=386 week=28', () => {
+  it('ERROR forty percent own realization floors calibration at half without chasing fifty percent raw upside seed=386 week=28', () => {
     const view = fixture()
     view.content.skus[0]!.wholesalePriceVnd = 442_300
     view.content.skus[1]!.wholesalePriceVnd = 567_300
@@ -66,28 +66,35 @@ describe('v3 public sector recovery composition', () => {
     expect(publicSeatContribution(view.content, 'industrial', 'C07')).toBe(10_000_000)
     expect(publicSeatContribution(view.content, 'industrial', 'C01')).toBe(15_000_000)
     expect(decide(view)).toEqual([price])
-    view.content.skus[0]!.wholesalePriceVnd = 217_300
+    view.content.skus[1]!.wholesalePriceVnd = 638_550
+    expect(publicSeatContribution(view.content, 'industrial', 'C01')).toBe(17_850_000)
+    // At 0.5, four × (8.925M − 4M) exactly covers 4M downtime + 15.7M investment; 0.4 cannot recover it.
+    expect(decide(view)).toEqual([price])
+    view.content.skus[1]!.wholesalePriceVnd++
+    expect(decide(view)).toContainEqual(pivot)
+    view.content.skus[1]!.wholesalePriceVnd = 667_300
+    expect(publicSeatContribution(view.content, 'industrial', 'C01')).toBe(19_000_000)
     expect(decide(view)).toContainEqual(pivot)
   })
 
   it('ERROR own outperformance never amplifies the public target seed=386 week=28', () => {
     const view = fixture()
-    view.content.skus[1]!.wholesalePriceVnd = 442_300
+    view.content.skus[1]!.wholesalePriceVnd = 317_300
     for (const week of view.state.scoring!.weeks) week.companies[0]!.netProfitVnd = 2_000_000
     expect(publicSeatContribution(view.content, 'industrial', 'C07')).toBe(1_000_000)
-    expect(publicSeatContribution(view.content, 'industrial', 'C01')).toBe(10_000_000)
+    expect(publicSeatContribution(view.content, 'industrial', 'C01')).toBe(5_000_000)
     expect(decide(view)).toEqual([price])
     view.content.skus[1]!.wholesalePriceVnd = 1_000_000
     expect(decide(view)).toContainEqual(pivot)
   })
 
   it.each([0, -1_000_000, -7_000_000, -8_000_000])(
-    'ERROR calibrated zero target recovers investment only against sufficient losses profit=%s seed=386 week=28', profit => {
+    'ERROR half calibration preserves recovery upside for nonprofitable owners profit=%s seed=386 week=28', profit => {
       const view = fixture()
       for (const week of view.state.scoring!.weeks) week.companies[0]!.netProfitVnd = profit
       const rng = createRng(386), control = createRng(386)
       const commands = composeV3(view.state, id, view.content, rng, [price], view.config)
-      expect(commands).toEqual(profit === -8_000_000 ? [price, pivot] : [price])
+      expect(commands).toEqual([price, pivot])
       expect(validateCommands(view.state, id, commands, view.content, view.config).rejected).toEqual([])
       expect(rng.nextU32()).toBe(control.nextU32())
     },
@@ -103,25 +110,25 @@ describe('v3 public sector recovery composition', () => {
     },
   )
 
-  it('ERROR gain must cover investment again including fee refit storage and liquidation seed=386 week=28', () => {
+  it('ERROR positive gain covers fee refit storage and liquidation once and rejects break-even seed=386 week=28', () => {
     const view = fixture()
-    view.content.skus[1]!.wholesalePriceVnd = 419_800
-    expect(publicSeatContribution(view.content, 'industrial', 'C01')).toBe(9_100_000)
-    // Four weeks × 8.1M improvement − 1M downtime − 15.7M investment = 15.7M safety margin.
+    view.content.skus[1]!.wholesalePriceVnd = 321_676
+    expect(publicSeatContribution(view.content, 'industrial', 'C01')).toBe(5_175_040)
+    // Four × 4.175040M improvement − 1M downtime − 15.7M investment = 160 VND surplus, no extra margin.
     expect(decide(view)).toContainEqual(pivot)
     const rule = view.content.sector!.rules[0]!
-    rule.feeVnd++
+    rule.feeVnd += 160
     expect(decide(view)).toEqual([price])
-    rule.feeVnd--
+    rule.feeVnd -= 160
     const costs = view.content.sectorSetup!.quotes[0]!
     for (const key of ['refitVnd', 'storageVnd'] as const) {
-      costs[key]++
+      costs[key] += 160
       expect(decide(view)).toEqual([price])
-      costs[key]--
+      costs[key] -= 160
     }
-    view.state.inventoryLots[0]!.costRemainderVnd++
+    view.state.inventoryLots[0]!.costRemainderVnd += 160
     expect(decide(view)).toEqual([price])
-    view.state.inventoryLots[0]!.costRemainderVnd--
+    view.state.inventoryLots[0]!.costRemainderVnd -= 160
     view.content.skus[1]!.wholesalePriceVnd--
     expect(decide(view)).toEqual([price])
   })
@@ -201,7 +208,7 @@ describe('v3 public sector recovery composition', () => {
     view.content.skus[1]!.wholesalePriceVnd = 750_000
     expect(npcParams('COST_LEADER').paybackWeeks).toBe(5)
     expect(npcParams('COVERAGE_BUILDER').paybackWeeks).toBe(8)
-    for (const week of view.state.scoring!.weeks) week.companies[0]!.netProfitVnd = 13_000_000
+    for (const week of view.state.scoring!.weeks) week.companies[0]!.netProfitVnd = 15_000_000
     view.state.companies[0]!.profile = 'COST_LEADER'
     expect(decide(view)).not.toContainEqual(pivot)
     view.state.companies[0]!.profile = 'COVERAGE_BUILDER'

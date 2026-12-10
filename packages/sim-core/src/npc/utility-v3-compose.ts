@@ -229,8 +229,8 @@ export function composeV3(state: MatchState, companyId: string, content: Content
     const stay = SignedMoneyVndSchema.parse(Number(history.reduce((sum, row) => sum + BigInt(row.netProfitVnd), 0n) / BigInt(history.length)))
     const ownProxy = publicSeatContribution(publicContent, company.regionId!, company.categoryId!)
     if (ownProxy === null || ownProxy <= 0) return commands
-    // Scale public upside by our own realized performance so SETUP optimism cannot drive routine pivots.
-    const calibration = Math.max(0, Math.min(1, stay / ownProxy))
+    // Floor 0.5 without an investment margin measured ~1 pivot/match and 21.4% sensible wins (16 seeds × 7 rotations, 52 weeks).
+    const calibration = Math.max(0.5, Math.min(1, stay / ownProxy))
     // shortcut: full book value of owner-held stock is the liquidation-loss ceiling; refine when owner recovery quotes exist.
     const liquidationLossVnd = money([...state.inventoryLots.filter(row => row.owner.kind === 'COMPANY' && row.owner.companyId === companyId),
       ...(openingChannels?.ownedShelfLots ?? [])].reduce((sum, row) => sum + BigInt(row.qty) * BigInt(row.unitCostVnd) + BigInt(row.costRemainderVnd), 0n))

@@ -65,8 +65,8 @@ describe('standalone NPC sector policy', () => {
 
   it('ERROR cost-recovery hysteresis includes preparation loss and rejects break-even seed=1 week=4', () => {
     const value = input()
-    // T393: four selling weeks × 10M gain = 10M foregone + 15M fee/refit/storage + a 15M investment-sized margin.
-    value.publicFacts.candidates[0].weeklyContributionVnd = 19_999_999
+    // Four selling weeks × 6.25M improvement = 10M foregone + 15M fee/refit/storage.
+    value.publicFacts.candidates[0].weeklyContributionVnd = 16_250_000
     expect(decideNpcSectorCommands(value)).toEqual([])
     value.publicFacts.candidates[0].weeklyContributionVnd++
     expect(decideNpcSectorCommands(value)).toHaveLength(1)
@@ -107,9 +107,9 @@ describe('standalone NPC sector policy', () => {
 
   it('ERROR profile evaluation window bounds payback without changing human eligibility seed=1 week=4', () => {
     const value = input()
-    value.evaluationWeeks = 4
+    value.evaluationWeeks = 3
     expect(decideNpcSectorCommands(value)).toEqual([])
-    value.evaluationWeeks = 5
+    value.evaluationWeeks = 4
     expect(decideNpcSectorCommands(value)).toHaveLength(1)
     value.weeksRemaining = 1
     expect(validateSectorSwitch({
@@ -127,8 +127,8 @@ describe('standalone NPC sector policy', () => {
     const value = input()
     value.publicFacts.stayWeeklyContributionVnd = -1_000_000
     value.evaluationWeeks = 2
-    // T393: 1M recovered + target must cover 15M investment twice (gain ≥ investment).
-    value.publicFacts.candidates[0].weeklyContributionVnd = 28_999_999
+    // One selling week × (14M target + 1M recovered loss) = 15M investment, with no foregone profit.
+    value.publicFacts.candidates[0].weeklyContributionVnd = 14_000_000
     expect(decideNpcSectorCommands(value)).toEqual([])
     value.publicFacts.candidates[0].weeklyContributionVnd++
     expect(decideNpcSectorCommands(value)).toHaveLength(1)
