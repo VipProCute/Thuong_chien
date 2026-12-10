@@ -168,5 +168,7 @@ Same 48 seeds, 52 weeks × 8 seats; arms `defense-1`, `security-price-half`, `ag
 | ×8 | 50 % | 32/48 | 34.5M | 11.0M | −34.0 … −13.7M | UNMEASURED (< 40 compliant) |
 | ×4 | 25 % | 42/48 | 26.5M | 9.1M | −24.9 … −10.1M | FAIL |
 | ×2 | 25 % | 45/48 | 26.8M | 6.0M | −26.8 … −14.9M | FAIL |
+| ×8 | 25 % | 32/48 | 28.4M | 11.0M | −28.0 … −7.7M | UNMEASURED (< 40 compliant) |
+| ×1 | 25 % | 45/48 | 26.8M | 3.2M | −29.1 … −18.2M | FAIL |
 
-Max single-hazard loss 1.91 % of week-opening cash and 0 hazard-coincident insolvencies in every cell. **Reading:** card damage moves avoided loss (×2 6.0M → ×4 9.1M → ×8 11.0M) but the cost floor is ~20M of **shop rerolls** (5M each until EDR is offered; week rows show 1–4 rerolls before purchase), so security price and fee cuts cannot reach break-even. Next grid (T380 `--reroll-cost-vnd 175000`, the t367 candidate) on Actions at 3aa227d: labels `g2-r175-*`.
+Max single-hazard loss 1.91 % of week-opening cash and 0 hazard-coincident insolvencies in every cell. **Reading:** card damage moves avoided loss (×1 3.2M → ×2 6.0M → ×4 9.1M → ×8 11.0M) but the cost floor is ~20M of **shop rerolls** (5M each until EDR is offered; week rows show 1–4 rerolls before purchase), so security price and fee cuts cannot reach break-even. Next grid (T380 `--reroll-cost-vnd 175000`, the t367 candidate) on Actions at 3aa227d: labels `g2-r175-*`.
