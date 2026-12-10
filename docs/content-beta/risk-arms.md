@@ -129,3 +129,19 @@ npm run typecheck -w @tc/test-harness
 Verification result: `Test Files 2 passed (2)`; `Tests 36 passed (36)`. Package typecheck completed successfully (`tsc -p . --noEmit`, exit 0).
 
 No experiment/sweep/plan/tune-npc runs, dependency installs, engine/contract edits or balance-result claims. Existing scenario/exposure, conditional-targeting, uncertainty and single-hazard-causation limits above still apply. The week-13 deadline and one-reroll pursuit policy are explicit experimental assumptions, not calibrated balance rules.
+
+## Exploration 2026-12-10 (Kaggle `tc-riskx-c748073`, coordinator)
+
+`beta-risk --arms defense-1,dr-1,insurance-on` (+ base), seeds 1–48 in 4 shards × 12, 52 weeks × 8 seats, utility-v3 NPCs, cards on; 192 matches, merged with `--summarize s0..s3`. c748073 predates T372, which only prunes final online orders (no economic change).
+
+| Gate | Cohort | Result | 95 % CI |
+|---|---|---|---|
+| B-8 break-even, `defense-1` | 45/48 seeds bought, all top-two | mean cost **50.3M**, avoided loss **3.9M** (direct 3.7M) | net **−52.5M … −40.4M** |
+| B-8 profile shift, `defense-1` | 48 | PLAYER wins 48 → 42 (−12.5 pp), BRAND_BUILDER 0 → 2 | −24.7 … +1.6 pp |
+| B-9 `dr-1` vs `insurance-on` | 43/48 compliant | gap **−5.07 %** (insured no-tech scores higher than DR-1) | −5.86 … −4.38 % |
+
+NPCs play ~40 cards per match (≈ 26 succeed). Raw hazards 4,284; max single-hazard loss 2.0 % of week-opening cash; 0 hazard-coincident insolvencies.
+
+**CTO ruling (sample size):** the ≥ 2,000-seed floor above is replaced, for B-8 break-even and B-9, by a decision rule: at least 40 compliant paired seeds and a 95 % seed-bootstrap CI that lies wholly on one side of the threshold. A CI that straddles the threshold adds seeds in waves of 48 until it does not (or 480 seeds, then UNMEASURED). A05 targeting fairness and the profile-shift band keep their own counts. Code still prints UNMEASURED under the old floor until the summary is changed.
+
+**Reading:** B-8 **FAIL** — 1★ defense costs ~13× what it saves; cards hurt too little for prevention to pay. B-9 **PASS for DR-1** (upper bound −4.4 % ≤ 5 %), and DR-1 is not worth buying either. Both say the same thing: risk losses are too small relative to security/DR prices. Next: arms `security-price-half`, `aggression-high` on the same 48 seeds to see which knob reaches break-even, then a content change (card damage or security price) with T295 economy-flow before/after.
