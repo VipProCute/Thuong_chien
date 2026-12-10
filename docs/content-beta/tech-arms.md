@@ -262,3 +262,17 @@ regeneration or unrun full-suite PASS is claimed.
    diagnostic before interpreting these comparisons as the final B-7 decision;
    run/fetch the remote shards and review missing pairs/uncertainty. B-3
    gate/focus comparisons and both gates' population outcomes remain unmeasured.
+
+## T394 — CRM price adoption (B-2 and B-7)
+
+GitHub Actions T392 bot, 52 weeks, utility-v3, tech versus no tech:
+
+| Catalogue | Tech beats none | Note |
+|---|---|---|
+| Current (CRM 15M / 300k·600k·1.2M) | 32/64 = 50% (2 runs) | Below the 55–70% band |
+| t367-crm (only CRM = T367 row) | 19/32 = 59% | In band; score-weight vectors never flip it (asset accounting, PO D20) |
+| Full t367 (5 families) | 12/16 = 75% | Above the band |
+
+B-7 sensitivity: asset accounting yields 19/32 under all three weight vectors;
+expense accounting yields 15/32 and is not the approved configuration. These
+are sampled results, not full population acceptance.

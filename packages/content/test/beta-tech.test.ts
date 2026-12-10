@@ -139,6 +139,18 @@ it.each([
   }
 })
 
+it('ERROR T394 CRM economics: adopts T367 prices and preserves baseline effects', () => {
+  const baseline = betaTechBaseline.families.find(row => row.id === 'crm')!
+  for (const tech of [betaTech, betaTechT367]) {
+    const family = tech.families.find(row => row.id === 'crm')!
+    expect([family.basePriceVnd, family.stars.map(star => star.weeklyFeeVnd)])
+      .toEqual([1_500_000, [30_000, 60_000, 120_000]])
+    expect({ ...family, basePriceVnd: baseline.basePriceVnd, stars: family.stars.map((star, index) => ({
+      ...star, weeklyFeeVnd: baseline.stars[index]!.weeklyFeeVnd,
+    })) }).toEqual(baseline)
+  }
+})
+
 describe('T345 adopted technology economics and availability', () => {
   it('ERROR T345 schedule seed=1 week=9: opts only full Beta into earlier high-tier availability', () => {
     expect(betaTech.shopTierWeightsByWeek).toEqual([
@@ -176,9 +188,9 @@ describe('T345 adopted technology economics and availability', () => {
       expect({ ...family, basePriceVnd: legacy.basePriceVnd, stars: legacy.stars }).toEqual(legacy)
       expect(betaTech.rules.purchaseMultipliers.map(multiplier => multiplier * price)).toEqual([price, price * 2, price * 3])
     }
-    // T388 B-8 grid 4 (Kaggle 4f0c5b6): only security economics and the consultant fee diverge here.
+    // T394 also changes CRM economics.
     const unchanged = (row: typeof betaTech.families[number]) => row.tier <= 2 && row.kind === 'PASSIVE'
-      && !['anti_ddos', 'waf', 'edr', 'backup_dr', 'ngfw'].includes(row.id)
+      && !['crm', 'anti_ddos', 'waf', 'edr', 'backup_dr', 'ngfw'].includes(row.id)
     expect(betaTech.families.filter(unchanged)).toEqual(betaTechBaseline.families.filter(unchanged))
     expect({ ...betaTech.rules, rerollCostVnd: betaTechBaseline.rules.rerollCostVnd }).toEqual(betaTechBaseline.rules)
     expect(betaTech.products).toEqual(betaTechBaseline.products)
@@ -210,8 +222,8 @@ describe('T348 active-app value assumptions', () => {
       const baseline = betaTechBaseline.families.find(row => row.id === family.id)!
       if (baseline.kind !== 'PASSIVE') throw new Error(`ERROR T348 passive kind seed=1 week=52 family=${family.id}`)
       expect(family.stars.map(star => star.effects)).toEqual(baseline.stars.map(star => star.effects))
-      // T388 B-8 grid 4 (Kaggle 4f0c5b6): low-tier security costs are no longer baseline costs.
-      if (family.tier <= 2 && !['anti_ddos', 'waf', 'edr', 'backup_dr', 'ngfw'].includes(family.id)) expect(family).toEqual(baseline)
+      // T394 also changes CRM economics.
+      if (family.tier <= 2 && !['crm', 'anti_ddos', 'waf', 'edr', 'backup_dr', 'ngfw'].includes(family.id)) expect(family).toEqual(baseline)
       expect(family.basePriceVnd).toBeGreaterThan(0)
       expect(family.stars.every(star => star.weeklyFeeVnd > 0)).toBe(true)
     }
@@ -306,7 +318,7 @@ describe('T367 opt-in live-passive economics, to measure', () => {
               : 50n * BigInt(bases.adminMinutesPerOrder * bases.variableAdminVndPerMinute) * value('admin_workload') / 10_000n
       const sixWeekCost = BigInt(family.basePriceVnd) + 7n * BigInt(family.stars[0].weeklyFeeVnd)
       expect(6n * weeklyGain).toBeGreaterThan(sixWeekCost)
-      const historical = betaTech.families.find(row => row.id === id)!
+      const historical = (id === 'crm' ? betaTechBaseline : betaTech).families.find(row => row.id === id)!
       expect(6n * weeklyGain).toBeLessThan(BigInt(historical.basePriceVnd) + 7n * BigInt(historical.stars[0].weeklyFeeVnd))
     },
   )
