@@ -85,7 +85,7 @@ it('ERROR v3-work seed=7 week=2,26,52: bounds draft validation and supplier scan
       expect(JSON.stringify({ state, content })).toBe(before)
     }
     // Captured before T368 optimizations, including the RNG continuation and exact command property order.
-    expect(createHash('sha256').update(bytes.join('\n')).digest('hex')).toMatchInlineSnapshot(`"b441190c033ffe51141f1958f17ef80f6ba5eb192aaa8be87f531e753a588b2e"`)
+    expect(createHash('sha256').update(bytes.join('\n')).digest('hex')).toMatchInlineSnapshot(`"ebe3f6d82b1fc2897bcff771073a7b477eb745ca9db5fdd6cd33c858bc69c00b"`)
     expect(validationCounts[1]).toBeLessThanOrEqual(validationCounts[0]!)
     expect(Math.max(...validationCounts)).toBeLessThanOrEqual(6)
     expect(supplierScans).toEqual(Array(21).fill(2))

@@ -84,6 +84,71 @@ function decide(input: NpcChannelRiskInput, rng: Rng, access: NpcChannelRiskAcce
   const skus = content.skus.filter(row => row.categoryId === company.categoryId).sort(byId)
   const channels = content.channels
   const own = state.channels
+  const startDay = (state.round - 1) * 7 + 1
+  const landedCost = (skuId: string) => {
+    const offers = content.suppliers.flatMap(row => row.offers).filter(row => row.skuId === skuId)
+    return offers.length ? checkedMoney(BigInt(Math.min(...offers.map(row => row.unitCostVnd)))
+      + BigInt(content.logisticsPerPackVnd ?? 300)) : null
+  }
+  const weeklyPacks = (sku: typeof skus[number]) => {
+    const observed = previousReport?.clusterSku.filter(row => row.skuId === sku.id)
+    const audience = content.regions.find(row => row.id === company.regionId)?.households ?? 0
+    const demand = observed?.length ? observed.reduce((sum, row) => sum + BigInt(row.shelfSold), 0n)
+      : BigInt(Math.floor(audience / sku.pack.standardUnits / skus.length))
+    const picking = company.workforce.filter(row => row.role === 'warehouse' && row.effectiveDay <= startDay)
+      .reduce((sum, row) => sum + BigInt(row.headcount) * BigInt(content.roles.find(role => role.role === 'warehouse')!.dailyCapacity) * 7n, 0n)
+    const storage = BigInt(Math.floor(company.warehouseCapacityUnits / sku.pack.capacityUnits / skus.length))
+    // shortcut: public households proxy weekly buyers; quarter-share covers the existing four-way equal mix until channel demand is reported.
+    return [checkedMoney(demand), picking / BigInt(skus.length), storage].reduce((min, value) => value < min ? value : min) / 4n
+  }
+  const onlineContribution = (kind: OnlineChannelKind, sku: typeof skus[number]) => {
+    const row = channels?.onlineChannels.find(channel => channel.kind === kind)
+    const cost = landedCost(sku.id)
+    if (!row || cost === null || Object.values(row.fulfilment).some(value => value === null)) return 0n
+    const orders = own?.onlineOrders.filter(order => order.kind === kind && order.dispatchedDay !== null
+      && order.dispatchedDay >= startDay - 7 && order.dispatchedDay < startDay
+      && order.lines.length === 1 && order.lines[0]!.skuId === sku.id) ?? []
+    // No own basket history: use 1 pack/order, the smallest basket content permits, never standardUnits packs.
+    const basket = BigInt(orders.length ? Math.min(...orders.map(order => order.lines[0]!.qty)) : 1)
+    const gross = checkedMoney(BigInt(mulDivFloor(sku.shelfPriceVnd, company.policies.priceIndexBps, 10_000)) * basket)
+    const fee = gross * BigInt(row.kind === 'MARKETPLACE' ? row.platformFeeBps : row.paymentFeeBps) / 10_000n
+    const f = row.fulfilment
+    const returns = BigInt(f.returnRateBps!)
+    const unit = (gross - fee) * (10_000n - returns) / 10_000n - cost * basket
+      - BigInt(f.packingPerOrderVnd!) - BigInt(f.sellerShippingPerOrderVnd!)
+      - BigInt(kind === 'D2C' ? f.newCustomerMarketingPerOrderVnd! : 0)
+      - BigInt(f.returnHandlingPerOrderVnd!) * returns / 10_000n
+    const contribution = unit * (orders.length ? BigInt(orders.length) : weeklyPacks(sku) / basket)
+    checkedMoney(contribution < 0n ? -contribution : contribution)
+    return contribution
+  }
+  const profitableOnline = (kind: OnlineChannelKind) => {
+    const fixed = channels?.onlineChannels.find(row => row.kind === kind)?.weeklyFixedVnd
+    if (fixed == null) return false
+    const contribution = skus.filter(sku => channels!.onlineSkuEligibility.some(row => row.skuId === sku.id && row.onlineAllowed))
+      .reduce((sum, sku) => {
+        const value = onlineContribution(kind, sku)
+        return sum + (value > 0n ? value : 0n)
+      }, 0n)
+    return checkedMoney(contribution) > BigInt(fixed)
+  }
+  const shelfContribution = (site: NonNullable<typeof channels>['retailSites'][number], sku: typeof skus[number]) => {
+    const handling = content.categories.find(row => row.id === sku.categoryId)?.storage
+    const cost = landedCost(sku.id)
+    if (cost === null || !handling || !site.permittedHandling.includes(handling)) return 0n
+    const siteCount = channels!.retailSites.filter(row => row.regionId === site.regionId).length
+    const packs = [weeklyPacks(sku) / BigInt(siteCount), BigInt(Math.floor(site.shelfCapacityPacks / skus.length)),
+      BigInt(Math.floor(site.dailyServiceCapacityPacks / skus.length)) * 7n].reduce((min, value) => value < min ? value : min)
+    const contribution = packs * (BigInt(mulDivFloor(sku.shelfPriceVnd, company.policies.priceIndexBps, 10_000)) - cost)
+    checkedMoney(contribution < 0n ? -contribution : contribution)
+    return contribution
+  }
+  const profitableSite = (site: NonNullable<typeof channels>['retailSites'][number], fixed = site.weeklyFixedCashCostVnd) =>
+    checkedMoney(skus.reduce((sum, sku) => {
+      const value = shelfContribution(site, sku)
+      return sum + (value > 0n ? value : 0n)
+    }, 0n)) > BigInt(fixed)
+  // shortcut: reports lack channel COGS/fees and the composer has no report history; two-week measured-loss suppression needs an owner-report contract.
   const onlineReady = (kind: OnlineChannelKind) => {
     const row = channels?.onlineChannels.find(channel => channel.kind === kind)
     return row && row.weeklyFixedVnd !== null && Object.values(row.fulfilment).every(value => value !== null)
@@ -94,7 +159,7 @@ function decide(input: NpcChannelRiskInput, rng: Rng, access: NpcChannelRiskAcce
     const eligible = skus.filter(sku => channels.onlineSkuEligibility.some(row => row.skuId === sku.id && row.onlineAllowed))
     for (const row of [...channels.onlineChannels].sort((a, b) => a.kind < b.kind ? -1 : 1)) {
       // Nulls are unresolved costs, never free fulfilment; this policy uses prepaid D2C, not unmeasured COD.
-      if (!eligible.length || !onlineReady(row.kind) || row.weeklyFixedVnd === null
+      if (!eligible.length || !onlineReady(row.kind) || !profitableOnline(row.kind) || row.weeklyFixedVnd === null
         || own.onlineChannels.some(channel => channel.kind === row.kind && channel.status !== 'CLOSED')
         || baseCommands.some(command => command.type === 'OPEN_ONLINE_CHANNEL' && command.kind === row.kind)
         || (row.buildDays > 0 && state.round >= (state.weeks ?? 12))) continue
@@ -107,6 +172,7 @@ function decide(input: NpcChannelRiskInput, rng: Rng, access: NpcChannelRiskAcce
         && !baseCommands.some(command => command.type === 'OPEN_RETAIL_SITE' && command.siteId === site.id))
         .sort((a, b) => a.weeklyFixedCashCostVnd - b.weeklyFixedCashCostVnd || a.openingCostVnd - b.openingCostVnd || byId(a, b))
       for (const site of sites) {
+        if (!profitableSite(site)) continue
         if (offer({ type: 'OPEN_RETAIL_SITE', siteId: site.id, maxWeeklyRentVnd: site.weeklyRentVnd },
           BigInt(site.openingCostVnd) + safetyWeeks * BigInt(site.weeklyFixedCashCostVnd))) break
       }
@@ -115,13 +181,16 @@ function decide(input: NpcChannelRiskInput, rng: Rng, access: NpcChannelRiskAcce
       const online = channels.onlineSkuEligibility.some(row => row.skuId === sku.id && row.onlineAllowed)
       const usable = new Set<OnlineChannelKind>()
       if (online) for (const kind of [...openKinds].sort()) {
+        if (!profitableOnline(kind) || onlineContribution(kind, sku) <= 0n) continue
         const priceVnd = mulDivFloor(sku.shelfPriceVnd, company.policies.priceIndexBps, 10_000)
         if (own.onlinePrices.some(row => row.skuId === sku.id && row.kind === kind && row.priceVnd === priceVnd)
           || offer({ type: 'SET_ONLINE_PRICE', skuId: sku.id, kind, priceVnd })) usable.add(kind)
       }
       const handling = content.categories.find(row => row.id === sku.categoryId)?.storage
-      const owned = own.retailSites.some(row => row.status === 'OPEN' && row.activationWeek <= state.round
-        && channels.retailSites.some(site => site.id === row.siteId && handling && site.permittedHandling.includes(handling)))
+      const sites = own.retailSites.filter(row => row.status === 'OPEN' && row.activationWeek <= state.round)
+        .flatMap(row => channels.retailSites.filter(site => site.id === row.siteId && handling && site.permittedHandling.includes(handling))
+          .map(site => ({ site, fixed: row.weeklyFixedCashCostVnd })))
+      const owned = sites.length > 0 && sites.every(({ site, fixed }) => profitableSite(site, fixed) && shelfContribution(site, sku) > 0n)
       // shortcut: equal shares among usable channels; replace with measured channel returns at the balance gate.
       const mix = { skuId: sku.id, gtBps: 0, ownedStoreBps: 0, marketplaceBps: 0, d2cBps: 0 }
       const keys: (keyof Omit<typeof mix, 'skuId'>)[] = ['gtBps']

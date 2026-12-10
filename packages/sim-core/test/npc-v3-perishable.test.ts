@@ -214,6 +214,6 @@ describe('utility-v3 perishable supply', () => {
       if (scenario === 2) pending(state, 2000, 20)
       return JSON.stringify(decide(state, content, seed))
     })))
-    expect(createHash('sha256').update(bytes.join('\n')).digest('hex')).toBe('fbc70ff9e5fbac6bd150617b50ab91cf82b9a62679fda07432c0ff5ba09e7432')
+    expect(createHash('sha256').update(bytes.join('\n')).digest('hex')).toBe('69b2af0e86ecb3fbf36ae7173bf41934b64b4dfacd7866415a7d74d9fb529408')
   })
 })
