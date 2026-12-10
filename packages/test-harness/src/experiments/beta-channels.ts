@@ -18,26 +18,36 @@ import { eligibleSeats, experimentContent, profiles, safeSum, weeklyRows, type S
 import { wilson } from './beta-risk.ts'
 
 export const arms = ['gt-only', 'gt-owned', 'cluster-chain', 'hybrid'] as const
-const armSchema = z.enum([...arms, 'replace-one', 'chain']).transform(canonicalChannelBuild)
+export const b10Arms = ['gt-only', 'gt-marketplace', 'gt-d2c'] as const
+const armSchema = z.enum([...arms, 'gt-marketplace', 'gt-d2c', 'replace-one', 'chain']).transform(canonicalChannelBuild)
 const optionsSchema = z.strictObject({
   seeds: z.number().int().positive().max(10_000).default(1), seedFrom: SeedSchema.default(1),
   seats: z.union([z.literal('default'), z.array(z.string().min(1)).nonempty()]).default('default'),
+  b10: z.boolean().default(false),
 }).refine(row => row.seedFrom + row.seeds - 1 <= 0xffff_ffff, 'Seed range exceeds uint32')
 
 export function createExperiment(input: z.input<typeof optionsSchema> = {}, content = loadContent('an-phu-beta')) {
   const options = optionsSchema.parse(input), offered = eligibleSeats(content)
-  // C06/C14 cannot sell online by contract; C07 is the suitable ambient/large-pack comparison.
-  const ids = options.seats === 'default' ? ['C10', 'C11', 'C15', 'C07'].map(categoryId => {
+  // The GDD Hợp row is not content metadata; availability and pack eligibility are public catalogue facts.
+  const suitable = ['C03', 'C05', 'C16', 'C17', 'C18', 'C19', 'C20'].filter(categoryId =>
+    content.channels?.onlineSkuEligibility.some(row => row.categoryId === categoryId && row.onlineAllowed
+      && (categoryId !== 'C05' || row.packClass === 'LARGE')
+      && content.skus.some(sku => sku.id === row.skuId && sku.categoryId === categoryId)))
+  const defaults = options.b10 ? suitable.filter(categoryId => offered.some(row => row.categoryId === categoryId)) : ['C10', 'C11', 'C15', 'C07']
+  const ids = options.seats === 'default' ? defaults.map(categoryId => {
     const seat = offered.find(row => row.categoryId === categoryId)
     if (!seat) throw new Error(`No offered seat for ${categoryId}`)
     return seat.id
   }) : options.seats
   if (new Set(ids).size !== ids.length || ids.some(id => !offered.some(row => row.id === id))) throw new Error('Unknown or duplicate offered seat')
   const seats = ids.map(id => offered.find(row => row.id === id)!)
-  if (options.seats === 'default' && !content.channels?.onlineSkuEligibility.some(row => row.categoryId === 'C07' && row.onlineAllowed)) {
+  if (options.b10 && (!seats.length || seats.some(seat => !suitable.includes(seat.categoryId)))) throw new Error('B-10 requires eligible offered Hợp seats (C05 large packs only)')
+  if (options.b10 && new Set(seats.map(seat => seat.categoryId)).size !== seats.length) throw new Error('B-10 requires one seat per category')
+  if (!options.b10 && options.seats === 'default' && !content.channels?.onlineSkuEligibility.some(row => row.categoryId === 'C07' && row.onlineAllowed)) {
     throw new Error('Default C07 comparison has no eligible online SKU')
   }
-  return { name: 'beta-channels' as const, weeks: 52 as const, seeds: Array.from({ length: options.seeds }, (_, index) => options.seedFrom + index), seats }
+  return { name: 'beta-channels' as const, weeks: 52 as const, seeds: Array.from({ length: options.seeds }, (_, index) => options.seedFrom + index), seats,
+    ...(options.b10 ? { mode: 'b10' as const, arms: b10Arms } : {}) }
 }
 
 export type ChannelRow = {
@@ -135,7 +145,7 @@ export function channelSiteRows(content: Content, before: MatchState, after: Mat
     return Array.from({ length: group.headcount - route }, () => group.weeklyWageVnd)
   })
   const ownedSites = homeSites.filter(site => channels?.retailSites.some(signed => signed.siteId === site.id && signed.status !== 'CLOSED'))
-  if (identity.arm !== 'gt-only' && (identity.arm === 'cluster-chain' || !ownedSites.length)
+  if (['gt-owned', 'cluster-chain', 'hybrid', 'replace-one'].includes(identity.arm) && (identity.arm === 'cluster-chain' || !ownedSites.length)
     && paidStoreStaff.length > safeSum(ownedSites.map(site => site.staffRequired ?? 0))) {
     const candidate = homeSites.find(site => !after.channelsState!.companies.some(company => company.retailSites.some(row => row.siteId === site.id && row.status !== 'CLOSED')))
     if (candidate) ownedSites.push(candidate)
@@ -282,9 +292,11 @@ export function summarizeChannels(rows: ChannelRow[], weeks = 52, selectedArms: 
     const selected = rows.filter(row => row.arm === arm && (seat === 'ALL' || row.seat === seat))
     const wins = selected.filter(row => row.profitVnd > rows.find(peer => peer.seat === row.seat && peer.seed === row.seed && peer.arm === 'gt-only')!.profitVnd).length
     const recovered = selected.filter(row => row.paybackWeek !== null)
-    const built = selected.filter(row => arm === 'gt-only' || (arm === 'cluster-chain' ? row.allSitesOpenWeek !== null
-      : arm !== 'hybrid' ? row.ownedUnlockWeek !== null
-        : row.ownedUnlockWeek !== null && (!row.onlineEligible || row.marketplaceUnlockWeek !== null || row.d2cUnlockWeek !== null)))
+    const built = selected.filter(row => arm === 'gt-only' || (arm === 'gt-marketplace' ? row.marketplaceUnlockWeek !== null
+      : arm === 'gt-d2c' ? row.d2cUnlockWeek !== null
+        : arm === 'cluster-chain' ? row.allSitesOpenWeek !== null
+          : arm !== 'hybrid' ? row.ownedUnlockWeek !== null
+            : row.ownedUnlockWeek !== null && (!row.onlineEligible || row.marketplaceUnlockWeek !== null || row.d2cUnlockWeek !== null)))
     return { seat, arm, runs: selected.length, profitVnd: distribution(selected.map(row => row.profitVnd)),
       viable: selected.filter(row => row.profitVnd > 0 && !row.bankrupt).length,
       viableShare: selected.filter(row => row.profitVnd > 0 && !row.bankrupt).length / selected.length,
@@ -295,8 +307,43 @@ export function summarizeChannels(rows: ChannelRow[], weeks = 52, selectedArms: 
   }))
 }
 
+export function summarizeB10Channels(rows: ChannelRow[], weeks = 52, seats: readonly Seat[] = []) {
+  summarizeChannels(rows, weeks, b10Arms)
+  const categoryBySeat = new Map(seats.map(seat => [seat.id, seat.categoryId]))
+  for (const row of rows) if (!categoryBySeat.has(row.seat)) {
+    const categoryId = /-(C\d{2})$/.exec(row.seat)?.[1]
+    if (!categoryId) throw new Error(`Cannot identify B-10 seat category: ${row.seat}`)
+    categoryBySeat.set(row.seat, categoryId)
+  }
+  const categories = [...new Set(rows.map(row => categoryBySeat.get(row.seat)!))].map(categoryId => {
+    const selected = rows.filter(row => categoryBySeat.get(row.seat) === categoryId)
+    const controls = selected.filter(row => row.arm === 'gt-only')
+    if (new Set(controls.map(row => row.seat)).size !== 1) throw new Error('B-10 requires one seat per category for seed-paired checks')
+    const online = b10Arms.slice(1).map(arm => {
+      const paired = controls.map(control => selected.find(row => row.seed === control.seed && row.arm === arm)!)
+      const deltas = paired.map((row, index) => safeSum([row.profitVnd, -controls[index]!.profitVnd]))
+      const wins = deltas.filter(delta => delta > 0).length
+      const worst = paired.filter(row => row.worstSmallOrderProfitVnd !== null)
+        .sort((a, b) => a.worstSmallOrderProfitVnd! - b.worstSmallOrderProfitVnd!)[0]
+      return { arm, pairedSeeds: controls.length, pairedWinsVsGt: wins, pairedWinShareVsGt: wins / controls.length,
+        medianIncrementalProfitVnd: median(deltas), beatsGtEverySeed: wins === controls.length,
+        onlineOrders: safeSum(paired.map(row => row.onlineOrders)), smallOnlineOrders: safeSum(paired.map(row => row.smallOnlineOrders)),
+        smallOnlineLosses: safeSum(paired.map(row => row.smallOnlineLosses)),
+        worstSmallOrderProfitVnd: worst?.worstSmallOrderProfitVnd ?? null, worstSmallOrderFreightVnd: worst?.worstSmallOrderFreightVnd ?? null }
+    })
+    const anyOnlineWins = controls.filter(control => selected.some(row => row.seed === control.seed && row.arm !== 'gt-only' && row.profitVnd > control.profitVnd)).length
+    return { categoryId, seat: controls[0]!.seat, seeds: controls.map(row => row.seed).sort((a, b) => a - b), arms: online,
+      anyOnlineWinsVsGt: anyOnlineWins, anyOnlineBeatsGtEverySeed: anyOnlineWins === controls.length }
+  })
+  return { categories, nonDominance: {
+    noOnlineArmBeatsGtEverySeed: categories.every(category => category.arms.every(arm => !arm.beatsGtEverySeed)),
+    noAnyOnlineBeatsGtEverySeed: categories.every(category => !category.anyOnlineBeatsGtEverySeed),
+    interpretation: 'Strict company-profit wins on sampled paired seeds only; ties are non-wins. Any-online chooses the better online arm per seed (an ex-post envelope, not an implementable policy). Not a B-10 acceptance verdict.',
+  } }
+}
+
 const runSchema = z.strictObject({
-  seat: z.string().min(1), arm: z.enum([...arms, 'replace-one']), seed: SeedSchema, weeks: z.number().int().min(1).max(52),
+  seat: z.string().min(1), arm: z.enum([...arms, 'gt-marketplace', 'gt-d2c', 'replace-one']), seed: SeedSchema, weeks: z.number().int().min(1).max(52),
   ...Object.fromEntries(['profitVnd', 'minCashVnd', 'minCashWeek', 'gtUnlockWeek', 'channelCapexVnd', 'channelFeesVnd',
     'channelContributionVnd', 'onlineContributionVnd', 'endingCashVnd', 'siteBids', 'unsignedSiteBids', 'techCapexVnd', 'techFeesVnd',
     'onlineOrders', 'smallOnlineOrders', 'smallOnlineLosses', 'storeWagesVnd'].map(key => [key, z.number().int().safe()])),
@@ -308,7 +355,7 @@ const traceSchema = runSchema.safeExtend({ week: z.number().int().min(1).max(52)
   ...Object.fromEntries(['weeklyProfitVnd', 'cashVnd', 'ownedRevenueVnd', 'ownedPacks', 'ownedCogsVnd', 'ownedSpoilageVnd',
     'ownedFixedVnd', 'ownedShelfPacks', 'salesStaff', 'payrollVnd'].map(key => [key, z.number().int().safe()])),
 })
-const siteTraceSchema = z.strictObject({ seat: z.string().min(1), arm: z.enum([...arms, 'replace-one']), seed: SeedSchema,
+const siteTraceSchema = z.strictObject({ seat: z.string().min(1), arm: z.enum([...arms, 'gt-marketplace', 'gt-d2c', 'replace-one']), seed: SeedSchema,
   week: z.number().int().min(1).max(52), siteId: z.string().min(1), skuId: z.string().min(1), status: z.enum(['HIRING', 'BUILDING', 'OPEN', 'CLOSED']),
   activationWeek: z.number().int().min(1).max(53).nullable(), staffed: z.boolean(),
   ...Object.fromEntries(['shelfPacks', 'serviceAdmittedPacks', 'ownedPacks', 'shelfPriceVnd', 'storeFixedVnd', 'storeWagesVnd']
@@ -340,7 +387,7 @@ export async function writeChannelRun(directory: string, result: ReturnType<type
 }
 
 export async function summarizeChannelDirectories(directories: string[], output: string, weeks = 52,
-  selectedArms: readonly CanonicalChannelBuild[] = arms) {
+  selectedArms: readonly CanonicalChannelBuild[] = arms, b10 = false, seats: readonly Seat[] = []) {
   const results: ReturnType<typeof runChannelArm>[] = []
   let fingerprint: string | undefined
   for (const directory of directories) for (const name of (await readdir(join(directory, 'runs'))).filter(name => name.endsWith('.json')).sort()) {
@@ -358,12 +405,13 @@ export async function summarizeChannelDirectories(directories: string[], output:
     results.push(result)
   }
   const rows = results.map(result => result.row), groups = summarizeChannels(rows, weeks, selectedArms)
+  const summary = { groups, rows, ...(b10 ? { b10: summarizeB10Channels(rows, weeks, seats) } : {}) }
   await mkdir(output, { recursive: true })
   await writeFile(join(output, 'rows.csv'), csv(rows))
   await writeFile(join(output, 'weekly.csv'), csv(results.flatMap(result => result.traces)))
   await writeFile(join(output, 'sites.csv'), csv(results.flatMap(result => result.siteTraces)))
-  await writeFile(join(output, 'summary.json'), JSON.stringify({ fingerprint, groups, rows }, null, 2) + '\n')
-  return { groups, rows }
+  await writeFile(join(output, 'summary.json'), JSON.stringify({ fingerprint, ...summary }, null, 2) + '\n')
+  return summary
 }
 
 const workerSource = `
@@ -418,22 +466,26 @@ export async function runCli() {
   try {
     const { positionals, values } = parseArgs({ allowPositionals: true, options: {
       seeds: { type: 'string' }, 'seed-from': { type: 'string' }, seats: { type: 'string' }, 'output-dir': { type: 'string' },
-      arms: { type: 'string' }, summarize: { type: 'string', multiple: true },
+      arms: { type: 'string' }, summarize: { type: 'string', multiple: true }, b10: { type: 'boolean', default: false },
     } })
     const directory = values['output-dir'] ?? fileURLToPath(new URL('../../results/beta-channels/', import.meta.url))
-    const selectedArms = values.arms ? z.array(armSchema).nonempty().parse(values.arms.split(',')) : [...arms]
+    const selectedArms = values.arms ? z.array(armSchema).nonempty().parse(values.arms.split(',')) : [...(values.b10 ? b10Arms : arms)]
     if (new Set(selectedArms).size !== selectedArms.length || !selectedArms.includes('gt-only')) throw new Error('Arms must include gt-only without duplicates')
+    if (values.b10 ? selectedArms.length !== b10Arms.length || b10Arms.some(arm => !selectedArms.includes(arm))
+      : selectedArms.some(arm => arm === 'gt-marketplace' || arm === 'gt-d2c')) throw new Error('B-10 requires --b10 with gt-only,gt-marketplace,gt-d2c')
     if (values.summarize) {
       z.literal('beta-channels').parse(positionals[0])
-      const merged = await summarizeChannelDirectories([...values.summarize, ...positionals.slice(1)], directory, 52, selectedArms)
+      const merged = await summarizeChannelDirectories([...values.summarize, ...positionals.slice(1)], directory, 52, selectedArms,
+        values.b10, values.b10 ? eligibleSeats(ContentSchema.parse(loadContent('an-phu-beta'))) : [])
       console.log(JSON.stringify(merged.groups, null, 2))
+      if (merged.b10) console.log(JSON.stringify(merged.b10, null, 2))
       console.log(`beta-channels merged: ${merged.rows.length} runs; Results: ${directory}`)
       return
     }
     z.tuple([z.literal('beta-channels')]).parse(positionals)
     const integer = z.string().regex(/^\d+$/).transform(Number).optional()
     const base = ContentSchema.parse(loadContent('an-phu-beta')), content = experimentContent(base)
-    const experiment = createExperiment({ seeds: integer.parse(values.seeds), seedFrom: integer.parse(values['seed-from']),
+    const experiment = createExperiment({ seeds: integer.parse(values.seeds), seedFrom: integer.parse(values['seed-from']), b10: values.b10,
       seats: values.seats === undefined || values.seats === 'default' ? 'default' : values.seats.split(',') }, content)
     const startedAt = new Date().toISOString(), started = performance.now()
     const threads = z.number().int().positive().safe().parse(Number(process.env.TC_THREADS ?? Math.min(4, availableParallelism())))
@@ -447,8 +499,9 @@ export async function runCli() {
     const { version } = z.object({ version: z.string().min(1) }).parse(JSON.parse(await readFile(new URL('../../../contracts/package.json', import.meta.url), 'utf8')))
     const { seed: _seed, matchId: _matchId, ...effectiveConfig } = matchConfig(experiment.seeds[0], content, BETA_PRESET.model, 'utility-v3', 'off',
       BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52)
-    const fingerprint = createHash('sha256').update(JSON.stringify({ content, sourceSha256, effectiveConfig, contractsVersion: version, gitCommit, arms: selectedArms })).digest('hex')
-    const manifest = { ...experiment, gitCommit, contractsVersion: version, startedAt, node: process.version, threads, fingerprint,
+    const fingerprint = createHash('sha256').update(JSON.stringify({ content, sourceSha256, effectiveConfig, contractsVersion: version, gitCommit, arms: selectedArms,
+      ...(values.b10 ? { mode: 'b10', measurementVersion: 1 } : {}) })).digest('hex')
+    const manifest = { ...experiment, ...(values.b10 ? { measurementVersion: 1 } : {}), gitCommit, contractsVersion: version, startedAt, node: process.version, threads, fingerprint,
       contentVersion: content.contentVersion, contentSha256: createHash('sha256').update(JSON.stringify(content)).digest('hex'), sourceSha256,
       arms: selectedArms, effectiveConfig, npcModel: 'utility-v3', events: 'off', risks: 'off', measurement: {
         policy: 'All arms p100-c14 servicePlayer operations and shared prerequisite-tech policy. gt-owned hires extra site staff and retains GT with 50/50 owned mix. cluster-chain hires for every home-region cluster, retaining GT until all sites are OPEN/staffed, then zeros GT. hybrid adds eligible online to gt-owned with equal shares. replace-one is the old single-site replacement (chain alias). No grants, layoffs or rerolls.',
@@ -464,13 +517,23 @@ export async function runCli() {
         'Uses the supplied production catalogue without synthetic fulfilment substitutions; any unresolved terms remain command blockers. Assumption-filled costs are measurement candidates, not researched tariffs or balance acceptance.',
         'GT is a shared-prerequisite-tech control, not a no-tech control. B-9 insurance/DR is outside this experiment.',
         'Events/seasons/risks off for channel isolation. Builds may fail to unlock; report failures. Content candidates require paired confirmation; no engine tuning is performed by this experiment.'] }
+    if (values.b10) {
+      manifest.measurement.policy = 'B-10: gt-only unchanged shared-prerequisite-tech control; gt-marketplace opens only marketplace on eligible SKUs; gt-d2c opens only D2C, never marketplace, when observed prior GT per-SKU shelfSold volume times conservative one-pack contribution (fulfilment, all-new-customer marketing, expected returns without recovery) covers fixed cost and setup over remaining weeks. This is a GT-observed counterfactual demand proxy, not observed D2C demand. No compulsory store or store hires. Online offers only surplus durable unexpired stock after signed GT commitments and 14-day censored-demand forward cover; planned procurement is reserved and mix bounds seven daily applications, existing/planned POs and returns. C05 uses LARGE packs only. No grants, layoffs or rerolls.'
+      manifest.measurement.pairing = 'Identical seed, fixed player seat and 7 utility-v3 NPC profiles/setup across three arms. Defaults intersect offered seats and public online SKU eligibility with GDD Hợp C03, C05 LARGE, C16-C20, choosing the first offered region per category. Unavailable/ineligible categories are skipped; explicit seats must remain eligible Hợp, one seat per category.'
+      manifest.measurement.summary += ' B-10 adds per-category strict paired profit wins, median incremental company profit and existing one-pack loss telemetry. Non-dominance checks both each online arm and the ex-post any-online envelope against GT on every sampled seed. Realized gt-marketplace/gt-d2c builds require the corresponding actual OPEN activation, not a store or the other online kind.'
+      manifest.limits = ['B-10 candidate measurement, not acceptance. One offered region per eligible Hợp category, not dense/sparse or all-region coverage. Sampled non-dominance is not a universal guarantee.',
+        'Public weekly surplus/forward-cover policy is an approximation: repeated daily mix fractions are not a hard daily reserve or dispatch cap. No minimum basket size/bundling command exists; small-order losses remain possible.',
+        'D2C may rationally remain unopened. Ties are not strict profit wins; unopened builds are not realized builds. The GT sell-through proxy can overestimate incremental online demand: household cannibalization and displaced marketplace contribution are unobservable and unmodeled. The fixed/setup forecast is not profitability evidence.',
+        ...manifest.limits.slice(1)]
+    }
     await mkdir(join(directory, 'runs'), { recursive: true })
     await writeFile(join(directory, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' })
     const results = await runJobs(jobs, content, threads, result => writeChannelRun(directory, result, fingerprint))
-    const { groups, rows } = await summarizeChannelDirectories([directory], directory, 52, selectedArms)
+    const { groups, rows, b10 } = await summarizeChannelDirectories([directory], directory, 52, selectedArms, values.b10, experiment.seats)
     const elapsedMs = Math.round(performance.now() - started)
     await writeFile(join(directory, 'manifest.json'), JSON.stringify({ ...manifest, elapsedMs, completedRuns: results.length }, null, 2) + '\n')
     console.log(JSON.stringify(groups.filter(group => group.seat === 'ALL'), null, 2))
+    if (b10) console.log(JSON.stringify(b10, null, 2))
     console.log(`beta-channels: ${experiment.seeds.length} seeds, ${experiment.seats.length} seats, ${rows.length} runs`)
     console.log(`Results: ${directory} (${elapsedMs} ms)`)
   } catch (error) {
