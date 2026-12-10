@@ -2,7 +2,9 @@ import type { Content, MatchState, Rng } from '@tc/contracts'
 import { seatAvailable, sectorOutletAccepts } from '../sector.ts'
 
 /** Public opportunity proxy, not a forecast of hidden household demand. */
-export function publicSeatContribution(content: Content, regionId: string, categoryId: string) {
+export function publicSeatContribution(content: Pick<Content, 'regions' | 'categories' | 'clusters' | 'outlets' | 'skus'
+  | 'suppliers' | 'startingOutletCount' | 'startingWarehouseCapacityUnits' | 'startingCashVnd'
+  | 'logisticsPerPackVnd' | 'roles' | 'startingWorkforce'>, regionId: string, categoryId: string) {
   const region = content.regions.find(row => row.id === regionId)
   const category = content.categories.find(row => row.id === categoryId)
   if (!region || !category || !seatAvailable(content, regionId, categoryId)) return null

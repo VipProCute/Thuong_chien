@@ -1,5 +1,5 @@
 import {
-  CommandSchema, MoneyVndSchema, OwnerMatchStateSchema, OwnerOnlineOrderSchema, PublicContentSchema, RiskOwnerProjectionSchema,
+  CommandSchema, MoneyVndSchema, SignedMoneyVndSchema, OwnerMatchStateSchema, OwnerOnlineOrderSchema, PublicContentSchema, RiskOwnerProjectionSchema,
   type Command, type CommandValidationResult, type Company, type Content, type MatchConfig, type MatchState, type Rng,
 } from '@tc/contracts'
 import { activateOnlineChannelsValidated as activateOnlineChannels } from '../channels/online.ts'
@@ -10,6 +10,8 @@ import { accrueErpLoanInterest } from '../tech/erp.ts'
 import { applyChannelCommandValidated as applyChannelCommand, availableCash, isChannelCommand, operationsFromContent, riskOpening, validateCommands } from '../validate.ts'
 import { legalTargets } from '../risk/intelligence.ts'
 import { freezeSnapshot, isImmutableSnapshot } from '../immutable-validation.ts'
+import { getSectorOwnerView } from '../sector.ts'
+import { publicSeatContribution } from './utility-v3-setup.ts'
 import { decideChannelRiskCommandsValidated as decideChannelRiskCommands } from './channel-risk-policy.ts'
 import { decideNpcSectorCommands } from './sector-policy.ts'
 import { decideNpcTechCommands, type NpcTechPolicyInput } from './tech-policy.ts'
@@ -67,6 +69,9 @@ export function composeV3(state: MatchState, companyId: string, content: Content
   // shortcut: reserve the public modifier upper bound without inspecting hidden events; use owner supplier quotes when contracted.
   const costBps = config?.events === 'on' ? publicContent.modifierClampBps?.max ?? 20_000 : 10_000
 
+  let switchQuotes: ReturnType<typeof getSectorOwnerView>['quotes'] | undefined
+  const sectorQuotes = () => switchQuotes ??= content.sector && state.sectorState && config
+    ? getSectorOwnerView(state, companyId, content, config, undefined, 0).quotes : []
   const reservations = new Map<string, { cash: bigint; tech: typeof openingTech; channels: typeof openingChannels; count: number }>()
   function replay(commands: Command[]) {
     const key = JSON.stringify(commands)
@@ -106,8 +111,12 @@ export function composeV3(state: MatchState, companyId: string, content: Content
         const card = content.risk?.cards.find(row => row.id === command.cardId)
         if (!card) throw new Error('Missing card terms')
         cash -= BigInt(card.costVnd)
+      } else if (command.type === 'SWITCH_SECTOR') {
+        const quote = sectorQuotes().find(row => row.toCategoryId === command.targetCategoryId)
+        if (!quote) throw new Error('Missing authoritative sector quote')
+        cash -= BigInt(quote.switchFeeVnd) + BigInt(quote.refitVnd) + BigInt(quote.storageVnd)
       } else if (!['SET_PRICE_INDEX', 'SET_PRICE', 'SET_GT_DELIVERY_LIMIT'].includes(command.type)) {
-        // shortcut: unknown spenders (including sector/insurance) fail closed until their authoritative transition is integrated.
+        // shortcut: unknown spenders (including insurance) fail closed until their authoritative transition is integrated.
         throw new Error('No authoritative reservation for command')
       }
       if (cash < 0n) throw new Error('Shared cash reservation exhausted')
@@ -210,15 +219,31 @@ export function composeV3(state: MatchState, companyId: string, content: Content
     }
   }
   const sector = content.sector && state.sectorState?.companies.find(row => row.companyId === companyId)
-  if (sector && content.sector) {
-    const day = (state.round - 1) * 7
+  const weeksRemaining = (config?.weeks ?? 12) - state.round + 1
+  if (sector && content.sector && config && state.round % 4 === 0 && weeksRemaining >= 12) {
+    const day = (state.round - 1) * 7 + 1
+    const history = state.scoring?.weeks.filter(row => row.round >= state.round - 4 && row.round < state.round)
+      .flatMap(row => row.companies.filter(own => own.companyId === companyId)) ?? []
+    if (!history.length) return commands
+    // shortcut: own report profit proxies operating contribution; split recurring/one-off costs when owner report lines exist.
+    const stay = SignedMoneyVndSchema.parse(Number(history.reduce((sum, row) => sum + BigInt(row.netProfitVnd), 0n) / BigInt(history.length)))
+    // shortcut: full book value of owner-held stock is the liquidation-loss ceiling; refine when owner recovery quotes exist.
+    const liquidationLossVnd = money([...state.inventoryLots.filter(row => row.owner.kind === 'COMPANY' && row.owner.companyId === companyId),
+      ...(openingChannels?.ownedShelfLots ?? [])].reduce((sum, row) => sum + BigInt(row.qty) * BigInt(row.unitCostVnd) + BigInt(row.costRemainderVnd), 0n))
     const headroom = replay(commands).cash
     offer(decideNpcSectorCommands({ company, sector, content: content.sector, day,
       reservedCashVnd: money(BigInt(company.cash) - (headroom > 0n ? headroom : 0n)),
-      weeksRemaining: Math.max(0, (config?.weeks ?? 12) - state.round), evaluationWeeks: params.paybackWeeks,
-      publicFacts: { regionId: company.regionId!, observedDay: day, stayWeeklyContributionVnd: 0,
-        // shortcut: no comparable target observations/refit quotes exist; request those facts before proposing a pivot.
-        candidates: [] } }))
+      weeksRemaining, evaluationWeeks: params.paybackWeeks,
+      publicFacts: { regionId: company.regionId!, observedDay: day, stayWeeklyContributionVnd: stay,
+        candidates: sectorQuotes().flatMap(quote => {
+          // Target = SETUP's fit-weighted public audience × catalogue margin, capacity/life-bounded, less starter wages and rent.
+          const estimate = publicSeatContribution(publicContent, company.regionId!, quote.toCategoryId)
+          if (estimate === null) return []
+          return [{ targetCategoryId: quote.toCategoryId, targetStorageAvailable: true,
+            costs: { refitVnd: quote.refitVnd, storageVnd: quote.storageVnd,
+              openingStockVnd: quote.openingStockVnd, twoWeekOperatingVnd: quote.twoWeekOperatingVnd },
+            weeklyContributionVnd: SignedMoneyVndSchema.parse(Math.floor(estimate)), liquidationLossVnd }]
+        }) } }))
   }
   return commands
 }

@@ -72,7 +72,10 @@ export function v3Profile(profile: NpcProfile, tuning?: Content['npcV3ProfileTun
 function operationalCommands(state: MatchState, company: Company, profile: NpcProfile, content: Content, rng: Rng, config?: MatchConfig): Command[] {
   const { params, policy } = v3Profile(profile, content.npcV3ProfileTuning)
   const news = newsBelief(state, company, content, params, config)
-  const skus = content.skus.filter(sku => sku.categoryId === company.categoryId)
+  // A committed pivot must receive target stock before it can complete; old stock still sells through normally.
+  const purchaseCategory = content.sector ? state.sectorState?.companies.find(row => row.companyId === company.id)
+    ?.activeProject?.toCategoryId ?? company.categoryId : company.categoryId
+  const skus = content.skus.filter(sku => sku.categoryId === purchaseCategory)
   if (!skus.length) return []
   const startDay = (state.round - 1) * 7 + 1
   const outlets = content.outlets.filter(row => company.partnerOutletIds.includes(row.id))
