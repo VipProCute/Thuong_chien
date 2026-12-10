@@ -1,12 +1,13 @@
 import { z } from 'zod'
 import {
   BpsSchema, CompanyIdSchema, IdSchema, MoneyVndSchema, QtySchema,
-  RiskCardIdSchema, RiskCommandSchemas, RiskContentSchema, RiskCounterSchema,
+  RiskCardIdSchema, RiskCommandSchemas, RiskCounterSchema,
   RiskMatchStateSchema, RiskPublicTargetSchema, TechEffectSchema, mulDivFloor,
   type RiskCompanyState, type RiskContent, type RiskMatchState,
 } from '@tc/contracts'
 import { createRng, seedFor } from '../rng/index.ts'
 import { capCyberMitigatedLoss } from './defenses.ts'
+import { RiskContentInputSchema } from './content.ts'
 
 const RoundSchema = z.number().int().min(1).max(52)
 const PlaySchema = z.strictObject({
@@ -22,7 +23,7 @@ const CompanySchema = z.strictObject({
   vendorEffects: z.array(TechEffectSchema).max(16).optional(),
 })
 const ContextSchema = z.strictObject({
-  round: RoundSchema, content: RiskContentSchema, state: RiskMatchStateSchema,
+  round: RoundSchema, content: RiskContentInputSchema, state: RiskMatchStateSchema,
   companies: z.array(CompanySchema).min(1).max(8),
 })
 

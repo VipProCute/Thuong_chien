@@ -1,8 +1,10 @@
 import {
-  MoneyVndSchema, QtySchema, TechCompanyStateSchema, TechContentSchema, TechMatchStateSchema,
+  MoneyVndSchema, QtySchema, TechCompanyStateSchema, TechMatchStateSchema,
   TechOwnedProductSchema, TechProductIdSchema, mulDivFloor,
 } from '@tc/contracts'
 import type { TechCompanyState, TechContent, TechMatchState, TechOwnedProduct } from '@tc/contracts'
+
+import { TechContentInputSchema } from './content.ts'
 
 type Duration = TechMatchState['durationWeeks']
 type PurchaseKind = 'SHOP' | 'DIRECT_ACTIVE'
@@ -22,7 +24,7 @@ type PurchaseInput = {
 type PurchaseQuoteInput = Omit<PurchaseInput, 'cashVnd' | 'equip'>
 
 function purchaseContext(input: PurchaseQuoteInput) {
-  const content = TechContentSchema.parse(input.content)
+  const content = TechContentInputSchema.parse(input.content)
   const company = TechMatchStateSchema.parse({
     profile: content.profile, durationWeeks: input.durationWeeks, companies: [input.company],
   }).companies[0]!

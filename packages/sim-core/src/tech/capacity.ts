@@ -1,8 +1,9 @@
 import {
-  LedgerEntrySchema, MoneyVndSchema, TechCompanyStateSchema, TechContentSchema, TechEffectSchema, TechMatchStateSchema,
+  LedgerEntrySchema, MoneyVndSchema, TechCompanyStateSchema, TechEffectSchema, TechMatchStateSchema,
   type LedgerEntry, type TechCompanyState, type TechContent, type TechEffect, type TechMatchState,
 } from '@tc/contracts'
 import { reducedTechCost } from './equipment.ts'
+import { TechContentInputSchema } from './content.ts'
 
 export type TechCapacityInput = {
   company: TechCompanyState
@@ -14,7 +15,7 @@ export const TECH_EXPENSE_ACCOUNT = 'tech_fees'
 
 /** Shared with maintenance.ts: parse through the match schema so S3/Beta slot caps and 3-star gates apply. */
 export function readTechCompany(input: TechCapacityInput) {
-  const content = TechContentSchema.parse(input.content)
+  const content = TechContentInputSchema.parse(input.content)
   const company = TechMatchStateSchema.parse({
     profile: content.profile, durationWeeks: input.durationWeeks, companies: [input.company],
   }).companies[0]!

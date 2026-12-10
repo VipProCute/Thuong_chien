@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import type { RiskCompanyState } from '@tc/contracts'
+import { describe, expect, it, vi } from 'vitest'
+import { RiskContentSchema, type RiskCompanyState } from '@tc/contracts'
+import { freezeSnapshot } from '../src/immutable-validation.ts'
 import { betaRisk } from '../../content/src/beta-risk.ts'
 import { chargeWeeklyPremium, isInsured, openInsuranceClaim, setInventoryInsurance, settleDueClaims } from '../src/risk/insurance.ts'
 
@@ -19,6 +20,36 @@ const charge = (insurance: RiskCompanyState['insurance'], round: number, headroo
 const insured = () => charge(setInventoryInsurance(base().insurance, true, 9), 10).insurance
 
 describe('inventory insurance', () => {
+  it('ERROR frozen content parses once across premiums and claims while mutable state still rejects seed=1 week=10', () => {
+    const insurance = insured(), risk = { ...base(), incidents: [flood()], insurance }
+    const content = freezeSnapshot(structuredClone(betaRisk))
+    const premiumInput = { content, round: 11, insurance, averageInventoryCostVnd: 100_000_000, headroomVnd: 1e9 }
+    const claimInput = { content, risk, eventId: 'ev1', round: 10 }
+    const parse = vi.spyOn(RiskContentSchema, 'safeParse')
+    try {
+      for (let repeat = 0; repeat < 3; repeat++) {
+        expect(chargeWeeklyPremium(premiumInput).status).toBe('COVERED')
+        expect(openInsuranceClaim(claimInput).insurance.claims).toHaveLength(1)
+      }
+      expect(parse).toHaveBeenCalledTimes(1)
+      insurance.premiumVnd = -1
+      expect(() => chargeWeeklyPremium(premiumInput)).toThrow()
+      expect(() => openInsuranceClaim(claimInput)).toThrow()
+    } finally { parse.mockRestore() }
+  })
+
+  it.each([false, true])('ERROR mutated insurance content rejects after successful reads shallowFrozen=%s seed=1 week=10', shallowFrozen => {
+    const content = structuredClone(betaRisk), insurance = insured()
+    if (shallowFrozen) Object.freeze(content)
+    const premiumInput = { content, round: 11, insurance, averageInventoryCostVnd: 100_000_000, headroomVnd: 1e9 }
+    const claimInput = { content, risk: { ...base(), incidents: [flood()], insurance }, eventId: 'ev1', round: 10 }
+    chargeWeeklyPremium(premiumInput)
+    openInsuranceClaim(claimInput)
+    content.insurance.payoutDelayDays = 1 as 14
+    expect(() => chargeWeeklyPremium(premiumInput)).toThrow()
+    expect(() => openInsuranceClaim(claimInput)).toThrow()
+  })
+
   it('ERROR enrolling covers from next week and charges 0.3 % of average inventory with balanced lines seed=1 week=10', () => {
     const enrolled = setInventoryInsurance(base().insurance, true, 9)
     expect(charge(enrolled, 9).status).toBe('PENDING')

@@ -1,14 +1,16 @@
 import { z } from 'zod'
 import {
-  BpsSchema, IdSchema, MoneyVndSchema, QtySchema, TechCompanyStateSchema, TechContentSchema,
+  BpsSchema, IdSchema, MoneyVndSchema, QtySchema, TechCompanyStateSchema,
   TechEffectSchema, TechMatchStateSchema, TechRulesSchema,
   type TechEffect, type TechFamily,
 } from '@tc/contracts'
 
+import { TechContentInputSchema } from './content.ts'
+
 const platformFamilies: TechFamily['id'][] = ['crm', 'camera_ai', 'cloud', 'ipaas']
 const platformMetrics: TechEffect['metric'][] = ['retention', 'theft_loss', 'infra_cost', 'sync_latency']
 const ContextSchema = z.strictObject({
-  content: TechContentSchema,
+  content: TechContentInputSchema,
   company: TechCompanyStateSchema,
   durationWeeks: TechMatchStateSchema.shape.durationWeeks,
   applicabilityKeys: z.array(IdSchema).max(100),

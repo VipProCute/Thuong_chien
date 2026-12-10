@@ -1,8 +1,10 @@
 import { z } from 'zod'
 import {
-  BpsSchema, MoneyVndSchema, QtySchema, TechContentSchema, TechEffectSchema, TechRulesSchema, TechStarsSchema,
+  BpsSchema, MoneyVndSchema, QtySchema, TechEffectSchema, TechRulesSchema, TechStarsSchema,
   type TechContent, type TechEffect, type TechFamily, type TechOwnedProduct,
 } from '@tc/contracts'
+
+import { TechContentInputSchema } from './content.ts'
 
 // Stars are from the authoritative locked-week resolver, after equipment, upkeep, applicability and prerequisites.
 export type SupplyActiveStars = Record<Extract<TechFamily['id'], 'wms' | 'tms' | 'scm' | 'rpa'>, TechOwnedProduct['stars'] | null>
@@ -24,7 +26,7 @@ export type SupplyEffectResult = SupplyEffectBases & { fulfilmentCapacityPacks: 
 
 /** One current star vector per family, never the sum of earlier stars; null means inactive. */
 export function getSupplyPassiveEffects(content: TechContent, activeStars: SupplyActiveStars): TechEffect[] {
-  const catalogue = TechContentSchema.parse(content)
+  const catalogue = TechContentInputSchema.parse(content)
   const stars = ActiveStarsSchema.parse(activeStars)
   return (Object.keys(stars) as (keyof SupplyActiveStars)[]).flatMap(id => {
     const level = stars[id]

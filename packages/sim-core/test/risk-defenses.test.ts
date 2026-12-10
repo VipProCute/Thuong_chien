@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { type RiskCompanyState, type TechEffect } from '@tc/contracts'
+import { describe, expect, it, vi } from 'vitest'
+import { TechContentSchema, type RiskCompanyState, type TechEffect } from '@tc/contracts'
+import { freezeSnapshot } from '../src/immutable-validation.ts'
 import { betaTech } from '../../content/src/beta-tech.ts'
 import {
   applyCyberDefenseReduction, capCyberMitigatedLoss, getCyberCounterEffects, getCyberDefenseProfile,
@@ -26,6 +27,37 @@ const all: Counter[] = [
 ]
 
 describe('cyber defenses (abstract mechanics only)', () => {
+  it('ERROR frozen catalogue parses once across defense exports and mutable windows still reject week=12', () => {
+    const context = input(all)
+    const expected = profile(context)
+    context.content = freezeSnapshot(structuredClone(context.content))
+    const parse = vi.spyOn(TechContentSchema, 'safeParse')
+    try {
+      for (let repeat = 0; repeat < 3; repeat++) {
+        expect(profile(context)).toEqual(expected)
+        expect(getCyberCounterEffects(context)).toHaveLength(7)
+        expect(capCyberMitigatedLoss(10000, 0, context.content)).toBe(300)
+      }
+      expect(parse).toHaveBeenCalledTimes(1)
+      context.counterWindow.equipmentThroughRound = 12
+      expect(() => getCyberCounterEffects(context)).toThrow()
+      expect(() => profile(context)).toThrow()
+      expect(() => capCyberMitigatedLoss(-1, 0, context.content)).toThrow()
+    } finally { parse.mockRestore() }
+  })
+
+  it.each([false, true])('ERROR mutated catalogue rejects after successful reads shallowFrozen=%s week=12', shallowFrozen => {
+    const context = input()
+    if (shallowFrozen) Object.freeze(context.content)
+    getCyberCounterEffects(context)
+    profile(context)
+    capCyberMitigatedLoss(10000, 0, context.content)
+    context.content.rules.caps.cyberImpactReductionBps = -1 as 9700
+    expect(() => getCyberCounterEffects(context)).toThrow()
+    expect(() => profile(context)).toThrow()
+    expect(() => capCyberMitigatedLoss(10000, 0, context.content)).toThrow()
+  })
+
   it.each([1, 2, 3] as const)('ERROR catalogue coefficients replace lower stars star=%i week=12', star => {
     const effects = getCyberCounterEffects(input(all.map(counter => ({ ...counter, star }))))
     const expected: [Counter['family'], 'prevention' | 'impact' | 'recovery', number][] = [

@@ -2,6 +2,7 @@ import type { Command, Content, MatchConfig, MatchState, ValidatedCommand } from
 import { decideNpcCommands, pickNpcSetup } from './npc/index.ts'
 import { createRng, seedFor } from './rng/index.ts'
 import type { SetupPick } from './setup.ts'
+import { prepareDmsRoundContent } from './tech/dms.ts'
 import { operationsFromContent, validateCommands, type RoundOperations } from './validate.ts'
 
 // Coverage keeps disconnected seats supplied and staffed without changing their PLAYER identity.
@@ -34,6 +35,7 @@ export function setupPicks(state: MatchState, config: MatchConfig, content: Cont
 
 export function roundCommands(state: MatchState, config: MatchConfig, content: Content,
   playerCommands: Command[] | ReadonlyMap<string, Command[]>, npcControlled?: ReadonlySet<string>, operations?: RoundOperations): ValidatedCommand[] {
+  if (content.tech) content = prepareDmsRoundContent(content)
   operations ??= operationsFromContent(content, state)
   const companies = [...state.companies.filter(company => company.profile === 'PLAYER'), ...state.companies.filter(company => company.profile !== 'PLAYER')]
   return companies.flatMap(company => validateCommands(state, company.id,

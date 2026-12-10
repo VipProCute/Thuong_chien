@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { RiskCompanyStateSchema, RiskIncidentSchema, type RiskCompanyState, type RiskContent } from '@tc/contracts'
+import { describe, expect, it, vi } from 'vitest'
+import { RiskCompanyStateSchema, RiskIncidentSchema, TechContentSchema, type RiskCompanyState, type RiskContent } from '@tc/contracts'
+import { freezeSnapshot } from '../src/immutable-validation.ts'
 import { betaTech } from '../../content/src/beta-tech.ts'
 import { resolveCyberIncidents, type CyberIncidentInput } from '../src/risk/cyber.ts'
 import { createRng, seedFor } from '../src/rng/index.ts'
@@ -42,6 +43,30 @@ for (let seed = 0; scan.length < 40; seed++) if (rollOf(seed) < 300_000) scan.pu
 const hit = scan.map(row => row.seed)
 
 describe('random cyber incidents (abstract game mechanics only)', () => {
+  it('ERROR each frozen tech snapshot parses once across threats and repeated cyber calls seed=0 week=10', () => {
+    const context = input(0, 10, {}, allThreats)
+    const expected = resolveCyberIncidents(context)
+    context.techContent = freezeSnapshot(structuredClone(context.techContent))
+    const parse = vi.spyOn(TechContentSchema, 'safeParse')
+    try {
+      for (let repeat = 0; repeat < 3; repeat++) expect(resolveCyberIncidents(context)).toEqual(expected)
+      expect(parse).toHaveBeenCalledTimes(2)
+      const snapshots = parse.mock.calls.map(([value]) => value)
+      expect(new Set(snapshots).size).toBe(snapshots.length)
+      expect(snapshots.every(Object.isFrozen)).toBe(true)
+      context.companies[0]!.cashVnd = -1
+      expect(() => resolveCyberIncidents(context)).toThrow()
+    } finally { parse.mockRestore() }
+  })
+
+  it.each([false, true])('ERROR mutated cyber tech content rejects after successful reads shallowFrozen=%s seed=0 week=10', shallowFrozen => {
+    const context = input(0)
+    if (shallowFrozen) Object.freeze(context.techContent)
+    resolveCyberIncidents(context)
+    context.techContent.rules.caps.cyberImpactReductionBps = -1 as 9700
+    expect(() => resolveCyberIncidents(context)).toThrow()
+  })
+
   it('ERROR hazard is exactly the exposure-scaled 15 bps total on its own stream seed=0 week=10', () => {
     // 20000 bps exposure x 15 bps = 0.30%; 5000 bps exposure = 0.075%
     for (const { seed, roll } of scan.slice(0, 12)) {

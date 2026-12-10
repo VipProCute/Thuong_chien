@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { cachedSchema } from '../immutable-validation.ts'
 import { CompanyChannelStateSchema, CompanySchema, ContentSchema, MoneyVndSchema, ReceivableSchema, TechCommandSchemas, TechMatchStateSchema } from '@tc/contracts'
 import type { Command, Company, CompanyChannelState, Content, LedgerEntry, MatchState, ResearchContent, ResearchMatchState, TechCommand, TechCompanyState, TechContent, TechMatchState } from '@tc/contracts'
 import { prepareDmsMarket } from './dms.ts'
@@ -27,10 +28,11 @@ export const isTechCommand = (command: Command): command is TechCommand => TECH_
 /** `supplierId` of the payable behind an unpaid-upkeep arrear; its `purchaseOrderId` is the arrear's payableId. */
 export const TECH_UPKEEP_SUPPLIER = 'tech_upkeep'
 
+const BusinessContentSchema = cachedSchema(z.object({ regions: ContentSchema.shape.regions, categories: ContentSchema.shape.categories,
+  skus: ContentSchema.shape.skus, clusters: ContentSchema.shape.clusters, outlets: ContentSchema.shape.outlets,
+  suppliers: ContentSchema.shape.suppliers, channels: ContentSchema.shape.channels }))
 const BusinessSchema = z.strictObject({ company: CompanySchema,
-  content: z.object({ regions: ContentSchema.shape.regions, categories: ContentSchema.shape.categories,
-    skus: ContentSchema.shape.skus, clusters: ContentSchema.shape.clusters, outlets: ContentSchema.shape.outlets,
-    suppliers: ContentSchema.shape.suppliers, channels: ContentSchema.shape.channels }),
+  content: BusinessContentSchema,
   channels: z.object({ companyId: CompanyChannelStateSchema.shape.companyId,
     retailSites: CompanyChannelStateSchema.shape.retailSites, onlineChannels: CompanyChannelStateSchema.shape.onlineChannels })
     .transform(channels => CompanyChannelStateSchema.parse({ ...channels,

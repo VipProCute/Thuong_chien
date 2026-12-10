@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   ChannelCommandSchemas, RiskCommandSchemas, CommandSchema, CompanyChannelStateSchema, OwnerMatchStateSchema, PublicContentSchema, fixtureBetaContent, fixtureBetaMatchState,
   type Command, type CompanyChannelState, type CompanyProfile, type CommandValidationResult,
 } from '@tc/contracts'
-import { decideChannelRiskCommands, type NpcChannelRiskInput, type NpcChannelRiskAccess } from '../src/npc/channel-risk-policy.ts'
+import { decideChannelRiskCommands, decideChannelRiskCommandsValidated, type NpcChannelRiskInput, type NpcChannelRiskAccess } from '../src/npc/channel-risk-policy.ts'
 import { createRng } from '../src/rng/index.ts'
 import { openOnlineChannel } from '../src/channels/online.ts'
 import { resolveSiteOpenings } from '../src/channels/sites.ts'
@@ -124,6 +124,43 @@ function accessFor(input: NpcChannelRiskInput, ctx = cardContext(input), gate: G
 const decide = (input: NpcChannelRiskInput, seed = 1, access = accessFor(input)) => decideChannelRiskCommands(input, createRng(seed), access)
 
 describe('NPC public channel/risk policy', () => {
+  it('ERROR validated policy avoids repeated projections but preserves commands, RNG and envelope checks seed=7 week=8', () => {
+    const input = fixture()
+    const access: NpcChannelRiskAccess = { legalTargets: () => ({ targets: [], hiddenCount: 0 }),
+      validate: draft => ({ accepted: draft.map(command => ({ companyId: input.state.company.id, command })), rejected: [] }) }
+    const ownerRun = vi.spyOn(OwnerMatchStateSchema._zod, 'run')
+    const contentRun = vi.spyOn(PublicContentSchema._zod, 'run')
+    try {
+      const publicRng = createRng(7), internalRng = createRng(7)
+      const expected = decideChannelRiskCommands(input, publicRng, access)
+      expect(ownerRun).toHaveBeenCalledTimes(1)
+      expect(contentRun).toHaveBeenCalledTimes(1)
+      ownerRun.mockClear(); contentRun.mockClear()
+      expect(decideChannelRiskCommandsValidated(input, internalRng, access)).toEqual(expected)
+      expect(internalRng.nextU32()).toBe(publicRng.nextU32())
+      expect(ownerRun).not.toHaveBeenCalled()
+      expect(contentRun).not.toHaveBeenCalled()
+      expect(() => decideChannelRiskCommandsValidated({ ...input, cashHeadroomVnd: -1 }, createRng(7), access)).toThrow()
+      expect(() => decideChannelRiskCommandsValidated({ ...input, cardObservation: { round: 8,
+        shelfValueSold: 0, marketShareBps: 0 } }, createRng(7), access)).toThrow('previous week')
+    } finally { vi.restoreAllMocks() }
+  })
+
+  it('ERROR public policy revalidates mutated owner/content and rejects hidden inputs seed=7 week=8', () => {
+    const input = fixture()
+    const access: NpcChannelRiskAccess = { legalTargets: () => ({ targets: [], hiddenCount: 0 }),
+      validate: () => ({ accepted: [], rejected: [] }) }
+    decideChannelRiskCommands(input, createRng(7), access)
+    input.state.ledgerBalances.companyId = 'foreign'
+    expect(() => decideChannelRiskCommands(input, createRng(7), access)).toThrow('Foreign company balances')
+    input.state.ledgerBalances.companyId = input.state.company.id
+    input.content.regions[0]!.weeklyRentVnd = -1
+    expect(() => decideChannelRiskCommands(input, createRng(7), access)).toThrow()
+    input.content.regions[0]!.weeklyRentVnd = 0
+    expect(() => decideChannelRiskCommands({ ...input,
+      content: { ...input.content, onlineReach: [] } } as never, createRng(7), access)).toThrow()
+  })
+
   it('ERROR round-gate seed=1 week=8: resolved online mix is supported; site tech and unwired risk still fail closed', () => {
     const input = fixture()
     const companyId = input.state.company.id

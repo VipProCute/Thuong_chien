@@ -1,10 +1,11 @@
 import { z } from 'zod'
 import {
   BpsSchema, CompanyIdSchema, MoneyVndSchema, QtySchema, RiskCompanyStateSchema, RiskContentSchema, RiskIncidentSchema,
-  RiskSettingsSchema, SignedMoneyVndSchema, TechContentSchema, TechEffectSchema, mulDivFloor,
+  RiskSettingsSchema, SignedMoneyVndSchema, TechEffectSchema, mulDivFloor,
   type RiskCompanyState,
 } from '@tc/contracts'
 import { createRng, seedFor } from '../rng/index.ts'
+import { TechContentInputSchema } from '../tech/content.ts'
 import { RiskCyberImpactSchema, RiskCloudCounterEffectSchema } from '../../../contracts/src/risk.ts'
 import {
   applyCyberDefenseReduction, capCyberMitigatedLoss, getCyberDefenseProfile, getCyberRecoveryDays,
@@ -27,7 +28,7 @@ const CompanySchema = z.strictObject({
 const InputSchema = z.strictObject({
   seed: z.number().int().min(0).max(0xffffffff), round: z.number().int().min(1).max(52),
   matchWeeks: z.union([z.literal(12), z.literal(26), z.literal(52)]), tutorial: z.boolean(),
-  settings: RiskSettingsSchema, content: RiskContentSchema.shape.cyber, techContent: TechContentSchema,
+  settings: RiskSettingsSchema, content: RiskContentSchema.shape.cyber, techContent: TechContentInputSchema,
   companies: z.array(CompanySchema).min(1).max(8),
 })
 
