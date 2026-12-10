@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { freezeSnapshot } from '../immutable-validation.ts'
 import type { Command } from '@tc/contracts'
 import { DmsCampaignTermsSchema } from '../../../contracts/src/operations.ts'
 import {
@@ -90,12 +91,7 @@ const immutableContent = new WeakSet<object>()
 /** Round-local validated snapshot; freezing the parsed copy never mutates caller-owned content. */
 export function prepareDmsRoundContent(content: Content): Content {
   const snapshot = ContentSchema.parse(content)
-  const freeze = (value: unknown): void => {
-    if (value === null || typeof value !== 'object' || Object.isFrozen(value)) return
-    for (const child of Object.values(value)) freeze(child)
-    Object.freeze(value)
-  }
-  freeze(snapshot)
+  freezeSnapshot(snapshot)
   immutableContent.add(snapshot)
   return snapshot
 }

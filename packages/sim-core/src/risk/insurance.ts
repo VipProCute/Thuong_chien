@@ -1,8 +1,9 @@
 import { z } from 'zod'
 import {
-  IdSchema, LedgerLineSchema, MoneyVndSchema, RiskContentSchema, RiskInsuranceStateSchema, RiskCompanyStateSchema,
+  IdSchema, LedgerLineSchema, MoneyVndSchema, RiskInsuranceStateSchema, RiskCompanyStateSchema,
   mulDivFloor, type RiskCompanyState, type RiskContent,
 } from '@tc/contracts'
+import { RiskContentInputSchema } from './content.ts'
 
 type Insurance = RiskCompanyState['insurance']
 type Line = z.infer<typeof LedgerLineSchema>
@@ -43,7 +44,7 @@ export type PremiumResult = {
 export function chargeWeeklyPremium(input: {
   content: RiskContent; round: number; insurance: Insurance; averageInventoryCostVnd: number; headroomVnd: number
 }): PremiumResult {
-  const content = parse(RiskContentSchema, input.content)
+  const content = parse(RiskContentInputSchema, input.content)
   const round = Round.parse(input.round)
   const insurance = parse(RiskInsuranceStateSchema, input.insurance)
   const average = MoneyVndSchema.parse(input.averageInventoryCostVnd)
@@ -61,7 +62,7 @@ export function chargeWeeklyPremium(input: {
 
 /** One aggregate claim per company/event from the recorded incident's lost stock cost only (never revenue, volume or fees). */
 export function openInsuranceClaim(input: { content: RiskContent; risk: RiskCompanyState; eventId: string; round: number }): RiskCompanyState {
-  const content = parse(RiskContentSchema, input.content)
+  const content = parse(RiskContentInputSchema, input.content)
   const risk = structuredClone(parse(RiskCompanyStateSchema, input.risk))
   const eventId = IdSchema.parse(input.eventId)
   const round = Round.parse(input.round)

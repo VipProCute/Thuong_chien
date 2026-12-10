@@ -1,10 +1,11 @@
 import { z } from 'zod'
 import {
   CompanyIdSchema, IdSchema, MoneyVndSchema, SeedSchema, TechActiveFamilyIdSchema,
-  TechCompanyStateSchema, TechContentSchema, TechMatchStateSchema, TechProductIdSchema, TechShopStateSchema,
+  TechCompanyStateSchema, TechMatchStateSchema, TechProductIdSchema, TechShopStateSchema,
   type TechCompanyState, type TechContent, type TechFamily, type TechMatchState, type TechShopState,
 } from '@tc/contracts'
 import { createRng, seedFor } from '../rng/index.ts'
+import { TechContentInputSchema } from './content.ts'
 
 export type TechShopInput = {
   seed: number
@@ -22,7 +23,7 @@ type AvailableOffer = Extract<Offer, { status: 'AVAILABLE' }>
 type Terms = Pick<AvailableOffer, 'productId' | 'targetStars' | 'priceVnd'>
 
 const InputSchema = z.strictObject({
-  seed: SeedSchema, durationWeeks: TechMatchStateSchema.shape.durationWeeks, content: TechContentSchema,
+  seed: SeedSchema, durationWeeks: TechMatchStateSchema.shape.durationWeeks, content: TechContentInputSchema,
   companyId: CompanyIdSchema, products: TechCompanyStateSchema.shape.products,
   everOwnedActiveFamilies: TechCompanyStateSchema.shape.everOwnedActiveFamilies,
   applicabilityKeys: z.array(IdSchema).max(100), historyWeeks: z.number().int().min(0).max(52),

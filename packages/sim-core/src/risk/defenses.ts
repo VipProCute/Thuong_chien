@@ -1,8 +1,9 @@
 import { z } from 'zod'
 import {
-  BpsSchema, QtySchema, RiskCounterSchema, RiskCounterWindowSchema, TechContentSchema, TechEffectSchema,
+  BpsSchema, QtySchema, RiskCounterSchema, RiskCounterWindowSchema, TechEffectSchema,
   type RiskCompanyState, type TechContent, type TechEffect,
 } from '@tc/contracts'
+import { TechContentInputSchema } from '../tech/content.ts'
 
 type CyberSource = Extract<RiskCompanyState['incidents'][number]['source'], { kind: 'CYBER' }>
 export type CyberThreat = CyberSource['threat']
@@ -21,7 +22,7 @@ export type CyberDefenseInput = {
   cloudCounterEffects: CyberCounterEffect[]
 }
 const InputSchema = z.strictObject({
-  round: z.number().int().min(1).max(52), content: TechContentSchema, counterWindow: RiskCounterWindowSchema,
+  round: z.number().int().min(1).max(52), content: TechContentInputSchema, counterWindow: RiskCounterWindowSchema,
   vendorEffects: z.array(TechEffectSchema).max(16), cloudCounterEffects: z.array(CounterEffectSchema).max(2),
 })
 
@@ -150,7 +151,7 @@ export function getCyberRecoveryDays(baseDays: number, reduction: CyberDefenseRe
 /** Final damage guard after duration and impact: preserve the global 3% no-defense loss floor. */
 export function capCyberMitigatedLoss(noDefenseLoss: number, mitigatedLoss: number, content: TechContent | number): number {
   const base = QtySchema.parse(noDefenseLoss), actual = QtySchema.parse(mitigatedLoss)
-  const cap = typeof content === 'number' ? BpsSchema.parse(content) : TechContentSchema.parse(content).rules.caps.cyberImpactReductionBps
+  const cap = typeof content === 'number' ? BpsSchema.parse(content) : TechContentInputSchema.parse(content).rules.caps.cyberImpactReductionBps
   const minimum = (BigInt(base) * BigInt(10000 - cap) + 9999n) / 10000n
   return Math.min(base, Math.max(actual, Number(minimum)))
 }

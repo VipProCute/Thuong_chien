@@ -1,11 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
-  fixtureBetaContent, fixtureBetaMatchState, fixtureMatchConfig,
+  ContentSchema, OwnerMatchStateSchema, PublicContentSchema, fixtureBetaContent, fixtureBetaMatchState, fixtureMatchConfig,
   type Command, type Content, type MatchConfig, type MatchState,
 } from '@tc/contracts'
 import { betaTech } from '../../content/src/beta-tech.ts'
 import { npcModels } from '../src/npc/index.ts'
 import { composeV3 } from '../src/npc/utility-v3-compose.ts'
+import { freezeSnapshot } from '../src/immutable-validation.ts'
 import { utilityV2, npcParams } from '../src/npc/utility-v2.ts'
 import { createRng } from '../src/rng/index.ts'
 import { roundCommands } from '../src/run-round.ts'
@@ -59,6 +60,61 @@ function noSlices(view: ReturnType<typeof fixture>) {
 }
 
 describe('utility-v3 shared policy composition', () => {
+  it('ERROR certified content parses once, owner parses per decision, mutable content never caches seed=11 week=2', () => {
+    const view = fixture()
+    delete view.state.techState
+    const snapshot = freezeSnapshot(ContentSchema.parse(view.content))
+    const contentRun = vi.spyOn(PublicContentSchema._zod, 'run')
+    const ownerRun = vi.spyOn(OwnerMatchStateSchema._zod, 'run')
+    try {
+      const rng = createRng(11)
+      const expected = composeV3(view.state, id, view.content, rng, [price], view.config)
+      const nextDraw = rng.nextU32()
+      contentRun.mockClear(); ownerRun.mockClear()
+      for (let seat = 0; seat < 2; seat++) {
+        const replayRng = createRng(11)
+        expect(composeV3(view.state, id, snapshot, replayRng, [price], view.config)).toEqual(expected)
+        expect(replayRng.nextU32()).toBe(nextDraw)
+      }
+      expect(contentRun).toHaveBeenCalledTimes(1)
+      expect(ownerRun).toHaveBeenCalledTimes(2)
+      composeV3(view.state, id, freezeSnapshot(ContentSchema.parse(view.content)), createRng(11), [price], view.config)
+      expect(contentRun).toHaveBeenCalledTimes(2)
+      contentRun.mockClear()
+      expect(decide(view)).toEqual(expected)
+      expect(decide(view)).toEqual(expected)
+      expect(contentRun).toHaveBeenCalledTimes(2)
+      Object.freeze(view.content)
+      view.content.regions[0]!.weeklyRentVnd = -1
+      expect(() => decide(view)).toThrow()
+      view.state.phaseDeadline = null
+      expect(() => composeV3(view.state, id, snapshot, createRng(11), [price], view.config))
+        .toThrow('Only PREPARE has a server deadline')
+    } finally { vi.restoreAllMocks() }
+  })
+
+  it('ERROR immutable public projection retains profitable tech composition and RNG seed=11 week=2', () => {
+    const view = fixture()
+    const rng = createRng(11), cachedRng = createRng(11)
+    const expected = composeV3(view.state, id, view.content, rng, [price], view.config)
+    expect(hasBuy(expected)).toBe(true)
+    const snapshot = freezeSnapshot(ContentSchema.parse(view.content))
+    expect(composeV3(view.state, id, snapshot, cachedRng, [price], view.config)).toEqual(expected)
+    expect(cachedRng.nextU32()).toBe(rng.nextU32())
+    expect(composeV3(view.state, id, snapshot, createRng(11), [price], view.config)).toEqual(expected)
+  })
+
+  it('ERROR public composer rejects mutated content and owner projections seed=11 week=2', () => {
+    const view = fixture()
+    delete view.state.techState
+    decide(view)
+    view.content.regions[0]!.weeklyRentVnd = -1
+    expect(() => decide(view)).toThrow()
+    view.content.regions[0]!.weeklyRentVnd = 0
+    view.state.phaseDeadline = null
+    expect(() => decide(view)).toThrow('Only PREPARE has a server deadline')
+  })
+
   it('ERROR registered composition buys/equips profitable real TMS and opens a legal channel seed=11 week=2', () => {
     const view = fixture()
     const before = structuredClone(view)

@@ -36,9 +36,21 @@ const checkedMoney = (value: bigint) => {
   return value
 }
 
+const PolicyInputSchema = InputSchema.omit({ state: true, content: true })
+
 /** Public/owner inputs only; returns additions to baseCommands, with no registry or round side effects. */
 export function decideChannelRiskCommands(input: NpcChannelRiskInput, rng: Rng, access: NpcChannelRiskAccess): Command[] {
-  const { state, content, previousReport, baseCommands, cashHeadroomVnd, cardTuning, cardObservation } = InputSchema.parse(input)
+  return decide(InputSchema.parse(input), rng, access)
+}
+
+/** Internal composition seam; owner and whitelisted public projections have already been parsed. */
+export function decideChannelRiskCommandsValidated(input: NpcChannelRiskInput, rng: Rng, access: NpcChannelRiskAccess): Command[] {
+  const { state, content, ...policy } = input
+  return decide({ state, content, ...PolicyInputSchema.parse(policy) }, rng, access)
+}
+
+function decide(input: NpcChannelRiskInput, rng: Rng, access: NpcChannelRiskAccess): Command[] {
+  const { state, content, previousReport, baseCommands, cashHeadroomVnd, cardTuning, cardObservation } = input
   const company = state.company
   if (state.phase !== 'PREPARE' || company.profile === 'PLAYER' || !company.regionId || !company.categoryId) return []
   if (previousReport && (previousReport.companyId !== company.id || previousReport.matchId !== state.matchId

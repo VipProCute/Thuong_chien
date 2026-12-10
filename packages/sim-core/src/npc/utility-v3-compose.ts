@@ -9,13 +9,25 @@ import { applySupplyPassiveEffects } from '../tech/supply.ts'
 import { accrueErpLoanInterest } from '../tech/erp.ts'
 import { applyChannelCommandValidated as applyChannelCommand, availableCash, isChannelCommand, operationsFromContent, riskOpening, validateCommands } from '../validate.ts'
 import { legalTargets } from '../risk/intelligence.ts'
-import { decideChannelRiskCommands } from './channel-risk-policy.ts'
+import { freezeSnapshot, isImmutableSnapshot } from '../immutable-validation.ts'
+import { decideChannelRiskCommandsValidated as decideChannelRiskCommands } from './channel-risk-policy.ts'
 import { decideNpcSectorCommands } from './sector-policy.ts'
 import { decideNpcTechCommands, type NpcTechPolicyInput } from './tech-policy.ts'
 import { npcParams } from './utility-v2.ts'
 
 type NpcProfile = Exclude<Company['profile'], 'PLAYER'>
 const money = (value: bigint) => MoneyVndSchema.parse(Number(value))
+const publicSnapshots = new WeakMap<Content, ReturnType<typeof PublicContentSchema.parse>>()
+function publicProjection(content: Content) {
+  const immutable = isImmutableSnapshot(content)
+  const cached = immutable ? publicSnapshots.get(content) : undefined
+  if (cached) return cached
+  // Whitelist rather than spreading content: hidden demand, event definitions and online reach are not policy inputs.
+  const parsed = PublicContentSchema.parse(Object.fromEntries(Object.keys(PublicContentSchema.shape)
+    .map(key => [key, content[key as keyof Content]])))
+  if (immutable) publicSnapshots.set(content, freezeSnapshot(parsed))
+  return parsed
+}
 
 /** Compose only public/owner estimates; the human validator remains the final authority on every cumulative draft. */
 export function composeV3(state: MatchState, companyId: string, content: Content, rng: Rng,
@@ -26,9 +38,7 @@ export function composeV3(state: MatchState, companyId: string, content: Content
     || !original.regionId || !original.categoryId) return []
   const company = { ...original, profile }
   const params = npcParams(profile)
-  // Whitelist rather than spreading content: hidden demand, event definitions and online reach are not policy inputs.
-  const publicContent = PublicContentSchema.parse(Object.fromEntries(Object.keys(PublicContentSchema.shape)
-    .map(key => [key, content[key as keyof Content]])))
+  const publicContent = publicProjection(content)
   const savedChannels = state.channelsState?.companies.find(row => row.companyId === companyId)
   const openingChannels = savedChannels && content.channels
     ? activateOnlineChannels(activateSites({ companies: [savedChannels] }, state.round).companies[0]!, state.round) : undefined

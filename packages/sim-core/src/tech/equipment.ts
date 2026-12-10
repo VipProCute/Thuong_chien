@@ -1,10 +1,11 @@
 import { z } from 'zod'
 import {
-  IdSchema, MoneyVndSchema, TechCommandSchema, TechContentSchema, TechMatchStateSchema,
+  IdSchema, MoneyVndSchema, TechCommandSchema, TechMatchStateSchema,
   type TechCompanyState, type TechContent, type TechEffect, type TechFamily,
   type TechMatchState, type TechOwnedProduct, type TechOwnerProjection,
 } from '@tc/contracts'
 import { resolveVendorStacks } from './vendors.ts'
+import { TechContentInputSchema } from './content.ts'
 import { sellTechInventory, type TechInventoryUpdate } from './inventory.ts'
 
 const ApplicabilityKeysSchema = z.array(IdSchema).max(100)
@@ -30,7 +31,7 @@ export type TechEquipmentResolution = {
 }
 
 function readEquipment(input: EquipmentInput) {
-  const content = TechContentSchema.parse(input.content)
+  const content = TechContentInputSchema.parse(input.content)
   const company = TechMatchStateSchema.parse({
     profile: content.profile, durationWeeks: input.durationWeeks, companies: [input.company],
   }).companies[0]!

@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { RiskMatchStateSchema, type RiskContent } from '@tc/contracts'
+import { describe, expect, it, vi } from 'vitest'
+import { RiskContentSchema, RiskMatchStateSchema, type RiskContent } from '@tc/contracts'
+import { freezeSnapshot } from '../src/immutable-validation.ts'
 import {
   capDisruptionCardVolumeLoss, getDisruptionCardRejection, resolveDisruptionCards,
   type DisruptionCardContext, type DisruptionCardPlay,
@@ -74,6 +75,35 @@ function equip(ctx: DisruptionCardContext, family: DisruptionCardContext['compan
 }
 
 describe('disruption cards', () => {
+  it(`ERROR frozen card content parses once while mutable state and plays still reject seed=${successSeed} week=8`, () => {
+    const ctx = context(), expected = resolve(ctx)
+    ctx.content = freezeSnapshot(structuredClone(ctx.content))
+    const parse = vi.spyOn(RiskContentSchema, 'safeParse')
+    try {
+      for (let repeat = 0; repeat < 3; repeat++) {
+        expect(getDisruptionCardRejection(ctx, play())).toBeNull()
+        expect(resolve(ctx)).toEqual(expected)
+      }
+      expect(parse).toHaveBeenCalledTimes(1)
+      const forged = { ...play(), command: { ...play().command, costVnd: 0 } }
+      expect(() => getDisruptionCardRejection(ctx, forged)).toThrow()
+      expect(() => resolve(ctx, successSeed, [forged])).toThrow()
+      ctx.companies[0].cashVnd = -1
+      expect(() => getDisruptionCardRejection(ctx, play())).toThrow()
+      expect(() => resolve(ctx)).toThrow()
+    } finally { parse.mockRestore() }
+  })
+
+  it.each([false, true])(`ERROR mutated card content rejects after successful reads shallowFrozen=%s seed=${successSeed} week=8`, shallowFrozen => {
+    const ctx = context()
+    if (shallowFrozen) Object.freeze(ctx.content)
+    getDisruptionCardRejection(ctx, play())
+    resolve(ctx)
+    ctx.content.cards[0].costVnd = 1 as 6_000_000
+    expect(() => getDisruptionCardRejection(ctx, play())).toThrow()
+    expect(() => resolve(ctx)).toThrow()
+  })
+
   it(`ERROR A01 unlock boundary and setup switches seed=${successSeed} week=7`, () => {
     expect(getDisruptionCardRejection(context(7), play())).toBe('NOT_UNLOCKED')
     expect(getDisruptionCardRejection(context(), play())).toBeNull()
