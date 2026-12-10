@@ -1,0 +1,3 @@
+T387 scoring v2 seat share over the last 4 trading weeks (PO ruling 2026-12-10)
+Optional `scoringV2.seatShareWeeks` (contracts 0.12.16); absent = full history, so older content replays unchanged. Beta content sets 4. Share averages the last N weeks with seat trade; par, profit vs par, EVA and resilience still use every week. R23 lever L2 (0/112 comebacks with full-history share).
+Worker gpt-6.1-sol: contracts 640/1 (release pin, fixed by coordinator), sim-core scoring 115 passed, typecheck 0. Content checksum pins (beta-tech.test.ts:226, t369 :25) re-pinned with the T388 par table from Actions.

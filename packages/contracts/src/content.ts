@@ -17,6 +17,7 @@ export const ScoringTargetsSchema = z.strictObject({
 export type ScoringTargets = z.infer<typeof ScoringTargetsSchema>
 export const ScoringV2Schema = z.strictObject({
   costOfCapitalBps: z.number().int().min(0).max(5000),
+  seatShareWeeks: z.number().int().min(1).max(52).optional(),
   seatPar: z.array(z.strictObject({
     regionId: RegionIdSchema, categoryId: CategoryIdSchema, occupancy: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     profitVnd: SignedMoneyVndSchema,
