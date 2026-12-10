@@ -58,7 +58,7 @@ it('ERROR packs-mixed seed=1 week=1: mixed delivered totals are not mislabeled G
   expect(packGraph([start, end], [report(0)]).edges).toContainEqual(expect.objectContaining({ from: 'MARKETPLACE', to: 'returned', packs: 3 }))
 })
 
-it.each(['RETURNED', 'REFUSED', 'CANCELLED', 'DELIVERED'] as const)('ERROR packs-pruned-%s seed=1 week=1: final opening orders add no movements', status => {
+it.each(['RETURNED', 'REFUSED', 'CANCELLED', 'DELIVERED'] as const)('ERROR packs-pruned-%s seed=1 week=2: final opening orders add no movements', status => {
   const start = structuredClone(fixtureBetaMatchState), end = structuredClone(start)
   const channelContent = structuredClone(fixtureBetaContent.channels!.onlineChannels)
   for (const channel of channelContent) channel.fulfilment.returnRateBps = 0
@@ -75,30 +75,32 @@ it.each(['RETURNED', 'REFUSED', 'CANCELLED', 'DELIVERED'] as const)('ERROR packs
     cohortId: 'factory_households', demandOriginId: 'old_origin',
   }
   start.channelsState!.companies[0].onlineOrders = [order]
-  const graph = packGraph([start, end], [report(0)], channelContent)
+  // The engine prunes only from week 2, so the pruned week follows one quiet week.
+  const pack = () => packGraph([structuredClone(start), start, end], [report(0), report(0)], channelContent)
+  const graph = pack()
   expect(graph.edges).toEqual([])
   expect(graph.residuals).toEqual([])
   if (status === 'DELIVERED') {
     order.settlement!.outstandingVnd = 1
-    expect(() => packGraph([start, end], [report(0)], channelContent)).toThrow('Missing live online order company=company_player week=1 order=old_order')
+    expect(pack).toThrow('Missing live online order company=company_player week=2 order=old_order')
     order.settlement!.outstandingVnd = 0
     order.settlement!.dueDay = 8
-    expect(() => packGraph([start, end], [report(0)], channelContent)).toThrow('Missing live online order')
+    expect(pack).toThrow('Missing live online order')
     order.settlement!.dueDay = 0
     for (const channel of channelContent) {
       channel.fulfilment.returnRateBps = 10_000; channel.fulfilment.returnDelayDays = 8
     }
-    expect(() => packGraph([start, end], [report(0)], channelContent)).toThrow('Missing live online order')
+    expect(pack).toThrow('Missing live online order')
   }
   if (status === 'REFUSED') {
     order.returnedDay = null
-    expect(() => packGraph([start, end], [report(0)], channelContent)).toThrow('Missing live online order')
+    expect(pack).toThrow('Missing live online order')
   }
   if (status === 'CANCELLED') {
     order.status = 'PLACED'
-    expect(() => packGraph([start, end], [report(0)], channelContent)).toThrow('Missing live online order')
+    expect(pack).toThrow('Missing live online order')
     order.status = 'CANCELLED'; order.placedDay = 1
-    expect(() => packGraph([start, end], [report(0)], channelContent)).toThrow('Missing live online order')
+    expect(pack).toThrow('Missing live online order')
   }
 })
 

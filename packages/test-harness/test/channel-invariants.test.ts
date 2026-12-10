@@ -123,7 +123,7 @@ describe('channel stock conservation', () => {
     expect(errors(result)).toEqual([])
   })
 
-  it.each(['RETURNED', 'REFUSED', 'CANCELLED', 'DELIVERED'] as const)('ERROR pruned-%s seed=1 week=1: final opening orders move no packs', status => {
+  it.each(['RETURNED', 'REFUSED', 'CANCELLED', 'DELIVERED'] as const)('ERROR pruned-%s seed=1 week=2: final opening orders move no packs', status => {
     const result = fixture()
     result.content.channels = structuredClone(fixtureBetaContent.channels)
     for (const channel of result.content.channels!.onlineChannels) channel.fulfilment.returnRateBps = 0
@@ -137,18 +137,22 @@ describe('channel stock conservation', () => {
     order.recognizedRevenueVnd = status === 'DELIVERED' ? order.grossVnd : 0
     order.settlement = order.deliveredDay === null ? null : { dueDay: 0, amountVnd: order.grossVnd, outstandingVnd: 0 }
     if (status === 'CANCELLED') { order.dispatchedDay = null; order.allocations = []; order.transitLots = [] }
+    // The engine prunes only from week 2, so the pruned week follows one quiet week.
+    result.states.unshift(structuredClone(result.states[0]))
+    result.reports.unshift(structuredClone(result.reports[0])); result.reports[1].round = 2
+    result.commands.unshift([]); result.stateHashes.unshift('fixture')
     expect(errors(result)).toEqual([])
     if (status === 'DELIVERED') {
       order.settlement!.outstandingVnd = 1
-      expect(errors(result)).toContain('ERROR online-order seed=1 week=1 company=player order=order missing live order')
+      expect(errors(result)).toContain('ERROR online-order seed=1 week=2 company=player order=order missing live order')
       order.settlement!.outstandingVnd = 0
       order.settlement!.dueDay = 8
-      expect(errors(result)).toContain('ERROR online-order seed=1 week=1 company=player order=order missing live order')
+      expect(errors(result)).toContain('ERROR online-order seed=1 week=2 company=player order=order missing live order')
       order.settlement!.dueDay = 0
       for (const channel of result.content.channels!.onlineChannels) {
         channel.fulfilment.returnRateBps = 10_000; channel.fulfilment.returnDelayDays = 8
       }
-      expect(errors(result)).toContain('ERROR online-order seed=1 week=1 company=player order=order missing live order')
+      expect(errors(result)).toContain('ERROR online-order seed=1 week=2 company=player order=order missing live order')
     }
   })
 
