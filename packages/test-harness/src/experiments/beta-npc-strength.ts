@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { IdSchema, SeedSchema } from '@tc/contracts'
+import { EventsModeSchema, IdSchema, SeedSchema } from '@tc/contracts'
 import { createRng, seedFor } from '@tc/sim-core'
 import { median } from '../experiment.ts'
 import { BetaPlayerSchema, defineBetaExperiment, playerRuns, priceCoverArms, profiles, profileSeatSummary, playerSeatSummary, selectedPriceCoverArms, type BetaOptions, type BetaPlayer, type BetaRow } from './beta-common.ts'
@@ -108,7 +108,7 @@ export function rankSummary(rows: BetaRow[]): string[] {
   ]
 }
 
-export function summary(rows: BetaRow[], holdoutSeeds: number[] = [], expectedArms = priceCoverArms().map(arm => arm.id), expectedShifts?: number[]): string {
+export function summary(rows: BetaRow[], holdoutSeeds: number[] = [], expectedArms = priceCoverArms().map(arm => arm.id), expectedShifts?: number[], events: 'on' | 'off' = 'off'): string {
   const runs = playerRuns(rows, expectedArms, expectedShifts)
   const reference = expectedArms.includes('p100-c14') ? 'p100-c14' : expectedArms[0]
   const holdout = new Set(holdoutSeeds), training = runs.filter(run => !holdout.has(run.seed))
@@ -142,7 +142,9 @@ export function summary(rows: BetaRow[], holdoutSeeds: number[] = [], expectedAr
   const playerShare = mean(player.map(row => row.win)), heldShare = held.length ? mean(held.map(row => row.win)) : null
   const bankruptcy = npc.some(row => row.bankrupt === null) ? null : mean(npc.map(row => row.bankrupt!))
   return [
-    'NPC strength Beta: canonical final ranks, split ties; events/risks off. Point estimates are not acceptance evidence.',
+    events === 'on'
+      ? 'NPC strength Beta: canonical final ranks, split ties; events/seasons on; risks off. Point estimates are not acceptance evidence.'
+      : 'NPC strength Beta: canonical final ranks, split ties; events/risks off. Point estimates are not acceptance evidence.',
     ...(expectedArms.length === 12 ? [] : [`Frozen arms=${expectedArms.join(',')}; sensible/reference=${reference}; best plan is restricted to these arms.`]),
     `Sensible matches=${player.length} (${holdout.size ? 'held-out' : 'training'})${player.length < 40 ? ' — too small' : ''}; training matches=${inSample.length}; held-out matches=${held.length}${held.length < 40 ? ' — too small' : ''}`,
     `Sensible player win share=${playerShare.toFixed(4)} ${gate(playerShare, 0.2, 0.4)} (20–40%)`,
@@ -159,9 +161,10 @@ export function summary(rows: BetaRow[], holdoutSeeds: number[] = [], expectedAr
   ].join('\n')
 }
 
-export type BetaStrengthOptions = BetaOptions & { player?: BetaPlayer; npcModel?: string; holdoutFrom?: number; arms?: string[]; rotateProfiles?: boolean; playerSeat?: PlayerSeat }
+export type BetaStrengthOptions = BetaOptions & { player?: BetaPlayer; npcModel?: string; holdoutFrom?: number; arms?: string[]; rotateProfiles?: boolean; playerSeat?: PlayerSeat; events?: 'on' | 'off' }
 export const createExperiment = (options: BetaStrengthOptions = {}) => {
-  const { player: inputPlayer, npcModel: inputModel, holdoutFrom, arms: names, rotateProfiles: inputRotation, playerSeat: inputSeat, ...selection } = options
+  const { player: inputPlayer, npcModel: inputModel, holdoutFrom, arms: names, rotateProfiles: inputRotation, playerSeat: inputSeat, events: inputEvents, ...selection } = options
+  const events = EventsModeSchema.default('off').parse(inputEvents)
   const player = BetaPlayerSchema.default('baseline').parse(inputPlayer), npcModel = IdSchema.default('utility-v2').parse(inputModel)
   const rotateProfiles = z.boolean().optional().parse(inputRotation), playerSeat = PlayerSeatSchema.default('fixed').parse(inputSeat)
   const arms = selectedPriceCoverArms(names).map(arm => player === 'baseline' ? arm : { ...arm, player })
@@ -169,9 +172,9 @@ export const createExperiment = (options: BetaStrengthOptions = {}) => {
   const trainingSeeds = [...experiment.seeds]
   const holdoutSeeds = holdoutFrom === undefined ? [] : Array.from({ length: trainingSeeds.length }, (_, index) => SeedSchema.parse(SeedSchema.parse(holdoutFrom) + index))
   if (holdoutSeeds.some(seed => trainingSeeds.includes(seed))) throw new Error('Training and holdout seeds must be disjoint')
-  return { ...experiment, npcModel, trainingSeeds, holdoutSeeds, seeds: [...trainingSeeds, ...holdoutSeeds],
+  return { ...experiment, events, npcModel, trainingSeeds, holdoutSeeds, seeds: [...trainingSeeds, ...holdoutSeeds],
     ...(playerSeat === 'public-best' ? { playerSeat } : {}),
     ...(rotateProfiles ? { rotateProfiles: true } : {}), ...(names !== undefined || rotateProfiles || player === 'service2' || playerSeat === 'public-best' ? { diagnostics: true } : {}),
-    summary: (rows: BetaRow[]) => summary(rows, holdoutSeeds, arms.map(arm => arm.id), rotateProfiles ? profiles.map((_, index) => index) : [0]) }
+    summary: (rows: BetaRow[]) => summary(rows, holdoutSeeds, arms.map(arm => arm.id), rotateProfiles ? profiles.map((_, index) => index) : [0], events) }
 }
 export default createExperiment()

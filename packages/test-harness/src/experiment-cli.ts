@@ -30,7 +30,7 @@ try {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: { seeds: { type: 'string' }, weeks: { type: 'string' }, 'output-dir': { type: 'string' },
     'seed-from': { type: 'string' }, seats: { type: 'string' }, 'seat-from': { type: 'string' }, player: { type: 'string' },
     'npc-model': { type: 'string' }, 'holdout-from': { type: 'string' }, threads: { type: 'string' },
-    arms: { type: 'string' }, 'rotate-profiles': { type: 'boolean' }, 'player-seat': { type: 'string' }, weekly: { type: 'boolean' }, occupancy: { type: 'string' } } })
+    events: { type: 'string' }, arms: { type: 'string' }, 'rotate-profiles': { type: 'boolean' }, 'player-seat': { type: 'string' }, weekly: { type: 'boolean' }, occupancy: { type: 'string' } } })
   const [name] = z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]*$/)).length(1).parse(positionals)
   const seedCount = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().positive().safe()).optional().parse(values.seeds)
   const weeks = z.string().regex(/^\d+$/).transform(Number).optional().parse(values.weeks)
@@ -42,6 +42,8 @@ try {
   } else process.env.TC_THREADS ??= '2'
   const betaNames = ['beta-price-response', 'beta-balance', 'beta-npc-strength', 'beta-tech-value', 'beta-coverage', 'seat-par']
   const isBeta = betaNames.includes(name), isCoverage = name === 'beta-coverage', isSeatPar = name === 'seat-par'
+  if (values.events !== undefined && name !== 'beta-npc-strength') throw new Error('--events applies to beta-npc-strength only')
+  const events = z.enum(['on', 'off']).optional().parse(values.events)
   if (values.occupancy !== undefined && !isSeatPar) throw new Error('--occupancy applies to seat-par only')
   const occupancy = values.occupancy === undefined ? undefined : z.array(z.string().regex(/^[1-3]$/).transform(Number)).nonempty().parse(values.occupancy.split(','))
   if (values.weekly !== undefined && !isCoverage) throw new Error('--weekly applies to beta-coverage only')
@@ -59,6 +61,7 @@ try {
   const module = await import(`./experiments/${name}.ts`)
   const experiment = isBeta ? module.createExperiment({ seeds: seedCount, seedFrom, seats, seatFrom, ...(values.player === undefined ? {} : { player: values.player }),
     ...(values['npc-model'] === undefined ? {} : { npcModel: values['npc-model'] }), ...(holdoutFrom === undefined ? {} : { holdoutFrom }),
+    ...(events === undefined ? {} : { events }),
     ...(values.arms === undefined ? {} : { arms: values.arms.split(',') }),
     ...(occupancy === undefined ? {} : { occupancy }),
     ...(playerSeat === undefined ? {} : { playerSeat }),

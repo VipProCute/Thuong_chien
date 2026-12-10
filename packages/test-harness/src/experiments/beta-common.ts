@@ -3,7 +3,7 @@ import { MessageChannel, parentPort, receiveMessageOnPort, Worker, workerData } 
 import { z } from 'zod'
 import { loadContent } from '@tc/content'
 import {
-  CompanyProfileSchema, ContentSchema, IdSchema, PriceIndexBpsSchema, SeedSchema, SignedMoneyVndSchema,
+  CompanyProfileSchema, ContentSchema, EventsModeSchema, IdSchema, PriceIndexBpsSchema, SeedSchema, SignedMoneyVndSchema,
   type Command, type Content, type MatchConfig, type MatchState, type RoundResult, type WeeklyReport,
 } from '@tc/contracts'
 import { applyTechCommand, createInitialState, resolveWeek, roundCommands, scoreFinalMatch, setupPicks, startMatch, validateCommands } from '@tc/sim-core'
@@ -24,7 +24,7 @@ export type BetaPlayer = z.infer<typeof BetaPlayerSchema>
 export type BetaArm = { id: string; priceIndexBps: number; coverDays: number; buyTech?: boolean; player?: BetaPlayer }
 export type BetaExperiment = {
   name: string; contentName: 'an-phu-beta'; weeks: 52; seeds: number[]; seats: Seat[]; arms: BetaArm[]
-  preset: typeof BETA_PRESET; events: 'off'; risks: 'off'; summary: (rows: BetaRow[]) => string
+  preset: typeof BETA_PRESET; events: 'on' | 'off'; risks: 'off'; summary: (rows: BetaRow[]) => string
   npcModel?: string; trainingSeeds?: number[]; holdoutSeeds?: number[]
   rotateProfiles?: boolean; diagnostics?: boolean; playerSeat?: PlayerSeat
 }
@@ -82,10 +82,10 @@ export function defineBetaExperiment(name: string, arms: BetaArm[], summary: Bet
     seats: sampled.slice(options.seatFrom, options.seatFrom + options.seats), arms, preset: BETA_PRESET, events: 'off', risks: 'off', summary }
 }
 
-export function experimentContent(content: Content): Content {
+export function experimentContent(content: Content, events: BetaExperiment['events'] = 'off'): Content {
   // Risk off for balance runs: drop the catalogue and its setup together, or content validation fails.
   const { risk: _risk, riskSetup: _riskSetup, ...baseline } = content
-  return ContentSchema.parse(betaContent({ ...baseline, seasons: [], events: [], scenarioStarts: [] }))
+  return ContentSchema.parse(betaContent(events === 'on' ? baseline : { ...baseline, seasons: [], events: [], scenarioStarts: [] }))
 }
 
 export function techProduct(content: Content): string | undefined {
@@ -180,7 +180,7 @@ export function weeklyRows(arm: BetaArm, seat: Seat, seed: number, before: Match
 }
 
 type BetaJob = { seed: number; seat: Seat; arm: BetaArm; profileShift?: number }
-type BetaWork = { jobs: BetaJob[]; content: Content; npcModel: string; events: 'off'; weeks: number; diagnostics?: boolean; playerSeat?: PlayerSeat; rankTrace?: boolean }
+type BetaWork = { jobs: BetaJob[]; content: Content; npcModel: string; events: BetaExperiment['events']; weeks: number; diagnostics?: boolean; playerSeat?: PlayerSeat; rankTrace?: boolean }
 type PoolData = BetaWork & { port: import('node:worker_threads').MessagePort; signal: Int32Array; count: number; url: string }
 type PoolMessage = { progress: string } | { results: BetaRow[][] } | { error: string }
 const jobLabel = ({ seed, seat, arm, profileShift }: BetaJob) => `seed=${seed} seat=${seat.id} arm=${arm.id}${profileShift === undefined ? '' : ` shift=${profileShift}`}`
@@ -336,7 +336,9 @@ export function runBetaExperiment(experiment: BetaExperiment, base: Content, met
   if (!Number.isSafeInteger(requested) || requested < 1) throw new Error('TC_THREADS must be a positive integer')
   // Tests stop early but retain the production 52-week config and setup.
   const weeks = z.number().int().min(1).max(52).parse(options.testWeeks ?? experiment.weeks)
-  const started = performance.now(), content = experimentContent(base)
+  const events = EventsModeSchema.parse(experiment.events)
+  if (events === 'on' && experiment.name !== 'beta-npc-strength') throw new Error('Events on requires beta-npc-strength')
+  const started = performance.now(), content = experimentContent(base, events)
   const rotateProfiles = z.boolean().optional().parse(experiment.rotateProfiles)
   const playerSeat = PlayerSeatSchema.default('fixed').parse(experiment.playerSeat)
   const usesTechPlayer = experiment.arms.some(arm => arm.player === 'tech' || arm.player === 'tech1')
@@ -387,10 +389,12 @@ export function runBetaExperiment(experiment: BetaExperiment, base: Content, met
     },
     limits: [
       'Small sampled-seat defaults are diagnostics, never full 5-region/20-industry acceptance; enumerate --seats/--seat-from for coverage.',
-      `Events/seasons/cards/hazards/cyber are off for balance isolation (risk content removed); NPC model: ${npcModel}.`,
+      events === 'on'
+        ? `Events/seasons are on with content scenario starts chosen by the seeded start-week stream; cards/hazards/cyber are off (risk content removed); NPC model: ${npcModel}.`
+        : `Events/seasons/cards/hazards/cyber are off for balance isolation (risk content removed); NPC model: ${npcModel}.`,
       'NPC fill is unavailable without per-NPC reports; owned-store channel attribution needs engine telemetry.',
       usesTechPlayer
-        ? 'Technology is a fixed sensible policy, not an optimal-policy search. tech1 isolates a tier-1 1-star portfolio, not individual-family causal ROI; events/risks off leaves security passives unmeasured. Reserve protects discretionary spending, not solvency under all future operating losses.'
+        ? `Technology is a fixed sensible policy, not an optimal-policy search. tech1 isolates a tier-1 1-star portfolio, not individual-family causal ROI; ${events === 'on' ? 'risks' : 'events/risks'} off leaves security passives unmeasured. Reserve protects discretionary spending, not solvency under all future operating losses.`
         : 'Tech trial measures one paid DMS1 holding policy, not all families/star levels or optimal technology use; effects require engine integration.',
       'NPC strength thresholds are diagnostic point estimates; small or correlated samples cannot establish full Beta acceptance.',
     ],
