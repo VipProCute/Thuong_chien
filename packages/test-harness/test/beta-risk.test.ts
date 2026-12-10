@@ -14,8 +14,8 @@ const metadata = { gitCommit: 'test', contractsVersion: 'test', startedAt: '2026
 afterEach(() => vi.restoreAllMocks())
 
 it('ERROR beta-risk-options seed=4294967295 week=0: validates duration, seats and disjoint-shard seed bounds', () => {
-  expect(createExperiment()).toEqual({ seeds: 1, seedFrom: 1, weeks: 26, seats: 4, cards: 'on' })
-  expect(createExperiment({ seeds: 2, seedFrom: 22, weeks: 52, seats: 8, cards: 'off' })).toEqual({ seeds: 2, seedFrom: 22, weeks: 52, seats: 8, cards: 'off' })
+  expect(createExperiment()).toEqual({ seeds: 1, seedFrom: 1, weeks: 26, seats: 4, cards: 'on', cardFeeX: 1, securityCostBps: 10000 })
+  expect(createExperiment({ seeds: 2, seedFrom: 22, weeks: 52, seats: 8, cards: 'off' })).toEqual({ seeds: 2, seedFrom: 22, weeks: 52, seats: 8, cards: 'off', cardFeeX: 1, securityCostBps: 10000 })
   for (const input of [{ seeds: 0 }, { seeds: 10001 }, { seedFrom: -1 }, { seeds: 2, seedFrom: 0xffffffff }, { weeks: 12 }, { seats: 5 }, { cards: 'invalid' }]) {
     expect(() => createExperiment(input as Parameters<typeof createExperiment>[0])).toThrow()
   }

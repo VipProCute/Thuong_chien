@@ -135,6 +135,12 @@ it('ERROR risk catalogue rejects changed safety seeds, duplicate IDs and wrong c
   expect(RiskCounterSchema.safeParse({ family: 'WAF', stage: 'impact' }).success).toBe(false)
 })
 
+it('ERROR risk card recovery fee is tunable within 1M..100M VND (T377, B-8)', () => {
+  const withFee = (recoveryFeeVnd: number) => ({ ...content, cards: [{ ...content.cards[0], recoveryFeeVnd }, ...content.cards.slice(1)] })
+  for (const fee of [1_000_000, 24_000_000, 100_000_000]) expect(RiskContentSchema.safeParse(withFee(fee)).success).toBe(true)
+  for (const fee of [999_999, 100_000_001, 1.5e6 + 0.5]) expect(RiskContentSchema.safeParse(withFee(fee)).success).toBe(false)
+})
+
 it('ERROR risk counter window excludes purchases in the attacked week and duplicate families', () => {
   expect(RiskCounterWindowSchema.safeParse({ ...company.counterWindow, equipmentThroughRound: 8 }).success).toBe(false)
   expect(RiskCounterWindowSchema.safeParse({ ...company.counterWindow, counters: Array(2).fill({ family: 'EDR', star: 1 }) }).success).toBe(false)

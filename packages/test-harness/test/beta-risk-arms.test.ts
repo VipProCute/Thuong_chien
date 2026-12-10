@@ -437,3 +437,14 @@ it('ERROR beta-risk-arms-gates seed=1 week=26: gate-sized fixtures exercise brea
   expect(few.b8?.defense[0].status).toBe('UNMEASURED')
   expect(few.b9?.scoreComparisons[0].status).toBe('UNMEASURED')
 }, 30_000)
+
+it('ERROR T377 match-wide scales raise card recovery fees and cut security price and fees', () => {
+  const scaled = riskContent(loadContent('an-phu-beta'), { cardFeeX: 4, securityCostBps: 2500 })
+  expect(scaled.risk!.cards.map(card => card.recoveryFeeVnd)).toEqual(base.risk!.cards.map(card => card.recoveryFeeVnd * 4))
+  const edr = (content: typeof base) => content.tech!.families.find(row => row.id === 'edr')!
+  expect(edr(scaled).basePriceVnd).toBe(edr(base).basePriceVnd / 4)
+  expect(edr(scaled).stars.map(star => star.weeklyFeeVnd)).toEqual(edr(base).stars.map(star => Math.round(star.weeklyFeeVnd / 4)))
+  expect(scaled.tech!.families.find(row => row.id === 'erp')).toEqual(base.tech!.families.find(row => row.id === 'erp'))
+  expect(() => createExperiment({ cardFeeX: 9 })).toThrow()
+  expect(() => createExperiment({ securityCostBps: 499 })).toThrow()
+})
