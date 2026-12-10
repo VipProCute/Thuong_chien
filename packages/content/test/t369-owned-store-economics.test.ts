@@ -18,10 +18,11 @@ describe('T369 one-operator store candidate (no match or experiment)', () => {
     const content = ContentSchema.parse(anPhuBeta)
     expect(content.channels!.retailSites).toHaveLength(12)
     for (const row of content.channels!.retailSites) expect(row.staffRequired, `ERROR T369 staff ${row.id}`).toBe(1)
+    // Re-pinned in T376 for the bffa69b seat-par table.
     const unchanged = { ...content, channels: { ...content.channels!, retailSites: content.channels!.retailSites
       .map(({ staffRequired: _staff, ...row }) => row) } }
     expect(createHash('sha256').update(JSON.stringify(unchanged)).digest('hex'))
-      .toBe('df78045edb3c6dbc8c485575095b8bc100611f69587625dae06997aeb8c115c6')
+      .toBe('358750a30dfe266879e71bc8fc8c8994b550463a2c10072522a99177800a640b')
     expect(content.startingWorkforce.sales, 'ERROR T369 paid routes are not reused by store').toBe(2)
     expect(wage).toBe(2_000_000)
     expect(site.staffRequired! * wage + site.weeklyFixedCashCostVnd).toBe(4_000_000)
