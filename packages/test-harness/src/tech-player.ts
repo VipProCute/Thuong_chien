@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { SignedMoneyVndSchema, type Command, type Content, type MatchConfig, type MatchState, type TechCommand, type TechEffect, type WeeklyReport } from '@tc/contracts'
+import { MAX_COMMAND_HEADCOUNT, SignedMoneyVndSchema, type Command, type Content, type MatchConfig, type MatchState, type TechCommand, type TechEffect, type WeeklyReport } from '@tc/contracts'
 import { applyTechCommand, riskFixedReserve, techApplicabilityKeys, techEffects, validateCommands, type TechContext } from '@tc/sim-core'
 import { BETA_PRESET, matchConfig } from './match.ts'
 import { service2Player } from './service2-player.ts'
@@ -116,18 +116,6 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
     const downtime = base * BigInt(10_000 + skill) * BigInt(10_000 + pickBonus) / 100_000_000n * BigInt(training.durationDays)
     return (usable * BigInt(productiveWeeks) - downtime) * margin - BigInt(training.costPerHeadVnd)
   })() : 0n
-  const sales = player.workforce.filter(row => row.role === 'sales' && row.effectiveDay <= day).reduce((sum, row) => sum + row.headcount, 0)
-  const storage = content.categories.find(row => row.id === player.categoryId)!.storage
-  const expansion = report && dms && !dms.expansions.length && !pickingBinds ? content.operations?.dms?.expansionTerms.filter(row => row.regionId !== player.regionId
-    && row.requiredSales < sales && day + row.leadTimeDays < state.techState!.durationWeeks * 7
-    && row.outletIds.every(id => !player.partnerOutletIds.includes(id) && content.outlets.some(outlet => outlet.id === id
-      && (outlet.storageCapabilities ? outlet.storageCapabilities[storage] : outlet.storage === storage))))
-    .sort((a, b) => a.costVnd - b.costVnd || a.id.localeCompare(b.id))[0] : undefined
-  const expansionWeekly = expansion && player.partnerOutletIds.length ? delivered * BigInt(expansion.outletIds.length) / BigInt(player.partnerOutletIds.length) : 0n
-  const salesCapacity = content.roles.find(row => row.role === 'sales')!.dailyCapacity
-  const expansionGain = expansion && (sales - expansion.requiredSales) * salesCapacity >= player.partnerOutletIds.length
-    && expansion.requiredSales * salesCapacity >= expansion.outletIds.length && delivered + expansionWeekly <= dailyPick(day) * 7n
-    ? expansionWeekly * margin * BigInt(Math.max(0, weeksLeft - Math.ceil(expansion.leadTimeDays / 7))) - BigInt(expansion.costVnd) : 0n
   const upkeep = () => tech!.products.filter(row => row.equipped).reduce((sum, row) => sum
     + BigInt(catalogue.families.find(family => family.id === row.familyId)!.stars[row.stars - 1]!.weeklyFeeVnd), 0n)
   let fees = upkeep()
@@ -159,12 +147,94 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
     remaining -= cost
     return true
   }
+  const salesRole = content.roles.find(row => row.role === 'sales')!
+  const salesGroups = player.workforce.filter(row => row.role === 'sales')
+  const sales = salesGroups.filter(row => row.effectiveDay <= day).reduce((sum, row) => sum + row.headcount, 0)
+  const baseHires = commands.reduce((sum, row) => sum + (row.type === 'HIRE' && row.role === 'sales' ? row.count : 0), 0)
+  const totalSales = salesGroups.reduce((sum, row) => sum + row.headcount, baseHires)
+  const staffing = content.operations?.hrms
+  const salesRule = staffing?.staffingRules.find(row => row.role === 'sales')
+  const salesWage = hrms?.wagePolicies.find(row => row.role === 'sales' && row.regionId === player.regionId)?.weeklyVnd
+    ?? content.regions.find(row => row.id === player.regionId)?.baseWeeklyWageVndByRole?.sales ?? salesRole.baseWeeklyWageVnd
+  const storage = content.categories.find(row => row.id === player.categoryId)!.storage
+  const hasHrms = tech.products.some(row => row.familyId === 'hrms')
+  const expansionBlocks: string[] = hasHrms ? ['HRMS regional transfers are not valued; no home-only expansion staffing plan'] : []
+  // shortcut: own fulfilled home demand proxies a new region; replace with observed regional trials when reports expose them.
+  const expansionPlan = report && dms && !dms.expansions.length && !hasHrms && salesRole.dailyCapacity > 0 && hrms && salesRule
+    ? content.operations?.dms?.expansionTerms.flatMap(terms => {
+      const blocked = (reason: string) => { expansionBlocks.push(`${terms.id}: ${reason}`); return [] }
+      if (terms.regionId === player.regionId) return blocked('not a paid cross-region path')
+      if (!content.regions.some(row => row.id === terms.regionId && row.open)) return blocked('region closed')
+      if (!player.partnerOutletIds.length) return blocked('no own home-outlet observations')
+      if (!terms.outletIds.every(id => !player.partnerOutletIds.includes(id) && content.outlets.some(outlet => outlet.id === id
+        && (outlet.storageCapabilities ? outlet.storageCapabilities[storage] : outlet.storage === storage)))) return blocked('outlets already partnered or storage incompatible')
+      const homeSales = Math.ceil(player.partnerOutletIds.length / salesRole.dailyCapacity)
+      const awaySales = Math.max(terms.requiredSales, Math.ceil(terms.outletIds.length / salesRole.dailyCapacity))
+      const hires = Math.max(0, homeSales + awaySales - totalSales)
+      const headcount = hrms.groups.filter(row => row.regionId === player.regionId && row.role === 'sales').reduce((sum, row) => sum + row.headcount, 0)
+      const limit = staffing?.regionLimits.find(row => row.regionId === player.regionId && row.role === 'sales')?.maxHeadcount ?? MAX_COMMAND_HEADCOUNT
+      if (headcount + baseHires + hires > limit || totalSales + hires > MAX_COMMAND_HEADCOUNT) return blocked(`sales limit: need=${headcount + baseHires + hires}, limit=${limit}`)
+      const readyDay = Math.max(day, ...salesGroups.map(row => row.effectiveDay),
+        hires + baseHires ? day + salesRule.hireDelayDays : day)
+      const waitWeeks = Math.max(stars('dms') ? 0 : 1, hires ? 1 : 0, Math.ceil((readyDay - day) / 7))
+      const addedSales = Math.max(0, homeSales + awaySales - content.startingWorkforce.sales)
+      const replacements = (BigInt(addedSales) * BigInt(staffing?.advancedContent.churnBpsByRole.sales ?? 0) * BigInt(weeksLeft + 1) + 9999n) / 10_000n
+      const productiveWeeks = Math.max(0, weeksLeft - waitWeeks - Math.ceil(terms.leadTimeDays / 7)
+        - Number(replacements) * (1 + Math.ceil(salesRule.hireDelayDays / 7)))
+      const weekly = delivered * BigInt(terms.outletIds.length) / BigInt(player.partnerOutletIds.length)
+      if (!productiveWeeks) return blocked(`no productive horizon: waitWeeks=${waitWeeks}, leadTimeDays=${terms.leadTimeDays}`)
+      if (delivered + backlog + weekly > dailyPick(day + waitWeeks * 7) * 7n) return blocked('insufficient picking headroom after home backlog')
+      const hireCost = BigInt(hires) * BigInt(salesRule.hireCostPerHeadVnd)
+      const addedWages = BigInt(addedSales) * BigInt(salesWage)
+      const replacementCost = replacements * BigInt(salesRule.hireCostPerHeadVnd)
+      const futureCost = BigInt(terms.costVnd) + hireCost + replacementCost + addedWages * BigInt(weeksLeft + 1)
+      // Fund two weeks of incremental stock/freight without changing service2's base orders.
+      const workingCash = (procurement + freight) * BigInt(terms.outletIds.length) * 2n / BigInt(player.partnerOutletIds.length)
+      const cash = BigInt(terms.costVnd) + hireCost + replacementCost + 2n * addedWages + workingCash
+      const gain = weekly * margin * BigInt(productiveWeeks)
+      return [{ terms, awaySales, hires, waitWeeks, productiveWeeks, addedWages, futureCost, cash, gain }]
+    }).sort((a, b) => {
+      const difference = (b.gain - b.futureCost) - (a.gain - a.futureCost)
+      return difference > 0n ? 1 : difference < 0n ? -1 : a.terms.id.localeCompare(b.terms.id)
+    })[0] : undefined
+  const expansionDetail = expansionPlan ? `Expansion ${expansionPlan.terms.id}: hires=${expansionPlan.hires}, waitWeeks=${expansionPlan.waitWeeks}, productiveWeeks=${expansionPlan.productiveWeeks}, addedWagesVnd=${expansionPlan.addedWages}, expansionVnd=${expansionPlan.terms.costVnd}, pathCashVnd=${expansionPlan.cash}`
+    : dms?.expansions.length ? 'Expansion already committed; no second expansion valued'
+      : expansionBlocks.join('; ') || 'No feasible expansion: missing own report, DMS/staffing state or expansion terms'
+  const expansionHire: Command | undefined = expansionPlan?.hires
+    ? { type: 'HIRE', role: 'sales', count: expansionPlan.hires, regionId: player.regionId! } : undefined
+  let expansionFunded = false, expansionFailure = ''
+  const fundExpansion = () => {
+    if (!expansionPlan || expansionPlan.cash > remaining) return false
+    const path: Command[] = expansionHire ? [expansionHire] : []
+    // Opening entitlements are frozen: buying DMS today cannot authorize today's expansion.
+    if (stars('dms') && !expansionPlan.waitWeeks) path.push(
+      { type: 'SET_SALES_ASSIGNMENT', assignments: [
+        { regionId: player.regionId!, headcount: sales - expansionPlan.awaySales },
+        { regionId: expansionPlan.terms.regionId, headcount: expansionPlan.awaySales }] },
+      { type: 'EXPAND_OUTLETS', regionId: expansionPlan.terms.regionId, budgetVnd: expansionPlan.terms.costVnd })
+    expansionFailure = validateCommands(state, player.id, [...commands, ...path], content, config).rejected.map(row => row.reason).join('; ')
+    if (expansionFailure) return false
+    commands.push(...path)
+    remaining -= expansionPlan.cash
+    expansionFunded = true
+    return true
+  }
+  const dmsFee = BigInt(catalogue.families.find(row => row.id === 'dms')?.stars[Math.max(0, stars('dms') - 1)]?.weeklyFeeVnd ?? 0)
   let buyFailure = ''
   const buy = (command: TechCommand) => {
     buyFailure = ''
     if (remaining < 0n) { buyFailure = 'Protected operating surplus exhausted'; return false }
     try {
       const step = applyTechCommand(ctx, tech!, command, Number(remaining))
+      if ((command.type === 'BUY_DIRECT_ACTIVE' || command.type === 'BUY_OFFER') && command.equip) {
+        const selectedOffer = command.type === 'BUY_OFFER' ? tech.shop.offers.find(row => row.offerId === command.offerId) : undefined
+        const productId = command.type === 'BUY_DIRECT_ACTIVE' ? command.productId
+          : selectedOffer?.status === 'AVAILABLE' ? selectedOffer.productId : undefined
+        if (!step.company.products.some(row => row.productId === productId && row.equipped)) {
+          buyFailure = 'Purchase would leave the valued product unequipped (IT capacity or family slot)'
+          return false
+        }
+      }
       const old = tech
       tech = step.company
       const nextFees = upkeep(), cost = remaining - BigInt(step.cashVnd) + nextFees - fees
@@ -200,13 +270,35 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
   }
   const scopes = techApplicabilityKeys(catalogue, ctx.business, state.round)
   // shortcut: receivables are tied-up cash, not ERP profit; price new ERP only when incremental financed sales are observable.
-  const families = catalogue.families.filter(row => row.enabled && row.applicability.every(scope => scopes.includes(scope)))
+  const families = catalogue.families
+  const committedExpansion = dms?.expansions.find(row => row.regionId !== player.regionId)
+  let maintenance: { reason: TechDecision['reason']; detail: string } | undefined
+  if (committedExpansion) {
+    maintenance = { reason: 'BLOCKED', detail: 'Committed expansion requires opening DMS without an unvalued HRMS regional transfer path' }
+    if (stars('dms') && !hasHrms && salesRule && salesRole.dailyCapacity > 0) {
+      const home = Math.ceil(player.partnerOutletIds.filter(id => !committedExpansion.outletIds.includes(id)).length / salesRole.dailyCapacity)
+      const away = Math.max(committedExpansion.requiredSales, Math.ceil(committedExpansion.outletIds.length / salesRole.dailyCapacity))
+      const hires = Math.max(0, home + away - totalSales)
+      const funded = !hires || add({ type: 'HIRE', role: 'sales', count: hires, regionId: player.regionId! },
+        BigInt(hires) * (BigInt(salesRule.hireCostPerHeadVnd) + 2n * BigInt(salesWage)))
+      const assignedAway = Math.max(committedExpansion.completedDay === null ? Math.min(sales, committedExpansion.requiredSales) : 0,
+        Math.min(away, Math.max(0, sales - home)))
+      const assigned = add({ type: 'SET_SALES_ASSIGNMENT', assignments: [
+        { regionId: player.regionId!, headcount: sales - assignedAway },
+        { regionId: committedExpansion.regionId, headcount: assignedAway }] })
+      maintenance = { reason: !funded ? 'PATH_UNFUNDED' : !assigned ? 'BLOCKED' : 'ALREADY_OWNED',
+        detail: `Expansion ${committedExpansion.id}: replacementHires=${hires}, staffingFunded=${funded}, assignmentsIssued=${assigned}` }
+    }
+  }
+  if (stars('dms') && expansionPlan && expansionPlan.gain > expansionPlan.futureCost + dmsFee * BigInt(weeksLeft)) fundExpansion()
   const valuedFamilies = new Set<string>()
   const shop = () => {
     for (const family of families) {
+      buyFailure = ''
       const owned = tech.products.find(row => row.familyId === family.id && row.equipped)
-      const target = Math.min(3, owned ? owned.stars + 1 : 1)
+      const target = family.id === 'dms' && owned ? owned.stars : Math.min(3, owned ? owned.stars + 1 : 1)
       let gain = 0n, futureCost = 0n, price = 0, marginalFees = 0n
+      let detail = family.id === 'dms' ? expansionDetail : ''
       const available = remaining
       const record = (reason: TechDecision['reason'], bought = false) => {
         if (onDecision) {
@@ -215,7 +307,7 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
             weeksLeft, estimatedGainVnd: money(gain), priceVnd: price, remainingFeesVnd: money(marginalFees * BigInt(weeksLeft)),
             futureCostVnd: money(futureCost), totalCostVnd: money(BigInt(price) + marginalFees * BigInt(weeksLeft) + futureCost),
             surplusVnd: money(available), decision: bought ? 'BUY' : 'SKIP', reason,
-            ...(reason === 'BLOCKED' && buyFailure ? { detail: buyFailure } : {}) }))
+            detail: [detail, reason === 'BLOCKED' ? buyFailure : ''].filter(Boolean).join('; ') || reason }))
         }
       }
       const offer = tech.shop.offers.find(row => row.status === 'AVAILABLE' && (!tier1Only || row.targetStars === 1)
@@ -230,6 +322,25 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
       const nextEffects = 'effects' in next ? next.effects : []
       const currentEffects = current && 'effects' in current ? current.effects : []
       const delta = (metric: string) => (nextEffects.find(row => row.metric === metric)?.value ?? 0) - (currentEffects.find(row => row.metric === metric)?.value ?? 0)
+      if (!family.enabled || !family.applicability.every(scope => scopes.includes(scope))) {
+        detail = !family.enabled ? 'Family disabled' : 'Family not applicable to own business'
+        record('BLOCKED'); continue
+      }
+      if (family.id === 'hrms' && tech.products.some(row => row.familyId === 'dms')) {
+        detail = 'HRMS would remove destination sales capacity without a valued regional transfer plan'
+        record('NO_LIVE_GAIN'); continue
+      }
+      if (family.id === 'dms' && owned) {
+        price = 0; marginalFees = dmsFee
+        if (maintenance) { detail = maintenance.detail; record(maintenance.reason); continue }
+        gain = expansionPlan?.gain ?? 0n; futureCost = expansionPlan?.futureCost ?? 0n
+        detail += expansionFunded ? '; path funded; waiting for staff/licence or issuing expansion' : '; path not funded'
+        if (expansionFailure) detail += '; ' + expansionFailure
+        record(!report ? 'NO_REPORT' : !expansionPlan || gain <= 0n ? 'NO_LIVE_GAIN'
+          : gain <= futureCost + dmsFee * BigInt(weeksLeft) ? 'NOT_PROFITABLE' : expansionFailure ? 'BLOCKED'
+            : !expansionFunded ? 'PATH_UNFUNDED' : 'ALREADY_OWNED')
+        continue
+      }
       if (tier1Only && family.tier !== 1) { record('TIER1_ONLY'); continue }
       // The isolated trial never repurchases a family, even if its first product is benched.
       if (tier1Only && tech.products.some(row => row.familyId === family.id)) { record('ALREADY_OWNED'); continue }
@@ -268,13 +379,23 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
       } else if (family.id === 'hrms' && !tier1Only && trainingGain > 0n) {
         gain = trainingGain
         if (target === 1) futureCost = BigInt(2 * family.basePriceVnd) + BigInt(family.stars[1].weeklyFeeVnd - next.weeklyFeeVnd) * BigInt(weeksLeft)
-      } else if (family.id === 'dms') gain = expansionGain
+      } else if (family.id === 'dms' && expansionPlan) {
+        gain = expansionPlan.gain
+        futureCost = expansionPlan.futureCost + marginalFees
+      }
       if (!report) { record('NO_REPORT'); continue }
       if (gain <= 0n) { record('NO_LIVE_GAIN'); continue }
       valuedFamilies.add(family.id)
       if (gain <= BigInt(price) + marginalFees * BigInt(weeksLeft) + futureCost) { record('NOT_PROFITABLE'); continue }
       if (family.id === 'hrms' && training && BigInt(price + training.costPerHeadVnd) + marginalFees + futureCost > remaining) {
         record('PATH_UNFUNDED'); continue
+      }
+      if (family.id === 'dms' && expansionPlan) {
+        if (BigInt(price) + marginalFees + expansionPlan.cash > remaining) { record('PATH_UNFUNDED'); continue }
+        if (expansionHire && !valid([...commands, expansionHire])) {
+          detail += '; ' + validateCommands(state, player.id, [...commands, expansionHire], content, config).rejected.map(row => row.reason).join('; ')
+          record('BLOCKED'); continue
+        }
       }
       let bought = false
       if (offer?.status === 'AVAILABLE') bought = buy({ type: 'BUY_OFFER', offerId: offer.offerId, equip: true })
@@ -283,6 +404,7 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
           && catalogue.vendors.some(vendor => vendor.enabled && vendor.id === row.vendorId)).sort((a, b) => a.id.localeCompare(b.id))[0]
         if (product) bought = buy({ type: 'BUY_DIRECT_ACTIVE', productId: product.id as Extract<TechCommand, { type: 'BUY_DIRECT_ACTIVE' }>['productId'], equip: true })
       } else { record('NO_OFFER'); continue }
+      if (bought && family.id === 'dms') fundExpansion()
       record(bought ? 'BOUGHT' : 'BLOCKED', bought)
     }
     const focus = tech.products.find(row => row.equipped && row.familyId === 'hrms' && row.stars < 2 && trainingGain > 0n)
@@ -293,17 +415,6 @@ export function techPlayer(state: MatchState, content: Content, previous?: Weekl
   const rerollLimit = rerollPolicy === 'max' ? catalogue.rules.maxRerollsPerWeek : rerollPolicy === 'one' ? 1 : 0
   while (tech.shop.rerollsUsed < rerollLimit && buy({ type: 'REROLL_SHOP' })) shop()
 
-  // Opening entitlements are frozen by the engine: newly bought/upgraded apps are used next week.
-  if (stars('dms') && dms && expansion && expansionGain > 0n) {
-    const assignments = [{ regionId: player.regionId!, headcount: sales - expansion.requiredSales },
-      { regionId: expansion.regionId, headcount: expansion.requiredSales }]
-    const assignment: Command = { type: 'SET_SALES_ASSIGNMENT', assignments }
-    const expand: Command = { type: 'EXPAND_OUTLETS', regionId: expansion.regionId, budgetVnd: expansion.costVnd }
-    if (BigInt(expansion.costVnd) <= remaining && valid([...commands, assignment, expand])) {
-      commands.push(assignment, expand)
-      remaining -= BigInt(expansion.costVnd)
-    }
-  }
   // shortcut: own reports cannot price displaced rival sales; skip exclusives until incremental demand is observable.
   if (stars('hrms')) {
     for (let index = 0; index < commands.length; index++) {
