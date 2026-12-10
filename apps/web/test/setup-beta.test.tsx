@@ -188,6 +188,31 @@ describe('Beta setup scoring v2 seat par', () => {
     expect(p.onSelectIndustry).not.toHaveBeenCalled()
   })
 
+  it.each([
+    { values: [100, -1, -2], threshold: 2 },
+    { values: [100, 0, -2], threshold: 2 },
+    { values: [100, 1, 0], threshold: 3 },
+    { values: [100, 1, 2], threshold: undefined },
+    { values: [0, -1, -2], threshold: undefined },
+    { values: [100, undefined, -2], threshold: undefined },
+    { values: [100, -1, undefined], threshold: undefined },
+  ])('shows only supported crowding warnings for $values', ({ values, threshold }) => {
+    const p = props()
+    p.content.scoringV2 = { ...scoringV2, seatPar: values.flatMap((profitVnd, index) => profitVnd === undefined ? [] : [{ regionId: 'industrial', categoryId: 'C07', occupancy: (index + 1) as 1 | 2 | 3, profitVnd }]) }
+    const tree = draw(p)
+    const warningId = 'setup-test-C07-crowding'
+    const warning = elements(tree, node => node.props.id === warningId)
+    const describedBy = radio(tree, 'C07').props['aria-describedby'].split(' ')
+    if (threshold) {
+      expect(warning).toHaveLength(1)
+      expect(text(warning[0])).toBe(`Ghế dễ chật: khi có từ ${threshold} công ty cùng khu và ngành, mức lãi tham chiếu cả năm là âm. Một mình vẫn có lãi; đây không phải cam kết lợi nhuận.`)
+      expect(describedBy).toContain(warningId)
+    } else {
+      expect(warning).toHaveLength(0)
+      expect(describedBy).not.toContain(warningId)
+    }
+  })
+
   it('does not invent a seat before selecting a region or show par during loading and errors', () => {
     const p = props()
     p.content.scoringV2 = scoringV2
