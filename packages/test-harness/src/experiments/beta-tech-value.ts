@@ -403,7 +403,7 @@ export function runTechValueExperiment(experiment: ReturnType<typeof createExper
       if (resolved.report.commandsDropped) throw new Error(`ERROR tech-dropped seed=${seed} week=${week}`)
       rows.push(...weeklyRows(arm, seat, seed, state, resolved, 0).map(row => {
         const tech = resolved.state.techState!.companies.find(company => company.companyId === row.companyId)!
-        const rerollEntries = resolved.ledger.filter(entry => entry.companyId === row.companyId && entry.cause === 'Làm mới cửa hàng công nghệ')
+        const rerollEntries = resolved.ledger.filter(entry => entry.companyId === row.companyId && entry.cause === 'Thuê tư vấn tìm giải pháp công nghệ')
         return rowSchema.parse({ ...row, maxStars: Math.max(0, ...tech.products.map(row => row.stars)), rerolls: rerollEntries.length,
           rerollSpendVnd: safeSum(rerollEntries.flatMap(entry => entry.lines).filter(line => line.account === 'tech_fees').map(line => line.debit - line.credit)),
           ...decisionColumns(decisions === undefined ? undefined : row.profile === 'PLAYER' ? decisions : []) })

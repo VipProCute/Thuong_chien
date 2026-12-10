@@ -146,7 +146,7 @@ export function applyTechCommand(ctx: TechContext, company: TechCompanyState, co
     }
     case 'REROLL_SHOP': {
       const rerolled = rerollTechShop(input, company.shop, cashVnd)
-      step = { company: { ...company, shop: rerolled.shop }, cashVnd: rerolled.cashVnd, postings: [pay('tech_fees', rerolled.costVnd, 'Làm mới cửa hàng công nghệ')] }
+      step = { company: { ...company, shop: rerolled.shop }, cashVnd: rerolled.cashVnd, postings: [pay('tech_fees', rerolled.costVnd, 'Thuê tư vấn tìm giải pháp công nghệ')] }
       break
     }
     case 'LOCK_SHOP': step = { company: { ...company, shop: lockTechShop(company.shop, command.locked) }, cashVnd, postings: [] }; break

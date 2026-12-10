@@ -98,22 +98,23 @@ function operationalCommands(state: MatchState, company: Company, profile: NpcPr
     const sellingDays = new Set(sales.filter(row => row.skuId === sku.id && row.qty > 0).map(row => row.day)).size
     const freshBaseline = sold > 0 ? sold * 7 / (previous && previous.stockoutDays >= 3 ? Math.max(1, sellingDays) : 7)
       : Math.max(state.round === 1 ? stock : content.startingInventory.filter(row => row.skuId === sku.id).reduce((sum, row) => sum + row.qty, 0), outlets.length * 10)
-    return { sku, stock, arrivals, offers, lead, supply, baseline, freshBaseline }
+    const shelfStock = state.inventoryLots.filter(row => row.owner.kind === 'OUTLET' && row.supplierCompanyId === company.id
+      && row.skuId === sku.id && row.expiryDay >= startDay).reduce((sum, row) => sum + row.qty, 0)
+    // Match reorder.ts's 14-day, life-capped target (one trial pack per outlet without sales).
+    const shelfTarget = sold > 0 ? Math.ceil(sold * Math.min(14, sku.expiryDays) / 7) : outlets.length
+    const excessShelf = previous && previous.stockoutDays < 3 ? Math.max(0, shelfStock - shelfTarget) : 0
+    return { sku, stock, arrivals, offers, lead, supply, baseline, freshBaseline, excessShelf }
   })
   const baseline = items.reduce((sum, row) => sum + row.baseline, 0)
   const belief = estimateDemand(history, params.priorElasticity, baseline)
-  const shelfStock = state.inventoryLots.filter(row => row.owner.kind === 'OUTLET' && row.supplierCompanyId === company.id
-    && row.expiryDay >= startDay && skus.some(sku => sku.id === row.skuId)).reduce((sum, row) => sum + row.qty, 0)
-  // Isoelastic clearing price uses only actually offered, unsold own shelves, not the warehouse safety buffer.
-  const clearingPrice = previous && previous.stockoutDays < 3 && shelfStock > 0
-    ? previous.priceIndexBps * (previous.packsSold / (previous.packsSold + shelfStock)) ** (1 / Math.abs(belief.elasticity)) : 11000
   const priceFloor = policy.prices.find(index => items.every(({ sku, offers, lead }) => {
     if (!offers.length || sku.expiryDays >= lead + 7 + Math.max(...policy.covers)) return true
     const landed = Math.min(...offers.map(row => row.offer.unitCostVnd)) + (content.logisticsPerPackVnd ?? 300)
     return Math.floor(mulDivFloor(sku.wholesalePriceVnd, index, 10000) / 100) * 100 > landed
   })) ?? policy.prices.at(-1)!
-  const priceCap = Math.max(priceFloor, clearingPrice)
-  const prices = policy.prices.filter(price => price >= priceFloor && price <= priceCap)
+  const prices = policy.prices.filter(price => price >= priceFloor)
+  const excessShelfValue = items.reduce((sum, row) => sum + row.excessShelf * row.sku.wholesalePriceVnd, 0)
+  if (!Number.isSafeInteger(excessShelfValue)) throw new RangeError('NPC excess shelf value overflow')
   const rent = content.regions.find(row => row.id === company.regionId)?.weeklyRentVnd ?? 0
   const cash = availableCash(state, company) - BigInt(rent)
     - pos.filter(row => row.etaDay > state.round * 7).reduce((sum, row) => sum + BigInt(row.qty) * BigInt(row.unitCostVnd), 0n)
@@ -209,6 +210,7 @@ function operationalCommands(state: MatchState, company: Company, profile: NpcPr
     // Contribution is volume-weighted; no stand-alone absolute pack-margin bonus (R13).
     const utility = (contribution + params.shareWeight * soldPacks) * fraction - carrying
       + params.lowPriceWeight * (11000 - indexBps) / 1500
+      - excessShelfValue * (indexBps - priceFloor) / 10000
       - params.cashPenaltyWeight * Number(BigInt(params.safetyWeeks) * fixed > remaining ? BigInt(params.safetyWeeks) * fixed - remaining : 0n)
     return { indexBps, purchases, utility }
   }))

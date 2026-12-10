@@ -85,7 +85,7 @@ async function ready(h: Harness, r: Awaited<ReturnType<typeof start>>, cookie: s
 }
 async function assertFee(h: Harness, id: string, companyId: string, count: number) {
   const rows = await h.db.all<{ entry_json: string }>('SELECT entry_json FROM ledger_entries WHERE match_id=? AND company_id=?', id, companyId)
-  const fees = rows.map(row => JSON.parse(row.entry_json) as LedgerEntry).filter(entry => entry.cause === 'Làm mới cửa hàng công nghệ')
+  const fees = rows.map(row => JSON.parse(row.entry_json) as LedgerEntry).filter(entry => entry.cause === 'Thuê tư vấn tìm giải pháp công nghệ')
   expect(content.tech!.rules.rerollCostVnd).toBe(5_000_000)
   expect(fees).toHaveLength(count)
   expect(fees.flatMap(entry => entry.lines).filter(line => line.account === 'cash').reduce((sum, line) => sum + line.credit, 0)).toBe(count * 5_000_000)

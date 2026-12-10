@@ -88,7 +88,97 @@ describe('utility-v3 public setup', () => {
 })
 
 describe('utility-v3 entitled learning and price response', () => {
-  it('ERROR ceiling price falls when actual own shelf sell-through collapses seed=7 week=2', () => {
+  function priceRecovery() {
+    const state = fixture('COVERAGE_BUILDER'), content = structuredClone(fixtureContentMini)
+    content.npcV3ProfileTuning = { COVERAGE_BUILDER: { priorElasticity: -2, shareWeight: 2300,
+      lowPriceWeight: 0, carryingWeight: 0, cashPenaltyWeight: 0, tau: 1, covers: [7] } }
+    state.recentSales[0]!.qty = 700
+    state.companyHistory![companyId]![0]!.packsSold = 700
+    state.companies[0]!.warehouseCapacityUnits = 2000
+    content.outlets[0]!.shelfCapacityPacks = 10000
+    stock(state, 2000)
+    return { state, content }
+  }
+
+  it.each([3, 14, 180])('ERROR life=%i retailer target cover exerts no pressure and keeps highest-utility p100 selectable seed=7 week=2', life => {
+    const { state, content } = priceRecovery()
+    content.skus[0]!.expiryDays = life
+    const commands = decide(state, content)
+    expect(price(commands)).toBe(10000)
+    const target = 700 * Math.min(14, life) / 7
+    stock(state, target, true)
+    expect(decide(state, content)).toEqual(commands)
+    state.inventoryLots[1]!.qty = target / 2
+    expect(decide(state, content)).toEqual(commands)
+    expect(validateCommands(state, companyId, commands, content, config).rejected).toEqual([])
+  })
+
+  it('ERROR only excess retailer cover lowers the chosen price seed=7 week=2', () => {
+    const { state, content } = priceRecovery()
+    stock(state, 1400, true)
+    expect(price(decide(state, content))).toBe(10000)
+    state.inventoryLots[1]!.qty = 2800
+    expect(price(decide(state, content))).toBe(9500)
+  })
+
+  it('ERROR excess shelf value overflow is rejected seed=7 week=2', () => {
+    const { state, content } = priceRecovery()
+    stock(state, Number.MAX_SAFE_INTEGER, true)
+    expect(() => decide(state, content)).toThrow('NPC excess shelf value overflow')
+  })
+
+  it('ERROR no-sales trial stock, expired shelves and rival shelves exert no clearing pressure seed=7 week=2', () => {
+    const { state, content } = priceRecovery()
+    state.recentSales = []
+    state.companyHistory![companyId]![0]!.packsSold = 0
+    const commands = decide(state, content)
+    stock(state, state.companies[0]!.partnerOutletIds.length, true)
+    expect(decide(state, content)).toEqual(commands)
+    state.inventoryLots[1]!.qty = 2800
+    state.inventoryLots[1]!.expiryDay = 7
+    expect(decide(state, content)).toEqual(commands)
+    state.inventoryLots[1]!.expiryDay = 180
+    state.inventoryLots[1]!.supplierCompanyId = 'rival'
+    expect(decide(state, content)).toEqual(commands)
+  })
+
+  it('ERROR a previous floor price can recover with normal retailer cover seed=7 week=2', () => {
+    const { state, content } = priceRecovery()
+    state.companyHistory![companyId]![0]!.priceIndexBps = 9500
+    state.companies[0]!.policies.priceIndexBps = 9500
+    stock(state, 1400, true)
+    expect(price(decide(state, content))).toBe(10000)
+  })
+
+  it('ERROR excess-cover penalty retains the full ordered price/cover grid and one softmax draw seed=7 week=2', () => {
+    const { state, content } = priceRecovery()
+    content.npcV3ProfileTuning!.COVERAGE_BUILDER!.tau = 10_000_000
+    content.npcV3ProfileTuning!.COVERAGE_BUILDER!.covers = [7, 10]
+    stock(state, 2800, true)
+    const candidates = [9500, 9750, 10000, 10250, 10500, 10750, 11000].flatMap(index => {
+      const weekly = 700 * (index / 10000) ** -2
+      const contribution = weekly * (Math.floor(10000 * index / 10000 / 100) * 100 - 7000 - 300 + 2300)
+      const utility = contribution - 1400 * 10000 * (index - 9500) / 10000
+      return [utility, utility]
+    })
+    const best = Math.max(...candidates)
+    const weights = candidates.map(utility => Math.exp((utility - best) / 10_000_000))
+    const total = weights.reduce((sum, weight) => sum + weight, 0)
+    let cumulative = 0
+    for (const [index, weight] of weights.entries()) {
+      const draw = Math.floor((cumulative + weight / 2) / total * 0x1_0000_0000)
+      let draws = 0
+      const commands = decideNpcCommands(state, companyId, content, {
+        nextU32: () => { draws++; return draw },
+        nextInt: () => { throw new Error('ERROR unexpected integer draw seed=7 week=2') },
+      }, config.npcModel, config)
+      expect(price(commands)).toBe(9500 + Math.floor(index / 2) * 250)
+      expect(draws).toBe(1)
+      cumulative += weight
+    }
+  })
+
+  it('ERROR chosen price falls when actual own shelf sell-through collapses seed=7 week=2', () => {
     const state = fixture('DIGITAL_OPTIMIZER'), content = structuredClone(fixtureContentMini)
     state.companies[0]!.warehouseCapacityUnits = 200000
     stock(state, 200000)

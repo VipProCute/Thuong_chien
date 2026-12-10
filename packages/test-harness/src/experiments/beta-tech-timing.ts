@@ -127,7 +127,7 @@ export function runTimingBuyer(content: Content, seed: number, familyId: TechFam
         .filter(line => line.account === account).map(line => line.debit - line.credit))
       result.rerollCount += commands.filter(row => row.type === 'REROLL_SHOP').length
       result.rerollCostVnd = safeSum([result.rerollCostVnd,
-        debits('tech_fees', resolved.ledger.filter(row => row.cause === 'Làm mới cửa hàng công nghệ'))])
+        debits('tech_fees', resolved.ledger.filter(row => row.cause === 'Thuê tư vấn tìm giải pháp công nghệ'))])
       result.purchaseCostVnd = safeSum([result.purchaseCostVnd, debits('tech_asset')])
       result.upkeepCostVnd = safeSum([result.upkeepCostVnd,
         debits('tech_fees', resolved.ledger.filter(row => row.cause.startsWith('Tech upkeep ')))])

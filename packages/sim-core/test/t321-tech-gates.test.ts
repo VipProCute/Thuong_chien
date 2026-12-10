@@ -229,7 +229,7 @@ describe('T321 Beta shared-round shop acceptance', () => {
     const focus: TechCommand = { type: 'SET_TECH_FOCUS', productId: trial.productId }
     const result = play(state, 2, [focus, reroll, reroll, reroll])
     expect(result.validation.rejected).toEqual([])
-    expect(sum(result.ledger.filter(row => row.cause === 'Làm mới cửa hàng công nghệ'), 'cash')).toBe(-15_000_000)
+    expect(sum(result.ledger.filter(row => row.cause === 'Thuê tư vấn tìm giải pháp công nghệ'), 'cash')).toBe(-15_000_000)
     expect(slice(result.state).shop.offers[4]).toMatchObject({ status: 'AVAILABLE', productId: trial.productId, targetStars: 2 })
     expect(slice(result.state).shop.focusMisses).toBe(0)
     const other = ids.find(id => id !== trial.productId)!
