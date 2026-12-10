@@ -19,7 +19,7 @@ function keepsRerolls(previous: Command[], proposed: Command[]): boolean {
   return rerolls >= committed && tech.slice(0, rerolls).every(command => command.type === 'REROLL_SHOP')
 }
 
-const rerollMessage = 'Lượt đổi cửa hàng đã chốt; phải giữ nguyên trước các lệnh công nghệ khác và không được hoàn phí.'
+const rerollMessage = 'Lượt thuê tư vấn đã chốt; phải giữ nguyên trước các lệnh công nghệ khác và không được hoàn phí.'
 
 export function registerRounds(app: FastifyInstance, ctx: {
   deps: ServerDeps
