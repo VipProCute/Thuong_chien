@@ -54,7 +54,7 @@ const regions: Region[] = [
         { name: 'Hộ làm nông', shareBps: 2000 },
         { name: 'Cửa hàng ven đường', shareBps: 1000 },
       ],
-      traits: { shiftBuying: 40, priceSensitivity: 85, outletDensity: 35, localSupply: 90 },
+      traits: { shiftBuying: 40, priceSensitivity: 85, outletDensity: 35, localSupply: 60 },
     },
   },
 ]
