@@ -1,7 +1,7 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-12-11 01:40, session 12 (coordinator Opus). Everything accepted is on `main` and pushed to GitHub (contracts **0.12.15**).
+Last update: 2026-12-11 05:00, session 12 (coordinator Opus). `main` = 7ed90eb, pushed (contracts **0.12.16**); `verify/s12d` = T396 on top.
 **Heavy runs go to Modal, not the user's machine** (user, 2026-12-01): `python -m modal run --detach scripts/modal/tune_npc.py --label <name> [--cmd "<npm command>"] --cores N --budget-usd X` ships `git archive $TC_REF` and caps cost by timeout. Modal Starter gives 30 USD credit per month (reset on the 1st); the user's cap is the 30 USD credit, max 25 USD per run. Logs and results: volume `tc-tune-npc` (`python -m modal volume get tc-tune-npc run-<sha>-<label>.log .`). Spend today ~0.1 USD before the big runs.
 Also read before any market, content-balance or engine work: `docs/PLAN-MARKET.md` (status table, gates G1–G4) and `docs/ENGINE-INTEGRATION.md` (how market models plug in). For NPCs: `docs/model/npc-utility-v1.md`.
 
@@ -68,17 +68,31 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
 
 **Suites on the clean branch at the pause (2026-11-30 ~17:10):** contracts 246, content 11, web 153, server 193 (+4 Postgres skipped, run with `--no-file-parallelism`), sim-core 637 (+1 skipped, serial). Harness: see the merge commit message. Two sim-core cases and one stock-days case are skipped until T82 brings week-1 orders back (`shortcut:` comments).
 
-## Session 12 (2026-12-10 night → 12-11 06:30) — balance night on Actions/Kaggle/Colab + GPT
-- **On `main` (6177bac, pushed, Actions v12d all green: sim-core 2554, harness 831, server 344, web 1023, content 277, contracts, typecheck):** T384 (zod cache, −18 % match time), T381, T379 (v3 caps/channel ROI), **T387** seat share = last 4 trading weeks (PO 2026-12-10, optional `scoringV2.seatShareWeeks`, contracts 0.12.16), **T389** seat par = 4 seeds at 4f0c5b6 (29 cells ≤ 0, all solo cells > 0; CSV `docs/content-beta/seat-par-4f0c5b6.csv`), **T388** B-8 content (security families 12.5 % price/fees, card recovery ×3, consultant fee 175k), **T386** NPC sector pivots, **T385** tech bot DMS path + `--catalogue t367-crm` + decision details, **T390** tests read content values, **T391** SETUP "Ghế dễ chật" warning; reviews R23 (rank dynamics), R24/R26 (tech value), R25 (losing seats).
-- **On `verify/s12c` (not yet main):** T392 (tech bot plan lifecycle, HRMS downtime) 2350aea, T393 (pivot calibration + gain ≥ investment) 7e515e2. Actions `v12e-7e515e2` = suites; merge to main when green.
-- **T382 parked** (player 0 % with it).
-- **B-8 PASS** at ×3 / 12.5 % / 175k (Kaggle 4f0c5b6, 48 seeds: net +0.5…+6.8M, shift ≤ 4.2 pp, targeting 90 vs 90, max hazard 1.83 %, 0 insolvencies). ×4 card fee shifts PLAYER −19.8 pp (fails). Confirmation on content: Kaggle `tc-b89c-3b1281e` (seeds 49–96, arms defense-1, cards-off, dr-1, insurance-on → also B-9 after cheaper DR); summarize with `bash scripts/cloud/b8_cell.sh <dir of s*>`.
-- **NPC strength at 3b1281e** (`npcs12`, 16 seeds × 7 rotations): player **26.8 % PASS**, BRAND 29.5, SERVICE 12.5, DIGITAL 12.5, BALANCED 7.1, COST 6.2, **COVERAGE 3.6, LEAN 1.8 (< 5 %)**, 0 bankruptcies; B-6a 0.27–0.45 (was 0.15), B-6b 1/112; pivots ~4 of 8 companies per match → T393. Re-run: `npcs13-7e515e2`, tuner `tune13-7e515e2` (4 search seeds 363–366; `result.json` holds a ready `npcV3ProfileTuning`).
-- **B-2** (tech beats none, target 55–70 %): at 69770a4 current 4/16, t367 5/16, t367-crm 5/16, no ties (T385 bot buys); R26: losses come from the bot (stranded DMS expansion staff, HRMS training downtime), even zero fees give 5/16 → T392. Re-measure: `tv13-current-2350aea` (8 seeds), `tv13-t367-2350aea` (4). Sum the first `B-2 reference P&L wins` line of each run log (per-seat lines repeat).
-- **Losing seats (R25):** crowding, not dead industries; GDD forbids caps → T391 warning. Experiment: suburban localSupply 90→60 (`exp/r25-local60` d595f25) vs base 4f0c5b6, Kaggle `tc-sub0|sub1-<sha>` (seat-par seeds 1–4, seats 79–96).
-- **Colab** `tctvcurrent`/`tctvt367` at dd2eb58 (pre-T385 bot; low value now).
-- **Lanes:** `.claude/worktrees/l12-tech|l12-sector|l12-score|l12-ui` (detached, node_modules junctions). Rule learned: `beta-tech-value --summarize` can start simulating locally if dirs mismatch — never run it on the PC.
-- **Next:** v12e green → main; npcs13 + tune13 → adopt tuned `npcV3ProfileTuning` if held-out keeps every profile 5–40 % and player 20–40 %; tv13 → next B-2 step; b89c → B-8/B-9 confirmation; sub* → R25 lever decision; B-6 still FAIL (B-6a < 0.5, B-6b ~1 %).
+## Session 12 (2026-12-10 night → 12-11 06:30, resume 08:00–12:00) — balance on Actions/Kaggle + GPT
+**`main` = 7ed90eb (pushed; Actions v12h all green: sim-core 116 files, harness 44, server 41, web 49, content 19, contracts, typecheck).** Merged this session: T384 zod cache, T381, T379 v3 caps, **T387** seat share = last 4 weeks (PO), **T389** seat par 4 seeds, **T388** B-8 content, T386 NPC pivots, T385/T392 tech bot (DMS plan lifecycle, HRMS downtime), T390 tests read content, T391 SETUP "Ghế dễ chật", T393 pivot calibration, **T394** CRM at T367 price (1.5M; 30k/60k/120k), **T395** pivot calibration floor 0.5 without investment margin. Reviews R23–R27 in `docs/reviews/`.
+**`verify/s12d` (6b35828, not yet main):** T396 `beta-npc-strength --events on|off` (default off). Actions `v12i-6b35828` = harness suite; merge to main when green.
+
+### Gate status at 05:00 (all GitHub Actions unless noted)
+| Gate | Status | Numbers / run |
+|---|---|---|
+| B-1 NPC strength | **player PASS, profiles FAIL** | `npcs16-c016d3e` (16 seeds × 7 rot.): player 21.4 % (shards 32/18/18/18), BRAND 33.9, SERVICE 13.4, BALANCED 8.9, COVERAGE 8.0, LEAN 7.1, DIGITAL 5.4, **COST_LEADER 1.8 (< 5 %)**; 0 bankruptcies; ~1 pivot/match. Tuner `tune16-c016d3e` running (seeds 363–366, `result.json` → `npcV3ProfileTuning`). |
+| B-2 tech beats none | **PASS (borderline)** | after T394: `b23-7ed90eb` 18/32 = 56 %; `tv14-t367-crm-8be775d` 19/32 = 59 % (band 55–70). B-7 never flips it under asset accounting. |
+| B-3 stars/reroll | measurable parts PASS | reroll-max beats one/week 13/32 = 41 % (< 60 %); bot never reaches 3★ in 52 w (so "not before round 6" holds); gate-off/focus-15 contrasts UNMEASURED (contracts reject the perturbation). |
+| B-4 ablation | **FAIL** | `b4-7ed90eb`: no-wms −39 bps, no-tms 0, no-synergy 0, no-pantry −281, no-reallocation +445 (±9k bps by seat). Likely the techPlayer never owns WMS/TMS → arm is a no-op. Review **R28** running (GPT, `docs/reviews/r28-b4-ablation.md`). |
+| B-5 demand sensitivity | running | `b5-7ed90eb` |
+| B-6 rank dynamics | **FAIL** | B-6a 0.22–0.34 (0.5–0.8), B-6b 2/112 (10–25 %). R27: not fixable by pivot frequency; stationary runs have events off. **Next: `npcs17ev-6b35828` = strength with events/seasons on** (T396). If still FAIL → PO choice in R27 §8 (scope of B-6 or recency in scoring). |
+| B-8 security | **PASS** | Kaggle 4f0c5b6 grid; confirmation `tc-b89c-3b1281e` (seeds 49–96): defense-1 net −8.4…+27.3M wide (n=37 compliant), shift ≤ 2.1 pp, targeting 291/291, max hazard 1.81 %, 0 insolvent. Second wave Kaggle `tc-b89d-c016d3e` (seeds 97–144, defense-1, dr-1..3, insurance-on). |
+| B-9 insurance vs DR | partial PASS | b89c: dr-1 vs insurance-on PASS (48 paired, 43 compliant); dr-2/dr-3 unmeasured → b89d. |
+| B-10 online | running | `b10-7ed90eb` |
+| R25 suburban localSupply 60 | running | Kaggle `tc-sub0|sub1-4f0c5b6` vs `-d595f25` |
+
+### How to resume (08:00)
+1. `bash scripts/gha/sim.sh status|fetch <label>` for `v12i-6b35828`, `npcs17ev-6b35828`, `tune16-c016d3e`, `b5-7ed90eb`, `b10-7ed90eb`; Kaggle `python scripts/kaggle/run_kaggle.py status|fetch --label <b89d|sub0|sub1> --ref <sha>`.
+2. Strength aggregation: per-profile wins from the `Profile | wins` table of each `run-*.log`; summary lines `Sensible player win share`, `B-6a`, `B-6b`, `pivots:`.
+3. B-2: sum the first `B-2 reference P&L wins` line of each run log.
+4. R28 → content/bot task for B-4. Tuner → adopt `npcV3ProfileTuning` only if held-out keeps every profile 5–40 % and player 20–40 %.
+5. Golden helper: `goldens.py` pattern (parse `::error` lines from harness log, rewrite `techGoldens`); sim-core goldens from `Expected/Received` lines.
+- Rules learned: never run `beta-tech-value --summarize` on the PC (it simulated); verify commands use `a=$?…exit $((a|b|c|d))` so every suite runs.
 
 ## Session 11 (2026-12-10) — T372 merged, risk arms measured
 - **Merged (main 0fbbb87, pushed):** T372 + T372b/c/d (online order history pruned at the start of `resolveWeek`, horizon `round − 1`, never in week 1; contracts 0.12.14; tech goldens from Kaggle `tc-v372-321f4bb`); T373 two test pins already red on main (T370 an-phu-beta checksum captured before T369; web tech-shop labels from before T348's price cut). Kaggle bffa69b: harness 811 passed | 40 skipped, server 344 | 18 skipped, contracts/content/sim-core/web green except **beta-perf wall clock 13.2–13.4 s > 12 s on Kaggle's 4 cores** (still open: raise the budget or measure relative to a baseline run), typecheck 0.
