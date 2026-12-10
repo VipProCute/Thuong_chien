@@ -1,7 +1,7 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-12-10, session 11 (coordinator Opus). Everything accepted is on `main` and pushed to GitHub (contracts **0.12.15**).
+Last update: 2026-12-10 night, session 12 (coordinator Opus). Everything accepted is on `main` and pushed to GitHub (contracts **0.12.15**).
 **Heavy runs go to Modal, not the user's machine** (user, 2026-12-01): `python -m modal run --detach scripts/modal/tune_npc.py --label <name> [--cmd "<npm command>"] --cores N --budget-usd X` ships `git archive $TC_REF` and caps cost by timeout. Modal Starter gives 30 USD credit per month (reset on the 1st); the user's cap is the 30 USD credit, max 25 USD per run. Logs and results: volume `tc-tune-npc` (`python -m modal volume get tc-tune-npc run-<sha>-<label>.log .`). Spend today ~0.1 USD before the big runs.
 Also read before any market, content-balance or engine work: `docs/PLAN-MARKET.md` (status table, gates G1–G4) and `docs/ENGINE-INTEGRATION.md` (how market models plug in). For NPCs: `docs/model/npc-utility-v1.md`.
 
@@ -67,6 +67,15 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
 - Worktree note: a fresh worktree has no `node_modules`; create junctions `node_modules/@tc/*` → the worktree packages before trusting cross-package tests (PowerShell `New-Item -ItemType Junction`).
 
 **Suites on the clean branch at the pause (2026-11-30 ~17:10):** contracts 246, content 11, web 153, server 193 (+4 Postgres skipped, run with `--no-file-parallelism`), sim-core 637 (+1 skipped, serial). Harness: see the merge commit message. Two sim-core cases and one stock-days case are skipped until T82 brings week-1 orders back (`shortcut:` comments).
+
+## Session 12 (2026-12-10 night → 12-11 06:30) — T384/T381/T379 merged, night lanes
+- **Merged on session branch → main:** T384 (zod parse cache; Actions v384 green; 52 w × 8 seats 2 matches 123 s vs 149.5 s, −18 %), T381 (4-seed par at bffa69b), T379 (v3 caps/channel ROI) with goldens from v379 + beta-perf week 2 (`2701c04f`). Verify: Actions `v12m-4f0c5b6` (harness 44, server 41, typecheck+web+contracts+content green; sim-core only the week-2 pin) → `v12s-dd2eb58`.
+- **T382 parked** (branch `task/T382-v3-price-ratchet` 209a614, not merged): with T379, `npcs-209a614` gives player **0 %** wins, SERVICE_CHAMPION 55 %, DIGITAL 0 % (T379 alone: player 19.6 %, profiles 8.9–24.1 %, LEAN 0 %). T379 alone is closer to the band; LEAN goes to the profile tuner instead.
+- **B-8 confirmation (`g3-*`, seeds 49–144, 26 w):** card fee ×2 + security 25 % + reroll 175k: net CI −5.1…−1.1M **FAIL** (cost 6.7M, avoided 3.5M), cards-on/off profile shift ≤ 2.1 pp; ×4: net −5.8…+0.8M but **player shift −19.8 pp** (> 10 pp band) → card fee lever capped at ~×2–3; next lever is cheaper defense. Grid 4 on Kaggle at 4f0c5b6 (48 seeds each, `tc-b8-f{f}-c{c}-4f0c5b6`): f2-c1250, f3-c1250, f3-c2500, f2-c1000, f3-c1750. Merge each: copy `results/<label>/s*` into one dir, `bash scripts/cloud/b8_cell.sh <dir>`; profile shift from the same summarize JSON (`profileShift`).
+- **B-2 (tv-current-be3d4e1, 8 seeds × 4 seats):** tech beats none 10/32 (31 %, 11 ties), `tech` arm median spend 20M, never 3★. Colab `tctvcurrent` / `tctvt367` at dd2eb58 (4 seeds each). Note: `beta-tech-value --summarize` on the t367 dirs started simulating locally — killed; summarize only on the cloud or check the dirs first.
+- **B-6 (npcs-a9052e8):** week-4 vs final Spearman 0.15–0.17 (band 0.5–0.8), week-13 0.59–0.62, comebacks 0/112 → GPT review R23.
+- **Running:** Actions `par12-s1|s2-4f0c5b6` (seat par seeds 1–2 after T379; 8 jobs each; merge with `python scripts/cloud/seat_par_table.py <run logs>`); GPT gpt-6.1-sol R23 (`docs/reviews/r23-rank-dynamics.md`), R24 (`docs/reviews/r24-tech-value.md`), logs `logs/R23.log`, `logs/R24.log` in this worktree.
+- **Next:** par table → commit → `beta-npc-strength` 16 seeds + `beta-tune-profiles` (LEAN) on Actions at the par commit; B-8 cell pick → content task (reroll 175k, security price, card fees ×2) + T295 economy-flow; act on R23/R24.
 
 ## Session 11 (2026-12-10) — T372 merged, risk arms measured
 - **Merged (main 0fbbb87, pushed):** T372 + T372b/c/d (online order history pruned at the start of `resolveWeek`, horizon `round − 1`, never in week 1; contracts 0.12.14; tech goldens from Kaggle `tc-v372-321f4bb`); T373 two test pins already red on main (T370 an-phu-beta checksum captured before T369; web tech-shop labels from before T348's price cut). Kaggle bffa69b: harness 811 passed | 40 skipped, server 344 | 18 skipped, contracts/content/sim-core/web green except **beta-perf wall clock 13.2–13.4 s > 12 s on Kaggle's 4 cores** (still open: raise the budget or measure relative to a baseline run), typecheck 0.
