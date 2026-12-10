@@ -25,6 +25,7 @@ const optionsSchema = z.strictObject({
   cards: z.enum(['off', 'on']).default('on'),
   // T377 B-8 tuning: match-wide content scales, so every arm and its base pair see the same cards and prices.
   cardFeeX: z.number().int().min(1).max(8).default(1), securityCostBps: z.number().int().min(500).max(10_000).default(10_000),
+  rerollCostVnd: z.number().int().min(1).max(5_000_000).optional(),
   arms: z.array(armNameSchema).min(1).refine(names => new Set(names).size === names.length, 'Duplicate arms').optional(),
 }).refine(value => value.seedFrom + value.seeds - 1 <= 0xffff_ffff, 'Seed range exceeds uint32')
   .refine(value => !value.arms || value.cards === 'on', '--arms requires cards-on base; select cards-off as an arm')
@@ -127,11 +128,12 @@ export function targetExpectations(state: MatchState, config: MatchConfig, conte
   return totals
 }
 
-export function riskContent(base: Content, scale: { cardFeeX?: number; securityCostBps?: number } = {}): Content {
+export function riskContent(base: Content, scale: { cardFeeX?: number; securityCostBps?: number; rerollCostVnd?: number } = {}): Content {
   const parsed = ContentSchema.parse(base)
   if (!parsed.risk || !parsed.riskSetup) throw new Error('Beta risk content/setup required')
   const { cardFeeX = 1, securityCostBps = 10_000 } = scale
   for (const card of parsed.risk.cards) card.recoveryFeeVnd *= cardFeeX
+  if (scale.rerollCostVnd !== undefined && parsed.tech) parsed.tech.rules.rerollCostVnd = scale.rerollCostVnd
   for (const family of parsed.tech?.families.filter(row => securityFamilies.has(row.id)) ?? []) {
     family.basePriceVnd = Math.round(family.basePriceVnd * securityCostBps / 10_000)
     for (const star of family.stars) star.weeklyFeeVnd = Math.round(star.weeklyFeeVnd * securityCostBps / 10_000)
@@ -792,7 +794,7 @@ export async function runCli() {
   try {
     const { positionals, values } = parseArgs({ allowPositionals: true, options: { seeds: { type: 'string' }, 'seed-from': { type: 'string' },
       weeks: { type: 'string' }, seats: { type: 'string' }, cards: { type: 'string' }, arms: { type: 'string' },
-      'card-fee-x': { type: 'string' }, 'security-cost-bps': { type: 'string' },
+      'card-fee-x': { type: 'string' }, 'security-cost-bps': { type: 'string' }, 'reroll-cost-vnd': { type: 'string' },
       summarize: { type: 'string', multiple: true }, 'output-dir': { type: 'string' } } })
     if (values.summarize) {
       z.literal('beta-risk').parse(positionals[0])
@@ -808,6 +810,7 @@ export async function runCli() {
       weeks: integer.parse(values.weeks) as 26 | 52 | undefined, seats: integer.parse(values.seats) as 4 | 8 | undefined,
       cards: z.enum(['off', 'on']).optional().parse(values.cards),
       cardFeeX: integer.parse(values['card-fee-x']), securityCostBps: integer.parse(values['security-cost-bps']),
+      rerollCostVnd: integer.parse(values['reroll-cost-vnd']),
       ...(values.arms === undefined ? {} : { arms: values.arms === 'all' ? [...riskArmNames] : values.arms.split(',') as RiskArm[] }) })
     if (options.arms && options.cards === 'off') throw new Error('--arms uses cards-on base; use the cards-off arm instead')
     let gitCommit = 'unknown'
