@@ -23,6 +23,8 @@ const optionsSchema = z.strictObject({
   seeds: z.number().int().positive().max(10_000).default(1), seedFrom: SeedSchema.default(1),
   weeks: z.union([z.literal(26), z.literal(52)]).default(26), seats: z.union([z.literal(4), z.literal(8)]).default(4),
   cards: z.enum(['off', 'on']).default('on'),
+  // T377 B-8 tuning: match-wide content scales, so every arm and its base pair see the same cards and prices.
+  cardFeeX: z.number().int().min(1).max(8).default(1), securityCostBps: z.number().int().min(500).max(10_000).default(10_000),
   arms: z.array(armNameSchema).min(1).refine(names => new Set(names).size === names.length, 'Duplicate arms').optional(),
 }).refine(value => value.seedFrom + value.seeds - 1 <= 0xffff_ffff, 'Seed range exceeds uint32')
   .refine(value => !value.arms || value.cards === 'on', '--arms requires cards-on base; select cards-off as an arm')
@@ -125,9 +127,15 @@ export function targetExpectations(state: MatchState, config: MatchConfig, conte
   return totals
 }
 
-export function riskContent(base: Content): Content {
+export function riskContent(base: Content, scale: { cardFeeX?: number; securityCostBps?: number } = {}): Content {
   const parsed = ContentSchema.parse(base)
   if (!parsed.risk || !parsed.riskSetup) throw new Error('Beta risk content/setup required')
+  const { cardFeeX = 1, securityCostBps = 10_000 } = scale
+  for (const card of parsed.risk.cards) card.recoveryFeeVnd *= cardFeeX
+  for (const family of parsed.tech?.families.filter(row => securityFamilies.has(row.id)) ?? []) {
+    family.basePriceVnd = Math.round(family.basePriceVnd * securityCostBps / 10_000)
+    for (const star of family.stars) star.weeklyFeeVnd = Math.round(star.weeklyFeeVnd * securityCostBps / 10_000)
+  }
   // Enable only existing versioned scenario terms; keep baseline market events off, without inventing aggression/rates.
   return ContentSchema.parse({ ...experimentContent(parsed), risk: parsed.risk,
     riskSetup: { ...parsed.riskSetup, settings: { disruptionEnabled: true, cyberEnabled: true, hazardsEnabled: true, peace: false } } })
@@ -218,7 +226,7 @@ export function riskArmPolicy(name: RiskArm, state: MatchState, content: Content
 
 export function runRiskExperiment(input: z.input<typeof optionsSchema>, base: Content, metadata: BetaMetadata,
   test: { testWeeks?: number; onMatch?: (rows: RiskRow[]) => void } = {}) {
-  const options = createExperiment(input), enabledContent = riskContent(base)
+  const options = createExperiment(input), enabledContent = riskContent(base, options)
   const arms: RiskRow['arm'][] = options.arms ? [...new Set<RiskArm>(['base', ...options.arms])]
     : options.cards === 'on' ? ['on', 'off'] : ['off']
   if (enabledContent.contentVersion !== loadContent('an-phu-beta').contentVersion) throw new Error('Expected current Beta content')
@@ -784,6 +792,7 @@ export async function runCli() {
   try {
     const { positionals, values } = parseArgs({ allowPositionals: true, options: { seeds: { type: 'string' }, 'seed-from': { type: 'string' },
       weeks: { type: 'string' }, seats: { type: 'string' }, cards: { type: 'string' }, arms: { type: 'string' },
+      'card-fee-x': { type: 'string' }, 'security-cost-bps': { type: 'string' },
       summarize: { type: 'string', multiple: true }, 'output-dir': { type: 'string' } } })
     if (values.summarize) {
       z.literal('beta-risk').parse(positionals[0])
@@ -798,6 +807,7 @@ export async function runCli() {
     const options = createExperiment({ seeds: integer.parse(values.seeds), seedFrom: integer.parse(values['seed-from']),
       weeks: integer.parse(values.weeks) as 26 | 52 | undefined, seats: integer.parse(values.seats) as 4 | 8 | undefined,
       cards: z.enum(['off', 'on']).optional().parse(values.cards),
+      cardFeeX: integer.parse(values['card-fee-x']), securityCostBps: integer.parse(values['security-cost-bps']),
       ...(values.arms === undefined ? {} : { arms: values.arms === 'all' ? [...riskArmNames] : values.arms.split(',') as RiskArm[] }) })
     if (options.arms && options.cards === 'off') throw new Error('--arms uses cards-on base; use the cards-off arm instead')
     let gitCommit = 'unknown'
@@ -808,7 +818,7 @@ export async function runCli() {
     const directory = values['output-dir'] ?? fileURLToPath(new URL(`../../results/beta-risk/${options.arms ? `arms-${options.arms.join('-')}` : `cards${options.cards}`}-seats${options.seats}-weeks${options.weeks}-from${options.seedFrom}-n${options.seeds}/`, import.meta.url))
     const journal = await createRiskJournal(directory, { version: 1, weeks: options.weeks, weeksExecuted: options.weeks, seats: options.seats,
       arms: options.arms ? [...new Set<RiskArm>(['base', ...options.arms])] : options.cards === 'on' ? ['on', 'off'] : ['off'],
-      contentSha256: createHash('sha256').update(JSON.stringify(riskContent(base))).digest('hex'), gitCommit, contractsVersion: version })
+      contentSha256: createHash('sha256').update(JSON.stringify(riskContent(base, options))).digest('hex'), gitCommit, contractsVersion: version })
     let result: ReturnType<typeof runRiskExperiment>
     try {
       result = runRiskExperiment(options, base, { gitCommit, contractsVersion: version, startedAt: new Date().toISOString() }, { onMatch: rows => journal.append(rows) })

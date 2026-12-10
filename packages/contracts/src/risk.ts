@@ -24,15 +24,17 @@ export const RiskCounterSchema = z.strictObject({
   'SOC/SIEM': ['recovery'], Cloud: ['impact', 'recovery'],
 })[counter.family].includes(counter.stage), { message: 'Counter must use its typed defense stage' })
 
+// D10/B-8 tunes card damage through the recovery fee; stored incidents stay bounded by the engine's direct-loss cap.
+const CardFee = z.number().int().min(1_000_000).max(100_000_000)
 const CardBase = {
   name: z.string().trim().min(1).max(120),
   counters: z.array(RiskCounterSchema).min(1).max(5),
 }
 export const RiskCardContentSchema = z.discriminatedUnion('id', [
-  z.strictObject({ ...CardBase, id: z.literal('channel_jam'), needs: z.literal('digital_order_channel'), costVnd: z.literal(6_000_000), recoveryFeeVnd: z.literal(4_000_000), days: z.literal(2), throughputCutBps: z.literal(6000) }),
-  z.strictObject({ ...CardBase, id: z.literal('web_break'), needs: z.literal('d2c_web'), costVnd: z.literal(6_000_000), recoveryFeeVnd: z.literal(4_000_000), days: z.literal(2), stopsNewOrders: z.literal(true) }),
-  z.strictObject({ ...CardBase, id: z.literal('malware'), needs: z.literal('any'), costVnd: z.literal(8_000_000), recoveryFeeVnd: z.literal(6_000_000), days: z.literal(3), capacityCutBps: z.literal(5000) }),
-  z.strictObject({ ...CardBase, id: z.literal('data_lock'), needs: z.literal('vendor_app'), costVnd: z.literal(12_000_000), recoveryFeeVnd: z.literal(10_000_000), days: z.literal(3), manualMode: z.literal(true), disablesAutomation: z.literal(true) }),
+  z.strictObject({ ...CardBase, id: z.literal('channel_jam'), needs: z.literal('digital_order_channel'), costVnd: z.literal(6_000_000), recoveryFeeVnd: CardFee, days: z.literal(2), throughputCutBps: z.literal(6000) }),
+  z.strictObject({ ...CardBase, id: z.literal('web_break'), needs: z.literal('d2c_web'), costVnd: z.literal(6_000_000), recoveryFeeVnd: CardFee, days: z.literal(2), stopsNewOrders: z.literal(true) }),
+  z.strictObject({ ...CardBase, id: z.literal('malware'), needs: z.literal('any'), costVnd: z.literal(8_000_000), recoveryFeeVnd: CardFee, days: z.literal(3), capacityCutBps: z.literal(5000) }),
+  z.strictObject({ ...CardBase, id: z.literal('data_lock'), needs: z.literal('vendor_app'), costVnd: z.literal(12_000_000), recoveryFeeVnd: CardFee, days: z.literal(3), manualMode: z.literal(true), disablesAutomation: z.literal(true) }),
 ]).superRefine((card, ctx) => {
   const allowed = {
     channel_jam: ['Anti-DDoS:impact', 'Cloud:impact', 'Cloud:recovery'],
