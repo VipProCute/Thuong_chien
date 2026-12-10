@@ -27,11 +27,11 @@ it('ERROR beta-perf seed=1 week=1..2: eight companies stay within the threefold 
     previous = result.report
   }
   console.log(`Beta eight-company weeks: ${timings.map(ms => `${Math.round(ms)} ms`).join(', ')}`)
-  // ~4.9 s for both weeks on this PC; 12 s catches a 3x regression, including commands and hashing.
-  expect(timings.reduce((sum, ms) => sum + ms, 0), 'ERROR beta-perf seed=1 week=1..2').toBeLessThan(12_000)
+  // utility-v3 (T365): ~7.7 s alone on this PC, 13.4 s on Kaggle inside the full suite; 24 s catches a 3x regression.
+  expect(timings.reduce((sum, ms) => sum + ms, 0), 'ERROR beta-perf seed=1 week=1..2').toBeLessThan(24_000)
   expect(hashes[0], 'ERROR beta-perf-hash seed=1 week=1').toBe('a6c02294')
   expect(hashes[1], 'ERROR beta-perf-hash seed=1 week=2').toBe('7ecbde2e')
-}, 30_000)
+}, 60_000)
 
 it('ERROR beta-pantry-batch seed=1 week=1: sequential purchases match standalone snapshots and conserve future debits', () => {
   const content = scenario(10)
