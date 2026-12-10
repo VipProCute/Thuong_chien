@@ -8,8 +8,8 @@ import { createInitialState, resolveWeek, roundCommands, startMatch, validateCom
 import { channelPlayer } from '../src/channel-player.ts'
 import { servicePlayer } from '../src/service-player.ts'
 import { BETA_PRESET, matchConfig } from '../src/match.ts'
-import { experimentContent } from '../src/experiments/beta-common.ts'
-import { arms, channelSiteRows, createChannelResolver, createExperiment, paybackWeek, runChannelArm, smallOrderEvidence, summarizeChannelDirectories, summarizeChannels, writeChannelRun } from '../src/experiments/beta-channels.ts'
+import { eligibleSeats, experimentContent } from '../src/experiments/beta-common.ts'
+import { arms, b10Arms, channelSiteRows, createChannelResolver, createExperiment, paybackWeek, runChannelArm, smallOrderEvidence, summarizeB10Channels, summarizeChannelDirectories, summarizeChannels, writeChannelRun, type ChannelRow } from '../src/experiments/beta-channels.ts'
 
 const beta = experimentContent(loadContent('an-phu-beta'))
 const config = matchConfig(1, beta, BETA_PRESET.model, 'utility-v3', 'off', 'neutral', 'integer', 'v2', 52)
@@ -30,11 +30,119 @@ function ready(content = beta): MatchState {
   return state
 }
 
+function b10Row(arm: typeof b10Arms[number], seed: number, profitVnd: number, categoryId = 'C03'): ChannelRow {
+  return { seat: `industrial-${categoryId}`, arm, seed, weeks: 1, profitVnd, minCashVnd: 100, minCashWeek: 0,
+    allSitesOpenWeek: null, storeWagesVnd: 0, gtUnlockWeek: 1, ownedUnlockWeek: null,
+    marketplaceUnlockWeek: arm === 'gt-marketplace' ? 1 : null, d2cUnlockWeek: arm === 'gt-d2c' ? 1 : null,
+    onlineEligible: true, channelCapexVnd: 0, channelFeesVnd: 0, channelContributionVnd: 0, onlineContributionVnd: 0,
+    endingCashVnd: 100, equippedPortfolio: '', siteBids: 0, unsignedSiteBids: 0, techCapexVnd: 0, techFeesVnd: 0,
+    paybackWeek: null, bankrupt: false, scoreV2Bps: null, rank: null, onlineOrders: 0, smallOnlineOrders: 0,
+    smallOnlineLosses: 0, worstSmallOrderProfitVnd: null, worstSmallOrderFreightVnd: null, blockers: '' }
+}
+
+describe('T398 B-10 channel wiring', () => {
+  it('ERROR B10 selection seed=1 week=0: intersects public eligibility and offered Hợp seats, one region per category', () => {
+    const experiment = createExperiment({ b10: true }, beta), offered = eligibleSeats(beta)
+    const expected = ['C03', 'C05', 'C16', 'C17', 'C18', 'C19', 'C20'].filter(categoryId =>
+      beta.channels!.onlineSkuEligibility.some(row => row.categoryId === categoryId && row.onlineAllowed
+        && (categoryId !== 'C05' || row.packClass === 'LARGE')) && offered.some(seat => seat.categoryId === categoryId))
+    expect(experiment).toMatchObject({ mode: 'b10', arms: ['gt-only', 'gt-marketplace', 'gt-d2c'] })
+    expect(experiment.seats.map(seat => seat.categoryId)).toEqual(expected)
+    expect(experiment.seats).toEqual(expected.map(categoryId => offered.find(seat => seat.categoryId === categoryId)))
+    expect(new Set(experiment.seats.map(seat => seat.categoryId)).size).toBe(experiment.seats.length)
+    expect(createExperiment({ b10: true, seats: [experiment.seats[0]!.id], seeds: 2, seedFrom: 7 }, beta).seeds).toEqual([7, 8])
+    const changed = structuredClone(beta)
+    changed.regions.find(row => row.id === experiment.seats[0]!.regionId)!.open = false
+    for (const row of changed.channels!.onlineSkuEligibility) {
+      if (row.categoryId === 'C03') row.onlineAllowed = false
+      if (row.categoryId === 'C05') row.onlineAllowed = row.packClass === 'STANDARD'
+    }
+    const dynamic = createExperiment({ b10: true }, changed)
+    expect(dynamic.seats.some(seat => seat.categoryId === 'C03' || seat.categoryId === 'C05')).toBe(false)
+    expect(dynamic.seats.every(seat => seat.regionId !== experiment.seats[0]!.regionId)).toBe(true)
+    expect(() => createExperiment({ b10: true, seats: [createExperiment({}, beta).seats[0]!.id] }, beta)).toThrow('Hợp')
+    expect(() => createExperiment({ b10: true, seats: [eligibleSeats(changed).find(row => row.categoryId === 'C05')!.id] }, changed)).toThrow('Hợp')
+    const duplicateCategory = offered.filter(seat => seat.categoryId === experiment.seats[0]!.categoryId).slice(0, 2)
+    expect(() => createExperiment({ b10: true, seats: duplicateCategory.map(seat => seat.id) }, beta)).toThrow('one seat per category')
+    changed.regions.forEach(row => { row.open = false })
+    expect(() => createExperiment({ b10: true }, changed)).toThrow('Hợp')
+  })
+
+  it('ERROR B10 paired summary seed=1 week=1: strict wins, incremental median, losses and per-arm/any-online non-dominance', () => {
+    const rows = [1, 2, 3].flatMap(seed => b10Arms.map(arm => b10Row(arm, seed,
+      arm === 'gt-only' ? 100 : arm === 'gt-marketplace' ? [110, 90, 100][seed - 1]! : [90, 120, 130][seed - 1]!)))
+    Object.assign(rows.find(row => row.arm === 'gt-marketplace' && row.seed === 1)!, {
+      onlineOrders: 3, smallOnlineOrders: 2, smallOnlineLosses: 1, worstSmallOrderProfitVnd: -15, worstSmallOrderFreightVnd: 40 })
+    const summary = summarizeB10Channels(rows, 1)
+    expect(summary.categories).toHaveLength(1)
+    expect(summary.categories[0]).toMatchObject({ categoryId: 'C03', seat: 'industrial-C03', seeds: [1, 2, 3],
+      anyOnlineWinsVsGt: 3, anyOnlineBeatsGtEverySeed: true })
+    expect(summary.categories[0]!.arms[0]).toMatchObject({ arm: 'gt-marketplace', pairedSeeds: 3, pairedWinsVsGt: 1,
+      pairedWinShareVsGt: 1 / 3, medianIncrementalProfitVnd: 0, beatsGtEverySeed: false, onlineOrders: 3,
+      smallOnlineOrders: 2, smallOnlineLosses: 1, worstSmallOrderProfitVnd: -15, worstSmallOrderFreightVnd: 40 })
+    expect(summary.categories[0]!.arms[1]).toMatchObject({ pairedWinsVsGt: 2, medianIncrementalProfitVnd: 20,
+      beatsGtEverySeed: false, worstSmallOrderProfitVnd: null, worstSmallOrderFreightVnd: null })
+    expect(summary.nonDominance).toMatchObject({ noOnlineArmBeatsGtEverySeed: true, noAnyOnlineBeatsGtEverySeed: false })
+    const ties = rows.map(row => ({ ...row, profitVnd: 100 }))
+    expect(summarizeB10Channels(ties, 1).nonDominance).toMatchObject({ noOnlineArmBeatsGtEverySeed: true, noAnyOnlineBeatsGtEverySeed: true })
+    const dominance = rows.map(row => ({ ...row, profitVnd: row.arm === 'gt-marketplace' ? 101 : 100 }))
+    expect(summarizeB10Channels(dominance, 1).nonDominance).toMatchObject({ noOnlineArmBeatsGtEverySeed: false, noAnyOnlineBeatsGtEverySeed: false })
+    const categories = summarizeB10Channels([...rows, ...ties.map(row => ({ ...row, seat: 'industrial-C16' }))], 1)
+    expect(categories.categories).toHaveLength(2)
+    expect(categories.categories[1]!.anyOnlineBeatsGtEverySeed).toBe(false)
+    expect(() => summarizeB10Channels(rows.slice(1), 1)).toThrow('Missing paired')
+    expect(() => summarizeB10Channels([...rows, rows[0]!], 1)).toThrow('duplicate')
+    expect(() => summarizeB10Channels([...rows, ...rows.map(row => ({ ...row, seat: 'residential-C03', seed: row.seed + 3 }))], 1)).toThrow('one seat per category')
+    expect(summarizeB10Channels(rows.map(row => ({ ...row, seat: 'custom' })), 1,
+      [{ id: 'custom', categoryId: 'C03', regionId: 'industrial' }]).categories[0]!.categoryId).toBe('C03')
+    expect(() => summarizeB10Channels(rows.map(row => ({ ...row, seat: 'custom' })), 1)).toThrow('identify')
+    expect(() => summarizeB10Channels(b10Arms.map(arm => b10Row(arm, 1, arm === 'gt-only' ? -Number.MAX_SAFE_INTEGER : Number.MAX_SAFE_INTEGER)), 1)).toThrow()
+    const groups = summarizeChannels(rows, 1, b10Arms).filter(group => group.seat === 'ALL')
+    expect(groups.map(group => group.realizedBuilds)).toEqual([3, 3, 3])
+    const unopened = rows.map(row => ({ ...row, marketplaceUnlockWeek: row.arm === 'gt-d2c' ? 1 : null,
+      d2cUnlockWeek: row.arm === 'gt-marketplace' ? 1 : null, ownedUnlockWeek: 1 }))
+    expect(summarizeChannels(unopened, 1, b10Arms).filter(group => group.seat === 'ALL').map(group => group.realizedBuilds)).toEqual([3, 0, 0])
+  })
+
+  it('ERROR B10 persistence seed=1 week=1: runs only three selected arms and validates checkpoint/trace schemas', async () => {
+    const experiment = createExperiment({ b10: true }, beta), seat = experiment.seats[0]!
+    const results = experiment.arms!.map(arm => runChannelArm(beta, seat, 1, arm, 1))
+    expect(results.map(result => result.row.arm)).toEqual(b10Arms)
+    expect(results.every(result => result.row.weeks === 1 && result.traces.length === 1 && result.siteTraces.length === 0)).toBe(true)
+    expect(results.every(result => result.row.ownedUnlockWeek === null && result.row.storeWagesVnd === 0 && result.row.siteBids === 0)).toBe(true)
+    expect(results.every(result => result.row.blockers === '')).toBe(true)
+    expect(results[1]!.row.d2cUnlockWeek).toBeNull()
+    expect(results[2]!.row.marketplaceUnlockWeek).toBeNull()
+    const directory = await mkdtemp(join(tmpdir(), 't398-b10-')), fingerprint = 'c'.repeat(64)
+    const first = join(directory, 'one'), second = join(directory, 'two'), output = join(directory, 'merged')
+    try {
+      await writeChannelRun(first, results[0]!, fingerprint)
+      for (const result of results.slice(1)) await writeChannelRun(second, result, fingerprint)
+      const merged = await summarizeChannelDirectories([first, second], output, 1, b10Arms, true, experiment.seats)
+      expect(merged.groups).toHaveLength(6)
+      expect(merged.b10).toEqual(summarizeB10Channels(results.map(result => result.row), 1, experiment.seats))
+      const saved = JSON.parse(await readFile(join(output, 'summary.json'), 'utf8'))
+      expect(Object.keys(saved)).toEqual(['fingerprint', 'groups', 'rows', 'b10'])
+      expect(saved.b10).toEqual(merged.b10)
+      expect((await readFile(join(output, 'weekly.csv'), 'utf8')).trim().split('\n')).toHaveLength(4)
+      expect(await readFile(join(output, 'sites.csv'), 'utf8')).toBe('')
+      await expect(summarizeChannelDirectories([first, second], output, 1)).rejects.toThrow('Invalid paired')
+      await expect(writeChannelRun(first, { ...results[0]!, row: { ...results[0]!.row, arm: 'bad-arm' as ChannelRow['arm'] } }, fingerprint)).rejects.toThrow()
+      const corrupted = { ...results[1]!, traces: results[1]!.traces.map(trace => ({ ...trace, arm: 'gt-d2c' as const })) }
+      await writeChannelRun(join(directory, 'bad'), corrupted, fingerprint)
+      await expect(summarizeChannelDirectories([first, join(directory, 'bad')], output, 1, b10Arms, true)).rejects.toThrow('inconsistent')
+    } finally { await rm(directory, { recursive: true, force: true }) }
+  }, 120_000)
+})
+
 describe('T341 paired channel experiment', () => {
   it('ERROR selection seed=1 week=0: selects four offered categories and rejects invalid options', () => {
     const experiment = createExperiment({}, beta)
     expect(experiment.seats.map(row => row.categoryId)).toEqual(['C10', 'C11', 'C15', 'C07'])
     expect(experiment.seeds).toEqual([1])
+    expect(Object.keys(experiment)).toEqual(['name', 'weeks', 'seeds', 'seats'])
+    expect(createExperiment({ b10: false }, beta)).toEqual(experiment)
+    expect(arms).toEqual(['gt-only', 'gt-owned', 'cluster-chain', 'hybrid'])
     expect(createExperiment({ seeds: 2, seedFrom: 3, seats: [experiment.seats[0].id] }, beta).seeds).toEqual([3, 4])
     for (const input of [{ seeds: 0 }, { seedFrom: 0xffff_ffff, seeds: 2 }, { seats: ['missing'] },
       { seats: [experiment.seats[0].id, experiment.seats[0].id] }]) expect(() => createExperiment(input, beta)).toThrow()
@@ -196,6 +304,7 @@ describe('T341 paired channel experiment', () => {
     expect(hiring).toHaveLength(3)
     expect(hiring.every(row => row.siteId === sites[0].id && row.status === 'HIRING'
       && row.storeWagesVnd === sites[0].staffRequired! * sales.weeklyWageVnd && row.storeFixedVnd === 0)).toBe(true)
+    for (const arm of b10Arms) expect(channelSiteRows(beta, state, state, { seat: 'industrial-C07', arm, seed: 1 }, new Map())).toEqual([])
   })
 
   it('ERROR payback seed=1 week=4: unopened/unrecovered is null, threshold is inclusive, first crossing persists', () => {
@@ -276,6 +385,8 @@ describe('T341 paired channel experiment', () => {
     expect(results.every(result => result.row.minCashWeek >= 0 && result.row.minCashWeek <= 4)).toBe(true)
     const rows = results.map(result => result.row), summary = summarizeChannels(rows, 4)
     expect(summary).toHaveLength(8)
+    expect(Object.keys(summary[0]!)).toEqual(['seat', 'arm', 'runs', 'profitVnd', 'viable', 'viableShare',
+      'realizedBuilds', 'viableRealizedBuilds', 'recovered', 'medianPaybackWeek', 'pairedWinsVsGt', 'pairedWinShareVsGt', 'pairedWinWilson95'])
     expect(summary.every(group => group.runs === 1)).toBe(true)
     expect(summary.find(group => group.arm === 'gt-only')!.pairedWinWilson95).toBeNull()
     expect(summary.filter(group => group.arm !== 'gt-only').every(group => group.pairedWinWilson95?.length === 2)).toBe(true)
@@ -309,6 +420,8 @@ describe('T341 paired channel experiment', () => {
       for (const result of results.slice(1)) await writeChannelRun(second, result, fingerprint)
       const merged = await summarizeChannelDirectories([first, second], output, 4)
       expect(merged.groups).toEqual(summary)
+      expect(Object.keys(merged)).toEqual(['groups', 'rows'])
+      expect(Object.keys(JSON.parse(await readFile(join(output, 'summary.json'), 'utf8')))).toEqual(['fingerprint', 'groups', 'rows'])
       expect(merged.rows).toHaveLength(4)
       expect((await readFile(join(output, 'weekly.csv'), 'utf8')).trim().split('\n')).toHaveLength(17)
       expect(await readdir(output)).toEqual(['rows.csv', 'sites.csv', 'summary.json', 'weekly.csv'])

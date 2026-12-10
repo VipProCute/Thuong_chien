@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { loadContent } from '@tc/content'
-import { CommandSchema, MatchStateSchema, mulDivFloor, type Command, type Content, type MatchState, type TechOwnedProduct } from '@tc/contracts'
+import { CommandSchema, MatchStateSchema, mulDivFloor, type Command, type Content, type MatchState, type TechOwnedProduct, type WeeklyReport } from '@tc/contracts'
 import { createInitialState, startMatch, validateCommands } from '@tc/sim-core'
 import { activateSites, resolveSiteOpenings } from '../../sim-core/src/channels/sites.ts'
 import { applyHrmsDraft, settleHrmsWeek } from '../../sim-core/src/tech/hrms.ts'
@@ -281,6 +281,142 @@ describe('T361 channel builds (bounded command/lifecycle fixtures)', () => {
   })
 })
 
+
+describe('T398 isolated online policy (no match resolver)', () => {
+  function fixture(categoryId = 'C07') {
+    const content = structuredClone(beta), state = initial(content), player = state.companies[0]
+    state.round = 5; player.categoryId = categoryId
+    const sku = content.skus.filter(row => row.categoryId === categoryId && content.channels!.onlineSkuEligibility
+      .some(eligible => eligible.skuId === row.id && eligible.onlineAllowed)).sort((a, b) => b.shelfPriceVnd - a.shelfPriceVnd)[0]
+    const source = state.inventoryLots.find(row => row.location.kind === 'WAREHOUSE')!
+    const unitCostVnd = Math.max(...content.suppliers.flatMap(row => row.offers.filter(offer => offer.skuId === sku.id).map(offer => offer.unitCostVnd)))
+    state.inventoryLots = [{ ...source, skuId: sku.id, qty: 10_000, unitCostVnd, costRemainderVnd: 0, expiryDay: 1000 }]
+    player.warehouseCapacityUnits = 10_000 * sku.pack.capacityUnits
+    content.startingInventory = content.startingInventory.map(row => ({ ...row, qty: row.skuId === sku.id ? 100 : 0 }))
+    const order = state.gtOrders[0]
+    state.gtOrders = [{ ...order, skuId: sku.id, qty: 100, remainingQty: 100 }]
+    const tech = portfolio(state)
+    const crm = content.tech!.products.find(row => row.familyId === 'crm' && row.enabled)!
+    tech.products.push({ productId: crm.id, familyId: 'crm', vendorId: crm.vendorId, stars: 1, equipped: true,
+      purchasePaymentsVnd: [content.tech!.families.find(row => row.id === 'crm')!.basePriceVnd],
+      lastUpkeepWeek: 4, suspendedFromWeek: null, arrears: [] })
+    const previous: WeeklyReport = { matchId: state.matchId, companyId: player.id, round: 4,
+      kpi: { cash: player.cash, profitLastWeek: 0, marketShareBps: null }, alerts: [],
+      clusterSku: [{ clusterId: order.clusterId, skuId: sku.id, delivered: 100, shelfSold: 100,
+        warehouseStock: 10_000, shelfStock: 0, stockoutDays: 0 }], revenue: 0, shelfValueSold: 0,
+      cashCollected: 0, receivablesOpen: 0, wages: 0, competitors: [] }
+    return { content, state, player, sku, previous }
+  }
+
+  it('ERROR T398-surplus seed=1 week=5: seven daily allocations and incoming stock cannot consume GT commitments or forward cover', () => {
+    const { content, state, player, sku, previous } = fixture()
+    const supplier = content.suppliers.find(row => row.offers.some(offer => offer.skuId === sku.id))!
+    state.purchaseOrders.push({ id: 'incoming', companyId: player.id, supplierId: supplier.id, skuId: sku.id,
+      qty: 500, unitCostVnd: 1000, placedDay: 28, etaDay: 29, payableId: null })
+    state.inventoryLots.push({ ...state.inventoryLots[0], id: 'expired', qty: 1000, expiryDay: 28 })
+    const snapshot = structuredClone(state)
+    const commands = channelPlayer(state, content, previous, 'gt-marketplace')
+    expect(commands).toContainEqual({ type: 'OPEN_ONLINE_CHANNEL', kind: 'MARKETPLACE' })
+    expect(commands.some(row => row.type === 'OPEN_RETAIL_SITE' || row.type === 'SET_GT_DELIVERY_LIMIT'
+      || (row.type === 'OPEN_ONLINE_CHANNEL' && row.kind === 'D2C'))).toBe(false)
+    const mix = commands.find(row => row.type === 'SET_CHANNEL_MIX' && row.skuId === sku.id)!
+    expect(mix.type).toBe('SET_CHANNEL_MIX')
+    if (mix.type !== 'SET_CHANNEL_MIX') throw new Error('ERROR T398-missing-mix seed=1 week=5')
+    expect(mix.marketplaceBps).toBeGreaterThan(0)
+    expect(mix).toMatchObject({ ownedStoreBps: 0, d2cBps: 0, gtBps: 10_000 - mix.marketplaceBps })
+    let stock = 10_500, online = 0
+    const cover = 2 * Math.max(100, sku.pack.standardUnits)
+    for (let day = 1; day <= 7; day++) {
+      const allocated = Math.floor(stock * mix.marketplaceBps / 10_000)
+      stock -= allocated; online += allocated
+      expect(stock).toBeGreaterThanOrEqual(100 + cover)
+    }
+    expect(online).toBeLessThanOrEqual(10_000 - 100 - cover)
+    expect(state).toEqual(snapshot)
+    state.inventoryLots = [state.inventoryLots[0]]
+    state.inventoryLots[0].qty = 100 + cover
+    state.channelsState!.companies[0].channelMix = [{ skuId: sku.id, gtBps: 5000, ownedStoreBps: 0, marketplaceBps: 5000, d2cBps: 0 }]
+    expect(channelPlayer(state, content, previous, 'gt-marketplace')).toContainEqual({ type: 'SET_CHANNEL_MIX', skuId: sku.id,
+      gtBps: 10_000, ownedStoreBps: 0, marketplaceBps: 0, d2cBps: 0 })
+    state.inventoryLots[0].qty = 10_000; state.inventoryLots[0].expiryDay = 35
+    expect(channelPlayer(state, content, previous, 'gt-marketplace').filter(row => row.type === 'SET_CHANNEL_MIX'))
+      .toEqual([expect.objectContaining({ marketplaceBps: 0 })])
+  })
+
+  it('ERROR T398-d2c seed=1 week=5: needs observed profitable fulfilment, real rights and enough weeks to recover setup', () => {
+    const { content, state, previous } = fixture('C19')
+    const opening = () => channelPlayer(state, content, previous, 'gt-d2c').filter(row => row.type === 'OPEN_ONLINE_CHANNEL')
+    expect(opening()).toEqual([{ type: 'OPEN_ONLINE_CHANNEL', kind: 'D2C' }])
+    expect(validateCommands(state, 'player', channelPlayer(state, content, previous, 'gt-d2c'), content, config).rejected).toEqual([])
+    const crm = state.techState!.companies[0].products.find(row => row.familyId === 'crm')!
+    crm.suspendedFromWeek = 5
+    expect(opening()).toEqual([])
+    crm.suspendedFromWeek = null
+    expect(channelPlayer(state, content, undefined, 'gt-d2c').some(row => row.type === 'OPEN_ONLINE_CHANNEL')).toBe(false)
+    expect(channelPlayer(state, content, { ...previous, companyId: 'rival' }, 'gt-d2c').some(row => row.type === 'OPEN_ONLINE_CHANNEL')).toBe(false)
+    const terms = content.channels!.onlineChannels.find(row => row.kind === 'D2C')!
+    terms.fulfilment.returnRateBps = 10_000
+    expect(opening()).toEqual([])
+    terms.fulfilment.returnRateBps = 200
+    terms.fulfilment.sellerShippingPerOrderVnd = null
+    expect(opening()).toEqual([])
+    terms.fulfilment.sellerShippingPerOrderVnd = 16_000
+    state.round = 51; previous.round = 50
+    state.techState!.companies[0].shop.week = 51
+    expect(opening()).toEqual([])
+    state.round = 52; previous.round = 51
+    state.techState!.companies[0].shop.week = 52
+    expect(opening()).toEqual([])
+    const cheap = fixture()
+    expect(channelPlayer(cheap.state, cheap.content, cheap.previous, 'gt-d2c').some(row => row.type === 'OPEN_ONLINE_CHANNEL')).toBe(false)
+  })
+
+  it('ERROR T398-eligibility seed=1 week=5: marketplace needs eligible stock and C05 requires LARGE', () => {
+    const { content, state, previous } = fixture('C05')
+    expect(channelPlayer(state, content, previous, 'gt-marketplace')).toContainEqual({ type: 'OPEN_ONLINE_CHANNEL', kind: 'MARKETPLACE' })
+    const eligibility = content.channels!.onlineSkuEligibility.filter(row => row.categoryId === 'C05')
+    eligibility.forEach(row => { row.packClass = 'STANDARD' })
+    expect(channelPlayer(state, content, previous, 'gt-marketplace').some(row => row.type === 'OPEN_ONLINE_CHANNEL')).toBe(false)
+    eligibility.forEach(row => { row.packClass = 'LARGE'; row.onlineAllowed = false })
+    expect(channelPlayer(state, content, previous, 'gt-marketplace').some(row => row.type === 'OPEN_ONLINE_CHANNEL')).toBe(false)
+  })
+
+  it('ERROR T398-replenishment seed=1 week=5: recent fulfilled online demand reaches shared service replenishment once', () => {
+    const { content, state, sku, previous } = fixture()
+    state.inventoryLots[0].qty = 0
+    const channels = state.channelsState!.companies[0]
+    channels.onlineChannels = [{ companyId: 'player', kind: 'MARKETPLACE', status: 'OPEN', openedWeek: 1, activationWeek: 1, closedWeek: null }]
+    const quantities = () => channelPlayer(state, content, previous, 'gt-marketplace')
+      .reduce((sum, row) => sum + (row.type === 'PLACE_PO' && row.skuId === sku.id ? row.qty : 0), 0)
+    const baseline = quantities()
+    channels.onlineOrders = [{ id: 'delivered', companyId: 'player', kind: 'MARKETPLACE', payment: 'PLATFORM', status: 'DELIVERED',
+      cohortId: 'unused', demandOriginId: 'unused', lines: [{ skuId: sku.id, qty: 500, unitPriceVnd: sku.shelfPriceVnd }],
+      allocations: [{ lotId: state.inventoryLots[0].id, skuId: sku.id, qty: 500 }],
+      placedDay: 23, dispatchedDay: 23, deliveredDay: 25, refusedDay: null, returnedDay: null,
+      grossVnd: 500 * sku.shelfPriceVnd, recognizedRevenueVnd: 500 * sku.shelfPriceVnd,
+      fees: { platformVnd: 0, paymentVnd: 0, packingVnd: 0, sellerShippingVnd: 0, returnHandlingVnd: 0, marketingVnd: 0 },
+      settlement: { dueDay: 32, amountVnd: 500 * sku.shelfPriceVnd, outstandingVnd: 0 } }]
+    expect(quantities()).toBeGreaterThan(baseline)
+    channels.onlineOrders[0].deliveredDay = 21
+    expect(quantities()).toBe(baseline)
+    channels.onlineOrders[0].deliveredDay = 25
+    channels.onlineOrders[0].status = 'RETURNED'
+    expect(quantities()).toBe(baseline)
+  })
+
+  it('ERROR T398-online-public seed=1 week=5: isolated modes ignore hidden demand and rival finances', () => {
+    const { content, state, previous } = fixture('C19')
+    const expected = channelPlayer(state, content, previous, 'gt-d2c')
+    const hidden = () => { throw new Error('ERROR T398-private-read seed=1 week=5') }
+    for (const key of ['cohorts', 'market', 'events', 'onlineReach']) Object.defineProperty(content, key, { get: hidden })
+    for (const key of ['marketCarry', 'marketMemory', 'researchState', 'riskState', 'publicSignals', 'recentSales']) {
+      Object.defineProperty(state, key, { get: hidden })
+    }
+    state.companies.push({ ...state.companies[0], id: 'rival', profile: 'COST_LEADER' })
+    Object.defineProperty(state.companies[1], 'cash', { get: hidden })
+    expect(channelPlayer(state, content, previous, 'gt-d2c')).toEqual(expected)
+  })
+})
 
 describe('H01 channelPlayer (policy units only; no match resolver)', () => {
   it('ERROR channel-legacy seed=1 week=1: returns the unchanged baseline without channel state/content', () => {
