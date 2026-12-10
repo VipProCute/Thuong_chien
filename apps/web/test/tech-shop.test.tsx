@@ -356,7 +356,7 @@ describe('owned equipment, bench, capacity and focus', () => {
   it('renders equipped/bench facts, empty slots, synergy ladder and capacity panel', () => {
     const owner = projection([owned('viettel_dms', true, 2), owned('viettel_wms', true), owned('viettel_tms', true), owned('vnpt_wms')])
     const tree = draw(props({ owner, initialView: 'bench', weeklyFeeVnd: 1_710_000 }))
-    for (const label of ['Đang trang bị (3/4)', 'Tổng đã trả', '45 tr', '18 tr', 'Hàng chờ · 1/8', 'Hiệp lực nhà cung cấp', 'Năng lực CNTT', 'Phí gốc 1,8 tr, phí ròng theo dự toán', '1,7 tr', '✓ Đạt mốc · hiệu ứng phụ thuộc điều kiện', 'Cần thêm 2 SKU đủ điều kiện', '1 SKU trong hàng chờ không tính vào hiệp lực.']) expect(text(tree)).toContain(label)
+    for (const label of ['Đang trang bị (3/4)', 'Tổng đã trả', '9 tr', '20 tr', 'Hàng chờ · 1/8', 'Hiệp lực nhà cung cấp', 'Năng lực CNTT', 'Phí gốc 1,1 tr, phí ròng theo dự toán', '1,7 tr', '✓ Đạt mốc · hiệu ứng phụ thuộc điều kiện', 'Cần thêm 2 SKU đủ điều kiện', '1 SKU trong hàng chờ không tính vào hiệp lực.']) expect(text(tree)).toContain(label)
     expect(one(tree, n => n.props['aria-label'] === '3 trên 4 ô trang bị')).toBeDefined()
     expect(elements(tree, n => n.props.className === 'tc-slot tc-slot--empty')).toHaveLength(1)
     expect(text(panel(tree, 'Năng lực CNTT'))).toContain('Cấp 2 · 6 ô · 50 tr · mua một lần')
