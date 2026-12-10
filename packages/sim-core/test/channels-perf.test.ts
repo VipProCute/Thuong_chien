@@ -38,13 +38,14 @@ const request = (i: number) => ({ companyId, channelContent,
 })
 afterEach(() => vi.restoreAllMocks())
 
-it('ERROR round parses channel history once per simulated week, not per day/order seed=1 week=2', () => {
+it.each([2, 3])('ERROR round parses channel history once per simulated week, not per day/order seed=1 week=%s', week => {
   const content = { ...fixtureContentMini, channels: { ...terms, onlineChannels: channelContent } }
   const config = { ...fixtureMatchConfig, stateRules: 'v2' as const, marketModel: 'idle' }
   const state = startMatch(createInitialState(config, content, [{ id: companyId, name: 'Player', profile: 'PLAYER' }]),
     [{ companyId, regionId: 'industrial', categoryId: 'C07' }], content, 30000)
-  state.round = 2; state.gtOrders = []
+  state.round = week; state.gtOrders = []
   state.channelsState!.companies[0] = channels(128)
+  state.channelsState!.companies[0].onlineOrders.forEach(order => { order.cohortId = 'factory_households' })
   const before = JSON.stringify({ state, content })
   const matchParse = vi.spyOn(MatchChannelStateSchema, 'parse')
   const companyParse = vi.spyOn(CompanyChannelStateSchema, 'parse')
@@ -59,7 +60,8 @@ it('ERROR round parses channel history once per simulated week, not per day/orde
   expect(companyParse).not.toHaveBeenCalled()
   expect(orderParse).not.toHaveBeenCalled()
   expect(historyRun).toHaveBeenCalledTimes(128)
-  expect(result.state.channelsState!.companies[0].onlineOrders).toEqual(state.channelsState!.companies[0].onlineOrders)
+  expect(result.state.channelsState!.companies[0].onlineOrders).toEqual(week === 2 ? state.channelsState!.companies[0].onlineOrders : [])
+  expect(result.state.channelsState!.companies[0].onlineCustomerKeys).toEqual(week === 2 ? undefined : ['D2C:factory_households'])
   expect(JSON.stringify({ state, content })).toBe(before)
 })
 
@@ -182,6 +184,7 @@ it('ERROR channel admits read history and unrelated stock O(H + L + N), not O(NH
     [{ companyId, regionId: 'industrial', categoryId: 'C07' }], content, 30000)
   state.round = 2; state.gtOrders = []
   state.channelsState!.companies[0] = channels(h)
+  state.channelsState!.companies[0].onlineOrders.forEach(order => { order.cohortId = 'factory_households' })
   state.channelsState!.companies[0].channelMix = [{ skuId: 'noodle_cup', gtBps: 0, ownedStoreBps: 0, marketplaceBps: 0, d2cBps: 10_000 }]
   const base = marketModels['logit-v3']!
   let admits = 0

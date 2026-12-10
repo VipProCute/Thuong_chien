@@ -222,7 +222,12 @@ export const OwnerChannelStateSchema = z.strictObject({
     if (!state.onlineChannels.some(channel => channel.kind === order.kind)) ctx.addIssue({ code: 'custom', message: 'Order requires a previously opened channel' })
   }
 })
-export const CompanyChannelStateSchema = OwnerChannelStateSchema.safeExtend({ onlineOrders: z.array(OnlineOrderSchema).max(10_000) })
+export const CompanyChannelStateSchema = OwnerChannelStateSchema.safeExtend({
+  onlineOrders: z.array(OnlineOrderSchema).max(10_000),
+  // Cohort identities stay internal; the round bounds these keys by channel kinds × content cohorts.
+  onlineCustomerKeys: z.array(z.string().regex(/^(MARKETPLACE|D2C):[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/))
+    .refine(keys => keys.every((key, index) => index === 0 || keys[index - 1]! < key), 'Customer keys must be sorted and unique').optional(),
+})
 export const MatchChannelStateSchema = z.strictObject({ companies: z.array(CompanyChannelStateSchema).max(8) })
   .superRefine((state, ctx) => {
     const ids = state.companies.map(company => company.companyId)

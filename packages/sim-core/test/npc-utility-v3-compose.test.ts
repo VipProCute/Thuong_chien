@@ -138,6 +138,13 @@ describe('utility-v3 shared policy composition', () => {
     expect(decide(view, [po(1000)])).toEqual([po(1000)])
   })
 
+  it('ERROR T372 internal customer memory does not leak into owner policy input seed=11 week=2', () => {
+    const view = fixture()
+    const expected = decide(view)
+    view.state.channelsState!.companies[0]!.onlineCustomerKeys = ['D2C:factory_households']
+    expect(decide(view)).toEqual(expected)
+  })
+
   it('ERROR channel pricing follows the current operational index seed=11 week=2', () => {
     const view = fixture()
     const commands = decide(view, [{ type: 'SET_PRICE_INDEX', indexBps: 11000 }])

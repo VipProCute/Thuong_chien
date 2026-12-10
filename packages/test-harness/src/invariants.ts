@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { AccountSchema, isBalanced, type MatchState, type WeeklyReport } from '@tc/contracts'
 import { eventSchedule, makeResolveWeek, marketModels } from '@tc/sim-core'
+import { pruneOnlineOrdersValidated } from '../../sim-core/src/channels/online.ts'
 import { matchConfig, type MatchResult } from './match.ts'
 
 export function checkInvariants(result: MatchResult): string[] {
@@ -83,6 +84,14 @@ export function checkInvariants(result: MatchResult): string[] {
         if (inventory !== BigInt(balances.inventory)) fail('inventory-ledger', week, `company=${company.id}`)
         if (end.receivables.filter(row => row.companyId === company.id).reduce((sum, row) => sum + BigInt(row.outstandingVnd), 0n) !== BigInt(balances.receivable)) fail('receivable-ledger', week, `company=${company.id}`)
         if (end.payables.filter(row => row.companyId === company.id).reduce((sum, row) => sum + BigInt(row.outstandingVnd), 0n) !== -BigInt(balances.payable)) fail('payable-ledger', week, `company=${company.id}`)
+      }
+      const openingChannels = start.channelsState?.companies.find(row => row.companyId === company.id)
+      const closingOrderIds = new Set(end.channelsState?.companies.find(row => row.companyId === company.id)?.onlineOrders.map(order => order.id))
+      const missingOrders = openingChannels?.onlineOrders.filter(order => !closingOrderIds.has(order.id)) ?? []
+      if (openingChannels && missingOrders.length) {
+        // The engine prunes at week start only orders final by the end of last week, so a vanished order moved nothing this week.
+        const retained = pruneOnlineOrdersValidated({ ...openingChannels, onlineOrders: missingOrders }, result.content.channels?.onlineChannels ?? [], week - 1)
+        for (const order of retained.onlineOrders) fail('online-order', week, `company=${company.id} order=${order.id} missing live order`)
       }
       let report: WeeklyReport = result.reports[index]
       if (company.profile !== 'PLAYER') {

@@ -168,6 +168,7 @@ export function composeV3(state: MatchState, companyId: string, content: Content
     const balances = state.ledgerBalances.find(row => row.companyId === companyId)
     if (balances) {
       const price = commands.filter(row => row.type === 'SET_PRICE_INDEX').at(-1)
+      const { onlineCustomerKeys: _customerKeys, ...ownerChannels } = openingChannels ?? {}
       const owner = OwnerMatchStateSchema.parse({ matchId: state.matchId, contentVersion: state.contentVersion,
         round: state.round, phase: state.phase, phaseDeadline: state.phaseDeadline, version: state.version,
         company: { ...company, policies: { ...company.policies, priceIndexBps: price?.indexBps ?? company.policies.priceIndexBps } },
@@ -177,7 +178,7 @@ export function composeV3(state: MatchState, companyId: string, content: Content
         purchaseOrders: pending, gtOrders: state.gtOrders.filter(row => row.companyId === companyId),
         receivables: state.receivables.filter(row => row.companyId === companyId),
         payables: state.payables.filter(row => row.companyId === companyId), ledgerBalances: balances,
-        channels: openingChannels && { ...openingChannels, onlineOrders: openingChannels.onlineOrders.map(order =>
+        channels: openingChannels && { ...ownerChannels, onlineOrders: openingChannels.onlineOrders.map(order =>
           Object.fromEntries(Object.keys(OwnerOnlineOrderSchema.shape).map(key => [key, order[key as keyof typeof order]]))) },
         risk: risk?.success ? risk.data : undefined,
       })

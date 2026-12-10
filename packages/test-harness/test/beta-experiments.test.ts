@@ -264,12 +264,35 @@ describe('T260 Beta orchestration and measurements', () => {
     const returned = structuredClone(channel)
     returned.onlineOrders[0] = { ...returned.onlineOrders[0], recognizedRevenueVnd: 0, status: 'RETURNED', returnedDay: 2 }
     state.channelsState = { companies: [returned] }
+    ledger.push({ txId: 'online-return-order', companyId: 'player', week: 1, day: 2, cause: 'Delivered online order returned',
+      lines: [{ account: 'revenue', debit: 100, credit: 0 }, { account: 'cash', debit: 0, credit: 100 }] })
     expect(weeklyRows(price.arms[0], seat, 1, before, resolved)[0].marketplaceRevenueVnd).toBe(-100)
     returned.onlineOrders = []
-    expect(weeklyRows(price.arms[0], seat, 1, before, resolved)[0].marketplaceRevenueVnd).toBe('')
+    expect(weeklyRows(price.arms[0], seat, 1, before, resolved)[0].marketplaceRevenueVnd).toBe(-100)
     ledger[0].lines[1].credit = Number.MAX_SAFE_INTEGER
     expect(() => weeklyRows(price.arms[0], seat, 1, before, { ...resolved, ledger: [...ledger, ledger[0]] })).toThrow()
   })
+})
+
+it('ERROR T372b online-ledger seed=1 week=2: pruning old revenue does not erase or reverse weekly channel postings', () => {
+  const before = initialState(), state = structuredClone(before)
+  before.round = state.round = 2
+  const channels = before.channelsState!.companies[0]
+  const order = { id: 'old', companyId: 'player', kind: 'MARKETPLACE' as const, payment: 'PLATFORM' as const, status: 'DELIVERED' as const,
+    cohortId: 'cohort', demandOriginId: 'need', lines: [{ skuId: content.skus[0].id, qty: 1, unitPriceVnd: 100 }], allocations: [],
+    placedDay: 1, dispatchedDay: 1, deliveredDay: 2, refusedDay: null, returnedDay: null, grossVnd: 100, recognizedRevenueVnd: 100,
+    fees: { platformVnd: 0, paymentVnd: 0, packingVnd: 0, sellerShippingVnd: 0, returnHandlingVnd: 0, marketingVnd: 0 },
+    settlement: { dueDay: 2, amountVnd: 100, outstandingVnd: 0 } }
+  channels.onlineOrders = [order, { ...order, id: 'new', kind: 'D2C', payment: 'PREPAID', recognizedRevenueVnd: 0, status: 'IN_TRANSIT', deliveredDay: null, settlement: null }]
+  state.channelsState!.companies[0].onlineOrders = [{ ...channels.onlineOrders[1], status: 'DELIVERED', deliveredDay: 8, recognizedRevenueVnd: 100,
+    settlement: { dueDay: 8, amountVnd: 100, outstandingVnd: 0 } }]
+  const ledger: LedgerEntry[] = [{ txId: 'online-deliver-new', companyId: 'player', week: 2, day: 1, cause: 'Online order delivered',
+    lines: [{ account: 'revenue', debit: 0, credit: 100 }, { account: 'cash', debit: 100, credit: 0 }] }]
+  const resolved: RoundResult = { state, stateHash: 'test', ledger, report: { matchId: state.matchId, companyId: 'player', round: 2,
+    kpi: { cash: 0, profitLastWeek: 0, marketShareBps: 0 }, alerts: [], competitors: [], clusterSku: [], revenue: 100, shelfValueSold: 0, cashCollected: 0, receivablesOpen: 0, wages: 0 } }
+  expect(weeklyRows(holding, seat, 1, before, resolved)[0]).toMatchObject({ marketplaceRevenueVnd: 0, d2cRevenueVnd: 100 })
+  state.channelsState!.companies[0].onlineOrders.push(order)
+  expect(weeklyRows(holding, seat, 1, before, resolved)[0]).toMatchObject({ marketplaceRevenueVnd: 0, d2cRevenueVnd: 100 })
 })
 
 describe('T260 summaries use saved paired rows, never run additional matches', () => {

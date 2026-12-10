@@ -1,7 +1,8 @@
 import {
   AccountSchema, CompanyIdSchema, ContentSchema, LedgerEntrySchema, MatchStateSchema, RoundSchema, SeedSchema, SignedMoneyVndSchema, WeeklyReportSchema,
-  type Account, type Content, type LedgerEntry, type MatchState, type WeeklyReport,
+  type Account, type Content, type LedgerEntry, type MatchState, type OnlineChannelContent, type WeeklyReport,
 } from '@tc/contracts'
+import { pruneOnlineOrdersValidated } from '../../sim-core/src/channels/online.ts'
 import type { MatchResult } from './match.ts'
 
 export const POOLS = ['cash', 'inventory', 'receivable', 'payable', 'loan', 'fixed_asset', 'tech_asset'] as const satisfies readonly Account[]
@@ -192,7 +193,7 @@ export function readSinkBands(markdown: string): SinkBands {
 }
 
 export type PackEdge = { companyId: string; week: number; skuId: string; from: string; to: string; packs: number; evidence: 'report' | 'state' | 'lower bound' }
-export function packGraph(states: readonly MatchState[], reports: readonly WeeklyReport[]) {
+export function packGraph(states: readonly MatchState[], reports: readonly WeeklyReport[], channelContent: readonly OnlineChannelContent[] = []) {
   const edges: PackEdge[] = []
   const pools: { companyId: string; week: number; skuId: string; pool: string; packs: number }[] = []
   const limits = new Set<string>(['Weekly snapshots cannot identify fully consumed receipt lots, midweek spoilage or all internal transfers; missing movements are unknown, never zero.'])
@@ -223,6 +224,13 @@ export function packGraph(states: readonly MatchState[], reports: readonly Weekl
     }
     const report = reports.find(report => report.round === week && report.companyId === company.id)
     const previousChannels = start.channelsState?.companies.find(row => row.companyId === company.id)
+    const closingOrderIds = new Set(channels?.onlineOrders.map(order => order.id))
+    const missingOrders = previousChannels?.onlineOrders.filter(order => !closingOrderIds.has(order.id)) ?? []
+    if (previousChannels && missingOrders.length) {
+      // The engine prunes at week start only orders final by the end of last week, so a vanished order moved nothing this week.
+      const retained = pruneOnlineOrdersValidated({ ...previousChannels, onlineOrders: missingOrders }, channelContent, week - 1)
+      if (retained.onlineOrders.length) throw new Error(`Missing live online order company=${company.id} week=${week} order=${retained.onlineOrders[0].id}`)
+    }
     const mixedChannels = (channels?.retailSites.length ?? 0) > 0 || (channels?.onlineOrders.length ?? 0) > 0
       || (previousChannels?.retailSites.length ?? 0) > 0 || (previousChannels?.onlineOrders.length ?? 0) > 0
     if (report && !mixedChannels) {
@@ -296,7 +304,7 @@ export function analyzeEconomy(result: Pick<MatchResult, 'seed' | 'content' | 's
     return { week, companyId: company.id, balances }
   }))
   const graph = moneyGraph(result.ledger.filter(entry => selected(entry.companyId)), snapshots)
-  const packs = packGraph(states, reports)
+  const packs = packGraph(states, reports, content.channels?.onlineChannels)
   return { contentVersion: content.contentVersion, seed: result.seed, weeks: reports.length, companyId: companyId ?? null,
     money: graph, packs: { ...packs, edges: packs.edges.filter(edge => selected(edge.companyId)), pools: packs.pools.filter(row => selected(row.companyId)), residuals: packs.residuals.filter(row => selected(row.companyId)) },
     static: staticContentGraph(content),

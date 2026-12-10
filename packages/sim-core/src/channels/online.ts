@@ -163,7 +163,9 @@ export function dispatchOnlineOrder(input: DispatchInput): DispatchResult {
   DispatchDaySchema.parse(input.day)
   KindSchema.parse(input.order.kind)
   const result = dispatchOrder({ ...input, channelContent: parseContent(input.channelContent) }, channels)
-  return result.ok ? { ...result, channels: CompanyChannelStateSchema.parse({ ...channels, onlineOrders: [...channels.onlineOrders, result.order] }) } : result
+  return result.ok ? { ...result, channels: CompanyChannelStateSchema.parse({ ...channels,
+    ...(channels.onlineCustomerKeys === undefined ? {} : { onlineCustomerKeys: [...new Set([...channels.onlineCustomerKeys, `${result.order.kind}:${result.order.cohortId}`])].sort() }),
+    onlineOrders: [...channels.onlineOrders, result.order] }) } : result
 }
 
 type DailyDispatchInput = Omit<DispatchInput, 'channels' | 'inventoryLots' | 'consumedDemandOriginIds' | 'order'> & {
@@ -186,7 +188,7 @@ export function createOnlineDispatchDayValidated(input: readonly CompanyChannelS
   const companies = new Map(input.map(c => {
     const channels = { ...c, onlineOrders: [...c.onlineOrders] }
     return [channels.companyId, { channels, ids: new Set(channels.onlineOrders.map(o => o.id)),
-      customers: new Set(channels.onlineOrders.map(o => `${o.kind}:${o.cohortId}`)) }] as const
+      customers: new Set([...(channels.onlineCustomerKeys ?? []), ...channels.onlineOrders.map(o => `${o.kind}:${o.cohortId}`)]) }] as const
   }))
   const consumed = new Set([...companies.values()].flatMap(c => c.channels.onlineOrders.map(o => o.demandOriginId)))
   const lots = [...inventory]
@@ -214,6 +216,7 @@ export function createOnlineDispatchDayValidated(input: readonly CompanyChannelS
     for (const lot of inventoryLots) replacements.set(lot.id, remaining.get(lot.id) ?? null)
     for (const line of input.order.lines) warehouse.set(`${input.companyId}:${line.skuId}`, result.inventoryLots.filter(lot => lot.skuId === line.skuId))
     channels.onlineOrders.push(result.order)
+    if (channels.onlineCustomerKeys !== undefined && !customers.has(customer)) channels.onlineCustomerKeys = [...customers, customer].sort()
     ids.add(result.order.id); consumed.add(result.order.demandOriginId); customers.add(customer)
     const { inventoryLots: picked, ...dispatched } = result
     return { ...dispatched, channels }
@@ -281,6 +284,29 @@ function dispatchOrder(input: DispatchInput, channels: CompanyChannelState): Dis
     channels,
     entries: post(`online-dispatch-${o.id}`, channels.companyId, day, 'Online order packing and shipping', [[FEE, upfront, 0], ['cash', 0, upfront]]),
   }
+}
+
+/** Drops orders final by the end of `week` and placed before it; the round calls it at the start of week + 1. */
+export function pruneOnlineOrders(channels: CompanyChannelState, channelContent: readonly OnlineChannelContent[], week: number): CompanyChannelState {
+  return pruneOnlineOrdersValidated(CompanyChannelStateSchema.parse(channels), parseContent(channelContent), OpeningWeekSchema.parse(week))
+}
+
+export function pruneOnlineOrdersValidated(channels: CompanyChannelState, channelContent: readonly OnlineChannelContent[], week: number): CompanyChannelState {
+  const firstDay = (week - 1) * 7 + 1
+  const endDay = week * 7
+  // choice.ts generates both IDs as online_${absoluteDay}_${serial}; later weeks cannot reuse dropped IDs.
+  const onlineOrders = channels.onlineOrders.filter(order => {
+    if (order.placedDay >= firstDay) return true
+    if (order.status === 'CANCELLED' || order.status === 'RETURNED') return false
+    // A refusal still owns stock until its trip back to the warehouse has completed.
+    if (order.status === 'REFUSED') return order.returnedDay === null
+    if (order.status !== 'DELIVERED' || !order.settlement || order.settlement.outstandingVnd !== 0 || order.settlement.dueDay > endDay) return true
+    const f = content(channelContent, order.kind).fulfilment
+    return need(f.returnRateBps, 'returnRateBps') > 0 && order.deliveredDay! + need(f.returnDelayDays, 'returnDelayDays') > endDay
+  })
+  if (onlineOrders.length === channels.onlineOrders.length) return channels
+  return { ...channels, onlineOrders,
+    onlineCustomerKeys: [...new Set([...(channels.onlineCustomerKeys ?? []), ...channels.onlineOrders.map(order => `${order.kind}:${order.cohortId}`)])].sort() }
 }
 
 type OrderStep = { order: OnlineOrder; entries: LedgerEntry[] }

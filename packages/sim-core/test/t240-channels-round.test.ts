@@ -110,6 +110,8 @@ describe('T240b persisted order match-end coverage', () => {
         expect(validated.rejected).toEqual([])
         const result = resolveWeek(before, validated.accepted, durationConfig, content)
         invariants(before, result)
+        expect(result.state.channelsState!.companies[0].onlineOrders).toHaveLength(1)
+        expect(result.state.channelsState!.companies[0].onlineOrders[0].id).toBe('end-order')
         const persisted = MatchStateSchema.parse(JSON.parse(JSON.stringify(before)))
         const replay = resolveWeek(persisted, validated.accepted, durationConfig, content)
         expect(replay.stateHash).toBe(result.stateHash)
@@ -119,12 +121,14 @@ describe('T240b persisted order match-end coverage', () => {
         fees += net(result, 'channel_fees'); collected += result.report.cashCollected
         live = result.state
       }
-      const order = live.channelsState!.companies[0].onlineOrders[0]
       expect(live.phase).toBe('FINISHED')
       expect(live.channelsState!.companies[0].onlineChannels[0].status).toBe('CLOSED')
-      expect(order.status).toBe(refused ? 'REFUSED' : returns ? 'RETURNED' : 'DELIVERED')
-      expect(order.returnedDay).toBe(returns || refused ? endDay : null)
-      expect(order.settlement?.outstandingVnd ?? 0).toBe(0)
+      const final = live.channelsState!.companies[0].onlineOrders[0]
+      expect(final.status).toBe(refused ? 'REFUSED' : returns ? 'RETURNED' : 'DELIVERED')
+      expect(final.returnedDay).toBe(returns || refused ? endDay : null)
+      expect(final.settlement?.outstandingVnd ?? 0).toBe(0)
+      expect(final.recognizedRevenueVnd).toBe(returns || refused ? 0 : 60_000)
+      expect(live.channelsState!.companies[0]).not.toHaveProperty('onlineCustomerKeys')
       expect(live.receivables.every(row => row.outstandingVnd === 0)).toBe(true)
       expect(netRevenue).toBe(returns || refused ? 0 : 60_000)
       expect(netCogs).toBe(returns || refused ? 0 : 35_000)
@@ -247,7 +251,13 @@ describe('T240 supported channel round paths', () => {
     state.ledgerBalances = applyEntries(state.ledgerBalances, sent.entries, row => row.companyId)
     const before = ready(state)
     const result = resolveWeek(before, [], config, content)
-    expect(result.state.channelsState!.companies[0].onlineOrders[0].status).toBe(returnRateBps ? 'RETURNED' : 'DELIVERED')
+    expect(result.state.channelsState!.companies[0].onlineOrders).toHaveLength(1)
+    expect(result.state.channelsState!.companies[0].onlineOrders[0]).toMatchObject({
+      id: 'order', status: returnRateBps ? 'RETURNED' : 'DELIVERED',
+      settlement: { outstandingVnd: 0 }, recognizedRevenueVnd: returnRateBps ? 0 : 60_000,
+    })
+    expect(result.state.channelsState!.companies[0]).not.toHaveProperty('onlineCustomerKeys')
+    expect(result.ledger.filter(row => row.cause === 'Delivered online order returned')).toHaveLength(returnRateBps ? 1 : 0)
     expect(result.state.receivables).toEqual([])
     expect(net(result, 'revenue')).toBe(returnRateBps ? 0 : -60_000)
     expect(net(result, 'cogs')).toBe(returnRateBps ? 0 : 35_000)
@@ -257,6 +267,12 @@ describe('T240 supported channel round paths', () => {
     const replay = resolveWeek(MatchStateSchema.parse(JSON.parse(JSON.stringify(before))), [], config, content)
     expect(replay.stateHash).toBe(result.stateHash)
     expect(replay.ledger).toEqual(result.ledger)
+    const next = { ...result.state, round: 3, phase: 'PREPARE' as const }
+    const pruned = resolveWeek(next, [], config, content)
+    expect(pruned.state.channelsState!.companies[0].onlineOrders).toEqual([])
+    expect(pruned.state.channelsState!.companies[0].onlineCustomerKeys).toEqual(['MARKETPLACE:factory_households'])
+    expect(pruned.ledger.some(row => ['Online order delivered', 'Delivered online order returned', 'Online settlement collected'].includes(row.cause))).toBe(false)
+    invariants(next, pruned)
   })
 })
 
@@ -444,18 +460,22 @@ describe('T240b2 demand-created online orders', () => {
       expect(orders.reduce((sum, order) => sum + order.lines[0].qty, 0)).toBeLessThanOrEqual(40)
       const next: MatchState = { ...first.state, round: weeks, phase: 'PREPARE', phaseDeadline: 30_000 }
       const stillOpen = resolveWeek(next, [], durationConfig, content)
-      expect(stillOpen.state.channelsState!.companies[0].onlineOrders).toHaveLength(orders.length)
+      const finalOrders = stillOpen.state.channelsState!.companies[0].onlineOrders
+      expect(finalOrders.map(order => order.id)).toEqual(orders.map(order => order.id))
+      expect(finalOrders.every(order => order.status === (returns ? 'RETURNED' : 'DELIVERED')
+        && order.settlement?.outstandingVnd === 0 && order.deliveredDay! + 5 <= weeks * 7)).toBe(true)
+      expect(stillOpen.state.channelsState!.companies[0]).not.toHaveProperty('onlineCustomerKeys')
       invariants(next, stillOpen)
       const closed = validateCommands(next, 'player', [{ type: 'CLOSE_ONLINE_CHANNEL', kind }], content, durationConfig)
       const result = resolveWeek(next, closed.accepted, durationConfig, content)
       invariants(next, result)
       expect(result.state.phase).toBe('FINISHED')
-      expect(result.state.channelsState!.companies[0].onlineOrders).toHaveLength(orders.length)
-      for (const order of result.state.channelsState!.companies[0].onlineOrders) {
-        expect(order.status).toBe(returns ? 'RETURNED' : 'DELIVERED')
-        expect(order.settlement!.outstandingVnd).toBe(0)
-        expect(order.deliveredDay! + 5).toBeLessThanOrEqual(weeks * 7)
-      }
+      expect(result.state.channelsState!.companies[0].onlineOrders).toEqual(finalOrders)
+      expect(result.state.channelsState!.companies[0]).not.toHaveProperty('onlineCustomerKeys')
+      const allEntries = [...first.ledger, ...result.ledger]
+      expect(allEntries.filter(row => row.cause === 'Online order delivered')).toHaveLength(orders.length)
+      expect(allEntries.filter(row => row.cause === 'Delivered online order returned')).toHaveLength(returns ? orders.length : 0)
+      expect(allEntries.filter(row => row.cause === 'Online settlement collected')).toHaveLength(returns ? 0 : orders.length)
       expect(result.state.receivables).toEqual([])
       expect(net(first, 'channel_fees') + net(result, 'channel_fees')).toBeGreaterThan(0)
       for (const [state, cmds, live] of [[before, validated.accepted, first], [next, closed.accepted, result]] as const) {
