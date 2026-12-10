@@ -11,6 +11,7 @@ const ActiveStarsSchema = z.strictObject({
   scm: TechStarsSchema.nullable(), rpa: TechStarsSchema.nullable(),
 })
 
+const EffectsSchema = z.array(TechEffectSchema)
 const BasesSchema = z.strictObject({
   processLossPacks: QtySchema, theftLossPacks: QtySchema, expiredLossPacks: QtySchema,
   warehousePickCapacityPacks: QtySchema, otherFulfilmentCapacityPacks: QtySchema,
@@ -45,7 +46,7 @@ export function applySupplyPassiveEffects(input: {
   caps: TechContent['rules']['caps']
   bases: SupplyEffectBases
 }): SupplyEffectResult {
-  const effects = z.array(TechEffectSchema).parse(input.effects)
+  const effects = EffectsSchema.parse(input.effects)
   const caps = TechRulesSchema.shape.caps.parse(input.caps)
   const bases = BasesSchema.parse(input.bases)
 
