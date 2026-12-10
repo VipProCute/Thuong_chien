@@ -218,9 +218,9 @@ describe('T370 content-priced rerolls', () => {
       expect(tech.rules.maxRerollsPerWeek).toBe(3)
     }
   })
-  // Captured from parsed catalogues before the T370 schema and candidate edits.
+  // Captured from parsed catalogues before the T370 schema and candidate edits (an-phu-beta re-pinned after T369's staffRequired 2 -> 1).
   it.each([
-    ['an-phu-beta', 'da91ca59ee80871269d5929bae2aa4154bbcf15d387ef39c5baab0415d78c19e'],
+    ['an-phu-beta', 'f804b213e0abb33180ecd2726c9e8ce1161bd940bedc3f2bbafe0ad83b153528'],
     ['an-phu-m1', '19f2d07091a5ada4fa4e27227cddc2bc9efd462c6e2cc2ece8361d1258075bf5'],
   ])('ERROR T370 registered checksum %s: preserves every serialized content byte', (version, checksum) => {
     expect(createHash('sha256').update(JSON.stringify(loadContent(version))).digest('hex')).toBe(checksum)
