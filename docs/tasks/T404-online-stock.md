@@ -22,3 +22,6 @@ A real owner who expects online to pay buys stock for it. The gate (online profi
 
 ## Report
 AGENTS.md final report shape.
+
+## Ownership addendum (coordinator, after the worker asked)
+Also owned: `packages/test-harness/src/service-player.ts` (an optional per-SKU extra stock target; when absent, every existing caller's commands must be byte-identical — prove it with a test that compares old and new output on an existing fixture) and `packages/test-harness/src/experiments/beta-channels.ts` (provisioned-packs telemetry column + its validation). Run `npx vitest run test/service-player.test.ts` too if it exists, and any test file that imports `service-player`.
