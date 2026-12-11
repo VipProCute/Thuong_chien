@@ -36,6 +36,27 @@ function pending(state: MatchState, content: Content, qty: number) {
 }
 
 describe('T260a servicePlayer', () => {
+  it('ERROR T404-service-target seed=1 week=2: omitted targets preserve legacy bytes; extras add stock once, within cash/space', () => {
+    const { content, state, report, sku } = fixture()
+    state.round = 2
+    const legacy = [{ type: 'PLACE_PO', supplierId: 'fast', skuId: sku.id, qty: 220 }]
+    for (const target of [undefined, {}, { [sku.id]: 0 }]) {
+      expect(JSON.stringify(servicePlayer(state, content, report, 14, target))).toBe(JSON.stringify(legacy))
+    }
+    const extra = { [sku.id]: 70 }
+    expect(servicePlayer(state, content, report, 14, extra)).toEqual([{ ...legacy[0], qty: 290 }])
+    pending(state, content, 70)
+    expect(servicePlayer(state, content, report, 14, extra)).toEqual([{ ...legacy[0], supplierId: 'cheap', qty: 250 }])
+    state.purchaseOrders = []
+    state.companies[0].warehouseCapacityUnits = 230
+    expect(servicePlayer(state, content, report, 14, extra)).toEqual([{ ...legacy[0], qty: 230 }])
+    state.companies[0].cash = 2 * state.companies[0].workforce.reduce((sum, row) => sum + row.headcount * row.weeklyWageVnd, 0) + 3000
+    expect(servicePlayer(state, content, report, 14, extra)).toEqual([{ ...legacy[0], qty: 20 }])
+    for (const value of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => servicePlayer(state, content, report, 14, { [sku.id]: value })).toThrow()
+    }
+  })
+
   it('ERROR service-zero-recovery seed=1 week=2: empty warehouse and zero delivered/sold still replenish', () => {
     const { content, state, report, sku } = fixture()
     state.round = 2

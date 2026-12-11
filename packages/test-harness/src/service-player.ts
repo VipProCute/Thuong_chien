@@ -2,8 +2,10 @@ import { z } from 'zod'
 import { MAX_COMMAND_HEADCOUNT, MAX_COMMAND_QTY, type Command, type Content, type MatchState, type WeeklyReport } from '@tc/contracts'
 
 /** Weekly-review replenishment and staffing using only public content and the owner's state/report. */
-export function servicePlayer(state: MatchState, content: Content, previous?: WeeklyReport, coverDays = 10): Command[] {
+export function servicePlayer(state: MatchState, content: Content, previous?: WeeklyReport, coverDays = 10,
+  extraStock: Readonly<Record<string, number>> = {}): Command[] {
   z.number().int().min(0).max(52).parse(coverDays)
+  z.record(z.string(), z.number().int().nonnegative().safe()).parse(extraStock)
   if (coverDays === 0) return []
   const player = state.companies.find(company => company.profile === 'PLAYER')!
   const report = previous?.companyId === player.id ? previous : undefined
@@ -79,7 +81,8 @@ export function servicePlayer(state: MatchState, content: Content, previous?: We
     const selected = (timely.length ? timely.sort((a, b) => a.unitCostVnd - b.unitCostVnd || a.leadTimeDays - b.leadTimeDays || a.supplierId.localeCompare(b.supplierId))
       : offers.sort((a, b) => a.leadTimeDays - b.leadTimeDays || a.unitCostVnd - b.unitCostVnd || a.supplierId.localeCompare(b.supplierId)))[0]
     if (!selected) return []
-    const target = (demand * BigInt(selected.leadTimeDays + 7 + coverDays) + 6n) / 7n - stock - pending
+    const target = (demand * BigInt(selected.leadTimeDays + 7 + coverDays) + 6n) / 7n
+      + BigInt(extraStock[sku.id] ?? 0) - stock - pending
     if (target <= 0n) return []
     const moq = BigInt(selected.moq)
     const batches = (target + moq - 1n) / moq

@@ -127,6 +127,8 @@ describe('T398 B-10 channel wiring', () => {
       const trace = result.traces[0]!
       expect(result.row.openingRejection).toBe(trace.openingRejection ? `w1:${trace.openingRejection}` : '')
       expect(result.row.admittedSkus).toBe(trace.admittedSkus)
+      expect(result.row.provisionedPacks).toBe(trace.provisionedPacks)
+      expect(trace.provisionedPacks).toBe(0)
     }
     expect(results[0]!.row).toMatchObject({ openingRejection: '', admittedSkus: '', marketplaceFeesVnd: 0, d2cFeesVnd: 0 })
     expect(results.slice(1).every(result => ['no-tech', 'no-surplus', 'cash', 'forecast'].includes(result.traces[0]!.openingRejection!))).toBe(true)
@@ -143,11 +145,17 @@ describe('T398 B-10 channel wiring', () => {
       expect(saved.b10).toEqual(merged.b10)
       const weekly = await readFile(join(output, 'weekly.csv'), 'utf8')
       expect(weekly.trim().split('\n')).toHaveLength(4)
-      expect(weekly.split('\n')[0]).toContain('openingRejection,admittedSkus,marketplaceOrders,d2cOrders')
+      expect(weekly.split('\n')[0]).toContain('openingRejection,admittedSkus,provisionedPacks,marketplaceOrders,d2cOrders')
       expect((await readFile(join(output, 'rows.csv'), 'utf8')).split('\n')[0]).toContain('marketplaceRevenueVnd,d2cRevenueVnd')
       expect(saved.rows).toEqual(expect.arrayContaining(results.map(result => result.row)))
       await expect(writeChannelRun(join(directory, 'invalid'), { ...results[0]!,
         row: { ...results[0]!.row, marketplaceFeesVnd: 1.5 } }, fingerprint)).rejects.toThrow()
+      for (const provisionedPacks of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+        await expect(writeChannelRun(join(directory, 'invalid-target'), { ...results[0]!,
+          row: { ...results[0]!.row, provisionedPacks } }, fingerprint)).rejects.toThrow()
+        await expect(writeChannelRun(join(directory, 'invalid-target-trace'), { ...results[0]!,
+          traces: results[0]!.traces.map(trace => ({ ...trace, provisionedPacks })) }, fingerprint)).rejects.toThrow()
+      }
       expect(await readFile(join(output, 'sites.csv'), 'utf8')).toBe('')
       await expect(summarizeChannelDirectories([first, second], output, 1)).rejects.toThrow('Invalid paired')
       await expect(writeChannelRun(first, { ...results[0]!, row: { ...results[0]!.row, arm: 'bad-arm' as ChannelRow['arm'] } }, fingerprint)).rejects.toThrow()

@@ -53,7 +53,7 @@ export function createExperiment(input: z.input<typeof optionsSchema> = {}, cont
 const onlineNumericFields = ['marketplaceOrders', 'd2cOrders', 'marketplaceRevenueVnd', 'd2cRevenueVnd',
   'marketplaceCogsVnd', 'd2cCogsVnd', 'marketplaceFeesVnd', 'd2cFeesVnd'] as const
 type OnlineTelemetry = Partial<Record<typeof onlineNumericFields[number], number>> & {
-  openingRejection?: string; admittedSkus?: string
+  openingRejection?: string; admittedSkus?: string; provisionedPacks?: number
 }
 
 export type ChannelRow = OnlineTelemetry & {
@@ -264,7 +264,7 @@ export function runChannelArm(content: Content, seat: Seat, seed: number, arm: C
     endingCashVnd: initialCash, equippedPortfolio: '', siteBids: 0, unsignedSiteBids: 0,
     techCapexVnd: 0, techFeesVnd: 0, paybackWeek: null, bankrupt: false, scoreV2Bps: null, rank: null,
     onlineOrders: 0, smallOnlineOrders: 0, smallOnlineLosses: 0, worstSmallOrderProfitVnd: null, worstSmallOrderFreightVnd: null, blockers: '' }
-  if (b10) Object.assign(row, { openingRejection: '', admittedSkus: '', ...Object.fromEntries(onlineNumericFields.map(key => [key, 0])) })
+  if (b10) Object.assign(row, { openingRejection: '', admittedSkus: '', provisionedPacks: 0, ...Object.fromEntries(onlineNumericFields.map(key => [key, 0])) })
   const history: OnlinePolicyHistory = new Map(), admittedSkus = new Set<string>(), rejections: string[] = []
   const traces: ChannelTrace[] = [], siteTraces: ChannelSiteTrace[] = [], blockers = new Set<string>()
   const observed = new Map<string, { admitted: number; sold: number }>()
@@ -273,7 +273,7 @@ export function runChannelArm(content: Content, seat: Seat, seed: number, arm: C
   try {
     for (week = 1; week <= weeks; week++) {
       state = { ...state, round: week, phase: 'PREPARE', phaseDeadline: week * 30_000 }
-      let decision: OnlinePolicyDecision = { openingRejection: null, admittedSkus: [] }
+      let decision: OnlinePolicyDecision = { openingRejection: null, admittedSkus: [], provisionedPacks: 0 }
       const policy = b10 && (canonicalArm === 'gt-marketplace' || canonicalArm === 'gt-d2c')
         ? { history, observe: (value: OnlinePolicyDecision) => { decision = value } } : undefined
       const commands = [...(week === 1 ? [{ type: 'SET_PRICE_INDEX' as const, indexBps: 10_000 }] : []), ...channelPlayer(state, content, previous, arm, policy)]
@@ -342,6 +342,8 @@ export function runChannelArm(content: Content, seat: Seat, seed: number, arm: C
         for (const sku of decision.admittedSkus) admittedSkus.add(sku)
         row.openingRejection = rejections.join('; ')
         row.admittedSkus = [...admittedSkus].sort().join(' ')
+        // A stock target, not cumulative purchases: the weekly trace and terminal row retain the current working capital target.
+        row.provisionedPacks = decision.provisionedPacks
       }
       row.onlineOrders += evidence.onlineOrders
       row.smallOnlineOrders += evidence.smallOnlineOrders
@@ -455,6 +457,7 @@ const runSchema = z.strictObject({
     'scoreV2Bps', 'rank', 'worstSmallOrderProfitVnd', 'worstSmallOrderFreightVnd'].map(key => [key, z.number().int().safe().nullable()])),
   onlineEligible: z.boolean(), bankrupt: z.boolean(), equippedPortfolio: z.string(), blockers: z.string(),
   openingRejection: z.string().optional(), admittedSkus: z.string().optional(),
+  provisionedPacks: z.number().int().nonnegative().safe().optional(),
   ...Object.fromEntries(onlineNumericFields.map(key => [key, z.number().int().safe().optional()])),
 })
 const traceSchema = runSchema.safeExtend({ week: z.number().int().min(1).max(52), stateHash: z.string().min(1),
