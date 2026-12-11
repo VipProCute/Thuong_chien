@@ -1,6 +1,6 @@
-import { BpsSchema, CompanyIdSchema, GtOrderSchema, MoneyVndSchema, mulDivFloor, type Content } from '@tc/contracts'
+import { BpsSchema, CompanyIdSchema, GtOrderSchema, MoneyVndSchema, OutletStockHistorySchema, SimulationDaySchema, mulDivFloor, type Content, type MatchState } from '@tc/contracts'
 import { allocate, compare, integerPriceWeights, priceWeights, safe, shelvesSnapshot, sum, valueVnd } from './allocation.ts'
-import type { GtOrderRequest, OutletReorderDay } from './types.ts'
+import type { GtOrderRequest, OutletReorderDay, ShelfSale, ShelfStock } from './types.ts'
 
 const TARGET_COVER_DAYS = 14 // GDD §4.10: initial outlet inventory cover.
 const HISTORY_DAYS = 7 // GDD §4.3: seven daily substeps per week.
@@ -45,7 +45,32 @@ export function openingGtTarget(content: Content, outletId: string, skuId: strin
   return safe(Number((numerator + denominator - 1n) / denominator))
 }
 
-export const makeOutletReorderDay = (options: { supplierBetaFromContent?: boolean }): OutletReorderDay => ({ day, content, shelves, recentSales, openOrders, offers, reorderMultiplierBps, rng, priceMath }) => {
+type StockHistory = NonNullable<MatchState['outletStockHistory']>
+const observationKey = (outletId: string, skuId: string) => `${outletId}|${skuId}`
+
+export function recordOutletStockDay(day: number, history: StockHistory, shelves: ShelfStock[], sales: ShelfSale[]): StockHistory {
+  SimulationDaySchema.min(1).parse(day)
+  const rows = new Map(OutletStockHistorySchema.parse(history).map(row => [observationKey(row.outletId, row.skuId), row]))
+  if (history.some(row => row.days[row.days.length - 1].day >= day)) throw new RangeError('Stock observation is not in the past')
+  const stocked = new Map<string, ShelfStock>()
+  for (const shelf of shelves) if (shelf.supplierCompanyId !== 'local' && safe(shelf.qty) > 0) {
+    stocked.set(observationKey(shelf.outletId, shelf.skuId), shelf)
+  }
+  const sold = new Map<string, number>()
+  for (const sale of sales) if (sale.supplierCompanyId !== 'local') {
+    const key = observationKey(sale.outletId, sale.skuId)
+    sold.set(key, safe((sold.get(key) ?? 0) + safe(sale.qty)))
+  }
+  for (const [key, shelf] of stocked) {
+    const previous = rows.get(key)?.days ?? []
+    rows.set(key, { outletId: shelf.outletId, skuId: shelf.skuId,
+      days: [...previous.filter(row => row.day > day - HISTORY_DAYS), { day, soldQty: sold.get(key) ?? 0 }] })
+  }
+  // Keep stale final observations: without a stocked day there is no evidence of falling demand.
+  return OutletStockHistorySchema.parse([...rows.values()].sort((a, b) => compare(a.outletId, b.outletId) || compare(a.skuId, b.skuId)))
+}
+
+export const makeOutletReorderDay = (options: { supplierBetaFromContent?: boolean; inStockRate?: boolean }): OutletReorderDay => ({ day, content, shelves, recentSales, outletStockHistory, openOrders, offers, reorderMultiplierBps, rng, priceMath }) => {
   const multipliers = new Map(Object.entries(reorderMultiplierBps ?? {}).map(([companyId, bps]) => [CompanyIdSchema.parse(companyId), BpsSchema.parse(bps)]))
   safe(day)
   if (day === 0) throw new RangeError('Market day must be positive')
@@ -54,6 +79,13 @@ export const makeOutletReorderDay = (options: { supplierBetaFromContent?: boolea
   const outlets = new Map(content.outlets.map(outlet => [outlet.id, outlet]))
   const categories = new Map(content.categories.map(category => [category.id, category]))
   const marketCategories = new Map(content.market?.categories.map(row => [row.categoryId, row]))
+  const observations = options.inStockRate && outletStockHistory !== undefined
+    ? new Map(OutletStockHistorySchema.parse(outletStockHistory).map(row => {
+      if (!skus.has(row.skuId) || !outlets.has(row.outletId) || row.days.some(entry => entry.day > day)) {
+        throw new RangeError('Unknown or future stock observation')
+      }
+      return [observationKey(row.outletId, row.skuId), row] as const
+    })) : undefined
   const byOutlet = new Map(content.outlets.map(outlet => [outlet.id, {
     stock: [] as typeof stock, pending: [] as typeof openOrders,
     stockBySku: new Map<string, number[]>(), pendingBySku: new Map<string, number[]>(),
@@ -117,8 +149,20 @@ export const makeOutletReorderDay = (options: { supplierBetaFromContent?: boolea
       const suppliers = index.offersBySku.get(skuId)!
         .sort((a, b) => a.wholesalePriceVnd - b.wholesalePriceVnd || compare(a.companyId, b.companyId))
       const sold = sum(index.salesBySku.get(skuId) ?? [])
-      const target = sold === 0 ? (day <= HISTORY_DAYS ? openingGtTarget(content, outlet.id, skuId) : TRIAL_PACKS) : safe(Number((BigInt(sold) * BigInt(Math.min(TARGET_COVER_DAYS, sku.expiryDays))
+      let target = sold === 0 ? (day <= HISTORY_DAYS ? openingGtTarget(content, outlet.id, skuId) : TRIAL_PACKS) : safe(Number((BigInt(sold) * BigInt(Math.min(TARGET_COVER_DAYS, sku.expiryDays))
         + BigInt(historyDays - 1)) / BigInt(historyDays)))
+      if (observations) {
+        const observed = observations.get(observationKey(outlet.id, skuId))?.days ?? []
+        const window = observed.filter(row => row.day > day - HISTORY_DAYS)
+        // Immediately before an empty window, only its final stocked day remained in the rate.
+        const days = window.length ? window : observed.slice(-1)
+        const inStockSold = sum(days.map(row => row.soldQty))
+        const lastObservedWindowDay = window.length ? day : (days[0]?.day ?? 1) + HISTORY_DAYS - 1
+        target = !days.length ? openingGtTarget(content, outlet.id, skuId)
+          : inStockSold === 0 ? (lastObservedWindowDay <= HISTORY_DAYS ? openingGtTarget(content, outlet.id, skuId) : TRIAL_PACKS)
+          : safe(Number((BigInt(inStockSold) * BigInt(Math.min(TARGET_COVER_DAYS, sku.expiryDays))
+            + BigInt(days.length - 1)) / BigInt(days.length)))
+      }
       const onHand = sum(index.stockBySku.get(skuId) ?? [])
       const onOrder = sum(index.pendingBySku.get(skuId) ?? [])
       let needed = Math.min(room, Math.max(0, target - onHand - onOrder))

@@ -6,7 +6,7 @@ import {
   CompanyProfileSchema, ContentSchema, EventsModeSchema, IdSchema, PriceIndexBpsSchema, SeedSchema, SignedMoneyVndSchema,
   type Command, type Content, type MatchConfig, type MatchState, type RoundResult, type WeeklyReport,
 } from '@tc/contracts'
-import { applyTechCommand, createInitialState, resolveWeek, roundCommands, scoreFinalMatch, setupPicks, startMatch, validateCommands } from '@tc/sim-core'
+import { applyTechCommand, createInitialState, marketModels, resolveWeek, roundCommands, scoreFinalMatch, setupPicks, startMatch, validateCommands } from '@tc/sim-core'
 import { MatchConfigSchema, seatAvailable } from '@tc/contracts'
 import { BETA_PRESET, betaContent, matchConfig, playerCommands } from '../match.ts'
 import { median } from '../experiment.ts'
@@ -215,12 +215,15 @@ try {
 } catch (error) { fail(error); }
 `
 
+// Market model A/B on the cloud (e.g. TC_MARKET_MODEL=logit-v3r); worker threads inherit the env, the manifest records it.
+export const betaMarketModel = z.string().refine(id => id in marketModels, 'Unknown market model').parse(process.env.TC_MARKET_MODEL ?? BETA_PRESET.model)
+
 function runBetaJob(job: BetaJob, work: Omit<BetaWork, 'jobs'>): BetaRow[] {
   const { seed, seat, arm } = job, { content, npcModel, events, weeks } = work
   const rows: BetaRow[] = [], traces = new Map<string, number[]>()
   let week = 0
   try {
-    const config = { ...matchConfig(seed, content, BETA_PRESET.model, npcModel, events,
+    const config = { ...matchConfig(seed, content, betaMarketModel, npcModel, events,
       BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52), ...(arm.rngSalt ? { rngSalt: arm.rngSalt } : {}) }
     let state = createInitialState(config, content, [{ id: 'player', name: 'Player', profile: 'PLAYER' },
       ...profiles.map((slot, index) => ({ id: slot.toLowerCase(), name: slot, profile: profiles[(index + (job.profileShift ?? 0)) % profiles.length] }))])
@@ -411,7 +414,7 @@ export function runBetaExperiment(experiment: BetaExperiment, base: Content, met
     console.log(`job ${index + 1}/${jobs.length} ${jobLabel(job)} ${Math.round(performance.now() - started)}ms`)
     return rows
   })
-  const { seed: _seed, matchId: _matchId, ...effectiveConfig } = matchConfig(experiment.seeds[0], content, BETA_PRESET.model,
+  const { seed: _seed, matchId: _matchId, ...effectiveConfig } = matchConfig(experiment.seeds[0], content, betaMarketModel,
     npcModel, experiment.events, BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52)
   return { rows, manifest: {
     ...metadata, name: experiment.name, contentName: experiment.contentName, contentVersion: content.contentVersion,

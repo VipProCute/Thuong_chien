@@ -112,6 +112,13 @@ export const GtOrderSchema = z.strictObject({
 export const RecentSaleSchema = z.strictObject({
   day: SimulationDaySchema, outletId: OutletIdSchema, skuId: SkuIdSchema, supplierCompanyId: CompanyIdSchema, qty: QtySchema,
 })
+export const OutletStockHistorySchema = z.array(z.strictObject({
+  outletId: OutletIdSchema, skuId: SkuIdSchema,
+  days: z.array(z.strictObject({ day: SimulationDaySchema.min(1), soldQty: QtySchema })).min(1).max(7),
+}).refine(row => row.days.every((entry, i) => (i === 0 || entry.day > row.days[i - 1].day)
+  && entry.day >= row.days[row.days.length - 1].day - 6), { message: 'Invalid in-stock observation window' }))
+  .max(10_000).refine(rows => new Set(rows.map(row => `${row.outletId}|${row.skuId}`)).size === rows.length,
+    { message: 'Duplicate outlet stock history' })
 export const ReceivableSchema =z.strictObject({
   id: IdSchema, companyId: CompanyIdSchema, outletId: OutletIdSchema, invoiceId: IdSchema,
   amountVnd: MoneyVndSchema, outstandingVnd: MoneyVndSchema, dueDay: SimulationDaySchema,
@@ -211,6 +218,8 @@ export const MatchStateSchema = z.strictObject({
   receivables: z.array(ReceivableSchema), payables: z.array(PayableSchema),
   ledgerBalances: z.array(LedgerBalancesSchema), publicSignals: z.array(PublicCompanySignalSchema),
   recentSales: z.array(RecentSaleSchema).default([]),
+  /** V3r GT observations before checkout; retain the last stocked day when the window is empty. Engine-only. */
+  outletStockHistory: OutletStockHistorySchema.optional(),
   /** Market model memory across weeks (string key → safe integer). Engine-only, never in an owner projection. */
   marketCarry: z.record(z.string().min(1).max(160), SignedMoneyVndSchema).optional(),
   /** Beta pantry packs, future consumption in standard units, one-return deferrals and loyalty; engine-only. */

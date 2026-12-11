@@ -123,24 +123,28 @@ function stockpileDay(input: SellOutInput, choice: ChoiceResult, projected: Choi
   return { ...choice, carry, memory, stock, sales: [...sales].sort(([a], [b]) => compare(a, b)).map(([, row]) => row) }
 }
 
-const reorderDay = makeOutletReorderDay({ supplierBetaFromContent: true })
-
-export const logitV3: MarketModel = {
-  id: 'logit-v3',
-  // Order per day: pantry consumes due reservations → choice on the reduced needs → extra pantry buys.
-  sellOutDay: input => {
-    input = applyCampaignDemand(input)
-    const daily = choiceNeeds(input)
-    const pantry = advancePantryDay({ day: input.day, content: input.content, memory: input.memory, needs: daily.needs })
-    const chosen = chooseDay({ ...input, memory: pantry.memory, needs: pantry.needs })
-    const result = stockpileDay(input, chosen, daily.needs)
-    return { sales: result.sales, unmet: result.unmet, carry: result.carry, memory: result.memory }
-  },
-  outletReorderDay: input => reorderDay(input).map(order => {
-    const sku = input.content.skus.find(row => row.id === order.skuId)!
-    return sku.outletMarkupBps === undefined ? order
-      : { ...order, shelfPriceVnd: shelfPrice(order.wholesalePriceVnd, sku.categoryId, sku.outletMarkupBps) }
-  }),
-  // Integer packing, wallets and one retry do not promise per-seller monotonicity after rounding.
-  claims: { priceMonotone: false },
+const makeLogitV3 = (inStockRate: boolean): MarketModel => {
+  const reorderDay = makeOutletReorderDay({ supplierBetaFromContent: true, inStockRate })
+  return {
+    id: inStockRate ? 'logit-v3r' : 'logit-v3',
+    // Order per day: pantry consumes due reservations → choice on the reduced needs → extra pantry buys.
+    sellOutDay: input => {
+      input = applyCampaignDemand(input)
+      const daily = choiceNeeds(input)
+      const pantry = advancePantryDay({ day: input.day, content: input.content, memory: input.memory, needs: daily.needs })
+      const chosen = chooseDay({ ...input, memory: pantry.memory, needs: pantry.needs })
+      const result = stockpileDay(input, chosen, daily.needs)
+      return { sales: result.sales, unmet: result.unmet, carry: result.carry, memory: result.memory }
+    },
+    outletReorderDay: input => reorderDay(input).map(order => {
+      const sku = input.content.skus.find(row => row.id === order.skuId)!
+      return sku.outletMarkupBps === undefined ? order
+        : { ...order, shelfPriceVnd: shelfPrice(order.wholesalePriceVnd, sku.categoryId, sku.outletMarkupBps) }
+    }),
+    // Integer packing, wallets and one retry do not promise per-seller monotonicity after rounding.
+    claims: { priceMonotone: false },
+  }
 }
+
+export const logitV3 = makeLogitV3(false)
+export const logitV3r = makeLogitV3(true)
