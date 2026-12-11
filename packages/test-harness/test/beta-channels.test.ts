@@ -378,6 +378,12 @@ describe('T341 paired channel experiment', () => {
     expect(onlineKindEvidence(channels([order]), channels([]), entries, terms, 2, finals)).toEqual({
       marketplaceOrders: 1, d2cOrders: 0, marketplaceRevenueVnd: -100, d2cRevenueVnd: 0,
       marketplaceCogsVnd: -55, d2cCogsVnd: 0, marketplaceFeesVnd: 10, d2cFeesVnd: 0 })
+    // Engine ledger rows carry generic tx ids: a single-kind company still attributes them, an unknown kind fails.
+    const generic = entries.map(entry => ({ ...entry, txId: 'tx_2_7' }))
+    const market = { kind: 'MARKETPLACE' as const, status: 'OPEN' as const, openedWeek: 1, activationWeek: 1, closedWeek: null }
+    expect(onlineKindEvidence(channels([order]), { ...channels([]), onlineChannels: [market] as CompanyChannelState['onlineChannels'] }, generic, terms, 2, finals))
+      .toEqual(onlineKindEvidence(channels([order]), channels([]), entries, terms, 2, finals))
+    expect(() => onlineKindEvidence(channels([order]), channels([]), generic, terms, 2, finals)).toThrow('Missing online ledger order tx_2_7')
     expect(smallOrderEvidence(channels([returned]), channels([]), [], terms, 3)).toEqual(empty)
     const inTransit = { ...order, status: 'IN_TRANSIT' as const, deliveredDay: null, recognizedRevenueVnd: 0, settlement: null,
       fees: { ...order.fees, platformVnd: 0 } }

@@ -175,9 +175,11 @@ export function onlineKindEvidence(opening: CompanyChannelState | undefined, clo
       byKind.get(term.kind)!.push(entry)
     } else if (onlineCauses.has(entry.cause)) {
       const id = entry.txId.replace(/^online-(dispatch|deliver|return)-/, '')
-      const order = orders.get(id)
-      if (!order) throw new Error(`Missing online ledger order ${id}`)
-      byKind.get(order.kind)!.push(entry)
+      // The round reposts order entries under generic tx_<week>_<n> ids, so only a single-kind company is attributable.
+      const kinds = [...new Set([...(opening?.onlineChannels ?? []), ...(closing?.onlineChannels ?? [])].map(channel => channel.kind))]
+      const kind = orders.get(id)?.kind ?? (kinds.length === 1 ? kinds[0] : undefined)
+      if (!kind) throw new Error(`Missing online ledger order ${id}`)
+      byKind.get(kind)!.push(entry)
     }
   }
   const marketplace = byKind.get('MARKETPLACE') ?? [], d2c = byKind.get('D2C') ?? []
