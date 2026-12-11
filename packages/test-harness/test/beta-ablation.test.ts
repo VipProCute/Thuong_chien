@@ -1,4 +1,7 @@
 import { spawnSync } from 'node:child_process'
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadContent } from '@tc/content'
@@ -10,7 +13,7 @@ import { b4EquippedPlayer, b4Equipment, b4Portfolio } from '../src/b4-equipped-p
 import * as common from '../src/experiments/beta-common.ts'
 import { createExperiment as techExperiment } from '../src/experiments/beta-tech-value.ts'
 import {
-  ablateContent, arms, controlArms, contentHash, createExperiment, parseCli, runAblationExperiment, summary, summarizeAblation,
+  ablateContent, arms, controlArms, contentHash, createExperiment, parseCli, runAblationExperiment, summary, summarizeAblation, summarizeAblationDirectories,
   type AblationArm,
 } from '../src/experiments/beta-ablation.ts'
 
@@ -63,6 +66,162 @@ function controlFixture(seed = 1, jitter = [10, -20, 30], seat = 'seat-a', baseS
     ...(row.week === 52 ? { scoreBps: baseScore + (i ? jitter[i - 1] : 0),
       v2ProfitScoreBps: baseScore + (i ? jitter[i - 1] : 0) } : {}) }))) ]
 }
+
+const scratch: string[] = []
+afterEach(async () => { await Promise.all(scratch.splice(0).map(path => rm(path, { recursive: true, force: true }))) })
+
+function pooledFixture(seed: number, complete = true): common.BetaRow[] {
+  return controlFixture(seed).flatMap(row => Array.from({ length: 8 }, (_, slot): common.BetaRow => {
+    const rank = slot + 1, jitter = seed === 1 && row.arm.startsWith('jitter-')
+    const finalRank = jitter && row.arm === 'jitter-1' && slot < 2 ? 3 - rank
+      : jitter && row.arm === 'jitter-3' ? rank % 8 + 1 : rank
+    return { scoreBps: '', v2ProfitScoreBps: '', v2SeatShareScoreBps: '', v2CapitalScoreBps: '', v2ResilienceScoreBps: '', tier: '',
+      ...row, companyId: slot ? `npc-${slot}` : 'player', profile: slot ? common.profiles[slot - 1] : 'PLAYER',
+      finalRank: row.week === 52 ? finalRank : '', exposure: complete ? 'complete' : 'incomplete',
+      wmsLive: 1, tmsLive: 1, synergyLive: 1, pantryLive: 0, reallocationLive: 1,
+      exposureReason: complete ? '' : 'fixture, "replay"\nfailed', techSchedule: '[{"type":"REROLL_SHOP"}]',
+      techPortfolio: '[{"productId":"vin_wms","stars":2}]' }
+  }))
+}
+
+function shardManifest(rows: common.BetaRow[]) {
+  const selected = rows.some(row => row.arm === 'null') ? [...arms, ...controlArms] : [...arms]
+  return { name: 'beta-ablation', gitCommit: 'fixture', contractsVersion: 'test', weeks: 52,
+    seeds: [...new Set(rows.map(row => row.seed))], seats: [...new Set(rows.map(row => row.sampleSeat))].map(id => ({ id })),
+    arms: selected.map(id => ({ id, player: 'service2', b4Equipped: true })), sourceSha256: { runner: 'a'.repeat(64) },
+    armManifests: selected.map(arm => ({ arm, gitCommit: 'fixture', contractsVersion: 'test', contentSha256: (arm.startsWith('no-') ? 'b' : 'a').repeat(64),
+      effectiveConfig: { events: 'off', risks: 'off' }, playerPolicies: { [arm]: 'b4-equipped' } })) }
+}
+
+async function shard(root: string, name: string, rows: common.BetaRow[], manifest = shardManifest(rows)) {
+  const directory = join(root, name)
+  await mkdir(directory)
+  await writeFile(join(directory, 'rows.csv'), common.toBetaCsv(rows))
+  await writeFile(join(directory, 'manifest.json'), JSON.stringify(manifest))
+  return directory
+}
+
+async function temporaryDirectory() {
+  const directory = await mkdtemp(join(tmpdir(), 'tc-t403-'))
+  scratch.push(directory)
+  return directory
+}
+
+describe('T403 pooled B-4 summaries', () => {
+  it('ERROR signed block effects seed=1..3 week=52: signed percentages, annual sums, shares and deterministic whole-seed intervals', () => {
+    const rows = [...fixture(1), ...fixture(2, [0, 0, 0, 0, 0]), ...fixture(3, [-100, 100, -100, -100, -100])]
+    const result = summarizeAblation(rows), effect = result.effects.find(row => row.arm === 'no-wms' && row.seat === 'ALL')!
+    expect(effect.scoreDeltaPct?.mean).toBeCloseTo(20 / 3)
+    expect(effect.scoreDeltaPct).toMatchObject({ median: 0, positiveShare: 1 / 3, negativeShare: 1 / 3, tieShare: 1 / 3,
+      seedBlocks: 3, bootstrap95: { mean: [-10, 30], median: [-10, 30] } })
+    expect(effect.profitDeltaVnd.mean).toBeCloseTo(2000 / 3)
+    expect(effect.profitDeltaVnd).toMatchObject({ median: 0, positiveShare: 1 / 3, negativeShare: 1 / 3, tieShare: 1 / 3,
+      bootstrap95: { mean: [-1000, 3000], median: [-1000, 3000] } })
+    expect(effect.absoluteScoreChangePct?.median).toBe(10)
+    expect(summarizeAblation([...rows].reverse()).effects).toEqual(result.effects)
+    expect(summarizeAblation(rows)).toEqual(result)
+    const correlated = Array.from({ length: 20 }, (_, index) => [
+      ...fixture(1, [0, 0, 0, 0, 0], `seat-${index}`), ...fixture(2, [100, 100, 100, 100, 100], `seat-${index}`),
+    ]).flat()
+    const block = summarizeAblation(correlated).effects.find(row => row.arm === 'no-wms' && row.seat === 'ALL')!
+    // Forty independent-pair draws would concentrate near 5%; two whole seed blocks retain the 0% and 10% endpoints.
+    expect(block).toMatchObject({ pairs: 40, seedBlocks: 2, scoreDeltaPct: { mean: 5, median: 5,
+      bootstrap95: { mean: [0, 10], median: [0, 10] } } })
+    const zero = summarizeAblation(fixture(1, [0, 0, 0, 0, 0], 'seat-a', 0, 0))
+    expect(zero.effects[0].scoreDeltaPct).toBeNull()
+    expect(zero.effects[0].profitDeltaVnd.bootstrap95.mean).toEqual([0, 0])
+  })
+
+  it('ERROR pooled merge seed=1..2 week=1..52: two shards equal one combined raw-row shard, including all NPCs and quoted CSV', async () => {
+    const root = await temporaryDirectory(), first = pooledFixture(1), second = pooledFixture(2, false)
+    const a = await shard(root, 'a', first), b = await shard(root, 'b', second)
+    const combined = await shard(root, 'combined', [...second, ...first].reverse())
+    const result = await summarizeAblationDirectories([b, a], join(root, 'pooled'))
+    expect(await summarizeAblationDirectories([combined], join(root, 'single'))).toEqual(result)
+    expect(await readFile(join(root, 'pooled', 'summary.json'), 'utf8')).toBe(await readFile(join(root, 'single', 'summary.json'), 'utf8'))
+    const report = await readFile(join(root, 'pooled', 'summary.md'), 'utf8')
+    expect(report).toBe(await readFile(join(root, 'single', 'summary.md'), 'utf8'))
+    expect(result.sampling).toMatchObject({ seeds: [1, 2], seedBlocks: 1, scheduledCohorts: 2, eligibleCohorts: 1,
+      pairsPerArm: { base: 1, 'no-wms': 1, 'jitter-1': 1 }, bootstrapSeed: 403, bootstrapResamples: 2000 })
+    expect(result.noise?.[0]).toMatchObject({ jitterPairs: 3, noisePct: 3 })
+    expect(result.jitter?.[0]).toMatchObject({ pairs: 3, seedBlocks: 1, absoluteScoreChangePct: { median: 2, q90: 3, q95: 3,
+      bootstrap95: { median: [2, 2], q90: [3, 3], q95: [3, 3] } } })
+    expect(result.rankChanges).toContainEqual({ cohort: 'scheduled', seat: 'ALL', role: 'PLAYER', pairs: 6, measuredPairs: 6, changed: 2, changeShare: 1 / 3 })
+    expect(result.rankChanges).toContainEqual({ cohort: 'scheduled', seat: 'ALL', role: 'NPC', pairs: 42, measuredPairs: 42, changed: 8, changeShare: 8 / 42 })
+    expect(result.rankChanges).toContainEqual({ cohort: 'eligible', seat: 'ALL', role: 'NPC', pairs: 21, measuredPairs: 21, changed: 8, changeShare: 8 / 21 })
+    expect(report).toContain('diagnostic, not a gate')
+    expect(report).toContain('Signed annual profit delta VND:')
+    expect(report).toContain('eligible/scheduled cohorts=1/2')
+    const none = summarizeAblation(second)
+    expect(none.effects[0].profitDeltaVnd.bootstrap95.mean).toBeNull()
+    expect(none.jitter?.[0].absoluteScoreChangePct).toBeNull()
+  })
+
+  it('ERROR pooled jitter intervals seed=1..2 week=52: pools raw tails instead of shard quantiles and blocks all salts', () => {
+    const result = summarizeAblation([...controlFixture(1), ...controlFixture(2, [100, 200, 300])])
+    expect(result.jitter?.[0]).toMatchObject({ pairs: 6, seedBlocks: 2,
+      absoluteScoreChangePct: { median: 6.5, q90: 30, q95: 30, bootstrap95: { median: [2, 20], q90: [3, 30], q95: [3, 30] } } })
+    expect(result.noise?.[0].noisePct).toBe(30)
+    const unknown = summarizeAblation(controlFixture())
+    expect(unknown.rankChanges?.find(row => row.role === 'PLAYER')?.changeShare).toBeNull()
+  })
+
+  it('ERROR pooled provenance seed=1..2 week=0: refuses mixed commits, hashes, arms, configs and source revisions', async () => {
+    const root = await temporaryDirectory(), aRows = pooledFixture(1), bRows = pooledFixture(2)
+    const a = await shard(root, 'a', aRows)
+    for (const [index, alter] of [
+      (m: ReturnType<typeof shardManifest>) => { m.gitCommit = 'other'; m.armManifests.forEach(row => { row.gitCommit = 'other' }) },
+      (m: ReturnType<typeof shardManifest>) => { m.armManifests[1].contentSha256 = 'c'.repeat(64) },
+      (m: ReturnType<typeof shardManifest>) => { m.arms.pop(); m.armManifests.pop() },
+      (m: ReturnType<typeof shardManifest>) => { m.armManifests[0].effectiveConfig.events = 'on' },
+      (m: ReturnType<typeof shardManifest>) => { m.sourceSha256.runner = 'c'.repeat(64) },
+      (m: ReturnType<typeof shardManifest>) => { m.contractsVersion = 'other' },
+    ].entries()) {
+      const manifest = shardManifest(bRows); alter(manifest)
+      const b = await shard(root, `bad-${index}`, bRows, manifest)
+      await expect(summarizeAblationDirectories([a, b], join(root, 'out'))).rejects.toThrow(/ablation-manifest/)
+    }
+    await expect(readFile(join(root, 'out', 'summary.json'))).rejects.toThrow()
+  })
+
+  it('ERROR pooled validation seed=1 week=1..52: refuses duplicates, missing scheduled seeds/NPCs, malformed CSV and unsafe money', async () => {
+    const root = await temporaryDirectory(), rows = pooledFixture(1), a = await shard(root, 'a', rows)
+    await expect(summarizeAblationDirectories([a, a], join(root, 'out'))).rejects.toThrow(/ablation-duplicate/)
+    const schedule = shardManifest(rows); schedule.seeds.push(2)
+    const missing = await shard(root, 'missing', rows, schedule)
+    await expect(summarizeAblationDirectories([missing], join(root, 'out'))).rejects.toThrow(/ablation-schedule/)
+    const npc = await shard(root, 'npc', rows.filter(row => row.arm !== 'jitter-2' || row.companyId !== 'npc-7'))
+    await expect(summarizeAblationDirectories([npc], join(root, 'out'))).rejects.toThrow(/ablation-company-pair/)
+    const exposure = await shard(root, 'exposure', rows.map(({ exposure: _exposure, ...row }) => row))
+    await expect(summarizeAblationDirectories([exposure], join(root, 'out'))).rejects.toThrow(/ablation-exposure/)
+    const shifts = await shard(root, 'shifts', [0, 1].flatMap(profileShift => rows.map(row => ({ ...row, profileShift }))))
+    await expect(summarizeAblationDirectories([shifts], join(root, 'out'))).rejects.toThrow(/ablation-schedule/)
+    const bad = await shard(root, 'bad', rows)
+    const csv = await readFile(join(bad, 'rows.csv'), 'utf8')
+    for (const invalid of [csv + '"unterminated', csv.replace('arm,seed', 'arm,arm'), csv.replace(',1000,1000,5000,', ',1000,9007199254740992,5000,'),
+      csv.replace(',1000,1000,5000,', ',1000,NaN,5000,'), csv.replace(',1000,1000,5000,', ',1000,0.5,5000,')]) {
+      expect(invalid).not.toBe(csv)
+      await writeFile(join(bad, 'rows.csv'), invalid)
+      await expect(summarizeAblationDirectories([bad], join(root, 'out'))).rejects.toThrow()
+    }
+  })
+
+  it('ERROR pooled CLI seed=1 week=0: accepts variadic/repeated shard flags and dispatches without experiment jobs', async () => {
+    expect(parseCli(['beta-ablation', '--summarize', 'a', 'b', '--output-dir', 'out']).summarizeDirs).toEqual(['a', 'b'])
+    expect(parseCli(['beta-ablation', '--summarize', 'a', '--summarize', 'b', '--output-dir', 'out']).summarizeDirs).toEqual(['a', 'b'])
+    for (const flags of [['--summarize', 'a'], ['--summarize', 'a', '--output-dir', 'out', '--controls'], ['a', '--output-dir', 'out']]) {
+      expect(() => parseCli(['beta-ablation', ...flags])).toThrow()
+    }
+    const root = await temporaryDirectory(), a = await shard(root, 'a', pooledFixture(1)), out = join(root, 'out')
+    const result = spawnSync(process.execPath, [fileURLToPath(new URL('../src/experiment-cli.ts', import.meta.url)),
+      'beta-ablation', '--summarize', a, '--output-dir', out], { encoding: 'utf8', timeout: 30_000 })
+    expect(result.stderr).toBe('')
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain('pooled summary only')
+    expect(result.stdout).not.toContain('job ')
+    expect(JSON.parse(await readFile(join(out, 'summary.json'), 'utf8')).sampling.seeds).toEqual([1])
+  }, 30_000)
+})
 
 describe('T400 null and market-jitter controls', () => {
   it('ERROR controls CLI seed=1 week=0: opt-in arms clone unchanged content and default output stays unchanged', () => {
