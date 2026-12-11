@@ -1,7 +1,7 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-12-11 afternoon, session 13 (coordinator Opus). `main` = T400 merge 932acdb (pushed). Read "Session 13 (afternoon)" first.
+Last update: 2026-12-11 evening, session 13 (coordinator Opus). `main` = T402 merge 2c9cd3d (pushed). Read "Session 13 (evening)" first.
 **Heavy runs go to Modal, not the user's machine** (user, 2026-12-01): `python -m modal run --detach scripts/modal/tune_npc.py --label <name> [--cmd "<npm command>"] --cores N --budget-usd X` ships `git archive $TC_REF` and caps cost by timeout. Modal Starter gives 30 USD credit per month (reset on the 1st); the user's cap is the 30 USD credit, max 25 USD per run. Logs and results: volume `tc-tune-npc` (`python -m modal volume get tc-tune-npc run-<sha>-<label>.log .`). Spend today ~0.1 USD before the big runs.
 Also read before any market, content-balance or engine work: `docs/PLAN-MARKET.md` (status table, gates G1–G4) and `docs/ENGINE-INTEGRATION.md` (how market models plug in). For NPCs: `docs/model/npc-utility-v1.md`.
 
@@ -67,6 +67,18 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
 - Worktree note: a fresh worktree has no `node_modules`; create junctions `node_modules/@tc/*` → the worktree packages before trusting cross-package tests (PowerShell `New-Item -ItemType Junction`).
 
 **Suites on the clean branch at the pause (2026-11-30 ~17:10):** contracts 246, content 11, web 153, server 193 (+4 Postgres skipped, run with `--no-file-parallelism`), sim-core 637 (+1 skipped, serial). Harness: see the merge commit message. Two sim-core cases and one stock-days case are skipped until T82 brings week-1 orders back (`shortcut:` comments).
+
+## Session 13 (2026-12-11 evening) — pooled B-4 verdict, B-10 with T401, T403/T404
+- **Merged** T401+T401b (8383a3b) and T402 (2c9cd3d), pushed. T401b grew a second fix: setup rows are generic `tx_` ids too (b10q died on `Unknown online setup kind`); the engine keeps generic ids on purpose (server PK = match+tx_id). Suites: v13c (T401b) and v13d (T402) harness 45 files green. Local full-harness runs by workers show `beta-h08`/`beta-ablation` timeouts only under CPU contention (beta-h08 alone: 6/6).
+- **R32 done** (`docs/reviews/r32-market-noise.md`): deterministic path sensitivity, not nondeterminism; amplification = shelf allocation → sell-out → reorder → profit, plus NPC thresholds; score formula is not the cause; no learned loyalty exists. Per-shard "q95" with 9–18 pairs = the maximum. Levers in order: operation-keyed tie RNG, reorder recovery hysteresis, NPC threshold hysteresis. Seeds: ~200 seed blocks for tails.
+- **T403** (gpt-6.1-sol, branch `task/T403-b4-pooled` ae8b791, on top of T402; Actions suite **`v13e-ae8b791`** → merge if green): `beta-ablation --summarize <shard dirs> --output-dir` = pooled verdict, signed effects with seed-block bootstrap, rank-change shares. Applied to b4c (`_tc_gha_out/b4c-4154c08/merged/summary.md`, 12 eligible seed blocks, 37 pairs/arm):
+  - signed Δscore mean [95 %]: **no-wms −6.2 % [−9.0, −3.3]**, **no-tms −0.74 % [−0.81, −0.67]** (real, tiny), **no-synergy −2.5 % [−4.4, −0.7]**, no-pantry +2.4 % [−0.5, 5.2] (unclear), no-reallocation −5.6 % [−10.0, −0.9] (median −15 %).
+  - jitter |Δscore|: median 3.2 % [2.9, 3.9], q95 13.7 % [9.5, 19.2]. **Player final rank changes on 43 % of re-draws, NPCs 61 %.**
+  - Reading: WMS and reallocation clear 2 % as expected effects; synergy borderline; TMS is real but < 1 % (freight base, R31); the single-pair gate is noise-limited.
+- **B-4 pilot `b4p-1ea6121`** running: 16 shards × 4 seeds (seeds 17–80) × 4 seats, `--controls`. Summarize with T403 once merged.
+- **B-5 controls `b5c-2b47867`** running (8 seeds × 20 seats, 12 arms).
+- **B-10 `b10r-1063cb5`** (T401 policy; merged `_tc_gha_out/b10r-1063cb5/merged`): C03/C05/C16/C17/C20 never open online (mostly `no-surplus`: 14-day GT cover leaves no surplus by construction); C18 marketplace 157 orders, 2/8 wins, median −0.4M; **C19 still 8/8 (+307.6M)**, D2C only C19. → **T404** (gpt-6.1-sol, branch `task/T404-online-stock` from main): provision stock for a positive online forecast instead of waiting for surplus. Then rerun B-10; the C19 reach probe (R30) only after that.
+- **Open PO questions:** B-6 scope (R27 §8); acceptable luck level per 52-week match (R32) — propose with the 64-seed pilot numbers.
 
 ## Session 13 (2026-12-11 afternoon) — T400 merged, noise floor measured, T401b, T402/R32
 - **T400 merged** (932acdb, pushed): suites `v13a-4154c08` all 4 shards green (sim-core 116 files, harness 45, server 41, contracts/content/web).
