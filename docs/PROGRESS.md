@@ -1,7 +1,7 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-12-11 evening, session 13 (coordinator Opus). `main` = T402 merge 2c9cd3d (pushed). Read "Session 13 (evening)" first.
+Last update: 2026-12-11 night, session 13 (coordinator Opus). `main` = T403 merge 9ec8fe4 (pushed). Read "Session 13 (night)" first.
 **Heavy runs go to Modal, not the user's machine** (user, 2026-12-01): `python -m modal run --detach scripts/modal/tune_npc.py --label <name> [--cmd "<npm command>"] --cores N --budget-usd X` ships `git archive $TC_REF` and caps cost by timeout. Modal Starter gives 30 USD credit per month (reset on the 1st); the user's cap is the 30 USD credit, max 25 USD per run. Logs and results: volume `tc-tune-npc` (`python -m modal volume get tc-tune-npc run-<sha>-<label>.log .`). Spend today ~0.1 USD before the big runs.
 Also read before any market, content-balance or engine work: `docs/PLAN-MARKET.md` (status table, gates G1–G4) and `docs/ENGINE-INTEGRATION.md` (how market models plug in). For NPCs: `docs/model/npc-utility-v1.md`.
 
@@ -67,6 +67,16 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
 - Worktree note: a fresh worktree has no `node_modules`; create junctions `node_modules/@tc/*` → the worktree packages before trusting cross-package tests (PowerShell `New-Item -ItemType Junction`).
 
 **Suites on the clean branch at the pause (2026-11-30 ~17:10):** contracts 246, content 11, web 153, server 193 (+4 Postgres skipped, run with `--no-file-parallelism`), sim-core 637 (+1 skipped, serial). Harness: see the merge commit message. Two sim-core cases and one stock-days case are skipped until T82 brings week-1 orders back (`shortcut:` comments).
+
+## Session 13 (2026-12-11 night) — decisions taken (user delegated), 64-seed pilot, T404/T405
+- **User delegated both open design questions to the CTO (2026-12-11: "chọn cách tối ưu nhất theo bạn đánh giá").** Decisions:
+  1. **B-6: keep the GDD bands unchanged** (B-6a 0.5–0.8, B-6b 10–25 %). Judge them on the real game (full content, events on); stationary events-off runs are diagnostics only. **No recency change to scoring** (it would lower B-6a further, R27 §8).
+  2. **Luck budget (internal targets for the damping work):** same-policy market re-draw changes the player's final rank in **≤ 25 %** of matches (now 47 %), median |Δscore| **≤ 2 %** (now 2.7 %), and B-6a reaches ≥ 0.5. Fix the game, do not loosen gates (R32).
+  3. **Order of levers:** T405 outlet reorder from the in-stock sell rate (one loop drives both luck and the no-comeback trap) → measure → then operation-keyed tie RNG (R32 lever 1) → NPC threshold hysteresis (lever 3). TMS freight base (R31, 100 VND/pack) revisited after damping.
+- **B-4 pilot `b4p-1ea6121`** (seeds 17–80 × 4 seats, all 256 scheduled pairs per arm, seed-block 95 %): no-wms **−4.9 % [−6.2, −3.6]**, no-reallocation **−4.6 % [−6.7, −2.5]**, no-tms −0.56 % [−0.59, −0.53], no-synergy −0.5 % [−1.3, +0.3], no-pantry 0.0 % [−0.8, +0.8]. Jitter: median 2.7 % [2.5, 3.1], q95 13.7 % [12.0, 14.5]; **player rank changes 47 %, NPC 62 %**. Computed with `scratchpad/pilot.py` (Python) because **`beta-ablation --summarize` runs out of memory on 16 shards (547 MB CSV, even at 12 GB heap)** → fix later: stream rows / drop JSON columns.
+- **B-5 controls `b5c-2b47867`** (8 seeds × 20 seats): rows failing 2× / failing within noise, of 160: beta-down 36/23, beta-up 54/47, lambda-down 38/22, lambda-up 47/35, **price-down 109/99**, price-up 35/27, demand-down 51/42, demand-up 41/28. Noise explains part; price and β sensitivity remain real. Revisit after T405 (the same loop amplifies parameter changes).
+- **T404** done (09ba662, branch `task/T404-online-stock`, worker + ownership addendum for `service-player.ts` extraStock / `beta-channels.ts` provisionedPacks). Actions: suite **`v13f-09ba662`** → merge if green; **`b10s-09ba662`** B-10 rerun → compare with b10r.
+- **T405** running (gpt-6.1-sol, branch `task/T405-reorder-recovery` from main): market model `logit-v3r` (reorder target from in-stock sell rate; no collapse after a stockout week), optional state field approved, contracts 0.12.18, `--market-model` on beta-ablation / beta-npc-strength. Then on Actions: B-4 jitter (`--controls`) v3 vs v3r on the same seeds, and B-6 (`beta-npc-strength`, events on) with v3r.
 
 ## Session 13 (2026-12-11 evening) — pooled B-4 verdict, B-10 with T401, T403/T404
 - **Merged** T401+T401b (8383a3b) and T402 (2c9cd3d), pushed. T401b grew a second fix: setup rows are generic `tx_` ids too (b10q died on `Unknown online setup kind`); the engine keeps generic ids on purpose (server PK = match+tx_id). Suites: v13c (T401b) and v13d (T402) harness 45 files green. Local full-harness runs by workers show `beta-h08`/`beta-ablation` timeouts only under CPU contention (beta-h08 alone: 6/6).
