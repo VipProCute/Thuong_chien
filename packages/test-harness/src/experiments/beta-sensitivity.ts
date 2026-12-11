@@ -13,9 +13,12 @@ import { BETA_PRESET, matchConfig } from '../match.ts'
 import { defineBetaExperiment, experimentContent, playerPolicy, profiles, type Seat } from './beta-common.ts'
 
 export const arms = ['base', 'beta-down', 'beta-up', 'lambda-down', 'lambda-up', 'price-down', 'price-up', 'demand-down', 'demand-up'] as const
-export type SensitivityArm = typeof arms[number]
+export const controlArms = ['jitter-1', 'jitter-2', 'jitter-3'] as const
+const allArms = [...arms, ...controlArms] as const
+export type SensitivityArm = typeof allArms[number]
+const controlSalts: Partial<Record<SensitivityArm, string>> = { 'jitter-1': 'j1', 'jitter-2': 'j2', 'jitter-3': 'j3' }
 export const checkpoints = [13, 26, 52] as const
-const ArmSchema = z.enum(arms)
+const ArmSchema = z.enum(allArms)
 const player = { id: 'service2', priceIndexBps: 10_000, coverDays: 14, player: 'service2' as const }
 
 export function sensitivityContent(input: Content, treatment: SensitivityArm): Content {
@@ -62,16 +65,19 @@ export type ShareRatio = SensitivityRow & {
   baseShareBps: number | null; ratio: number | null; fold: number | null; status: 'compared' | 'skipped' | 'unavailable' | 'moved'
 }
 
-export function compareShares(input: SensitivityRow[], weeks: number = 52): ShareRatio[] {
+export function compareShares(input: SensitivityRow[], weeks: number = 52, expectedArms: readonly SensitivityArm[] = arms): ShareRatio[] {
+  const declared = z.array(ArmSchema).nonempty().parse(expectedArms)
+  if (!declared.includes('base') || new Set(declared).size !== declared.length) throw new Error('Invalid sensitivity arms')
   const expectedWeeks = checkpoints.filter(week => week <= z.number().int().min(1).max(52).parse(weeks))
   if (!expectedWeeks.length || !input.length) throw new Error(`ERROR beta-sensitivity-empty seed=none week=${weeks}`)
   const rows = z.array(RowSchema).parse(input), index = new Map<string, SensitivityRow>()
   const key = (row: SensitivityRow, arm = row.arm, week = row.week) => `${row.sampleSeat}|${row.seed}|${week}|${row.companyId}|${arm}`
   for (const row of rows) {
+    if (!declared.includes(row.arm)) throw new Error(`ERROR beta-sensitivity-undeclared-${row.arm} seed=${row.seed} week=${row.week}`)
     if (!expectedWeeks.includes(row.week as typeof checkpoints[number]) || index.has(key(row))) throw new Error(`ERROR beta-sensitivity-duplicate-or-week seed=${row.seed} week=${row.week}`)
     index.set(key(row), row)
   }
-  for (const row of rows) for (const week of expectedWeeks) for (const arm of arms) {
+  for (const row of rows) for (const week of expectedWeeks) for (const arm of declared) {
     if (!index.has(key(row, arm, week))) throw new Error(`ERROR beta-sensitivity-missing-${arm} seed=${row.seed} week=${week}`)
   }
   return rows.filter(row => row.arm !== 'base').map(row => {
@@ -85,17 +91,25 @@ export function compareShares(input: SensitivityRow[], weeks: number = 52): Shar
 }
 
 export function summarizeRatios(rows: ShareRatio[]) {
-  const groups = new Map<string, ShareRatio[]>()
+  const controls = rows.some(row => row.arm.startsWith('jitter-'))
+  const groups = new Map<string, ShareRatio[]>(), jitter = new Map<string, number[]>()
   for (const row of rows) for (const category of ['ALL', row.categoryId]) {
     const key = `${row.arm}|${category}`, group = groups.get(key) ?? []
     group.push(row); groups.set(key, group)
+    if (row.arm.startsWith('jitter-') && row.fold !== null) {
+      const folds = jitter.get(category) ?? []
+      folds.push(row.fold); jitter.set(category, folds)
+    }
   }
+  const noise = new Map([...jitter].map(([category, folds]) => [category, folds.sort((a, b) => a - b)[Math.ceil(folds.length * 0.95) - 1]]))
   return [...groups].map(([key, group]) => {
     const [arm, categoryId] = key.split('|'), folds = group.flatMap(row => row.fold === null ? [] : [row.fold]).sort((a, b) => a - b)
     const max = folds.at(-1) ?? null, p95 = folds[Math.ceil(folds.length * 0.95) - 1] ?? null
     const unavailable = group.filter(row => row.status === 'unavailable').length
     return { arm, categoryId, compared: folds.length, skipped: group.filter(row => row.status === 'skipped').length,
-      unavailable, moved: group.filter(row => row.status === 'moved').length, max, p95, pass: max !== null && max <= 2 && unavailable === 0 }
+      unavailable, moved: group.filter(row => row.status === 'moved').length, max, p95, pass: max !== null && max <= 2 && unavailable === 0,
+      ...(controls ? { jitterP95Fold: noise.get(categoryId) ?? null,
+        ...(!arm.startsWith('jitter-') ? { withinNoise: p95 !== null && p95 <= Math.max(2, noise.get(categoryId) ?? 2) && unavailable === 0 } : {}) } : {}) }
   })
 }
 
@@ -103,7 +117,8 @@ export function runSensitivityArm(base: Content, seat: Seat, seed: number, arm: 
   SeedSchema.parse(seed); ArmSchema.parse(arm)
   z.number().int().min(13).max(52).parse(weeks)
   const content = sensitivityContent(base, arm)
-  const config = matchConfig(seed, content, BETA_PRESET.model, BETA_PRESET.npc, 'off', BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52)
+  const config = { ...matchConfig(seed, content, BETA_PRESET.model, BETA_PRESET.npc, 'off', BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52),
+    ...(controlSalts[arm] ? { rngSalt: controlSalts[arm] } : {}) }
   let state = createInitialState(config, content, [{ id: 'player', name: 'Player', profile: 'PLAYER' },
     ...profiles.map(profile => ({ id: profile.toLowerCase(), name: profile, profile }))])
   // Freeze baseline setup picks so a price perturbation cannot change who competes in each paired market.
@@ -136,7 +151,7 @@ export function runSensitivityArm(base: Content, seat: Seat, seed: number, arm: 
 export function parseCli(args: string[], environment: NodeJS.ProcessEnv = process.env) {
   const { positionals, values } = parseArgs({ args, allowPositionals: true, options: {
     seeds: { type: 'string' }, 'seed-from': { type: 'string' }, seats: { type: 'string' }, 'seat-from': { type: 'string' },
-    weeks: { type: 'string' }, threads: { type: 'string' }, 'output-dir': { type: 'string' },
+    weeks: { type: 'string' }, threads: { type: 'string' }, 'output-dir': { type: 'string' }, controls: { type: 'boolean' },
   } })
   z.tuple([z.literal('beta-sensitivity')]).parse(positionals)
   const integer = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().nonnegative().safe()).optional()
@@ -146,7 +161,7 @@ export function parseCli(args: string[], environment: NodeJS.ProcessEnv = proces
   const weeks = z.number().int().min(13).max(52).parse(integer.parse(values.weeks) ?? 52)
   const threads = z.number().int().positive().safe().parse(Number(values.threads ?? environment.TC_THREADS ?? 2))
   const outputDir = z.string().min(1).parse(values['output-dir'] ?? fileURLToPath(new URL('../../results/beta-sensitivity/', import.meta.url)))
-  return { experiment, weeks, threads, outputDir }
+  return { experiment, weeks, threads, outputDir, controls: values.controls ?? false, arms: values.controls ? allArms : arms }
 }
 
 type Job = { seat: Seat; seed: number; arm: SensitivityArm }
@@ -203,20 +218,28 @@ function csv<T extends object>(rows: T[]) {
 
 export async function runCli() {
   try {
-    const { experiment, weeks, threads, outputDir } = parseCli(process.argv.slice(2))
+    const { experiment, weeks, threads, outputDir, controls, arms: selectedArms } = parseCli(process.argv.slice(2))
     const startedAt = new Date().toISOString(), started = performance.now()
     const content = experimentContent(loadContent('an-phu-beta'))
-    const contentSha256 = Object.fromEntries(arms.map(arm => [arm, createHash('sha256').update(JSON.stringify(sensitivityContent(content, arm))).digest('hex')]))
-    const jobs = experiment.seats.flatMap(seat => experiment.seeds.flatMap(seed => arms.map(arm => ({ seat, seed, arm }))))
-    const rows = await runJobs(jobs, content, weeks, threads), ratios = compareShares(rows, weeks), groups = summarizeRatios(ratios)
+    const contentSha256 = Object.fromEntries(selectedArms.map(arm => [arm, createHash('sha256').update(JSON.stringify(sensitivityContent(content, arm))).digest('hex')]))
+    const jobs = experiment.seats.flatMap(seat => experiment.seeds.flatMap(seed => selectedArms.map(arm => ({ seat, seed, arm }))))
+    const rows = await runJobs(jobs, content, weeks, threads), ratios = compareShares(rows, weeks, selectedArms), groups = summarizeRatios(ratios)
     const format = (value: number | null) => value === null ? 'n/a' : value.toFixed(4)
     const summary = [
       `B-5 beta-sensitivity: seeds=${experiment.seeds.length}, sample seats=${experiment.seats.length}, weeks executed=${weeks}/52, checkpoints=${checkpoints.filter(week => week <= weeks).join(',')}; events/seasons/risks off; service2 p100-c14; NPC=${BETA_PRESET.npc}.`,
       'Canonical weekly value share (integer bps), per company region/category, including local supply in denominator. Paired by sample seat, seed, week and company; baseline setup picks fixed in every arm.',
       'beta: effective cohort/category consumer sensitivity and SKU overrides; supplierBetaBps unchanged. lambda: every regional storeChoiceLambdaBps (shared by all categories). price: SKU wholesale/shelf references only, not supplier costs. demand: category units and v3 cohort-total use-group milli-units, not wallets/population/local supply.',
       'All scaled fields use nearest-integer rounding (VND to 1 dong). Ratios = arm/base; fold = max(ratio, 1/ratio), zero arm = Infinity. Base <100 bps excluded, including zero. Missing share is unavailable, never a PASS. A company in a different region/category than its base pair (NPC pivot) is moved: counted, not compared. p95 = nearest rank; pooled across executed checkpoints and regions within each industry.',
-      'Arm | industry | compared | skipped base<1% | unavailable | moved (pivot) | max fold | p95 fold | gate <=2x',
-      ...groups.map(row => `${row.arm} | ${row.categoryId} | ${row.compared} | ${row.skipped} | ${row.unavailable} | ${row.moved} | ${format(row.max)} | ${format(row.p95)} | ${row.pass ? 'PASS' : 'FAIL'}`),
+      'Arm | industry | compared | skipped base<1% | unavailable | moved (pivot) | max fold | p95 fold | gate <=2x' + (controls ? ' | within noise | jitter p95 fold' : ''),
+      ...groups.map(row => `${row.arm} | ${row.categoryId} | ${row.compared} | ${row.skipped} | ${row.unavailable} | ${row.moved} | ${format(row.max)} | ${format(row.p95)} | ${row.pass ? 'PASS' : 'FAIL'}`
+        + (controls ? ` | ${row.withinNoise === undefined ? 'CONTROL' : row.withinNoise ? 'PASS' : 'FAIL'} | ${format(row.jitterP95Fold ?? null)}` : '')),
+      ...(controls ? [
+        'Noise n = nearest-rank q95 of pooled jitter folds per industry, with the same skipped/unavailable/moved exclusions. Within noise: p95 fold <= max(2, n); n/a noise falls back to 2x. Missing treatment shares or no compared pairs never PASS. The original gate <=2x still uses max fold.',
+        ...arms.filter(arm => arm !== 'base').map(arm => {
+          const tested = groups.filter(row => row.arm === arm && row.categoryId !== 'ALL')
+          return `${arm}: industry rows failing gate <=2x=${tested.filter(row => !row.pass).length}/${tested.length}; failing within noise=${tested.filter(row => !row.withinNoise).length}/${tested.length}.`
+        }),
+      ] : []),
       `${weeks === 52 ? 'Full-horizon sample' : 'PARTIAL smoke only: later checkpoints NOT RUN'}; unobserved industries are not covered. Skipped counts are company-checkpoint pairs per arm, not distinct companies. This run does not establish the full Beta release gate.`,
     ].join('\n') + '\n'
     let gitCommit = 'unknown'
@@ -226,7 +249,8 @@ export async function runCli() {
     const sourceSha256 = Object.fromEntries(await Promise.all(sources.map(async path => [path, createHash('sha256').update(await readFile(new URL(path, import.meta.url))).digest('hex')])))
     const manifest = { name: experiment.name, gitCommit, contractsVersion, contentVersion: content.contentVersion, contentSha256, sourceSha256,
       node: process.version, startedAt, elapsedMs: Math.round(performance.now() - started), seeds: experiment.seeds, seats: experiment.seats,
-      arms, player, config: { ...BETA_PRESET, npc: BETA_PRESET.npc, events: 'off' }, weeksExecuted: weeks, checkpoints: checkpoints.filter(week => week <= weeks), threads,
+      arms: selectedArms, ...(controls ? { controls: controlArms, rngSalts: controlSalts } : {}),
+      player, config: { ...BETA_PRESET, npc: BETA_PRESET.npc, events: 'off' }, weeksExecuted: weeks, checkpoints: checkpoints.filter(week => week <= weeks), threads,
       events: 'off', seasons: 'off', risks: 'off', measurement: summary.split('\n').slice(1, 4),
       limits: ['Canonical market shares are floored to integer bps, not unrounded sales ratios.', 'No inference for unsampled seeds/seats/industries or unrun checkpoints; parameters remain game assumptions.'] }
     await mkdir(outputDir, { recursive: true })
