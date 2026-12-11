@@ -141,7 +141,9 @@ describe('T355 Beta demand sensitivity', () => {
     expect(() => compareShares(fixture([13]))).toThrow('missing')
     expect(() => compareShares(fixture([13]), 13)).not.toThrow()
     const moved = structuredClone(rows); moved[4].categoryId = 'C20'
-    expect(() => compareShares(moved)).toThrow('moved')
+    const movedRatios = compareShares(moved)
+    expect(movedRatios.filter(row => row.status === 'moved')).toHaveLength(moved[4].arm === 'base' ? arms.length - 1 : 1)
+    expect(summarizeRatios(movedRatios).find(row => row.arm === moved[4].arm && row.categoryId === 'ALL')).toMatchObject({ moved: 1, pass: true })
     const unavailable = fixture([13]); unavailable[4].marketShareBps = null
     const groups = summarizeRatios(compareShares(unavailable, 13))
     expect(groups.find(row => row.arm === 'beta-down' && row.categoryId === 'ALL')).toMatchObject({ unavailable: 1, pass: false })
