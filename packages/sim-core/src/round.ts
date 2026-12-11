@@ -835,7 +835,8 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     let a = activity.get(key); if (!a) { a = { clusterId, skuId, requestedPacks: 0, deliveryLimitedPacks: 0, capacityLimitedPacks: 0, stockoutOutletCount: 0 }; activity.set(key, a) } return a
   }
   const cancelledPos = new Map<string, { skuId: string; count: number }>()
-  const rng = createRng(seedFor(config.seed, 'market', state.round))
+  const rngSalt = config.rngSalt === undefined ? '' : `:${config.rngSalt}`
+  const rng = createRng(seedFor(config.seed, `market${rngSalt}`, state.round))
   let carry: MarketCarry = state.marketCarry ?? {}
   let memory = state.marketMemory
   const history = [...state.recentSales]
@@ -1074,7 +1075,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
         const group = groups.get(outlet.id) ?? { indices: [],
           room: Math.max(0, outlet.shelfCapacityPacks - (shelfUsed.get(outlet.id) ?? 0)),
           credit: Math.max(0, outlet.creditLimitVnd - (creditUsed.get(outlet.id) ?? 0)),
-          rng: createRng(seedFor(config.seed, `capacity:${outlet.id}`, day)) }
+          rng: createRng(seedFor(config.seed, `capacity:${outlet.id}${rngSalt}`, day)) }
         group.indices.push(index); groups.set(outlet.id, group)
         const key = `${order.companyId}|${order.skuId}`
         if (!plannedStock.has(key)) plannedStock.set(key, state.inventoryLots.filter(l => l.owner.kind === 'COMPANY' && l.owner.companyId === order.companyId

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { fixtureContentMini as content, fixtureMatchConfig, type Command } from '@tc/contracts'
-import { createInitialState, createRng, decideNpcCommands, npcModels, pickNpcSetup, roundCommands, seedFor, setupPicks, startMatch, validateCommands } from '../src/index.ts'
+import { loadContent } from '@tc/content'
+import { eventSchedule } from '../src/events/index.ts'
+import { matchConfig, runMatch } from '../../test-harness/src/match.ts'
+import { createInitialState, createRng, decideNpcCommands, npcModels, pickNpcSetup, resolveWeek, roundCommands, seedFor, setupPicks, startMatch, validateCommands } from '../src/index.ts'
 
 const seats = [
   { id: 'player', name: 'Player', profile: 'PLAYER' as const },
@@ -9,6 +12,32 @@ const seats = [
   { id: 'digital', name: 'Digital', profile: 'DIGITAL_OPTIMIZER' as const },
 ]
 const playerPick = { regionId: 'industrial', categoryId: 'C07' }
+
+it('ERROR rng-salt-absent seed=1 week=1..2: matches the pre-T400 performance golden and salt changes real market sales', () => {
+  const content = loadContent('an-phu-m1')
+  const base = runMatch({ seed: 1, weeks: 2, content, model: 'logit-v2' })
+  // First two hashes from the untouched perf.test.ts neutral/integer golden.
+  expect(base.stateHashes).toEqual(['e7b4edd1', '64fa35fd'])
+  const config = { ...matchConfig(1, content, 'logit-v2'), rngSalt: 'j1' }
+  const salted = resolveWeek(base.states[0], base.commands[0], config, content)
+  expect(salted.stateHash).not.toBe(base.stateHashes[0])
+  expect(salted.state.recentSales).not.toEqual(base.states[1].recentSales)
+  expect(resolveWeek(base.states[0], base.commands[0], config, content)).toEqual(salted)
+})
+
+it('ERROR rng-salt-isolation seed=27 week=0..1: setup, tech shops, hazard/event schedules and same-state NPC commands are unchanged', () => {
+  const content = loadContent('an-phu-beta')
+  const config = matchConfig(27, content, 'logit-v3', 'utility-v3', 'on')
+  const salted = { ...config, rngSalt: 'j1' }
+  const initial = createInitialState(config, content, seats)
+  expect(createInitialState(salted, content, seats)).toEqual(initial)
+  expect(initial.techState?.companies[0].shop.offers.length).toBeGreaterThan(0)
+  const picks = setupPicks(initial, config, content, playerPick)
+  expect(setupPicks(initial, salted, content, playerPick)).toEqual(picks)
+  const state = startMatch(initial, picks, content, 30_000)
+  expect(roundCommands(state, salted, content, [])).toEqual(roundCommands(state, config, content, []))
+  expect(eventSchedule(salted, content)).toEqual(eventSchedule(config, content))
+})
 const playerCommands: Command[] = [{ type: 'HIRE', role: 'sales', count: 1 }, { type: 'SET_PRICE', skuId: 'noodle_cup', priceVnd: 9000 }]
 
 for (const npcModel of [undefined, 'rules-v1', 'utility-v1']) {

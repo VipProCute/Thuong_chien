@@ -17,11 +17,13 @@ import { wilson } from './beta-risk.ts'
 import { b4RunKey, type B4Schedule } from '../b4-equipped-player.ts'
 
 export const arms = ['base', 'no-wms', 'no-tms', 'no-synergy', 'no-pantry', 'no-reallocation'] as const
-export type AblationArm = typeof arms[number]
+export const controlArms = ['null', 'jitter-1', 'jitter-2', 'jitter-3'] as const
+const allArms = [...arms, ...controlArms] as const
+export type AblationArm = typeof allArms[number]
 export const contentHash = (content: Content) => createHash('sha256').update(JSON.stringify(content)).digest('hex')
 
 export function ablateContent(base: Content, arm: AblationArm): Content {
-  z.enum(arms).parse(arm)
+  z.enum(allArms).parse(arm)
   const content = structuredClone(base)
   const missing = (field: string): never => { throw new Error(`Missing ablation content switch: ${arm}: ${field}`) }
   if (arm === 'no-wms' || arm === 'no-tms') {
@@ -53,11 +55,13 @@ export function ablateContent(base: Content, arm: AblationArm): Content {
   return ContentSchema.parse(content)
 }
 
-export function createExperiment(input: BetaOptions & { player?: 'tech' | 'b4-equipped' } = {}) {
-  const { player, ...options } = input
+export function createExperiment(input: BetaOptions & { player?: 'tech' | 'b4-equipped'; controls?: boolean } = {}) {
+  const { player, controls, ...options } = input
   z.enum(['tech', 'b4-equipped']).optional().parse(player)
+  z.boolean().optional().parse(controls)
   const tech = techExperiment(options), policy = tech.arms.find(arm => arm.id === 'tech')!
-  return { ...tech, name: 'beta-ablation', arms: arms.map(id => ({ ...policy, id,
+  return { ...tech, name: 'beta-ablation', arms: (controls ? allArms : arms).map(id => ({ ...policy, id,
+    ...(id.startsWith('jitter-') ? { rngSalt: `j${id.slice('jitter-'.length)}` } : {}),
     ...(player === 'b4-equipped' ? { player: 'service2' as const, b4Equipped: true } : {}) })), summary }
 }
 
@@ -72,13 +76,32 @@ function signedDistribution(values: number[]) {
     signWilson95: wilson(positive, values.length) }
 }
 
+function assertNullEqualsBase(rows: BetaRow[]) {
+  const key = (row: BetaRow) => `${b4RunKey(row.sampleSeat, row.seed, row.profileShift)}|${row.week}|${row.companyId}`
+  const base = new Map(rows.filter(row => row.arm === 'base').map(row => [key(row), row]))
+  const identity = new Map<string, BetaRow>()
+  const scores = ['scoreBps', 'equityScoreBps', 'profitScoreBps', 'marketShareScoreBps', 'resilienceScoreBps',
+    'v2ProfitScoreBps', 'v2SeatShareScoreBps', 'v2CapitalScoreBps', 'v2ResilienceScoreBps'] as const
+  for (const row of rows.filter(row => row.arm === 'null')) {
+    const peer = base.get(key(row))
+    if (!peer || identity.has(key(row)) || row.stateHash !== peer.stateHash || scores.some(field => row[field] !== peer[field])) {
+      throw new Error(`ERROR b4-null-differs seed=${row.seed} week=${row.week}`)
+    }
+    identity.set(key(row), row)
+  }
+  for (const [id, row] of base) if (!identity.has(id)) throw new Error(`ERROR b4-null-differs seed=${row.seed} week=${row.week}`)
+}
+
 export function summarizeAblation(rows: BetaRow[]) {
+  const controls = rows.some(row => (controlArms as readonly string[]).includes(row.arm))
+  if (controls) assertNullEqualsBase(rows)
+  const selectedArms = controls ? allArms : arms
   const players = rows.filter(row => row.profile === 'PLAYER')
   for (const row of players) {
-    z.enum(arms).parse(row.arm)
+    z.enum(allArms).parse(row.arm)
     if (!Number.isInteger(row.week) || row.week < 1 || row.week > 52) throw new Error(`ERROR ablation-week seed=${row.seed} week=${row.week}`)
   }
-  const runs = playerRuns(rows, [...arms])
+  const runs = playerRuns(rows, [...selectedArms])
   const equipped = players.some(row => row.exposure !== undefined)
   const liveFields = ['wmsLive', 'tmsLive', 'synergyLive', 'pantryLive', 'reallocationLive'] as const
   const cohorts = equipped ? runs.filter(run => run.arm === 'base').map(base => {
@@ -107,7 +130,7 @@ export function summarizeAblation(rows: BetaRow[]) {
       throw new Error(`ERROR ablation-v2 seed=${run.seed} week=52`)
     }
     for (const part of parts) RankedCompanySchema.shape.scoreBps.parse(part)
-    return { arm: z.enum(arms).parse(run.arm), seat: run.seat, seed: run.seed, profileShift: run.profileShift,
+    return { arm: z.enum(allArms).parse(run.arm), seat: run.seat, seed: run.seed, profileShift: run.profileShift,
       scoreBps: RankedCompanySchema.shape.scoreBps.parse(final.scoreBps), profitVnd: run.profit }
   })
   const pairs = observations.map(row => {
@@ -117,11 +140,17 @@ export function summarizeAblation(rows: BetaRow[]) {
       profitDeltaVnd: safeSum([row.profitVnd, -base.profitVnd]),
       absoluteScoreChangePct: base.scoreBps ? Math.abs(scoreDeltaBps) / base.scoreBps * 100 : null }
   })
+  const noise: { seat: string; jitterPairs: number; noisePct: number | null }[] = []
   const groups = ['ALL', ...[...new Set(pairs.map(row => row.seat))].sort()].flatMap(seat => {
     const selected = pairs.filter(row => (seat === 'ALL' || row.seat === seat)
       && (!equipped || cohorts.find(cohort => cohort.key === b4RunKey(row.seat, row.seed, row.profileShift))?.eligible))
-    const totalAbsoluteDelta = safeSum(selected.filter(row => row.arm !== 'base').map(row => Math.abs(row.scoreDeltaBps)))
-    return arms.map(arm => {
+    const jitter = selected.filter(row => row.arm.startsWith('jitter-'))
+    const pct = jitter.flatMap(row => row.absoluteScoreChangePct === null ? [] : [row.absoluteScoreChangePct]).sort((a, b) => a - b)
+    const noisePct = jitter.length && pct.length === jitter.length ? pct[Math.ceil(0.95 * pct.length) - 1] : null
+    if (controls) noise.push({ seat, jitterPairs: jitter.length, noisePct })
+    const mechanism = (arm: string) => (arms as readonly string[]).includes(arm) && arm !== 'base'
+    const totalAbsoluteDelta = safeSum(selected.filter(row => mechanism(row.arm)).map(row => Math.abs(row.scoreDeltaBps)))
+    return selectedArms.map(arm => {
       const cohort = selected.filter(row => row.arm === arm)
       const pct = cohort.flatMap(row => row.absoluteScoreChangePct === null ? [] : [row.absoluteScoreChangePct])
       const absoluteScoreChangePct = cohort.length && pct.length === cohort.length ? distribution(pct) : null
@@ -130,12 +159,14 @@ export function summarizeAblation(rows: BetaRow[]) {
         profitVnd: distribution(cohort.map(row => row.profitVnd)),
         scoreDeltaBps: signedDistribution(cohort.map(row => row.scoreDeltaBps)),
         profitDeltaVnd: signedDistribution(cohort.map(row => row.profitDeltaVnd)), absoluteScoreChangePct, shareOfSummedAbsoluteDelta,
-        scoreRule: arm === 'base' ? 'CONTROL' : absoluteScoreChangePct === null ? 'UNMEASURED' : absoluteScoreChangePct.median! > 2 ? 'PASS' : 'FAIL',
-        dominanceRule: arm === 'base' ? 'CONTROL' : !cohort.length ? 'UNMEASURED' : shareOfSummedAbsoluteDelta !== null && shareOfSummedAbsoluteDelta <= 0.5 ? 'PASS' : 'FAIL' }
+        scoreRule: !mechanism(arm) ? 'CONTROL' : absoluteScoreChangePct === null ? 'UNMEASURED' : absoluteScoreChangePct.median! > 2 ? 'PASS' : 'FAIL',
+        dominanceRule: !mechanism(arm) ? 'CONTROL' : !cohort.length ? 'UNMEASURED' : shareOfSummedAbsoluteDelta !== null && shareOfSummedAbsoluteDelta <= 0.5 ? 'PASS' : 'FAIL',
+        ...(controls && mechanism(arm) ? { aboveNoiseRule: absoluteScoreChangePct === null || noisePct === null ? 'UNMEASURED'
+          : absoluteScoreChangePct.median! > Math.max(2, noisePct) ? 'PASS' : 'FAIL' } : {}) }
     })
   })
-  const tested = groups.filter(row => row.seat === 'ALL' && row.arm !== 'base')
-  return { pairs, groups, ...(exposure ? { exposure } : {}), scoreRule: tested.some(row => row.scoreRule === 'UNMEASURED') ? 'UNMEASURED'
+  const tested = groups.filter(row => row.seat === 'ALL' && (arms as readonly string[]).includes(row.arm) && row.arm !== 'base')
+  return { pairs, groups, ...(controls ? { noise } : {}), ...(exposure ? { exposure } : {}), scoreRule: tested.some(row => row.scoreRule === 'UNMEASURED') ? 'UNMEASURED'
     : tested.every(row => row.scoreRule === 'PASS') ? 'PASS' : 'FAIL',
     dominanceRule: tested.some(row => row.dominanceRule === 'UNMEASURED') ? 'UNMEASURED'
       : tested.every(row => row.dominanceRule === 'PASS') ? 'PASS' : 'FAIL' }
@@ -149,7 +180,7 @@ export function summary(rows: BetaRow[]): string {
     : 'B-4 ablation: paired 52-week techPlayer, events/risks off; deltas = arm minus base.',
     ...(result.exposure ? [`Exposure: ${result.exposure.included}/${result.exposure.cohorts} cohorts included; incomplete=${result.exposure.incomplete} cohorts (${result.exposure.incompleteRuns} runs); insufficient common exposure=${result.exposure.insufficient}.`,
       ...Object.entries(result.exposure.mechanisms).map(([name, counts]) => `B-4 ${name} exposure >=26 weeks: runs=${counts.runs}/${counts.totalRuns}; base runs=${counts.baseRuns}/${result.exposure!.cohorts}; common paired cohorts=${counts.commonCohorts}.`),
-      'Gate retains only complete six-arm cohorts with >=26 common active weeks of WMS2, TMS2 and Vin-4. Counts mean eligible equipment, including neutralized variants, not proof of binding capacity or monetized benefit. Pantry counts require eligible content and a below-list policy; reallocation counts configured retry eligibility, not observed retries.'] : []),
+      `Gate retains only complete ${result.noise ? 'ten' : 'six'}-arm cohorts with >=26 common active weeks of WMS2, TMS2 and Vin-4. Counts mean eligible equipment, including neutralized variants, not proof of binding capacity or monetized benefit. Pantry counts require eligible content and a below-list policy; reallocation counts configured retry eligibility, not observed retries.`] : []),
     '| Seat | Arm | N | score median/mean bps | profit median/mean VND | score delta median/mean bps | score positive/N; ties; Wilson 95% | profit delta median/mean VND | profit positive/N; ties; Wilson 95% | median absolute score change % | absolute delta share | >2% | <=50% |',
     '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
     ...result.groups.map(row => `| ${[row.seat, row.arm, row.pairs,
@@ -158,6 +189,14 @@ export function summary(rows: BetaRow[]): string {
       number(row.absoluteScoreChangePct?.median ?? null), number(row.shareOfSummedAbsoluteDelta), row.scoreRule, row.dominanceRule].join(' | ')} |`),
     `B-4 >2% score rule: ${result.scoreRule}; no mechanism >50% of summed absolute score delta: ${result.dominanceRule}.`,
     'Score rule uses median paired |arm score - base score| / base score, strictly >2%; zero base score is UNMEASURED, not an invented denominator. Dominance uses sum of absolute paired score deltas / sum across all five mechanisms; exactly 50% passes, zero total gap fails.',
+    ...(result.noise ? [
+      'Null identity: exact weekly stateHashes and scores match base. Noise n is nearest-rank q95 of jitter |score - base| / base, pooled over all three jitter arms within the same eligible cohorts; zero base or no eligible pairs is UNMEASURED. Controls are excluded from mechanism dominance.',
+      ...result.noise.flatMap(row => [
+        `B-4 ${row.seat} noise n: ${number(row.noisePct)}% (jitter pairs=${row.jitterPairs}).`,
+        ...result.groups.filter(group => group.seat === row.seat && group.aboveNoiseRule).map(group =>
+          `B-4 ${row.seat} ${group.arm} above noise: ${number(group.absoluteScoreChangePct?.median ?? null)}% > max(2 %, ${number(row.noisePct)}%): ${group.aboveNoiseRule}.`),
+      ]),
+    ] : []),
     'Wilson intervals describe P(delta > 0), with zero ties retained in N; negative counts are also in summary.json. ALL pools correlated seats/shifts and is descriptive, not an independent-seed confidence claim. Point-estimate PASS/FAIL is diagnostic, not full Beta acceptance.',
     result.exposure
       ? 'All companies see the ablated content, not only the player. Base-derived paid tech commands are replayed on identical weeks; unfunded/illegal replay is incomplete, never replaced by an adaptive buyer. Service2 operations remain adaptive. Reallocation disables immediate retries, not next-day deferral.'
@@ -168,6 +207,7 @@ export function parseCli(args: string[]) {
   const { positionals, values } = parseArgs({ args, allowPositionals: true, options: {
     seeds: { type: 'string' }, 'seed-from': { type: 'string' }, seats: { type: 'string' }, 'seat-from': { type: 'string' },
     threads: { type: 'string' }, weeks: { type: 'string' }, 'output-dir': { type: 'string' }, player: { type: 'string' },
+    controls: { type: 'boolean' },
   } })
   z.tuple([z.literal('beta-ablation')]).parse(positionals)
   const integer = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().nonnegative().safe()).optional()
@@ -176,7 +216,7 @@ export function parseCli(args: string[]) {
   const weeks = integer.parse(values.weeks)
   if (weeks !== undefined && weeks !== 52) throw new Error('Beta experiments require 52 weeks')
   const threads = z.number().int().positive().safe().parse(integer.parse(values.threads) ?? Number(process.env.TC_THREADS ?? 2))
-  return { experiment: createExperiment({ ...options, player: z.enum(['tech', 'b4-equipped']).optional().parse(values.player) }), threads, outputDir: z.string().min(1).optional().parse(values['output-dir']) }
+  return { experiment: createExperiment({ ...options, controls: values.controls, player: z.enum(['tech', 'b4-equipped']).optional().parse(values.player) }), threads, outputDir: z.string().min(1).optional().parse(values['output-dir']) }
 }
 
 export function runAblationExperiment(experiment: ReturnType<typeof createExperiment>, base: Content, metadata: BetaMetadata,
@@ -188,7 +228,7 @@ export function runAblationExperiment(experiment: ReturnType<typeof createExperi
   if (equipped && experiment.arms[0]?.id !== 'base') throw new Error('b4-equipped requires base first')
   // Reuse the canonical worker pool and telemetry without adding content hooks to the shared runner.
   for (const arm of experiment.arms) {
-    const variant = ablateContent(content, z.enum(arms).parse(arm.id))
+    const variant = ablateContent(content, z.enum(allArms).parse(arm.id))
     const result = runBetaExperiment({ ...experiment, arms: [arm] }, variant, metadata,
       equipped && arm.id !== 'base' ? { ...options, b4Replay: replay } : options)
     for (const row of result.rows) {
@@ -199,6 +239,7 @@ export function runAblationExperiment(experiment: ReturnType<typeof createExperi
       }
       rows.push(row)
     }
+    if (arm.id === 'null') assertNullEqualsBase(rows)
     manifests.push({ arm: arm.id, ...result.manifest })
   }
   return { rows, manifest: { ...metadata, name: experiment.name, node: process.version,
