@@ -159,6 +159,9 @@ export function onlineKindEvidence(opening: CompanyChannelState | undefined, clo
   const orders = new Map([...(opening?.onlineOrders ?? []), ...(closing?.onlineOrders ?? [])].map(order => [order.id, order]))
   const byKind = new Map(terms.map(term => [term.kind, [] as LedgerEntry[]]))
   const companyId = (closing ?? opening)?.companyId
+  // The round reposts channel entries under generic tx_<week>_<n> ids (unique server keys), so only a single-kind company is attributable.
+  const kinds = [...new Set([...(opening?.onlineChannels ?? []), ...(closing?.onlineChannels ?? [])].map(channel => channel.kind))]
+  const soleKind = kinds.length === 1 ? kinds[0] : undefined
   for (const entry of entries.filter(entry => entry.week === week && entry.companyId === companyId)) {
     if (entry.cause === 'Online weekly fixed fee') {
       const active = closing?.onlineChannels.filter(channel => channel.status === 'OPEN' && channel.activationWeek <= week) ?? []
@@ -170,14 +173,12 @@ export function onlineKindEvidence(opening: CompanyChannelState | undefined, clo
       })
       if (safeSum(allocations) !== debit([entry], 'channel_fees')) throw new Error('Online fixed fee does not reconcile')
     } else if (entry.cause === 'Online channel setup') {
-      const term = terms.find(term => entry.txId === `online-setup-${companyId}-${term.kind}-w${week}`)
-      if (!term) throw new Error('Unknown online setup kind')
-      byKind.get(term.kind)!.push(entry)
+      const kind = terms.find(term => entry.txId === `online-setup-${companyId}-${term.kind}-w${week}`)?.kind ?? soleKind
+      if (!kind) throw new Error('Unknown online setup kind')
+      byKind.get(kind)!.push(entry)
     } else if (onlineCauses.has(entry.cause)) {
       const id = entry.txId.replace(/^online-(dispatch|deliver|return)-/, '')
-      // The round reposts order entries under generic tx_<week>_<n> ids, so only a single-kind company is attributable.
-      const kinds = [...new Set([...(opening?.onlineChannels ?? []), ...(closing?.onlineChannels ?? [])].map(channel => channel.kind))]
-      const kind = orders.get(id)?.kind ?? (kinds.length === 1 ? kinds[0] : undefined)
+      const kind = orders.get(id)?.kind ?? soleKind
       if (!kind) throw new Error(`Missing online ledger order ${id}`)
       byKind.get(kind)!.push(entry)
     }

@@ -417,6 +417,11 @@ describe('T341 paired channel experiment', () => {
     entries[0]!.lines[0]!.debit = 200_000
     expect(onlineKindEvidence(undefined, channels, entries.slice(0, 1), terms, 5, [])).toMatchObject({
       marketplaceFeesVnd: 200_000, d2cFeesVnd: 0 })
+    // Engine ledger setup rows carry generic tx ids: the sole kind takes them, two kinds cannot be told apart.
+    const setup = [{ ...entries[1]!, txId: 'tx_5_3' }]
+    expect(() => onlineKindEvidence(undefined, channels, setup, terms, 5, [])).toThrow('Unknown online setup kind')
+    channels.onlineChannels = [channels.onlineChannels[1]!]
+    expect(onlineKindEvidence(undefined, channels, setup, terms, 5, [])).toMatchObject({ marketplaceFeesVnd: 0, d2cFeesVnd: 20_000_000 })
   })
 
   it('ERROR alias-output seed=1 week=1: emits replace-one rather than the legacy chain spelling', () => {
