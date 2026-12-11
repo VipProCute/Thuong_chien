@@ -1,7 +1,7 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-12-11 09:30, session 13 (coordinator Opus). `main` = T399 merge (pushed). Session 13 notes are at the top of "Session 13" below.
+Last update: 2026-12-11 afternoon, session 13 (coordinator Opus). `main` = T400 merge 932acdb (pushed). Read "Session 13 (afternoon)" first.
 **Heavy runs go to Modal, not the user's machine** (user, 2026-12-01): `python -m modal run --detach scripts/modal/tune_npc.py --label <name> [--cmd "<npm command>"] --cores N --budget-usd X` ships `git archive $TC_REF` and caps cost by timeout. Modal Starter gives 30 USD credit per month (reset on the 1st); the user's cap is the 30 USD credit, max 25 USD per run. Logs and results: volume `tc-tune-npc` (`python -m modal volume get tc-tune-npc run-<sha>-<label>.log .`). Spend today ~0.1 USD before the big runs.
 Also read before any market, content-balance or engine work: `docs/PLAN-MARKET.md` (status table, gates G1–G4) and `docs/ENGINE-INTEGRATION.md` (how market models plug in). For NPCs: `docs/model/npc-utility-v1.md`.
 
@@ -67,6 +67,13 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
 - Worktree note: a fresh worktree has no `node_modules`; create junctions `node_modules/@tc/*` → the worktree packages before trusting cross-package tests (PowerShell `New-Item -ItemType Junction`).
 
 **Suites on the clean branch at the pause (2026-11-30 ~17:10):** contracts 246, content 11, web 153, server 193 (+4 Postgres skipped, run with `--no-file-parallelism`), sim-core 637 (+1 skipped, serial). Harness: see the merge commit message. Two sim-core cases and one stock-days case are skipped until T82 brings week-1 orders back (`shortcut:` comments).
+
+## Session 13 (2026-12-11 afternoon) — T400 merged, noise floor measured, T401b, T402/R32
+- **T400 merged** (932acdb, pushed): suites `v13a-4154c08` all 4 shards green (sim-core 116 files, harness 45, server 41, contracts/content/web).
+- **B-4 controls `b4c-4154c08`** (8 shards × 2 seeds × 4 seats): `null` arm = base exactly (pairing is sound). **Market re-draw noise n (q95 |jitter − base|/base score) per shard: 13.0, 7.6, 8.2, 20.4, 9.7, 24.7, 15.2, 19.2 %.** Above noise: reallocation 7/8 shards; pantry 1/8; WMS (2.7–6.6 %), synergy (2.2–5.7 %) 0/8; TMS (0.6–1.0 %) 0/8. Reading: one salted market RNG stream moves a 52-week score by ~8–25 %, so B-4/B-5 single-pair deltas are mostly path noise. → **R32** (gpt-6.1-sol, `docs/tasks/R32-market-noise.md`, review only): divergence shape, amplifying loop, score formula share, luck vs skill, damping levers + how to measure B-4/5/6.
+- **B-5 `b5-3cfb84f`** (8 seeds × 20 seats, T399 works: no abort): rows failing 2× per arm (of 168): beta-down 44, beta-up 62, lambda-down 46, lambda-up 55, **price-down 117**, price-up 43, demand-down 59, demand-up 49. Every arm fails in both directions → same path noise; price-down is the one clear real effect. → **T402** (gpt-6.1-sol, branch `task/T402-b5-jitter` in worktree `tiep-tuc-du-an-682097`): `beta-sensitivity --controls` jitter arms, per-industry jitter p95 fold, `within noise` column.
+- **T401 suites `v13b-b78e402` green**, but **B-10 `b10p-b78e402` died on all 8 seeds**: `Missing online ledger order tx_<w>_<n>`. Cause: `round.ts` `channelEntries` reposts online order entries under generic `tx_` ids, so T401's per-kind evidence could not find the order (its unit test used `online-dispatch-*` ids). **T401b** (87018e1, branch `task/T401b-ledger-kind`, on top of T401): generic-id rows go to the company's single online kind, else fail loudly; test added; 45/45 + tsc. Known limit: `smallOrderEvidence`'s pruned-order delta never matched real ids either (adds 0; affects only orders pruned in their final week). Actions: suite **`v13c-87018e1`** (harness) → merge T401+T401b if green; experiment **`b10q-87018e1`** (seeds 1–8) → merge with `--summarize`, compare with `b10h-1d60150`.
+- **Open PO question:** B-6 scope (R27 §8) — R32 will also say how much of B-6 is luck.
 
 ## Session 13 (2026-12-11 morning) — read the 05:00 runs, T399, R30/R31
 - **Results read** (all GitHub Actions, folders in `I:/AnhTu/Side_Project/_tc_gha_out/<label>/`):
