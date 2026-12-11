@@ -18,7 +18,7 @@ Read the sections your task names; do not read the whole GDD unless told to.
 - Do not commit, push or run `npm install`. The coordinator does that.
 
 ## Tests
-- Every economy invariant and every command has a test. Run tests for your package before reporting: `npm test -w <package>`.
+- Every economy invariant and every command has a test. Before reporting, run **only the test files your task names or touches** (`npx vitest run <files>`) and the typecheck it names. **Never run full package suites (`npm test -w …`) or experiments on this machine**: it is the owner's PC and freezes. The coordinator runs full suites on GitHub Actions.
 - Run test commands exactly as the task gives them: no pipes, redirects, `/tmp` files or `node -e` (they are blocked). Vitest output is short enough as is.
 - Test failures in your own tests print as `ERROR <name> seed=<n> week=<w>` where a seed/week applies.
 
