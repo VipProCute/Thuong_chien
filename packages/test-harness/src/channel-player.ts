@@ -11,7 +11,9 @@ export type CanonicalChannelBuild = Exclude<ChannelBuild, 'chain'>
 export const canonicalChannelBuild = (build: ChannelBuild): CanonicalChannelBuild => build === 'chain' ? 'replace-one' : build
 
 export type OnlinePolicyHistory = Map<string, { orders: bigint; packs: bigint; cogsVnd: bigint; newCustomers: bigint; firstDay: number }>
-export type OnlinePolicyDecision = { openingRejection: 'no-tech' | 'no-surplus' | 'cash' | 'forecast' | null; admittedSkus: string[] }
+export type OnlinePolicyDecision = {
+  openingRejection: 'no-tech' | 'cash' | 'forecast' | null; admittedSkus: string[]; provisionedPacks: number
+}
 
 /** The caller records each finalized owner order once, before the engine prunes its snapshots. */
 export function recordOnlineHistory(history: OnlinePolicyHistory, orders: readonly OwnerOnlineOrder[]): void {
@@ -31,7 +33,7 @@ export function recordOnlineHistory(history: OnlinePolicyHistory, orders: readon
 }
 
 function forecastContribution(terms: OnlineChannelContent, priceVnd: number, cost: bigint, admin: number,
-  history: ReturnType<OnlinePolicyHistory['get']>) {
+  history: ReturnType<OnlinePolicyHistory['get']>, replacementCost = 0n) {
   const f = terms.fulfilment
   const packs = history?.packs ?? 1n, orders = history?.orders ?? 1n
   if (Object.values(f).some(value => value === null)) return { net: 0n, packs }
@@ -42,7 +44,9 @@ function forecastContribution(terms: OnlineChannelContent, priceVnd: number, cos
   const variable = (BigInt(f.packingPerOrderVnd!) + BigInt(f.sellerShippingPerOrderVnd!) + BigInt(admin)) * orders
     + (terms.kind === 'D2C' ? BigInt(f.newCustomerMarketingPerOrderVnd!) * (history?.newCustomers ?? 1n) : 0n)
   // Before evidence, assume one pack/new customer and no recovery; observed orders support actual lot COGS and returned inventory.
-  const net = (gross - fee) * (10_000n - returns) - (history?.cogsVnd ?? cost) * (history ? 10_000n - returns : 10_000n)
+  const observedCost = history?.cogsVnd ?? cost
+  const cogs = observedCost > replacementCost * packs ? observedCost : replacementCost * packs
+  const net = (gross - fee) * (10_000n - returns) - cogs * (history ? 10_000n - returns : 10_000n)
     - variable * 10_000n - BigInt(f.returnHandlingPerOrderVnd!) * returns * orders
   return { net, packs }
 }
@@ -187,16 +191,13 @@ export function channelPlayer(state: MatchState, content: Content, previous?: We
     const lots = state.inventoryLots.filter(lot => lot.location.kind === 'WAREHOUSE' && lot.location.companyId === player.id)
     const delivered = channels.onlineOrders.filter(order => order.status === 'DELIVERED'
       && order.deliveredDay !== null && order.deliveredDay >= day - 7 && order.deliveredDay < day)
-    const replenishment = report && { ...report, clusterSku: [...report.clusterSku, ...delivered.flatMap(order => order.lines.map(line => ({
-      clusterId: content.clusters.find(row => row.regionId === player.regionId)!.id, skuId: line.skuId,
-      delivered: 0, shelfSold: line.qty, warehouseStock: 0, shelfStock: 0, stockoutDays: 0,
-    })))] }
-    const operations = () => servicePlayer({ companies: [{ ...player, cash: Number(!unknownFixed && BigInt(player.cash) > spent + payables + fixed + fees
-      ? BigInt(player.cash) - spent - payables - fixed - fees : 0n) }], inventoryLots: state.inventoryLots,
-      purchaseOrders: state.purchaseOrders, round: state.round, hrmsState: state.hrmsState } as MatchState, content, replenishment, 14)
+    const operations = (extraStock: Readonly<Record<string, number>> = {}, cash?: number) => servicePlayer({ companies: [{ ...player,
+      cash: cash ?? Number(!unknownFixed && BigInt(player.cash) > spent + payables + fixed + fees
+        ? BigInt(player.cash) - spent - payables - fixed - fees : 0n) }], inventoryLots: state.inventoryLots,
+      purchaseOrders: state.purchaseOrders, round: state.round, hrmsState: state.hrmsState } as MatchState, content, report, 14, extraStock)
+    const procurementCost = (plan: Command[]) => plan.reduce((sum, row) => sum + (row.type === 'PLACE_PO' ? BigInt(row.qty)
+      * BigInt(content.suppliers.find(supplier => supplier.id === row.supplierId)!.offers.find(offer => offer.skuId === row.skuId)!.unitCostVnd) : 0n), 0n)
     const planned = operations()
-    const procurement = planned.filter(row => row.type === 'PLACE_PO').reduce((sum, row) => sum + BigInt(row.qty)
-      * BigInt(content.suppliers.find(supplier => supplier.id === row.supplierId)!.offers.find(offer => offer.skuId === row.skuId)!.unitCostVnd), 0n)
     const history: OnlinePolicyHistory = observation?.history ?? new Map()
     if (!observation?.history) recordOnlineHistory(history, channels.onlineOrders.filter(order =>
       order.status === 'RETURNED' || (order.status === 'REFUSED' && order.returnedDay !== null)
@@ -224,14 +225,14 @@ export function channelPlayer(state: MatchState, content: Content, previous?: We
       const seconds = apply({ adminWorkloadUnits: mulDivFloor(content.techOperatingBases.adminMinutesPerOrder, 60, 1) }).adminWorkloadUnits
       admin = apply({ variableAdminVnd: mulDivFloor(seconds, content.techOperatingBases.variableAdminVndPerMinute, 60) }).variableAdminVnd
     }
-    let projectedContribution = 0n, hasSurplus = false
+    let projectedContribution = 0n
+    const extraStock: Record<string, number> = {}
     const mixes = content.skus.filter(sku => sku.categoryId === player.categoryId).map(sku => {
       const stock = lots.filter(lot => lot.skuId === sku.id)
       const total = stock.reduce((sum, lot) => sum + BigInt(lot.qty), 0n)
       const durable = stock.filter(lot => lot.expiryDay >= day + 7 + 14).reduce((sum, lot) => sum + BigInt(lot.qty), 0n)
       const inbound = state.purchaseOrders.filter(po => po.companyId === player.id && po.skuId === sku.id)
         .reduce((sum, po) => sum + BigInt(po.qty), 0n)
-      const capacity = BigInt(player.warehouseCapacityUnits) / BigInt(sku.pack.capacityUnits)
       const returns = channels.onlineOrders.flatMap(order => order.transitLots ?? []).filter(lot => lot.skuId === sku.id)
         .reduce((sum, lot) => sum + BigInt(lot.qty), 0n)
       const committed = state.gtOrders.filter(order => order.companyId === player.id && order.skuId === sku.id)
@@ -243,53 +244,69 @@ export function channelPlayer(state: MatchState, content: Content, previous?: We
       }, 0n) || content.startingInventory.filter(lot => lot.skuId === sku.id).reduce((sum, lot) => sum + BigInt(lot.qty), 0n)
       const demand = estimate > BigInt(sku.pack.standardUnits) ? estimate : BigInt(sku.pack.standardUnits)
       const surplus = durable - committed - 2n * demand
-      // Capacity also bounds this draft's POs, whose SKU mix can change after reserving online setup.
-      const upper = (total + inbound > capacity ? total + inbound : capacity) + returns
-      // Seven repeated daily fractions, including inbound/returned stock, must fit the opening surplus budget.
-      let bps = eligible.some(row => row.skuId === sku.id) && surplus > 0n && upper > 0n
-        ? Number(surplus * 10_000n / (7n * upper)) : 0
-      hasSurplus ||= bps > 0
-      // The engine fractions warehouse stock, not surplus or capacity; assume each day's offer sells before the next.
-      let available = stock.filter(lot => lot.receivedDay <= day && lot.expiryDay >= day + (terms.fulfilment.deliveryDays ?? 0))
-        .reduce((sum, lot) => sum + BigInt(lot.qty), 0n) - committed
-      let weeklyPacks = 0n
-      for (let weekday = 0; weekday < 7 && available > 0n; weekday++) {
-        const offered = available * BigInt(bps) / 10_000n
-        weeklyPacks += offered; available -= offered
-      }
+      const upper = total + inbound + returns
       const own = history.get(`${kind}:${sku.id}`)
-      const weeklyDemand = own ? own.packs * 7n / BigInt(Math.max(7, day - own.firstDay)) : observed
-      const expectedPacks = weeklyDemand < weeklyPacks ? weeklyDemand : weeklyPacks
+      const recent = delivered.flatMap(order => order.lines).filter(line => line.skuId === sku.id)
+        .reduce((sum, line) => sum + BigInt(line.qty), 0n)
+      const weeklyDemand = own ? own.packs * 7n / BigInt(Math.max(7, day - own.firstDay)) : recent || observed
       const priceVnd = mulDivFloor(sku.shelfPriceVnd, player.policies.priceIndexBps, 10_000)
-      const cost = stock.filter(lot => lot.qty > 0 && lot.expiryDay >= day).reduce((max, lot) => {
+      const offers = content.suppliers.flatMap(supplier => supplier.offers.filter(offer => offer.skuId === sku.id))
+      const stockCost = stock.filter(lot => lot.qty > 0 && lot.expiryDay >= day).reduce((max, lot) => {
         const unit = BigInt(lot.unitCostVnd) + (BigInt(lot.costRemainderVnd) + BigInt(lot.qty) - 1n) / BigInt(lot.qty)
         return unit > max ? unit : max
       }, 0n)
+      const cost = stock.some(lot => lot.qty > 0 && lot.expiryDay >= day) ? stockCost
+        : BigInt(offers.length ? Math.min(...offers.map(offer => offer.unitCostVnd)) : 0)
       const forecast = forecastContribution(terms, priceVnd, cost, admin, own)
-      if (forecast.net <= 0n) bps = 0
-      else if (bps) projectedContribution += expectedPacks * forecast.net / (forecast.packs * 10_000n)
-      return { skuId: sku.id, bps, priceVnd }
+      const packs = weeklyDemand < BigInt(MAX_COMMAND_QTY) ? weeklyDemand : BigInt(MAX_COMMAND_QTY)
+      if (forecast.net > 0n && packs > 0n && offers.length && eligible.some(row => row.skuId === sku.id)) {
+        extraStock[sku.id] = Number(packs)
+      }
+      return { skuId: sku.id, priceVnd, surplus, upper, inbound, cost, own }
     })
+    const provisionPlan = operations(extraStock, Number.MAX_SAFE_INTEGER)
+    for (const row of mixes) {
+      const packs = BigInt(extraStock[row.skuId] ?? 0)
+      const po = provisionPlan.find(command => command.type === 'PLACE_PO' && command.skuId === row.skuId)
+      const qty = po?.type === 'PLACE_PO' ? BigInt(po.qty) : 0n
+      const replacementCost = po?.type === 'PLACE_PO' ? BigInt(content.suppliers.find(supplier => supplier.id === po.supplierId)!
+        .offers.find(offer => offer.skuId === row.skuId)!.unitCostVnd) : 0n
+      const forecast = forecastContribution(terms, row.priceVnd, row.cost, admin, row.own, replacementCost)
+      // Only credit a full online week that fits alongside GT; new purchases must pay at their current supplier cost.
+      if (packs > 0n && row.surplus + row.inbound + qty >= packs && forecast.net > 0n) {
+        projectedContribution += packs * forecast.net / (forecast.packs * 10_000n)
+      } else delete extraStock[row.skuId]
+    }
     const existing = channels.onlineChannels.find(row => row.kind === kind && row.status !== 'CLOSED')
     const ready = existing && existing.activationWeek <= state.round
     const gated = kind === 'D2C' && !(['dms', 'crm'] as const).every(id => active.some(product => product.familyId === id && product.stars >= 1))
     const remainingWeeks = Math.max(0, (ctx?.durationWeeks ?? 52) - Math.max(state.round,
       existing?.activationWeek ?? state.round + (kind === 'D2C' ? 1 : 0)) + 1)
     const resolved = terms.weeklyFixedVnd !== null && Object.values(terms.fulfilment).every(value => value !== null)
-    const paysBack = remainingWeeks > 0 && resolved && projectedContribution * BigInt(remainingWeeks)
+    const paysBack = remainingWeeks > 0 && resolved && Object.keys(extraStock).length > 0 && projectedContribution * BigInt(remainingWeeks)
       >= BigInt(terms.weeklyFixedVnd!) * BigInt(remainingWeeks) + (existing ? 0n : BigInt(terms.setupVnd))
-    const closing = Boolean(existing && (!paysBack || !mixes.some(row => row.bps > 0)))
+    const closing = Boolean(existing && !paysBack)
+    // Price the full capacity-bounded target without a cash cap, rather than mistaking a truncated PO for affordability.
+    const procurement = paysBack && !existing ? procurementCost(operations(extraStock, Number.MAX_SAFE_INTEGER)) : 0n
     const affordable = resolved && BigInt(terms.setupVnd) + BigInt(terms.weeklyFixedVnd!) <= remaining - procurement
-    const opening = !existing && !gated && paysBack && affordable && mixes.some(row => row.bps > 0)
+    const opening = !existing && !gated && paysBack && affordable
+    const provisioning = !closing && (existing || opening) && resolved ? extraStock : {}
     observation?.observe?.({ openingRejection: existing || opening ? null : gated ? 'no-tech'
-      : !hasSurplus ? 'no-surplus' : !affordable && resolved ? 'cash' : 'forecast',
-      admittedSkus: !closing && (existing || opening) && resolved ? mixes.filter(row => row.bps > 0).map(row => row.skuId) : [] })
+      : !paysBack ? 'forecast' : !affordable ? 'cash' : 'forecast',
+      admittedSkus: Object.keys(provisioning),
+      provisionedPacks: Object.values(provisioning).reduce((sum, packs) => sum + packs, 0) })
     if (opening) {
       commands.push({ type: 'OPEN_ONLINE_CHANNEL', kind })
       spent += BigInt(terms.setupVnd); fixed += BigInt(terms.weeklyFixedVnd!)
     }
+    if (closing && terms.weeklyFixedVnd !== null) fixed -= BigInt(terms.weeklyFixedVnd)
+    const operational = opening || closing || Object.keys(provisioning).length ? operations(provisioning) : planned
     for (const row of mixes) {
-      const bps = !closing && resolved && (ready || (opening && kind === 'MARKETPLACE')) ? row.bps : 0
+      const inbound = operational.reduce((sum, command) => sum + (command.type === 'PLACE_PO' && command.skuId === row.skuId ? BigInt(command.qty) : 0n), 0n)
+      const upper = row.upper + inbound
+      // Bound seven daily fractions by current surplus and actual drafted POs, not unused warehouse capacity.
+      const bps = provisioning[row.skuId] && (ready || (opening && kind === 'MARKETPLACE')) && row.surplus > 0n && upper > 0n
+        ? Number(row.surplus * 10_000n / (7n * upper)) : 0
       if (bps && !channels.onlinePrices.some(price => price.kind === kind && price.skuId === row.skuId && price.priceVnd === row.priceVnd)) {
         commands.push({ type: 'SET_ONLINE_PRICE', kind, skuId: row.skuId, priceVnd: row.priceVnd })
       }
@@ -301,9 +318,8 @@ export function channelPlayer(state: MatchState, content: Content, previous?: We
     }
     if (closing) {
       commands.push({ type: 'CLOSE_ONLINE_CHANNEL', kind })
-      if (terms.weeklyFixedVnd !== null) fixed -= BigInt(terms.weeklyFixedVnd)
     }
-    commands.push(...(opening || closing ? operations() : planned))
+    commands.push(...operational)
     return commands
   }
   const onlineKinds: ('MARKETPLACE' | 'D2C')[] = []
