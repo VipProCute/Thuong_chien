@@ -25,6 +25,8 @@ export const MatchConfigSchema = z.strictObject({
   weeks: MatchWeeksSchema.default(12), prepareSeconds: z.literal(30).default(30), mode: z.enum(['STANDARD_PVE', 'PVP']),
   // Missing = 'logit-v1' forever (old saves); new matches write the id explicitly when the default model changes.
   marketModel: IdSchema.optional(),
+  // Missing keeps legacy RNG keys; only market and shared-capacity streams accept this salt.
+  rngSalt: z.string().min(1).max(32).regex(/^[a-z0-9-]+$/).optional(),
   // Missing = company-order forever; only new matches opt into neutral shared capacity.
   capacityRule: CapacityRuleSchema.optional(),
   // Missing = float forever; only new matches opt into cross-runtime integer weights.

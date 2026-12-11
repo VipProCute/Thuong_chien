@@ -1,9 +1,12 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { ContentSchema, MatchStateSchema, WeeklyReportSchema, fixtureContentMini, fixtureMatchConfig } from '@tc/contracts'
 import { anPhuBeta } from '../../content/src/an-phu-beta.ts'
 import { createInitialState, startMatch } from '../src/setup.ts'
 import { makeResolveWeek } from '../src/round.ts'
 import type { MarketModel } from '../src/market/types.ts'
+import { seedFor } from '../src/rng/index.ts'
+
+vi.mock('../src/rng/index.ts', { spy: true })
 
 function setup(npcModel?: string) {
   const content = ContentSchema.parse({ ...fixtureContentMini, scoringTargets: anPhuBeta.scoringTargets,
@@ -65,6 +68,11 @@ for (const npcModel of [undefined, 'utility-v3']) it.each([
   expect(remaining.find(lot => lot.id === 'future-stock')?.qty).toBe(5)
   expect(MatchStateSchema.parse(JSON.parse(JSON.stringify(result.state)))).toEqual(result.state)
   expect(resolve(state, [], config, content).stateHash).toBe(result.stateHash)
+  vi.mocked(seedFor).mockClear()
+  expect(resolve(state, [], { ...config, rngSalt: 'j1' }, content)).toEqual(result)
+  expect(vi.mocked(seedFor).mock.calls, 'ERROR rng-salt-owned-service seed=1 week=2').toEqual([
+    [1, 'market:j1', 2], ...Array.from({ length: 7 }, (_, i) => [1, 'owned-service:site', i + 8]),
+  ])
 })
 
 it.each([

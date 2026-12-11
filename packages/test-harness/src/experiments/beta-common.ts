@@ -7,7 +7,7 @@ import {
   type Command, type Content, type MatchConfig, type MatchState, type RoundResult, type WeeklyReport,
 } from '@tc/contracts'
 import { applyTechCommand, createInitialState, resolveWeek, roundCommands, scoreFinalMatch, setupPicks, startMatch, validateCommands } from '@tc/sim-core'
-import { seatAvailable } from '@tc/contracts'
+import { MatchConfigSchema, seatAvailable } from '@tc/contracts'
 import { BETA_PRESET, betaContent, matchConfig, playerCommands } from '../match.ts'
 import { median } from '../experiment.ts'
 import { servicePlayer } from '../service-player.ts'
@@ -22,7 +22,7 @@ export const profiles = CompanyProfileSchema.options.filter(profile => profile !
 export type Seat = { id: string; regionId: string; categoryId: string }
 export const BetaPlayerSchema = z.enum(['service', 'service2', 'baseline', 'tech', 'tech1'])
 export type BetaPlayer = z.infer<typeof BetaPlayerSchema>
-export type BetaArm = { id: string; priceIndexBps: number; coverDays: number; buyTech?: boolean; player?: BetaPlayer; b4Equipped?: boolean }
+export type BetaArm = { id: string; priceIndexBps: number; coverDays: number; buyTech?: boolean; player?: BetaPlayer; b4Equipped?: boolean; rngSalt?: string }
 export type BetaExperiment = {
   name: string; contentName: 'an-phu-beta'; weeks: 52; seeds: number[]; seats: Seat[]; arms: BetaArm[]
   preset: typeof BETA_PRESET; events: 'on' | 'off'; risks: 'off'; summary: (rows: BetaRow[]) => string
@@ -220,8 +220,8 @@ function runBetaJob(job: BetaJob, work: Omit<BetaWork, 'jobs'>): BetaRow[] {
   const rows: BetaRow[] = [], traces = new Map<string, number[]>()
   let week = 0
   try {
-    const config = matchConfig(seed, content, BETA_PRESET.model, npcModel, events,
-      BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52)
+    const config = { ...matchConfig(seed, content, BETA_PRESET.model, npcModel, events,
+      BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52), ...(arm.rngSalt ? { rngSalt: arm.rngSalt } : {}) }
     let state = createInitialState(config, content, [{ id: 'player', name: 'Player', profile: 'PLAYER' },
       ...profiles.map((slot, index) => ({ id: slot.toLowerCase(), name: slot, profile: profiles[(index + (job.profileShift ?? 0)) % profiles.length] }))])
     const chosen = work.playerSeat === 'public-best' ? publicBestSeat(content) : seat
@@ -375,7 +375,7 @@ export function runBetaExperiment(experiment: BetaExperiment, base: Content, met
   options: { testWeeks?: number; b4Replay?: Record<string, B4Schedule> } = {}): { rows: BetaRow[]; manifest: BetaManifest } {
   z.array(SeedSchema).nonempty().parse(experiment.seeds)
   z.array(z.strictObject({ id: z.string().regex(/^[A-Za-z0-9._-]+$/), priceIndexBps: PriceIndexBpsSchema,
-    coverDays: z.number().int().positive().max(52), buyTech: z.boolean().optional(), player: BetaPlayerSchema.optional(), b4Equipped: z.boolean().optional() })).nonempty().parse(experiment.arms)
+    coverDays: z.number().int().positive().max(52), buyTech: z.boolean().optional(), player: BetaPlayerSchema.optional(), b4Equipped: z.boolean().optional(), rngSalt: MatchConfigSchema.shape.rngSalt })).nonempty().parse(experiment.arms)
   if (experiment.arms.some(arm => arm.b4Equipped) && experiment.name !== 'beta-ablation') throw new Error('b4-equipped requires beta-ablation')
   if (experiment.weeks !== 52 || base.contentVersion !== loadContent('an-phu-beta').contentVersion
     || !experiment.seats.length || new Set(experiment.seeds).size !== experiment.seeds.length

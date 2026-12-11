@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { fixtureContentMini, fixtureInventoryCase, isBalanced, MatchStateSchema, type MatchConfig } from '@tc/contracts'
 import { createRng, makeResolveWeek, marketModels } from '../src/index.ts'
 import { allocateSharedCapacity } from '../src/market/allocation.ts'
+import { seedFor } from '../src/rng/index.ts'
+
+vi.mock('../src/rng/index.ts', { spy: true })
 
 const resolve = makeResolveWeek({ 'logit-v1': { ...marketModels['logit-v1'],
   sellOutDay: () => ({ sales: [], unmet: [], carry: {} }), outletReorderDay: () => [],
@@ -73,6 +76,19 @@ describe('neutral shared outlet capacity', () => {
       winners.add(delivered(resolve(data.state, [], data.config, data.content)).company_player)
     }
     expect(winners).toEqual(new Set([4, 5]))
+  })
+
+  it.each(['j1', 'j2', 'j3'])('ERROR rng-salt-capacity %s seed=1 week=1: only shared capacity and market keys carry the salt', rngSalt => {
+    const data = setup()
+    data.content.outlets[0].shelfCapacityPacks = 9
+    vi.mocked(seedFor).mockClear()
+    const result = resolve(data.state, [], { ...data.config, rngSalt }, data.content)
+    expect(vi.mocked(seedFor).mock.calls).toEqual([
+      [1, `market:${rngSalt}`, 1], [1, `capacity:gt_factory_01:${rngSalt}`, 7],
+    ])
+    const expected = allocateSharedCapacity([{ qty: 8, price: 10000 }, { qty: 8, price: 10000 }],
+      9, data.content.outlets[0].creditLimitVnd, createRng(seedFor(1, `capacity:gt_factory_01:${rngSalt}`, 7)))
+    expect(Object.values(delivered(result))).toEqual(expected)
   })
 
   it('ERROR neutral-pro-rata seed=1 week=1: unequal demand uses requested packs, not equal supplier shares', () => {

@@ -10,7 +10,7 @@ import { b4EquippedPlayer, b4Equipment, b4Portfolio } from '../src/b4-equipped-p
 import * as common from '../src/experiments/beta-common.ts'
 import { createExperiment as techExperiment } from '../src/experiments/beta-tech-value.ts'
 import {
-  ablateContent, arms, contentHash, createExperiment, parseCli, runAblationExperiment, summary, summarizeAblation,
+  ablateContent, arms, controlArms, contentHash, createExperiment, parseCli, runAblationExperiment, summary, summarizeAblation,
   type AblationArm,
 } from '../src/experiments/beta-ablation.ts'
 
@@ -56,6 +56,80 @@ function restored(arm: AblationArm, changed: Content): Content {
 }
 
 const group = (rows: common.BetaRow[], arm: AblationArm, seat = 'ALL') => summarizeAblation(rows).groups.find(row => row.arm === arm && row.seat === seat)!
+
+function controlFixture(seed = 1, jitter = [10, -20, 30], seat = 'seat-a', baseScore = 1000): common.BetaRow[] {
+  const rows = fixture(seed, baseScore ? undefined : [0, 0, 0, 0, 0], seat, 0, baseScore)
+  return [...rows, ...controlArms.flatMap((arm, i) => rows.filter(row => row.arm === 'base').map(row => ({ ...row, arm,
+    ...(row.week === 52 ? { scoreBps: baseScore + (i ? jitter[i - 1] : 0),
+      v2ProfitScoreBps: baseScore + (i ? jitter[i - 1] : 0) } : {}) }))) ]
+}
+
+describe('T400 null and market-jitter controls', () => {
+  it('ERROR controls CLI seed=1 week=0: opt-in arms clone unchanged content and default output stays unchanged', () => {
+    expect(parseCli(['beta-ablation', '--controls']).experiment.arms.map(arm => arm.id)).toEqual([...arms, ...controlArms])
+    expect(createExperiment({ controls: false })).toEqual(createExperiment())
+    expect(summarizeAblation(fixture())).not.toHaveProperty('noise')
+    expect(summary(fixture())).not.toContain('above noise:')
+    for (const arm of controlArms) {
+      const clone = ablateContent(content, arm)
+      expect(clone).not.toBe(content)
+      expect(contentHash(clone)).toBe(contentHash(content))
+    }
+  })
+
+  it('ERROR b4-null-differs seed=1 week=1..52: detects hash/score differences, missing rows and duplicates on merged data', () => {
+    expect(group(controlFixture(), 'null').scoreDeltaBps).toMatchObject({ median: 0, mean: 0, ties: 1 })
+    for (const rows of [
+      controlFixture().map(row => row.arm === 'null' && row.week === 2 ? { ...row, stateHash: 'different' } : row),
+      controlFixture().map(row => row.arm === 'null' && row.week === 52 ? { ...row, scoreBps: 999 } : row),
+      controlFixture().filter(row => row.arm !== 'null' || row.week !== 3),
+      [...controlFixture(), controlFixture().find(row => row.arm === 'null')!],
+    ]) expect(() => summarizeAblation(rows)).toThrow(/ERROR b4-null-differs seed=1 week=/)
+  })
+
+  it('ERROR noise arithmetic seed=1..7 week=52: nearest-rank q95, per-seat/ALL, strict max threshold, mechanism-only dominance', () => {
+    const one = summarizeAblation(controlFixture())
+    expect(one.noise).toEqual([{ seat: 'ALL', jitterPairs: 3, noisePct: 3 }, { seat: 'seat-a', jitterPairs: 3, noisePct: 3 }])
+    expect(one.groups.find(row => row.seat === 'ALL' && row.arm === 'no-wms')).toMatchObject({ aboveNoiseRule: 'PASS', shareOfSummedAbsoluteDelta: 1 / 3 })
+    expect(one.groups.find(row => row.seat === 'ALL' && row.arm === 'null')).toMatchObject({ scoreRule: 'CONTROL', dominanceRule: 'CONTROL' })
+    expect(group(controlFixture(1, [100, 200, 300]), 'no-wms').aboveNoiseRule).toBe('FAIL')
+    expect(group(controlFixture(1, [0, 0, 0]).map(row => row.arm === 'no-wms' && row.week === 52
+      ? { ...row, scoreBps: 1020, v2ProfitScoreBps: 1020 } : row), 'no-wms').aboveNoiseRule).toBe('FAIL')
+    const merged = Array.from({ length: 7 }, (_, i) => controlFixture(i + 1, i === 6 ? [40, 50, 90] : [10, 20, 30])).flat()
+    expect(summarizeAblation(merged).noise?.[0]).toMatchObject({ jitterPairs: 21, noisePct: 5 })
+    const seats = summarizeAblation([...controlFixture(), ...controlFixture(1, [40, 50, 60], 'seat-b')])
+    expect(seats.noise?.map(row => row.noisePct)).toEqual([6, 3, 6])
+    expect(summary(controlFixture())).toContain('B-4 ALL no-wms above noise: 30.0000% > max(2 %, 3.0000%): PASS.')
+    expect(summarizeAblation(controlFixture(1, [0, 0, 0], 'seat-a', 0)).noise?.[0].noisePct).toBeNull()
+    expect(group(controlFixture(1, [0, 0, 0], 'seat-a', 0), 'no-wms').aboveNoiseRule).toBe('UNMEASURED')
+    expect(() => summarizeAblation(controlFixture().filter(row => row.arm !== 'jitter-3'))).toThrow(/beta-missing-pair/)
+  })
+
+  it('ERROR null replay seed=1 week=1: real equipped null arm has exactly base hashes and replayed commands', () => {
+    vi.stubEnv('TC_THREADS', '1')
+    const experiment = createExperiment({ player: 'b4-equipped', controls: true, seeds: 1, seats: 1 })
+    experiment.arms = experiment.arms.filter(arm => arm.id === 'base' || arm.id === 'null' || arm.id === 'jitter-1')
+    expect(experiment.arms.map(arm => arm.rngSalt)).toEqual([undefined, undefined, 'j1'])
+    const result = runAblationExperiment(experiment, content,
+      { gitCommit: 'fixture', contractsVersion: 'test', startedAt: 'fixture' }, { testWeeks: 1 })
+    const comparable = ({ arm: _arm, exposureReason: _reason, ...row }: common.BetaRow) => row
+    const base = result.rows.filter(row => row.arm === 'base').map(comparable)
+    expect(result.rows.filter(row => row.arm === 'null').map(comparable)).toEqual(base)
+    // The salt reaches the match config: same setup, different market draws.
+    expect(result.rows.filter(row => row.arm === 'jitter-1').map(row => row.stateHash)).not.toEqual(base.map(row => row.stateHash))
+  }, 30_000)
+
+  it('ERROR null runner validation seed=1 week=2: fails loudly before accepting a differing identity run', () => {
+    vi.spyOn(common, 'runBetaExperiment').mockImplementation(experiment => ({
+      rows: controlFixture().filter(row => row.arm === experiment.arms[0].id).map(row => row.arm === 'null' && row.week === 2
+        ? { ...row, stateHash: 'different' } : row), manifest: {} as common.BetaManifest,
+    }))
+    const experiment = createExperiment({ controls: true })
+    experiment.arms = experiment.arms.filter(arm => arm.id === 'base' || arm.id === 'null')
+    expect(() => runAblationExperiment(experiment, content,
+      { gitCommit: 'fixture', contractsVersion: 'test', startedAt: 'fixture' })).toThrow('ERROR b4-null-differs seed=1 week=2')
+  })
+})
 
 describe('T397 equipped ablation', () => {
   it('ERROR equipped CLI seed=1 week=0: opt-in only, explicit tech matches historical default', () => {
