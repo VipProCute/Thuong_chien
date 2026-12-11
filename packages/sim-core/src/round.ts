@@ -9,6 +9,7 @@ import type { Company, Content, FinalRankedResult, InventoryLot, LedgerEntry, Ma
 import { marketModels } from './market/index.ts'
 import { advanceSectorSwitch, canPlaceSectorPurchaseOrder, lockSectorSwitch, sectorLockInput, sectorOutletAccepts, sectorReadiness, validateSectorSwitch } from './sector.ts'
 import { allocateSharedCapacity } from './market/allocation.ts'
+import { recordOutletStockDay } from './market/reorder.ts'
 import type { MarketCarry, MarketModel, OnlineOffer, SellOutInput, ShelfSale, ShelfStock } from './market/types.ts'
 import { createRng, seedFor } from './rng/index.ts'
 import { applyEntries, collect, costOfSale, entry, payLogistics, payRent, paySupplier, payWages, receiveGoods, saleOnCredit } from './ledger/index.ts'
@@ -1300,6 +1301,8 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     const result = model.sellOutDay({ day, endDay: config.weeks * 7, content: marketContent, shelves: dayShelves, carry, memory, rng, priceMath: config.priceMath, modifiers: modifiers.cohort,
       ...(content.market?.dms ? { campaigns: state.companies.flatMap(company => dmsMarket(company, day).campaigns) } : {}),
       ...(online ? { online } : {}) })
+    if (modelId === 'logit-v3r') state.outletStockHistory = recordOutletStockDay(day, state.outletStockHistory ?? [],
+      gtShelves, result.sales.filter(sale => !ownedOutlets.some(outlet => outlet.id === sale.outletId)))
     // Rebuild in persisted lot order once, rather than copying all stock on every admit.
     if (dispatchOnline) state.inventoryLots = dispatchOnline.inventoryLots()
     carry = result.carry; memory = result.memory ?? memory
@@ -1393,6 +1396,7 @@ export const makeResolveWeek = (models: Record<string, MarketModel>, hostOperati
     const reorderContent = { ...content, outlets: content.outlets.map(outlet => ({ ...outlet, creditLimitVnd: Math.max(0, outlet.creditLimitVnd - (creditUsed.get(outlet.id) ?? 0)) })) }
     const reorderMultiplierBps = traceReorderMultipliers(state.riskState, state.round, content)
     const requests = model.outletReorderDay({ day, content: reorderContent, shelves: shelves().filter(s => s.supplierCompanyId !== 'local'), recentSales, openOrders: state.gtOrders, offers, rng, priceMath: config.priceMath,
+      ...(modelId === 'logit-v3r' ? { outletStockHistory: state.outletStockHistory } : {}),
       ...(reorderMultiplierBps ? { reorderMultiplierBps } : {}),
     })
     const credit = state.dmsState && requests.length ? createDmsCreditBook({

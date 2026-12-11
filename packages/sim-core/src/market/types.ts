@@ -1,6 +1,6 @@
 // Internal seam between the market (T02, owns src/market/**) and the round runner (T03, owns everything else in sim-core).
 // Coordinator-owned: change only through the coordinator.
-import type { ClusterId, CompanyId, Content, GtOrder, MarketMemory, MatchConfig, OutletId, Rng, SkuId } from '@tc/contracts'
+import type { ClusterId, CompanyId, Content, GtOrder, MarketMemory, MatchConfig, MatchState, OutletId, Rng, SkuId } from '@tc/contracts'
 
 /** One seller's goods on one outlet shelf, aggregated over lots. */
 export type ShelfStock = {
@@ -54,6 +54,8 @@ export type ReorderInput = {
   shelves: ShelfStock[]
   /** Sales of the last up-to-7 days, any order. */
   recentSales: ShelfSale[]
+  /** V3r only: daily in-stock sales, with the final stocked day retained across an empty window. */
+  outletStockHistory?: MatchState['outletStockHistory']
   /** Orders not yet fully delivered. */
   openOrders: GtOrder[]
   /** Who supplies which outlet at what wholesale price. */
