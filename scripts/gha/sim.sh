@@ -15,7 +15,9 @@ case $op in
   status)
     gh run view "$(run_id)" --json status,conclusion,jobs --jq '"\(.status) \(.conclusion // "")", (.jobs[] | "  \(.name) \(.status) \(.conclusion // "")")' ;;
   fetch)
+    # An empty id makes gh download every run's artifacts (2.5 GB on 2026-12-11): stop instead.
+    id=$(run_id); [ -n "$id" ] || { echo "no sim run for $label" >&2; exit 1; }
     out="I:/AnhTu/Side_Project/_tc_gha_out/$label"; mkdir -p "$out"
-    gh run download "$(run_id)" -D "$out" && ls "$out" ;;
+    gh run download "$id" -D "$out" && ls "$out" ;;
   *) echo "usage: sim.sh push|status|fetch <label> ..." >&2; exit 2 ;;
 esac

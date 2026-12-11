@@ -1,7 +1,7 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-12-11 06:00, session 12 (coordinator Opus). `main` = T398 merge + PROGRESS, pushed (contracts **0.12.16**); harness green in `v12k-1d60150`.
+Last update: 2026-12-11 09:30, session 13 (coordinator Opus). `main` = T399 merge (pushed). Session 13 notes are at the top of "Session 13" below.
 **Heavy runs go to Modal, not the user's machine** (user, 2026-12-01): `python -m modal run --detach scripts/modal/tune_npc.py --label <name> [--cmd "<npm command>"] --cores N --budget-usd X` ships `git archive $TC_REF` and caps cost by timeout. Modal Starter gives 30 USD credit per month (reset on the 1st); the user's cap is the 30 USD credit, max 25 USD per run. Logs and results: volume `tc-tune-npc` (`python -m modal volume get tc-tune-npc run-<sha>-<label>.log .`). Spend today ~0.1 USD before the big runs.
 Also read before any market, content-balance or engine work: `docs/PLAN-MARKET.md` (status table, gates G1–G4) and `docs/ENGINE-INTEGRATION.md` (how market models plug in). For NPCs: `docs/model/npc-utility-v1.md`.
 
@@ -67,6 +67,16 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
 - Worktree note: a fresh worktree has no `node_modules`; create junctions `node_modules/@tc/*` → the worktree packages before trusting cross-package tests (PowerShell `New-Item -ItemType Junction`).
 
 **Suites on the clean branch at the pause (2026-11-30 ~17:10):** contracts 246, content 11, web 153, server 193 (+4 Postgres skipped, run with `--no-file-parallelism`), sim-core 637 (+1 skipped, serial). Harness: see the merge commit message. Two sim-core cases and one stock-days case are skipped until T82 brings week-1 orders back (`shortcut:` comments).
+
+## Session 13 (2026-12-11 morning) — read the 05:00 runs, T399, R30/R31
+- **Results read** (all GitHub Actions, folders in `I:/AnhTu/Side_Project/_tc_gha_out/<label>/`):
+  - `v12k-1d60150`: green (main had already been fast-forwarded).
+  - **B-4 equipped `b4eq-72c4116`** (8 shards × 2 seeds × 4 seats): median |score change| per shard: no-wms 2.7–6.6 %, **no-tms 0.62–1.01 % (< 2 % everywhere)**, no-synergy 2.2–5.7 %, no-pantry 1.7–9.6 % **with pantry exposure 0/48** (so that move is NPC/market noise), no-reallocation 7.4–38.7 % and sign-flipping; dominance FAIL 4/8 shards. → **R31** (gpt-6.1-sol, `docs/tasks/R31-b4-equipped.md`): TMS knob, pantry artefact, chaos noise floor.
+  - **B-10 Hợp `b10h-1d60150`** (seeds 1–8 × 7 industrial Hợp seats; merged with `beta-channels --b10 --summarize … --output-dir <label>/merged`): GT+marketplace wins vs GT C03 0/8 (−8.7M), C05 0/8, C16 4/8 (+6.2M), C17 0/8, **C18 1/8 (−490.6M, 2,782/2,782 small orders lose)**, **C19 8/8 (+367.7M)**, C20 3/8; **GT+D2C has 0 online orders on 6/7 seats**, C19 8/8 (+361.8M). Gate FAIL: C19 online beats GT every seed; most Hợp seats are not profitable online. → **R30** (gpt-6.1-sol, `docs/tasks/R30-b10-hop.md`).
+  - **Tuner `tune16-c016d3e`**: rejected. Held-out (4 seeds × 7) on all four shards: player 18–21 %, BRAND 29–46 %, DIGITAL 0–7 %, LEAN 0–14 %, COST 0–11 %; no candidate keeps every profile in 5–40 %. Do not adopt `npcV3ProfileTuning`.
+  - **B-5 `b5-7ed90eb`**: every shard died after 180/180 jobs: `missing-or-moved-lambda-up` = an NPC pivot (T386) moved a company in one arm. **T399 merged** (moved pairs counted, not compared). Rerun **`b5-3cfb84f`** (8 seeds × 20 seats, threads 4, ~2 h).
+- `scripts/gha/sim.sh fetch` now stops when no run matches (an empty id downloaded every artifact, 2.5 GB).
+- **Open PO question (asked 2026-12-11):** B-6 scope (R27 §8).
 
 ## Session 12 (2026-12-10 night → 12-11 06:30, resume 08:00–12:00) — balance on Actions/Kaggle + GPT
 **`main` = 7ed90eb (pushed; Actions v12h all green: sim-core 116 files, harness 44, server 41, web 49, content 19, contracts, typecheck).** Merged this session: T384 zod cache, T381, T379 v3 caps, **T387** seat share = last 4 weeks (PO), **T389** seat par 4 seeds, **T388** B-8 content, T386 NPC pivots, T385/T392 tech bot (DMS plan lifecycle, HRMS downtime), T390 tests read content, T391 SETUP "Ghế dễ chật", T393 pivot calibration, **T394** CRM at T367 price (1.5M; 30k/60k/120k), **T395** pivot calibration floor 0.5 without investment margin. Reviews R23–R27 in `docs/reviews/`.
