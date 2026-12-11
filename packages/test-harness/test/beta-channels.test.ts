@@ -37,7 +37,8 @@ function b10Row(arm: typeof b10Arms[number], seed: number, profitVnd: number, ca
     onlineEligible: true, channelCapexVnd: 0, channelFeesVnd: 0, channelContributionVnd: 0, onlineContributionVnd: 0,
     endingCashVnd: 100, equippedPortfolio: '', siteBids: 0, unsignedSiteBids: 0, techCapexVnd: 0, techFeesVnd: 0,
     paybackWeek: null, bankrupt: false, scoreV2Bps: null, rank: null, onlineOrders: 0, smallOnlineOrders: 0,
-    smallOnlineLosses: 0, worstSmallOrderProfitVnd: null, worstSmallOrderFreightVnd: null, blockers: '' }
+    smallOnlineLosses: 0, valueSmallOnlineOrders: 0, valueSmallOnlineLosses: 0,
+    worstSmallOrderProfitVnd: null, worstSmallOrderFreightVnd: null, blockers: '' }
 }
 
 describe('T398 B-10 channel wiring', () => {
@@ -72,7 +73,8 @@ describe('T398 B-10 channel wiring', () => {
     const rows = [1, 2, 3].flatMap(seed => b10Arms.map(arm => b10Row(arm, seed,
       arm === 'gt-only' ? 100 : arm === 'gt-marketplace' ? [110, 90, 100][seed - 1]! : [90, 120, 130][seed - 1]!)))
     Object.assign(rows.find(row => row.arm === 'gt-marketplace' && row.seed === 1)!, {
-      onlineOrders: 3, smallOnlineOrders: 2, smallOnlineLosses: 1, worstSmallOrderProfitVnd: -15, worstSmallOrderFreightVnd: 40,
+      onlineOrders: 3, smallOnlineOrders: 2, smallOnlineLosses: 1, valueSmallOnlineOrders: 1, valueSmallOnlineLosses: 1,
+      trialWeeks: 6, closedAfterTrial: true, worstSmallOrderProfitVnd: -15, worstSmallOrderFreightVnd: 40,
       marketplaceOrders: 3, marketplaceRevenueVnd: 200, marketplaceCogsVnd: 100, marketplaceFeesVnd: 40,
       openingRejection: 'w1:no-surplus; w2:forecast; w3:forecast', admittedSkus: 'sku-b sku-a' })
     const summary = summarizeB10Channels(rows, 1)
@@ -88,6 +90,8 @@ describe('T398 B-10 channel wiring', () => {
     expect(summary.telemetry.map(row => row.arm)).toEqual(b10Arms)
     expect(summary.telemetry[1]).toMatchObject({ marketplaceOrders: 3, d2cOrders: 0, marketplaceRevenueVnd: 200,
       marketplaceCogsVnd: 100, marketplaceFeesVnd: 40, admittedSkus: 'sku-a sku-b',
+      smallOrderThresholdVnd: 100_000, smallOnlineOrders: 2, smallOnlineLosses: 1,
+      valueSmallOnlineOrders: 1, valueSmallOnlineLosses: 1, trialWeeks: 6, closedAfterTrial: 1,
       openingRejections: { 'no-tech': 0, 'no-surplus': 1, cash: 0, forecast: 2 } })
     expect(summary.categories[0]!.arms[0]).toMatchObject(summary.telemetry[1]!)
     expect(summary.telemetry[0]).toMatchObject({ marketplaceOrders: 0, d2cOrders: 0, admittedSkus: '' })
@@ -145,7 +149,8 @@ describe('T398 B-10 channel wiring', () => {
       expect(saved.b10).toEqual(merged.b10)
       const weekly = await readFile(join(output, 'weekly.csv'), 'utf8')
       expect(weekly.trim().split('\n')).toHaveLength(4)
-      expect(weekly.split('\n')[0]).toContain('openingRejection,admittedSkus,provisionedPacks,marketplaceOrders,d2cOrders')
+      expect(weekly.split('\n')[0]).toContain('openingRejection,admittedSkus,provisionedPacks,trialWeeks,closedAfterTrial,marketplaceOrders,d2cOrders')
+      expect(weekly.split('\n')[0]).toContain('valueSmallOnlineOrders,valueSmallOnlineLosses')
       expect((await readFile(join(output, 'rows.csv'), 'utf8')).split('\n')[0]).toContain('marketplaceRevenueVnd,d2cRevenueVnd')
       expect(saved.rows).toEqual(expect.arrayContaining(results.map(result => result.row)))
       await expect(writeChannelRun(join(directory, 'invalid'), { ...results[0]!,
@@ -155,6 +160,14 @@ describe('T398 B-10 channel wiring', () => {
           row: { ...results[0]!.row, provisionedPacks } }, fingerprint)).rejects.toThrow()
         await expect(writeChannelRun(join(directory, 'invalid-target-trace'), { ...results[0]!,
           traces: results[0]!.traces.map(trace => ({ ...trace, provisionedPacks })) }, fingerprint)).rejects.toThrow()
+      }
+      for (const [key, value] of [['valueSmallOnlineOrders', -1], ['valueSmallOnlineLosses', 1.5],
+        ['trialWeeks', 7], ['closedAfterTrial', 1]] as const) {
+        const invalid = { ...results[0]!.row, [key]: value }
+        await expect(writeChannelRun(join(directory, 'invalid-t406'), { ...results[0]!, row: invalid }, fingerprint),
+          `ERROR T406-schema-${key} seed=1 week=1`).rejects.toThrow()
+        await expect(writeChannelRun(join(directory, 'invalid-t406-trace'), { ...results[0]!,
+          traces: results[0]!.traces.map(trace => ({ ...trace, [key]: value })) }, fingerprint)).rejects.toThrow()
       }
       expect(await readFile(join(output, 'sites.csv'), 'utf8')).toBe('')
       await expect(summarizeChannelDirectories([first, second], output, 1)).rejects.toThrow('Invalid paired')
@@ -358,13 +371,28 @@ describe('T341 paired channel experiment', () => {
     const channels = (orders: OnlineOrder[]): CompanyChannelState => ({ companyId: 'player', retailSites: [], onlineChannels: [], ownedShelfLots: [], channelMix: [], onlinePrices: [], onlineOrders: orders })
     const terms = beta.channels!.onlineChannels.map(row => ({ ...row, fulfilment: { ...row.fulfilment, returnRateBps: 0 } }))
     const settled = { ...order, settlement: { ...order.settlement!, outstandingVnd: 0 } }
+    const basket = (id: string, qty: number, price: number, unitCostVnd: number): OnlineOrder => {
+      const grossVnd = qty * price
+      return { ...settled, id, grossVnd, recognizedRevenueVnd: grossVnd,
+        lines: [{ ...order.lines[0]!, qty, unitPriceVnd: price }], allocations: [{ ...order.allocations[0]!, qty }],
+        transitLots: [{ ...order.transitLots![0]!, qty, unitCostVnd, costRemainderVnd: 0 }],
+        settlement: { dueDay: 9, amountVnd: grossVnd - 10, outstandingVnd: 0 } }
+    }
+    const bands = smallOrderEvidence(undefined, channels([
+      basket('expensive-one', 1, 388_800, 178_200), basket('cheap-two', 2, 40_000, 45_000),
+      basket('threshold', 2, 50_000, 60_000), basket('cheap-profitable', 2, 10_000, 1000),
+      { ...basket('unmeasured', 2, 10_000, 1000), transitLots: undefined },
+    ]), [], terms, 2)
+    expect(bands, 'ERROR T406-value-band seed=1 week=2: <100k includes multi-pack, excludes expensive one-pack and exact threshold')
+      .toMatchObject({ onlineOrders: 5, smallOnlineOrders: 1, smallOnlineLosses: 0, valueSmallOnlineOrders: 3, valueSmallOnlineLosses: 1 })
     expect(smallOrderEvidence(undefined, channels([settled]), [], terms, 2)).toMatchObject({ onlineOrders: 1, smallOnlineOrders: 1, smallOnlineLosses: 1,
       worstSmallOrderProfitVnd: -15, worstSmallOrderFreightVnd: 40 })
     expect(smallOrderEvidence(undefined, channels([{ ...settled, status: 'RETURNED', recognizedRevenueVnd: 0, returnedDay: 4 }]), [], terms, 2))
       .toMatchObject({ worstSmallOrderProfitVnd: -50 })
     expect(smallOrderEvidence(undefined, channels([]), [], terms, 2)).toMatchObject({ worstSmallOrderProfitVnd: null, worstSmallOrderFreightVnd: null })
     expect(smallOrderEvidence(undefined, channels([order]), [], terms, 1).onlineOrders).toBe(0)
-    const empty = { onlineOrders: 0, smallOnlineOrders: 0, smallOnlineLosses: 0, worstSmallOrderProfitVnd: null, worstSmallOrderFreightVnd: null }
+    const empty = { onlineOrders: 0, smallOnlineOrders: 0, smallOnlineLosses: 0, valueSmallOnlineOrders: 0, valueSmallOnlineLosses: 0,
+      worstSmallOrderProfitVnd: null, worstSmallOrderFreightVnd: null }
     expect(smallOrderEvidence(channels([settled]), channels([]), [], terms, 3)).toEqual(empty)
     expect(smallOrderEvidence(channels([settled]), channels([settled]), [], terms, 3)).toEqual(empty)
     const entries: LedgerEntry[] = [{ txId: 'online-return-order', companyId: 'player', week: 2, day: 2, cause: 'Delivered online order returned', lines: [

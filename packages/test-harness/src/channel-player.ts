@@ -10,9 +10,11 @@ export type CanonicalChannelBuild = Exclude<ChannelBuild, 'chain'>
 
 export const canonicalChannelBuild = (build: ChannelBuild): CanonicalChannelBuild => build === 'chain' ? 'replace-one' : build
 
+export const TRIAL_WEEKS = 6
 export type OnlinePolicyHistory = Map<string, { orders: bigint; packs: bigint; cogsVnd: bigint; newCustomers: bigint; firstDay: number }>
 export type OnlinePolicyDecision = {
   openingRejection: 'no-tech' | 'cash' | 'forecast' | null; admittedSkus: string[]; provisionedPacks: number
+  trialWeeks: number; closedAfterTrial: boolean
 }
 
 /** The caller records each finalized owner order once, before the engine prunes its snapshots. */
@@ -35,7 +37,8 @@ export function recordOnlineHistory(history: OnlinePolicyHistory, orders: readon
 function forecastContribution(terms: OnlineChannelContent, priceVnd: number, cost: bigint, admin: number,
   history: ReturnType<OnlinePolicyHistory['get']>, replacementCost = 0n) {
   const f = terms.fulfilment
-  const packs = history?.packs ?? 1n, orders = history?.orders ?? 1n
+  // shortcut: choice.ts:267–277 bounds qty by runtime need/funds/stock; use a two-pack trial basket until own history exists.
+  const packs = history?.packs ?? 2n, orders = history?.orders ?? 1n
   if (Object.values(f).some(value => value === null)) return { net: 0n, packs }
   const returns = BigInt(f.returnRateBps!)
   const feeBps = terms.kind === 'D2C' ? terms.paymentFeeBps : terms.platformFeeBps
@@ -43,10 +46,10 @@ function forecastContribution(terms: OnlineChannelContent, priceVnd: number, cos
   const fee = (gross * BigInt(feeBps) + 9999n) / 10_000n
   const variable = (BigInt(f.packingPerOrderVnd!) + BigInt(f.sellerShippingPerOrderVnd!) + BigInt(admin)) * orders
     + (terms.kind === 'D2C' ? BigInt(f.newCustomerMarketingPerOrderVnd!) * (history?.newCustomers ?? 1n) : 0n)
-  // Before evidence, assume one pack/new customer and no recovery; observed orders support actual lot COGS and returned inventory.
-  const observedCost = history?.cogsVnd ?? cost
+  // online.ts:379–419 restores usable returned lots and reverses COGS and percentage fees.
+  const observedCost = history?.cogsVnd ?? cost * packs
   const cogs = observedCost > replacementCost * packs ? observedCost : replacementCost * packs
-  const net = (gross - fee) * (10_000n - returns) - cogs * (history ? 10_000n - returns : 10_000n)
+  const net = (gross - fee - cogs) * (10_000n - returns)
     - variable * 10_000n - BigInt(f.returnHandlingPerOrderVnd!) * returns * orders
   return { net, packs }
 }
@@ -285,7 +288,9 @@ export function channelPlayer(state: MatchState, content: Content, previous?: We
     const resolved = terms.weeklyFixedVnd !== null && Object.values(terms.fulfilment).every(value => value !== null)
     const paysBack = remainingWeeks > 0 && resolved && Object.keys(extraStock).length > 0 && projectedContribution * BigInt(remainingWeeks)
       >= BigInt(terms.weeklyFixedVnd!) * BigInt(remainingWeeks) + (existing ? 0n : BigInt(terms.setupVnd))
-    const closing = Boolean(existing && !paysBack)
+    // Completed selling weeks: BUILDING time cannot consume the six-week trial.
+    const trialWeeks = existing ? Math.min(TRIAL_WEEKS, Math.max(0, state.round - existing.activationWeek)) : 0
+    const closing = Boolean(existing && trialWeeks === TRIAL_WEEKS && !paysBack)
     // Price the full capacity-bounded target without a cash cap, rather than mistaking a truncated PO for affordability.
     const procurement = paysBack && !existing ? procurementCost(operations(extraStock, Number.MAX_SAFE_INTEGER)) : 0n
     const affordable = resolved && BigInt(terms.setupVnd) + BigInt(terms.weeklyFixedVnd!) <= remaining - procurement
@@ -294,7 +299,7 @@ export function channelPlayer(state: MatchState, content: Content, previous?: We
     observation?.observe?.({ openingRejection: existing || opening ? null : gated ? 'no-tech'
       : !paysBack ? 'forecast' : !affordable ? 'cash' : 'forecast',
       admittedSkus: Object.keys(provisioning),
-      provisionedPacks: Object.values(provisioning).reduce((sum, packs) => sum + packs, 0) })
+      provisionedPacks: Object.values(provisioning).reduce((sum, packs) => sum + packs, 0), trialWeeks, closedAfterTrial: closing })
     if (opening) {
       commands.push({ type: 'OPEN_ONLINE_CHANNEL', kind })
       spent += BigInt(terms.setupVnd); fixed += BigInt(terms.weeklyFixedVnd!)
