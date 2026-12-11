@@ -5,11 +5,11 @@ import { describe, expect, it } from 'vitest'
 import { loadContent } from '@tc/content'
 import { OnlineOrderSchema, type CompanyChannelState, type LedgerEntry, type MatchState, type OnlineOrder, type TechOwnedProduct } from '@tc/contracts'
 import { createInitialState, resolveWeek, roundCommands, startMatch, validateCommands } from '@tc/sim-core'
-import { channelPlayer } from '../src/channel-player.ts'
+import { channelPlayer, recordOnlineHistory, type OnlinePolicyHistory } from '../src/channel-player.ts'
 import { servicePlayer } from '../src/service-player.ts'
 import { BETA_PRESET, matchConfig } from '../src/match.ts'
 import { eligibleSeats, experimentContent } from '../src/experiments/beta-common.ts'
-import { arms, b10Arms, channelSiteRows, createChannelResolver, createExperiment, paybackWeek, runChannelArm, smallOrderEvidence, summarizeB10Channels, summarizeChannelDirectories, summarizeChannels, writeChannelRun, type ChannelRow } from '../src/experiments/beta-channels.ts'
+import { arms, b10Arms, channelSiteRows, createChannelResolver, createExperiment, finalizedOnlineOrders, onlineKindEvidence, paybackWeek, runChannelArm, smallOrderEvidence, summarizeB10Channels, summarizeChannelDirectories, summarizeChannels, writeChannelRun, type ChannelRow } from '../src/experiments/beta-channels.ts'
 
 const beta = experimentContent(loadContent('an-phu-beta'))
 const config = matchConfig(1, beta, BETA_PRESET.model, 'utility-v3', 'off', 'neutral', 'integer', 'v2', 52)
@@ -72,7 +72,9 @@ describe('T398 B-10 channel wiring', () => {
     const rows = [1, 2, 3].flatMap(seed => b10Arms.map(arm => b10Row(arm, seed,
       arm === 'gt-only' ? 100 : arm === 'gt-marketplace' ? [110, 90, 100][seed - 1]! : [90, 120, 130][seed - 1]!)))
     Object.assign(rows.find(row => row.arm === 'gt-marketplace' && row.seed === 1)!, {
-      onlineOrders: 3, smallOnlineOrders: 2, smallOnlineLosses: 1, worstSmallOrderProfitVnd: -15, worstSmallOrderFreightVnd: 40 })
+      onlineOrders: 3, smallOnlineOrders: 2, smallOnlineLosses: 1, worstSmallOrderProfitVnd: -15, worstSmallOrderFreightVnd: 40,
+      marketplaceOrders: 3, marketplaceRevenueVnd: 200, marketplaceCogsVnd: 100, marketplaceFeesVnd: 40,
+      openingRejection: 'w1:no-surplus; w2:forecast; w3:forecast', admittedSkus: 'sku-b sku-a' })
     const summary = summarizeB10Channels(rows, 1)
     expect(summary.categories).toHaveLength(1)
     expect(summary.categories[0]).toMatchObject({ categoryId: 'C03', seat: 'industrial-C03', seeds: [1, 2, 3],
@@ -83,6 +85,12 @@ describe('T398 B-10 channel wiring', () => {
     expect(summary.categories[0]!.arms[1]).toMatchObject({ pairedWinsVsGt: 2, medianIncrementalProfitVnd: 20,
       beatsGtEverySeed: false, worstSmallOrderProfitVnd: null, worstSmallOrderFreightVnd: null })
     expect(summary.nonDominance).toMatchObject({ noOnlineArmBeatsGtEverySeed: true, noAnyOnlineBeatsGtEverySeed: false })
+    expect(summary.telemetry.map(row => row.arm)).toEqual(b10Arms)
+    expect(summary.telemetry[1]).toMatchObject({ marketplaceOrders: 3, d2cOrders: 0, marketplaceRevenueVnd: 200,
+      marketplaceCogsVnd: 100, marketplaceFeesVnd: 40, admittedSkus: 'sku-a sku-b',
+      openingRejections: { 'no-tech': 0, 'no-surplus': 1, cash: 0, forecast: 2 } })
+    expect(summary.categories[0]!.arms[0]).toMatchObject(summary.telemetry[1]!)
+    expect(summary.telemetry[0]).toMatchObject({ marketplaceOrders: 0, d2cOrders: 0, admittedSkus: '' })
     const ties = rows.map(row => ({ ...row, profitVnd: 100 }))
     expect(summarizeB10Channels(ties, 1).nonDominance).toMatchObject({ noOnlineArmBeatsGtEverySeed: true, noAnyOnlineBeatsGtEverySeed: true })
     const dominance = rows.map(row => ({ ...row, profitVnd: row.arm === 'gt-marketplace' ? 101 : 100 }))
@@ -106,13 +114,22 @@ describe('T398 B-10 channel wiring', () => {
 
   it('ERROR B10 persistence seed=1 week=1: runs only three selected arms and validates checkpoint/trace schemas', async () => {
     const experiment = createExperiment({ b10: true }, beta), seat = experiment.seats[0]!
-    const results = experiment.arms!.map(arm => runChannelArm(beta, seat, 1, arm, 1))
+    const results = experiment.arms!.map(arm => runChannelArm(beta, seat, 1, arm, 1, true))
     expect(results.map(result => result.row.arm)).toEqual(b10Arms)
     expect(results.every(result => result.row.weeks === 1 && result.traces.length === 1 && result.siteTraces.length === 0)).toBe(true)
     expect(results.every(result => result.row.ownedUnlockWeek === null && result.row.storeWagesVnd === 0 && result.row.siteBids === 0)).toBe(true)
     expect(results.every(result => result.row.blockers === '')).toBe(true)
     expect(results[1]!.row.d2cUnlockWeek).toBeNull()
     expect(results[2]!.row.marketplaceUnlockWeek).toBeNull()
+    for (const result of results) {
+      expect(result.row).toHaveProperty('marketplaceOrders', 0)
+      expect(result.row).toHaveProperty('d2cOrders', 0)
+      const trace = result.traces[0]!
+      expect(result.row.openingRejection).toBe(trace.openingRejection ? `w1:${trace.openingRejection}` : '')
+      expect(result.row.admittedSkus).toBe(trace.admittedSkus)
+    }
+    expect(results[0]!.row).toMatchObject({ openingRejection: '', admittedSkus: '', marketplaceFeesVnd: 0, d2cFeesVnd: 0 })
+    expect(results.slice(1).every(result => ['no-tech', 'no-surplus', 'cash', 'forecast'].includes(result.traces[0]!.openingRejection!))).toBe(true)
     const directory = await mkdtemp(join(tmpdir(), 't398-b10-')), fingerprint = 'c'.repeat(64)
     const first = join(directory, 'one'), second = join(directory, 'two'), output = join(directory, 'merged')
     try {
@@ -124,7 +141,13 @@ describe('T398 B-10 channel wiring', () => {
       const saved = JSON.parse(await readFile(join(output, 'summary.json'), 'utf8'))
       expect(Object.keys(saved)).toEqual(['fingerprint', 'groups', 'rows', 'b10'])
       expect(saved.b10).toEqual(merged.b10)
-      expect((await readFile(join(output, 'weekly.csv'), 'utf8')).trim().split('\n')).toHaveLength(4)
+      const weekly = await readFile(join(output, 'weekly.csv'), 'utf8')
+      expect(weekly.trim().split('\n')).toHaveLength(4)
+      expect(weekly.split('\n')[0]).toContain('openingRejection,admittedSkus,marketplaceOrders,d2cOrders')
+      expect((await readFile(join(output, 'rows.csv'), 'utf8')).split('\n')[0]).toContain('marketplaceRevenueVnd,d2cRevenueVnd')
+      expect(saved.rows).toEqual(expect.arrayContaining(results.map(result => result.row)))
+      await expect(writeChannelRun(join(directory, 'invalid'), { ...results[0]!,
+        row: { ...results[0]!.row, marketplaceFeesVnd: 1.5 } }, fingerprint)).rejects.toThrow()
       expect(await readFile(join(output, 'sites.csv'), 'utf8')).toBe('')
       await expect(summarizeChannelDirectories([first, second], output, 1)).rejects.toThrow('Invalid paired')
       await expect(writeChannelRun(first, { ...results[0]!, row: { ...results[0]!.row, arm: 'bad-arm' as ChannelRow['arm'] } }, fingerprint)).rejects.toThrow()
@@ -346,6 +369,15 @@ describe('T341 paired channel experiment', () => {
     const retained = smallOrderEvidence(channels([order]), channels([returned]), entries, terms, 2)
     expect(retained).toMatchObject({ onlineOrders: 1, smallOnlineOrders: 1, smallOnlineLosses: 1, worstSmallOrderProfitVnd: -70, worstSmallOrderFreightVnd: 40 })
     expect(smallOrderEvidence(channels([order]), channels([]), entries, terms, 2)).toEqual(retained)
+    const finals = finalizedOnlineOrders(channels([order]), channels([]), entries, terms, 2)
+    expect(finals).toEqual([returned])
+    const history: OnlinePolicyHistory = new Map()
+    recordOnlineHistory(history, finals)
+    recordOnlineHistory(history, finalizedOnlineOrders(channels([returned]), channels([]), [], terms, 3))
+    expect(history.get('MARKETPLACE:sku')).toMatchObject({ orders: 1n, packs: 1n, cogsVnd: 55n })
+    expect(onlineKindEvidence(channels([order]), channels([]), entries, terms, 2, finals)).toEqual({
+      marketplaceOrders: 1, d2cOrders: 0, marketplaceRevenueVnd: -100, d2cRevenueVnd: 0,
+      marketplaceCogsVnd: -55, d2cCogsVnd: 0, marketplaceFeesVnd: 10, d2cFeesVnd: 0 })
     expect(smallOrderEvidence(channels([returned]), channels([]), [], terms, 3)).toEqual(empty)
     const inTransit = { ...order, status: 'IN_TRANSIT' as const, deliveredDay: null, recognizedRevenueVnd: 0, settlement: null,
       fees: { ...order.fees, platformVnd: 0 } }
@@ -361,6 +393,26 @@ describe('T341 paired channel experiment', () => {
     expect(smallOrderEvidence(channels([refused]), channels([]), handling, terms, 2)).toMatchObject({ onlineOrders: 1, worstSmallOrderProfitVnd: -70 })
   })
 
+  it('ERROR T401 fixed split seed=1 week=5: attributes setup and combined fixed fees only to active channel kinds', () => {
+    const channels = ready().channelsState!.companies[0]
+    channels.onlineChannels = (['MARKETPLACE', 'D2C'] as const).map(kind => ({ companyId: 'player', kind, status: 'OPEN',
+      openedWeek: 3, activationWeek: kind === 'D2C' ? 4 : 3, closedWeek: null }))
+    const entries: LedgerEntry[] = [
+      { txId: 'online-fixed-player-w5', companyId: 'player', week: 5, day: 1, cause: 'Online weekly fixed fee',
+        lines: [{ account: 'channel_fees', debit: 2_200_000, credit: 0 }] },
+      { txId: 'online-setup-player-D2C-w5', companyId: 'player', week: 5, day: 1, cause: 'Online channel setup',
+        lines: [{ account: 'channel_fees', debit: 20_000_000, credit: 0 }] },
+    ]
+    const terms = beta.channels!.onlineChannels
+    expect(onlineKindEvidence(undefined, channels, entries, terms, 5, [])).toMatchObject({
+      marketplaceFeesVnd: 200_000, d2cFeesVnd: 22_000_000, marketplaceOrders: 0, d2cOrders: 0 })
+    channels.onlineChannels[1]!.status = 'CLOSED'; channels.onlineChannels[1]!.closedWeek = 5
+    expect(() => onlineKindEvidence(undefined, channels, entries, terms, 5, [])).toThrow('reconcile')
+    entries[0]!.lines[0]!.debit = 200_000
+    expect(onlineKindEvidence(undefined, channels, entries.slice(0, 1), terms, 5, [])).toMatchObject({
+      marketplaceFeesVnd: 200_000, d2cFeesVnd: 0 })
+  })
+
   it('ERROR alias-output seed=1 week=1: emits replace-one rather than the legacy chain spelling', () => {
     const result = runChannelArm(beta, createExperiment({}, beta).seats[0], 1, 'chain', 1)
     expect(result.row.arm).toBe('replace-one')
@@ -373,6 +425,12 @@ describe('T341 paired channel experiment', () => {
     const results = arms.map(arm => runChannelArm(beta, seat, 1, arm, 4))
     expect(results.every(result => result.traces.length === 4 && result.row.weeks === 4)).toBe(true)
     for (const { row, traces } of results) {
+      for (const value of [row, ...traces]) {
+        expect(value).not.toHaveProperty('openingRejection')
+        expect(value).not.toHaveProperty('admittedSkus')
+        expect(value).not.toHaveProperty('marketplaceOrders')
+        expect(value).not.toHaveProperty('d2cFeesVnd')
+      }
       const recovered = traces.find(trace => [trace.ownedUnlockWeek, trace.marketplaceUnlockWeek, trace.d2cUnlockWeek]
         .some(week => week !== null) && trace.channelContributionVnd >= trace.channelCapexVnd)
       expect(row.paybackWeek).toBe(recovered?.week ?? null)
