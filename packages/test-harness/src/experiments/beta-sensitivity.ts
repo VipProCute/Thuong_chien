@@ -59,7 +59,7 @@ const RowSchema = z.strictObject({
 })
 export type SensitivityRow = z.infer<typeof RowSchema>
 export type ShareRatio = SensitivityRow & {
-  baseShareBps: number | null; ratio: number | null; fold: number | null; status: 'compared' | 'skipped' | 'unavailable'
+  baseShareBps: number | null; ratio: number | null; fold: number | null; status: 'compared' | 'skipped' | 'unavailable' | 'moved'
 }
 
 export function compareShares(input: SensitivityRow[], weeks: number = 52): ShareRatio[] {
@@ -72,14 +72,13 @@ export function compareShares(input: SensitivityRow[], weeks: number = 52): Shar
     index.set(key(row), row)
   }
   for (const row of rows) for (const week of expectedWeeks) for (const arm of arms) {
-    const peer = index.get(key(row, arm, week))
-    if (!peer || peer.regionId !== row.regionId || peer.categoryId !== row.categoryId || peer.profile !== row.profile) {
-      throw new Error(`ERROR beta-sensitivity-missing-or-moved-${arm} seed=${row.seed} week=${week}`)
-    }
+    if (!index.has(key(row, arm, week))) throw new Error(`ERROR beta-sensitivity-missing-${arm} seed=${row.seed} week=${week}`)
   }
   return rows.filter(row => row.arm !== 'base').map(row => {
-    const base = index.get(key(row, 'base'))!.marketShareBps
-    const status = base !== null && base < 100 ? 'skipped' : base === null || row.marketShareBps === null ? 'unavailable' : 'compared'
+    const peer = index.get(key(row, 'base'))!, base = peer.marketShareBps
+    // An NPC pivot in one arm puts the company in another market: its share is not comparable, so the pair is reported, not failed.
+    const moved = peer.regionId !== row.regionId || peer.categoryId !== row.categoryId || peer.profile !== row.profile
+    const status = moved ? 'moved' : base !== null && base < 100 ? 'skipped' : base === null || row.marketShareBps === null ? 'unavailable' : 'compared'
     const ratio = status === 'compared' ? row.marketShareBps! / base! : null
     return { ...row, baseShareBps: base, ratio, fold: ratio === null ? null : ratio === 0 ? Infinity : Math.max(ratio, 1 / ratio), status }
   })
@@ -96,7 +95,7 @@ export function summarizeRatios(rows: ShareRatio[]) {
     const max = folds.at(-1) ?? null, p95 = folds[Math.ceil(folds.length * 0.95) - 1] ?? null
     const unavailable = group.filter(row => row.status === 'unavailable').length
     return { arm, categoryId, compared: folds.length, skipped: group.filter(row => row.status === 'skipped').length,
-      unavailable, max, p95, pass: max !== null && max <= 2 && unavailable === 0 }
+      unavailable, moved: group.filter(row => row.status === 'moved').length, max, p95, pass: max !== null && max <= 2 && unavailable === 0 }
   })
 }
 
@@ -215,9 +214,9 @@ export async function runCli() {
       `B-5 beta-sensitivity: seeds=${experiment.seeds.length}, sample seats=${experiment.seats.length}, weeks executed=${weeks}/52, checkpoints=${checkpoints.filter(week => week <= weeks).join(',')}; events/seasons/risks off; service2 p100-c14; NPC=${BETA_PRESET.npc}.`,
       'Canonical weekly value share (integer bps), per company region/category, including local supply in denominator. Paired by sample seat, seed, week and company; baseline setup picks fixed in every arm.',
       'beta: effective cohort/category consumer sensitivity and SKU overrides; supplierBetaBps unchanged. lambda: every regional storeChoiceLambdaBps (shared by all categories). price: SKU wholesale/shelf references only, not supplier costs. demand: category units and v3 cohort-total use-group milli-units, not wallets/population/local supply.',
-      'All scaled fields use nearest-integer rounding (VND to 1 dong). Ratios = arm/base; fold = max(ratio, 1/ratio), zero arm = Infinity. Base <100 bps excluded, including zero. Missing share is unavailable, never a PASS. p95 = nearest rank; pooled across executed checkpoints and regions within each industry.',
-      'Arm | industry | compared | skipped base<1% | unavailable | max fold | p95 fold | gate <=2x',
-      ...groups.map(row => `${row.arm} | ${row.categoryId} | ${row.compared} | ${row.skipped} | ${row.unavailable} | ${format(row.max)} | ${format(row.p95)} | ${row.pass ? 'PASS' : 'FAIL'}`),
+      'All scaled fields use nearest-integer rounding (VND to 1 dong). Ratios = arm/base; fold = max(ratio, 1/ratio), zero arm = Infinity. Base <100 bps excluded, including zero. Missing share is unavailable, never a PASS. A company in a different region/category than its base pair (NPC pivot) is moved: counted, not compared. p95 = nearest rank; pooled across executed checkpoints and regions within each industry.',
+      'Arm | industry | compared | skipped base<1% | unavailable | moved (pivot) | max fold | p95 fold | gate <=2x',
+      ...groups.map(row => `${row.arm} | ${row.categoryId} | ${row.compared} | ${row.skipped} | ${row.unavailable} | ${row.moved} | ${format(row.max)} | ${format(row.p95)} | ${row.pass ? 'PASS' : 'FAIL'}`),
       `${weeks === 52 ? 'Full-horizon sample' : 'PARTIAL smoke only: later checkpoints NOT RUN'}; unobserved industries are not covered. Skipped counts are company-checkpoint pairs per arm, not distinct companies. This run does not establish the full Beta release gate.`,
     ].join('\n') + '\n'
     let gitCommit = 'unknown'
