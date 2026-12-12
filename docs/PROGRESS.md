@@ -1,7 +1,7 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-12-12 morning, session 14 (coordinator Opus). `main` = T406 merge 50fe329 (pushed). Read "Session 14" first.
+Last update: 2026-12-12 midday, session 14 (coordinator Opus). `main` = T408 merge c608ef7 (pushed). Read "Session 14" first.
 **Heavy runs go to Modal, not the user's machine** (user, 2026-12-01): `python -m modal run --detach scripts/modal/tune_npc.py --label <name> [--cmd "<npm command>"] --cores N --budget-usd X` ships `git archive $TC_REF` and caps cost by timeout. Modal Starter gives 30 USD credit per month (reset on the 1st); the user's cap is the 30 USD credit, max 25 USD per run. Logs and results: volume `tc-tune-npc` (`python -m modal volume get tc-tune-npc run-<sha>-<label>.log .`). Spend today ~0.1 USD before the big runs.
 Also read before any market, content-balance or engine work: `docs/PLAN-MARKET.md` (status table, gates G1–G4) and `docs/ENGINE-INTEGRATION.md` (how market models plug in). For NPCs: `docs/model/npc-utility-v1.md`.
 
@@ -82,7 +82,27 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
   - 3 shards (seeds 10/14/15 → shard 9, 13, 14) hit the 6 h job limit at about 321/336 jobs; 13 seeds remain.
   - Per seed, B-6a ranges 0.13–0.39 and B-6b 0–3.6 %.
   - Next time split B-6 into 2 shards per seed.
-- **Waiting on Actions:** `b6r-dc211d6` (same run with `TC_MARKET_MODEL=logit-v3r`) and `b4r-dc211d6` (B-4 `--controls` with v3r, seeds 17–80, compare with `b4p-1ea6121` using `scratchpad/pilot.py`). Then decide whether to adopt v3r and start the next lever (keyed tie RNG).
+- **T408 merged** (c608ef7). Actions harness suite `v13i-67ffdb9` green: 46 files, 1015 tests. The merge also brings the `run-worker.sh` deny on `npm test`.
+- **B-10 force-open `b10f-67ffdb9`** (seeds 1–8). Reading per category:
+  - **C03:** marketplace wins 7/8 (+7.1M). The normal bot is too cautious here (payback, no-stock-fit).
+  - **C05/C16/C17:** almost no orders even when forced. Main reasons are `no-stock-fit` and `no-demand`: GT uses all the stock.
+  - **C20:** `unit-loss`. The content loses per order.
+  - **C18/C19:** large wins. C19 MP +479M and D2C +521M, both 8/8.
+  - **D2C** loses about −32M (setup + fixed) everywhere except C18/C19.
+  - **R34 running** (gpt-6.1-sol, branch `task/R34-b10-forced`). Questions: capacity or bot for C05/C16/C17; C20 unit loss; the smallest change that damps C18/C19 dominance.
+- **v3 vs v3r:**
+  - **B-4 `b4r-dc211d6`** (same seeds and pairs as `b4p`, computed with `scratchpad/pilot2.py`):
+    - Jitter median |Δscore| 2.7 % → **1.13 % [0.82, 1.43]** (meets ≤ 2 %).
+    - Player rank change 47 % → **28 %** (target ≤ 25 %).
+    - **But no-wms −4.9 % → +0.3 %**: WMS loses all value, because stockouts no longer cost anything.
+    - no-reallocation −4.6 % → −15.3 %, which dominates. no-tms −0.35 %, synergy and pantry about 0.
+  - **B-6 `b6r-dc211d6`** (1 shard timed out). On the 12 seeds common with b6v3:
+    - B-6a mean 0.23 (v3) → 0.18 (v3r).
+    - B-6b 1.5 % → 2.0 %.
+    - **Less noise did not raise B-6a**, so low B-6a is structural, not luck.
+- **Decision:** do not adopt v3r as is. **T409 running** (gpt-6.1-sol, worktree `.claude/worktrees/t409`, branch `task/T409-partial-recovery`): `logit-v3h` recovers the reorder target halfway (w = 5,000 bps), so a stockout still costs something. Then on Actions: B-4 `--controls` with `TC_MARKET_MODEL=logit-v3h`, seeds 17–80. Targets: jitter ≤ 2 %, rank change ≤ 25 %, WMS > 2 %.
+- **Next for B-6:** a diagnosis review (R35) on the b6v3/b6r rows. Questions: week-4 score spread and ties, who climbs and why (profile, sector pivots, events). Read one shard file at a time with Python.
+- (done) **Waiting on Actions:** `b6r-dc211d6` (same run with `TC_MARKET_MODEL=logit-v3r`) and `b4r-dc211d6` (B-4 `--controls` with v3r, seeds 17–80, compare with `b4p-1ea6121` using `scratchpad/pilot.py`). Then decide whether to adopt v3r and start the next lever (keyed tie RNG).
 
 ## Session 13 (2026-12-11 night) — decisions taken (user delegated), 64-seed pilot, T404/T405
 - **User delegated both open design questions to the CTO (2026-12-11: "chọn cách tối ưu nhất theo bạn đánh giá").** Decisions:
