@@ -1,7 +1,7 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-12-12 afternoon, session 14 (coordinator Opus). `main` = R34 merge 4c33e89 (pushed). Read "Session 14" first.
+Last update: 2026-12-12 evening, session 14 (coordinator Opus). `main` = gate report on top of e218004 (pushed). Read "Session 14 — gate battery" first.
 **Heavy runs go to Modal, not the user's machine** (user, 2026-12-01): `python -m modal run --detach scripts/modal/tune_npc.py --label <name> [--cmd "<npm command>"] --cores N --budget-usd X` ships `git archive $TC_REF` and caps cost by timeout. Modal Starter gives 30 USD credit per month (reset on the 1st); the user's cap is the 30 USD credit, max 25 USD per run. Logs and results: volume `tc-tune-npc` (`python -m modal volume get tc-tune-npc run-<sha>-<label>.log .`). Spend today ~0.1 USD before the big runs.
 Also read before any market, content-balance or engine work: `docs/PLAN-MARKET.md` (status table, gates G1–G4) and `docs/ENGINE-INTEGRATION.md` (how market models plug in). For NPCs: `docs/model/npc-utility-v1.md`.
 
@@ -67,6 +67,17 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
 - Worktree note: a fresh worktree has no `node_modules`; create junctions `node_modules/@tc/*` → the worktree packages before trusting cross-package tests (PowerShell `New-Item -ItemType Junction`).
 
 **Suites on the clean branch at the pause (2026-11-30 ~17:10):** contracts 246, content 11, web 153, server 193 (+4 Postgres skipped, run with `--no-file-parallelism`), sim-core 637 (+1 skipped, serial). Harness: see the merge commit message. Two sim-core cases and one stock-days case are skipped until T82 brings week-1 orders back (`shortcut:` comments).
+
+## Session 14 — gate battery at e218004 (2026-12-12 evening)
+- **Merged and pushed:** T409 (`logit-v3h`, `MarketModel.stockHistory`), T410 (bot 1-pack floor, partial online stock, `stockFit`), T411 (`--risks on|off`, `componentTrace`), T412 (`service-player`/`service2-player` 1-pack floor). Integration `int/s14` = e218004; suites `v14a-e218004` all green (sim-core 118 files/2,599 tests, harness 46/1,096 + 2 expected fail, server 41/344, contracts 642, content 278, web 1,023).
+- **Gate report: `docs/reviews/gates-2026-12-12.md`.** All gates still FAIL:
+  - B-4 `b4f-e218004`: WMS −5.85 % and reallocation −6.86 % pass; TMS −0.58 %, synergy, pantry ≈ 0. Luck: jitter 2.68 %, player rank change 43 %.
+  - B-6 `b6offh`/`b6onh`: B-6a 0.22 both; B-6b 1.5 % off, 0.15 % on.
+  - B-10 `b10v`/`b10vf`: C19 online beats GT 8/8 in both modes; C05/C16/C17/C20 never open (GT reserve starves online stock).
+- **Decision: keep `logit-v3`.** `b4h` (v3h): jitter 1.05 %, rank change 32 %, no-wms +0.2 %. Recovery kills WMS value and still misses ≤ 25 %.
+- **B-6 cause (componentTrace):** W4 rank = seat-share noise (sd 4× profit, W26→W52 persistence 0.08); profitVsPar and capital are the same cumulative-profit signal (65 % weight, locked from W26); resilience is always 15,000 (cap). Risks on locks ranks harder.
+- **Reach probe not adopted** (fixes C18 only). Branch `probe/r34-reach-half` stays off main.
+- **Next:** T413 score signal (seat-share smoothing, resilience that varies, no double profit) re-scored offline on stored traces first; C19 GT economics + bulky shipping; bot GT reserve vs online stock; B-4 luck levers (tie RNG, NPC hysteresis).
 
 ## Session 14 (2026-12-12 morning) — T406 merged, B-10 after T406, B-6 v3 baseline, T408
 - **Rule (user, 2026-12-11 night): nothing heavy on the user's PC.** `AGENTS.md` says workers run only named test files; `scripts/agents/run-worker.sh` now denies `npm test` (3f1ab58 on `task/T408-b10-forced-open`). Full suites, experiments and big merges run on GitHub Actions. Never touch Windows system processes (killing Explorer on 12-11 took the taskbar down).
