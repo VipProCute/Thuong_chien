@@ -13,8 +13,8 @@ export const canonicalChannelBuild = (build: ChannelBuild): CanonicalChannelBuil
 export const TRIAL_WEEKS = 6
 export type OnlinePolicyHistory = Map<string, { orders: bigint; packs: bigint; cogsVnd: bigint; newCustomers: bigint; firstDay: number }>
 export type OnlinePolicyDecision = {
-  openingRejection: 'no-tech' | 'cash' | 'forecast' | null; admittedSkus: string[]; provisionedPacks: number
-  trialWeeks: number; closedAfterTrial: boolean
+  openingRejection: 'no-tech' | 'cash' | 'unit-loss' | 'no-demand' | 'no-stock-fit' | 'payback' | null; admittedSkus: string[]; provisionedPacks: number
+  trialWeeks: number; closedAfterTrial: boolean; forcedOpen?: true
 }
 
 /** The caller records each finalized owner order once, before the engine prunes its snapshots. */
@@ -56,7 +56,7 @@ function forecastContribution(terms: OnlineChannelContent, priceVnd: number, cos
 
 /** Baseline replenishment plus one regional store and a marketplace, using only public/owner facts. */
 export function channelPlayer(state: MatchState, content: Content, previous?: WeeklyReport, build?: ChannelBuild,
-  observation?: { history?: OnlinePolicyHistory; observe?: (decision: OnlinePolicyDecision) => void }): Command[] {
+  observation?: { history?: OnlinePolicyHistory; forceOpen?: boolean; observe?: (decision: OnlinePolicyDecision) => void }): Command[] {
   const player = state.companies.find(row => row.profile === 'PLAYER')!
   const channels = state.channelsState?.companies.find(row => row.companyId === player.id)
   if (!content.channels || !channels || state.phase !== 'PREPARE') return playerCommands(state, content, previous)
@@ -228,7 +228,9 @@ export function channelPlayer(state: MatchState, content: Content, previous?: We
       const seconds = apply({ adminWorkloadUnits: mulDivFloor(content.techOperatingBases.adminMinutesPerOrder, 60, 1) }).adminWorkloadUnits
       admin = apply({ variableAdminVnd: mulDivFloor(seconds, content.techOperatingBases.variableAdminVndPerMinute, 60) }).variableAdminVnd
     }
+    const forceOpen = observation?.forceOpen === true
     let projectedContribution = 0n
+    let hasUnitGain = false, hasDemand = false, hasStockFit = false
     const extraStock: Record<string, number> = {}
     const mixes = content.skus.filter(sku => sku.categoryId === player.categoryId).map(sku => {
       const stock = lots.filter(lot => lot.skuId === sku.id)
@@ -265,7 +267,7 @@ export function channelPlayer(state: MatchState, content: Content, previous?: We
       if (forecast.net > 0n && packs > 0n && offers.length && eligible.some(row => row.skuId === sku.id)) {
         extraStock[sku.id] = Number(packs)
       }
-      return { skuId: sku.id, priceVnd, surplus, upper, inbound, cost, own }
+      return { skuId: sku.id, priceVnd, surplus, upper, inbound, cost, own, weeklyDemand }
     })
     const provisionPlan = operations(extraStock, Number.MAX_SAFE_INTEGER)
     for (const row of mixes) {
@@ -275,6 +277,14 @@ export function channelPlayer(state: MatchState, content: Content, previous?: We
       const replacementCost = po?.type === 'PLACE_PO' ? BigInt(content.suppliers.find(supplier => supplier.id === po.supplierId)!
         .offers.find(offer => offer.skuId === row.skuId)!.unitCostVnd) : 0n
       const forecast = forecastContribution(terms, row.priceVnd, row.cost, admin, row.own, replacementCost)
+      if (eligible.some(sku => sku.skuId === row.skuId) && forecast.net > 0n) {
+        hasUnitGain = true
+        if (row.weeklyDemand > 0n) {
+          hasDemand = true
+          const target = row.weeklyDemand < BigInt(MAX_COMMAND_QTY) ? row.weeklyDemand : BigInt(MAX_COMMAND_QTY)
+          if (row.surplus + row.inbound + qty >= target) hasStockFit = true
+        }
+      }
       // Only credit a full online week that fits alongside GT; new purchases must pay at their current supplier cost.
       if (packs > 0n && row.surplus + row.inbound + qty >= packs && forecast.net > 0n) {
         projectedContribution += packs * forecast.net / (forecast.packs * 10_000n)
@@ -291,15 +301,25 @@ export function channelPlayer(state: MatchState, content: Content, previous?: We
     // Completed selling weeks: BUILDING time cannot consume the six-week trial.
     const trialWeeks = existing ? Math.min(TRIAL_WEEKS, Math.max(0, state.round - existing.activationWeek)) : 0
     const closing = Boolean(existing && trialWeeks === TRIAL_WEEKS && !paysBack)
+    // A completed forced trial must not restart every time losing history closes the channel.
+    const forceOpening = forceOpen && !channels.onlineChannels.some(row => row.kind === kind)
     // Price the full capacity-bounded target without a cash cap, rather than mistaking a truncated PO for affordability.
-    const procurement = paysBack && !existing ? procurementCost(operations(extraStock, Number.MAX_SAFE_INTEGER)) : 0n
+    const procurement = (paysBack || forceOpening) && !existing ? procurementCost(operations(extraStock, Number.MAX_SAFE_INTEGER)) : 0n
     const affordable = resolved && BigInt(terms.setupVnd) + BigInt(terms.weeklyFixedVnd!) <= remaining - procurement
-    const opening = !existing && !gated && paysBack && affordable
+    const opening = !existing && !gated && (paysBack || forceOpening) && affordable
     const provisioning = !closing && (existing || opening) && resolved ? extraStock : {}
+    const admittedSkus = Object.keys(provisioning)
+    if (forceOpen && !closing && resolved && (ready || (opening && kind === 'MARKETPLACE'))) {
+      for (const row of mixes) if (row.surplus > 0n && eligible.some(sku => sku.skuId === row.skuId) && !admittedSkus.includes(row.skuId)) {
+        admittedSkus.push(row.skuId)
+      }
+    }
+    const forecastRejection = !hasUnitGain ? 'unit-loss' : !hasDemand ? 'no-demand' : !hasStockFit ? 'no-stock-fit' : 'payback'
     observation?.observe?.({ openingRejection: existing || opening ? null : gated ? 'no-tech'
-      : !paysBack ? 'forecast' : !affordable ? 'cash' : 'forecast',
-      admittedSkus: Object.keys(provisioning),
-      provisionedPacks: Object.values(provisioning).reduce((sum, packs) => sum + packs, 0), trialWeeks, closedAfterTrial: closing })
+      : !forceOpening && !paysBack ? forecastRejection : 'cash',
+      admittedSkus,
+      provisionedPacks: Object.values(provisioning).reduce((sum, packs) => sum + packs, 0), trialWeeks, closedAfterTrial: closing,
+      ...(forceOpen ? { forcedOpen: true } : {}) })
     if (opening) {
       commands.push({ type: 'OPEN_ONLINE_CHANNEL', kind })
       spent += BigInt(terms.setupVnd); fixed += BigInt(terms.weeklyFixedVnd!)
@@ -310,7 +330,7 @@ export function channelPlayer(state: MatchState, content: Content, previous?: We
       const inbound = operational.reduce((sum, command) => sum + (command.type === 'PLACE_PO' && command.skuId === row.skuId ? BigInt(command.qty) : 0n), 0n)
       const upper = row.upper + inbound
       // Bound seven daily fractions by current surplus and actual drafted POs, not unused warehouse capacity.
-      const bps = provisioning[row.skuId] && (ready || (opening && kind === 'MARKETPLACE')) && row.surplus > 0n && upper > 0n
+      const bps = admittedSkus.includes(row.skuId) && (ready || (opening && kind === 'MARKETPLACE')) && row.surplus > 0n && upper > 0n
         ? Number(row.surplus * 10_000n / (7n * upper)) : 0
       if (bps && !channels.onlinePrices.some(price => price.kind === kind && price.skuId === row.skuId && price.priceVnd === row.priceVnd)) {
         commands.push({ type: 'SET_ONLINE_PRICE', kind, skuId: row.skuId, priceVnd: row.priceVnd })
