@@ -25,7 +25,7 @@ export type BetaPlayer = z.infer<typeof BetaPlayerSchema>
 export type BetaArm = { id: string; priceIndexBps: number; coverDays: number; buyTech?: boolean; player?: BetaPlayer; b4Equipped?: boolean; rngSalt?: string }
 export type BetaExperiment = {
   name: string; contentName: 'an-phu-beta'; weeks: 52; seeds: number[]; seats: Seat[]; arms: BetaArm[]
-  preset: typeof BETA_PRESET; events: 'on' | 'off'; risks: 'off'; summary: (rows: BetaRow[]) => string
+  preset: typeof BETA_PRESET; events: 'on' | 'off'; risks: 'on' | 'off'; summary: (rows: BetaRow[]) => string
   npcModel?: string; trainingSeeds?: number[]; holdoutSeeds?: number[]
   rotateProfiles?: boolean; diagnostics?: boolean; playerSeat?: PlayerSeat
 }
@@ -39,7 +39,7 @@ export type BetaRow = {
   finalRank: number | ''; stateHash: string
   exposure?: 'complete' | 'incomplete'; exposureReason?: string; techSchedule?: string; techPortfolio?: string; techVendors?: string
   wmsLive?: number; tmsLive?: number; synergyLive?: number; pantryLive?: number; reallocationLive?: number
-  rankTrace?: string
+  rankTrace?: string; componentTrace?: string
   profileShift?: number; setupSlot?: number; assignedSeat?: string
   chosenSeat?: string; inSeatRank?: number | ''; bestSeatNpcScoreBps?: number | ''; seatScoreGapBps?: number | ''
   scoreBps?: number | ''; equityScoreBps?: number | ''; profitScoreBps?: number | ''; marketShareScoreBps?: number | ''; resilienceScoreBps?: number | ''
@@ -50,7 +50,7 @@ export type BetaMetadata = { gitCommit: string; contractsVersion: string; starte
 export type BetaManifest = BetaMetadata & {
   name: string; contentName: string; contentVersion: string; contentSha256: string; node: string; elapsedMs: number
   seeds: number[]; weeks: 52; seats: Seat[]; arms: BetaArm[]; preset: typeof BETA_PRESET
-  effectiveConfig: Omit<MatchConfig, 'seed' | 'matchId'>; profiles: typeof profiles; techProductId: string | null
+  effectiveConfig: Omit<MatchConfig, 'seed' | 'matchId'>; risks: 'on' | 'off'; profiles: typeof profiles; techProductId: string | null
   playerPolicies: Record<string, BetaPlayer | 'b4-equipped'>
   npcModel?: string; trainingSeeds?: number[]; holdoutSeeds?: number[]
   rotateProfiles?: boolean; diagnostics?: boolean; playerSeat?: PlayerSeat
@@ -85,7 +85,15 @@ export function defineBetaExperiment(name: string, arms: BetaArm[], summary: Bet
     seats: sampled.slice(options.seatFrom, options.seatFrom + options.seats), arms, preset: BETA_PRESET, events: 'off', risks: 'off', summary }
 }
 
-export function experimentContent(content: Content, events: BetaExperiment['events'] = 'off'): Content {
+export function experimentContent(content: Content, events: BetaExperiment['events'] = 'off', risks: BetaExperiment['risks'] = 'off'): Content {
+  EventsModeSchema.parse(events)
+  EventsModeSchema.parse(risks)
+  if (risks === 'on') {
+    if (events !== 'on') throw new Error('Risks on requires events on')
+    if (!content.risk || !content.riskSetup) throw new Error('Beta risk content/setup required')
+    return ContentSchema.parse(betaContent({ ...content,
+      riskSetup: { ...content.riskSetup, settings: { disruptionEnabled: true, cyberEnabled: true, hazardsEnabled: true, peace: false } } }))
+  }
   // Risk off for balance runs: drop the catalogue and its setup together, or content validation fails.
   const { risk: _risk, riskSetup: _riskSetup, ...baseline } = content
   return ContentSchema.parse(betaContent(events === 'on' ? baseline : { ...baseline, seasons: [], events: [], scenarioStarts: [] }))
@@ -220,11 +228,12 @@ export const betaMarketModel = z.string().refine(id => id in marketModels, 'Unkn
 
 function runBetaJob(job: BetaJob, work: Omit<BetaWork, 'jobs'>): BetaRow[] {
   const { seed, seat, arm } = job, { content, npcModel, events, weeks } = work
-  const rows: BetaRow[] = [], traces = new Map<string, number[]>()
+  const rows: BetaRow[] = [], traces = new Map<string, number[]>(), components = new Map<string, number[][]>()
   let week = 0
   try {
     const config = { ...matchConfig(seed, content, betaMarketModel, npcModel, events,
       BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52), ...(arm.rngSalt ? { rngSalt: arm.rngSalt } : {}) }
+    // createInitialState expands riskSetupFromContent candidates, as in beta-risk; roundCommands supplies NPC cards.
     let state = createInitialState(config, content, [{ id: 'player', name: 'Player', profile: 'PLAYER' },
       ...profiles.map((slot, index) => ({ id: slot.toLowerCase(), name: slot, profile: profiles[(index + (job.profileShift ?? 0)) % profiles.length] }))])
     const chosen = work.playerSeat === 'public-best' ? publicBestSeat(content) : seat
@@ -285,9 +294,18 @@ function runBetaJob(job: BetaJob, work: Omit<BetaWork, 'jobs'>): BetaRow[] {
         })
         for (const row of weekly) {
           const trace = traces.get(row.companyId) ?? []
-          trace.push(rankings.find(rank => rank.companyId === row.companyId)!.rank)
+          const ranked = rankings.find(rank => rank.companyId === row.companyId)!
+          trace.push(ranked.rank)
           traces.set(row.companyId, trace)
           row.rankTrace = week === weeks ? JSON.stringify(trace) : ''
+          const parts = components.get(row.companyId) ?? []
+          // Retain W52 too for the summary's exact raw-part comparison with W4.
+          if ([4, 13, 26, 52].includes(week)) {
+            const { profitVsPar, seatShare, capital, resilience } = ranked.v2!.componentsBps
+            parts.push([profitVsPar, seatShare, capital, resilience])
+            components.set(row.companyId, parts)
+          }
+          row.componentTrace = week === weeks ? JSON.stringify(parts) : ''
         }
       }
       rows.push(...weekly)
@@ -393,9 +411,10 @@ export function runBetaExperiment(experiment: BetaExperiment, base: Content, met
   if (!Number.isSafeInteger(requested) || requested < 1) throw new Error('TC_THREADS must be a positive integer')
   // Tests stop early but retain the production 52-week config and setup.
   const weeks = z.number().int().min(1).max(52).parse(options.testWeeks ?? experiment.weeks)
-  const events = EventsModeSchema.parse(experiment.events)
+  const events = EventsModeSchema.parse(experiment.events), risks = EventsModeSchema.parse(experiment.risks)
   if (events === 'on' && experiment.name !== 'beta-npc-strength') throw new Error('Events on requires beta-npc-strength')
-  const started = performance.now(), content = experimentContent(base, events)
+  if (risks === 'on' && (events !== 'on' || experiment.name !== 'beta-npc-strength')) throw new Error('Risks on requires beta-npc-strength with events on')
+  const started = performance.now(), content = experimentContent(base, events, risks)
   const rotateProfiles = z.boolean().optional().parse(experiment.rotateProfiles)
   const playerSeat = PlayerSeatSchema.default('fixed').parse(experiment.playerSeat)
   const usesEquipped = experiment.arms.some(arm => arm.b4Equipped)
@@ -420,7 +439,7 @@ export function runBetaExperiment(experiment: BetaExperiment, base: Content, met
     ...metadata, name: experiment.name, contentName: experiment.contentName, contentVersion: content.contentVersion,
     contentSha256: createHash('sha256').update(JSON.stringify(content)).digest('hex'), node: process.version,
     elapsedMs: Math.round(performance.now() - started), seeds: [...experiment.seeds], weeks: 52,
-    seats: experiment.seats, arms: experiment.arms, preset: BETA_PRESET, effectiveConfig, profiles,
+    seats: experiment.seats, arms: experiment.arms, preset: BETA_PRESET, effectiveConfig, risks, profiles,
     techProductId: experiment.arms.some(arm => arm.buyTech) ? techProduct(content) ?? null : null,
     playerPolicies: Object.fromEntries(experiment.arms.map(arm => [arm.id, arm.b4Equipped ? 'b4-equipped' : arm.player ?? 'baseline'])),
     npcModel, ...(experiment.trainingSeeds ? { trainingSeeds: experiment.trainingSeeds } : {}),
@@ -428,6 +447,9 @@ export function runBetaExperiment(experiment: BetaExperiment, base: Content, met
     ...(rotateProfiles ? { rotateProfiles: true } : {}), ...(diagnostics ? { diagnostics: true } : {}),
     ...(playerSeat === 'public-best' ? { playerSeat } : {}),
     measurement: {
+      ...(experiment.name === 'beta-npc-strength' ? {
+        componentTrace: 'Final rows only: JSON arrays of raw v2 bps [profitVsPar, seatShare, capital, resilience] at W4, W13, W26, W52 (final endpoint for summary means), using the same FINISHED-copy scorer as rankTrace. Earlier rows blank; short tests include only completed checkpoints.',
+      } : {}),
       ...(playerSeat === 'public-best' ? {
         playerSeat: 'Player picks first from all open eligible region/category seats using the v3 public contribution proxy; ties by seat id. No occupancy/share yet and no hidden demand or RNG look-ahead. --seats/--seat-from select scheduled sample labels, not candidates; labels can repeat identical matches and are not independent observations.',
       } : {}),
@@ -453,14 +475,16 @@ export function runBetaExperiment(experiment: BetaExperiment, base: Content, met
     },
     limits: [
       'Small sampled-seat defaults are diagnostics, never full 5-region/20-industry acceptance; enumerate --seats/--seat-from for coverage.',
-      events === 'on'
+      risks === 'on'
+        ? `Events/seasons and risks on: content disruption/cyber/hazards enabled, peace off, default card fees/security prices and existing NPC tuning; player buys no defenses (no added security policy); NPC model: ${npcModel}.`
+        : events === 'on'
         ? `Events/seasons are on with content scenario starts chosen by the seeded start-week stream; cards/hazards/cyber are off (risk content removed); NPC model: ${npcModel}.`
         : `Events/seasons/cards/hazards/cyber are off for balance isolation (risk content removed); NPC model: ${npcModel}.`,
       'NPC fill is unavailable without per-NPC reports; owned-store channel attribution needs engine telemetry.',
       usesEquipped
         ? 'Equipment exposure is not ROI: capacity/backlog, delivered freight and actual household pantry/retry activity must be inspected separately. This fixed service2 price policy adds no pantry price-cut cohort; pantry is not certified exposed. No production content or NPC policy changes.'
         : usesTechPlayer
-        ? `Technology is a fixed sensible policy, not an optimal-policy search. tech1 isolates a tier-1 1-star portfolio, not individual-family causal ROI; ${events === 'on' ? 'risks' : 'events/risks'} off leaves security passives unmeasured. Reserve protects discretionary spending, not solvency under all future operating losses.`
+        ? `Technology is a fixed sensible policy, not an optimal-policy search. tech1 isolates a tier-1 1-star portfolio, not individual-family causal ROI; ${risks === 'on' ? 'Risks on adds no player defense purchases' : `${events === 'on' ? 'risks' : 'events/risks'} off leaves security passives unmeasured`}. Reserve protects discretionary spending, not solvency under all future operating losses.`
         : 'Tech trial measures one paid DMS1 holding policy, not all families/star levels or optimal technology use; effects require engine integration.',
       'NPC strength thresholds are diagnostic point estimates; small or correlated samples cannot establish full Beta acceptance.',
     ],

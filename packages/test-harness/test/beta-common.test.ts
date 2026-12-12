@@ -15,6 +15,22 @@ describe('T396 Beta event content', () => {
     expect(matchConfig(1, experimentContent(base), undefined, undefined, 'off')).not.toHaveProperty('startWeekOfYear')
   })
 
+  it('ERROR beta-risks-content seed=1 week=0: retains risk terms and enables default settings without scaling prices or fees', () => {
+    const saved = structuredClone(base), content = experimentContent(base, 'on', 'on')
+    expect(content.risk).toEqual(base.risk)
+    expect(content.riskSetup).toEqual({ ...base.riskSetup,
+      settings: { disruptionEnabled: true, cyberEnabled: true, hazardsEnabled: true, peace: false } })
+    expect(content.tech).toEqual(base.tech)
+    expect(content.npcCardTuning).toEqual(base.npcCardTuning)
+    expect(content.seasons).toEqual(base.seasons)
+    expect(content.events).toEqual(base.events)
+    expect(content.scenarioStarts).toEqual(base.scenarioStarts)
+    expect(base).toEqual(saved)
+    expect(() => experimentContent(base, 'off', 'on')).toThrow('Risks on requires events on')
+    expect(() => experimentContent({ ...base, risk: undefined, riskSetup: undefined }, 'on', 'on')).toThrow('Beta risk content/setup required')
+    expect(() => experimentContent(base, 'on', 'invalid' as never)).toThrow()
+  })
+
   it('ERROR beta-events-content seed=1 week=0: keeps seasons, events and starts without re-enabling risk or mutating content', () => {
     const saved = structuredClone(base), content = experimentContent(base, 'on')
     expect(base.seasons!.length).toBeGreaterThan(0)

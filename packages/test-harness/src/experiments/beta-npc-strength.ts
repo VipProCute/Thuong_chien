@@ -108,7 +108,24 @@ export function rankSummary(rows: BetaRow[]): string[] {
   ]
 }
 
-export function summary(rows: BetaRow[], holdoutSeeds: number[] = [], expectedArms = priceCoverArms().map(arm => arm.id), expectedShifts?: number[], events: 'on' | 'off' = 'off'): string {
+export function componentSummary(rows: BetaRow[]): string {
+  const schema = z.array(z.array(z.number().int().min(0).max(20_000)).length(4)).length(4)
+  const finals = rows.filter(row => row.week === 52)
+  const group = (player: boolean) => {
+    const selected = finals.filter(row => (row.profile === 'PLAYER') === player)
+    if (!selected.length || selected.some(row => !row.componentTrace)) return 'n/a (unavailable component traces)'
+    const traces = selected.map(row => {
+      try { return schema.parse(JSON.parse(row.componentTrace!)) }
+      catch { throw new Error(`ERROR beta-strength-components seed=${row.seed} week=52`) }
+    })
+    const mean = (week: number) => Array.from({ length: 4 }, (_, part) =>
+      (traces.reduce((sum, trace) => sum + trace[week][part], 0) / traces.length).toFixed(2)).join(',')
+    return `[${mean(0)}] → [${mean(3)}]`
+  }
+  return `B-6 mean raw v2 parts (bps; profitVsPar, seatShare, capital, resilience), W4 → final W52; all scheduled appearances: PLAYER ${group(true)}; NPCs ${group(false)}`
+}
+
+export function summary(rows: BetaRow[], holdoutSeeds: number[] = [], expectedArms = priceCoverArms().map(arm => arm.id), expectedShifts?: number[], events: 'on' | 'off' = 'off', risks: 'on' | 'off' = 'off'): string {
   const runs = playerRuns(rows, expectedArms, expectedShifts)
   const reference = expectedArms.includes('p100-c14') ? 'p100-c14' : expectedArms[0]
   const holdout = new Set(holdoutSeeds), training = runs.filter(run => !holdout.has(run.seed))
@@ -143,7 +160,7 @@ export function summary(rows: BetaRow[], holdoutSeeds: number[] = [], expectedAr
   const bankruptcy = npc.some(row => row.bankrupt === null) ? null : mean(npc.map(row => row.bankrupt!))
   return [
     events === 'on'
-      ? 'NPC strength Beta: canonical final ranks, split ties; events/seasons on; risks off. Point estimates are not acceptance evidence.'
+      ? `NPC strength Beta: canonical final ranks, split ties; events/seasons on; risks ${risks}. Point estimates are not acceptance evidence.`
       : 'NPC strength Beta: canonical final ranks, split ties; events/risks off. Point estimates are not acceptance evidence.',
     ...(expectedArms.length === 12 ? [] : [`Frozen arms=${expectedArms.join(',')}; sensible/reference=${reference}; best plan is restricted to these arms.`]),
     `Sensible matches=${player.length} (${holdout.size ? 'held-out' : 'training'})${player.length < 40 ? ' — too small' : ''}; training matches=${inSample.length}; held-out matches=${held.length}${held.length < 40 ? ' — too small' : ''}`,
@@ -157,14 +174,15 @@ export function summary(rows: BetaRow[], holdoutSeeds: number[] = [], expectedAr
       const bankrupt = selected.some(row => row.bankrupt === null) ? null : mean(selected.map(row => row.bankrupt!))
       return `${profile} | ${wins.toFixed(4)} | ${selected.length} | ${share.toFixed(4)} | ${gate(share, 0.05, 0.4)} | ${bankrupt?.toFixed(4) ?? 'n/a'} | ${gate(bankrupt, 0, 0.02)}`
     }), ...plans.map(plan => `${plan.seat} training best ${expectedArms.length === 12 ? 'grid' : 'frozen'}=${plan.best}`),
-    ...playerSeatSummary(rows), ...profileSeatSummary(rows), ...rankSummary(rows),
+    ...playerSeatSummary(rows), ...profileSeatSummary(rows), ...rankSummary(rows), componentSummary(rows),
   ].join('\n')
 }
 
-export type BetaStrengthOptions = BetaOptions & { player?: BetaPlayer; npcModel?: string; holdoutFrom?: number; arms?: string[]; rotateProfiles?: boolean; playerSeat?: PlayerSeat; events?: 'on' | 'off' }
+export type BetaStrengthOptions = BetaOptions & { player?: BetaPlayer; npcModel?: string; holdoutFrom?: number; arms?: string[]; rotateProfiles?: boolean; playerSeat?: PlayerSeat; events?: 'on' | 'off'; risks?: 'on' | 'off' }
 export const createExperiment = (options: BetaStrengthOptions = {}) => {
-  const { player: inputPlayer, npcModel: inputModel, holdoutFrom, arms: names, rotateProfiles: inputRotation, playerSeat: inputSeat, events: inputEvents, ...selection } = options
-  const events = EventsModeSchema.default('off').parse(inputEvents)
+  const { player: inputPlayer, npcModel: inputModel, holdoutFrom, arms: names, rotateProfiles: inputRotation, playerSeat: inputSeat, events: inputEvents, risks: inputRisks, ...selection } = options
+  const events = EventsModeSchema.default('off').parse(inputEvents), risks = EventsModeSchema.default('off').parse(inputRisks)
+  if (risks === 'on' && events !== 'on') throw new Error('Risks on requires events on')
   const player = BetaPlayerSchema.default('baseline').parse(inputPlayer), npcModel = IdSchema.default('utility-v2').parse(inputModel)
   const rotateProfiles = z.boolean().optional().parse(inputRotation), playerSeat = PlayerSeatSchema.default('fixed').parse(inputSeat)
   const arms = selectedPriceCoverArms(names).map(arm => player === 'baseline' ? arm : { ...arm, player })
@@ -172,9 +190,9 @@ export const createExperiment = (options: BetaStrengthOptions = {}) => {
   const trainingSeeds = [...experiment.seeds]
   const holdoutSeeds = holdoutFrom === undefined ? [] : Array.from({ length: trainingSeeds.length }, (_, index) => SeedSchema.parse(SeedSchema.parse(holdoutFrom) + index))
   if (holdoutSeeds.some(seed => trainingSeeds.includes(seed))) throw new Error('Training and holdout seeds must be disjoint')
-  return { ...experiment, events, npcModel, trainingSeeds, holdoutSeeds, seeds: [...trainingSeeds, ...holdoutSeeds],
+  return { ...experiment, events, risks, npcModel, trainingSeeds, holdoutSeeds, seeds: [...trainingSeeds, ...holdoutSeeds],
     ...(playerSeat === 'public-best' ? { playerSeat } : {}),
     ...(rotateProfiles ? { rotateProfiles: true } : {}), ...(names !== undefined || rotateProfiles || player === 'service2' || playerSeat === 'public-best' ? { diagnostics: true } : {}),
-    summary: (rows: BetaRow[]) => summary(rows, holdoutSeeds, arms.map(arm => arm.id), rotateProfiles ? profiles.map((_, index) => index) : [0], events) }
+    summary: (rows: BetaRow[]) => summary(rows, holdoutSeeds, arms.map(arm => arm.id), rotateProfiles ? profiles.map((_, index) => index) : [0], events, risks) }
 }
 export default createExperiment()
