@@ -14,7 +14,7 @@ export const TRIAL_WEEKS = 6
 export type OnlinePolicyHistory = Map<string, { orders: bigint; packs: bigint; cogsVnd: bigint; newCustomers: bigint; firstDay: number }>
 export type OnlinePolicyDecision = {
   openingRejection: 'no-tech' | 'cash' | 'unit-loss' | 'no-demand' | 'no-stock-fit' | 'payback' | null; admittedSkus: string[]; provisionedPacks: number
-  trialWeeks: number; closedAfterTrial: boolean; forcedOpen?: true
+  trialWeeks: number; closedAfterTrial: boolean; stockFit: string; forcedOpen?: true
 }
 
 /** The caller records each finalized owner order once, before the engine prunes its snapshots. */
@@ -247,7 +247,8 @@ export function channelPlayer(state: MatchState, content: Content, previous?: We
         const days = BigInt(Math.max(1, 7 - row.stockoutDays))
         return sum + (BigInt(row.shelfSold) * 7n + days - 1n) / days
       }, 0n) || content.startingInventory.filter(lot => lot.skuId === sku.id).reduce((sum, lot) => sum + BigInt(lot.qty), 0n)
-      const demand = estimate > BigInt(sku.pack.standardUnits) ? estimate : BigInt(sku.pack.standardUnits)
+      // R34 §1: GT demand is sale packs, not consumption units per pack.
+      const demand = estimate > 1n ? estimate : 1n
       const surplus = durable - committed - 2n * demand
       const upper = total + inbound + returns
       const own = history.get(`${kind}:${sku.id}`)
@@ -267,8 +268,9 @@ export function channelPlayer(state: MatchState, content: Content, previous?: We
       if (forecast.net > 0n && packs > 0n && offers.length && eligible.some(row => row.skuId === sku.id)) {
         extraStock[sku.id] = Number(packs)
       }
-      return { skuId: sku.id, priceVnd, surplus, upper, inbound, cost, own, weeklyDemand }
+      return { skuId: sku.id, priceVnd, durable, committed, reserveDemand: demand, surplus, upper, inbound, cost, own, weeklyDemand }
     })
+    const stockFit: string[] = []
     const provisionPlan = operations(extraStock, Number.MAX_SAFE_INTEGER)
     for (const row of mixes) {
       const packs = BigInt(extraStock[row.skuId] ?? 0)
@@ -277,17 +279,24 @@ export function channelPlayer(state: MatchState, content: Content, previous?: We
       const replacementCost = po?.type === 'PLACE_PO' ? BigInt(content.suppliers.find(supplier => supplier.id === po.supplierId)!
         .offers.find(offer => offer.skuId === row.skuId)!.unitCostVnd) : 0n
       const forecast = forecastContribution(terms, row.priceVnd, row.cost, admin, row.own, replacementCost)
-      if (eligible.some(sku => sku.skuId === row.skuId) && forecast.net > 0n) {
-        hasUnitGain = true
-        if (row.weeklyDemand > 0n) {
-          hasDemand = true
-          const target = row.weeklyDemand < BigInt(MAX_COMMAND_QTY) ? row.weeklyDemand : BigInt(MAX_COMMAND_QTY)
-          if (row.surplus + row.inbound + qty >= target) hasStockFit = true
+      const feasible = row.surplus + row.inbound + qty
+      const credited = forecast.net > 0n && feasible > 0n ? (packs < feasible ? packs : feasible) : 0n
+      if (eligible.some(sku => sku.skuId === row.skuId)) {
+        if (forecast.net > 0n) {
+          hasUnitGain = true
+          if (row.weeklyDemand > 0n) {
+            hasDemand = true
+            if (credited > 0n) hasStockFit = true
+          }
         }
+        const target = row.weeklyDemand < BigInt(MAX_COMMAND_QTY) ? row.weeklyDemand : BigInt(MAX_COMMAND_QTY)
+        // Surplus is recoverable as durable - committed - 2 * reserveDemand.
+        stockFit.push(`${row.skuId}:${row.durable}/${row.committed}/${row.reserveDemand}/${row.inbound}/${qty}/${target}/${credited}`)
       }
-      // Only credit a full online week that fits alongside GT; new purchases must pay at their current supplier cost.
-      if (packs > 0n && row.surplus + row.inbound + qty >= packs && forecast.net > 0n) {
-        projectedContribution += packs * forecast.net / (forecast.packs * 10_000n)
+      // Credit only feasible packs above GT reserves, at the current supplier cost.
+      if (credited > 0n) {
+        extraStock[row.skuId] = Number(credited)
+        projectedContribution += credited * forecast.net / (forecast.packs * 10_000n)
       } else delete extraStock[row.skuId]
     }
     const existing = channels.onlineChannels.find(row => row.kind === kind && row.status !== 'CLOSED')
@@ -317,7 +326,7 @@ export function channelPlayer(state: MatchState, content: Content, previous?: We
     const forecastRejection = !hasUnitGain ? 'unit-loss' : !hasDemand ? 'no-demand' : !hasStockFit ? 'no-stock-fit' : 'payback'
     observation?.observe?.({ openingRejection: existing || opening ? null : gated ? 'no-tech'
       : !forceOpening && !paysBack ? forecastRejection : 'cash',
-      admittedSkus,
+      admittedSkus, stockFit: stockFit.join(';'),
       provisionedPacks: Object.values(provisioning).reduce((sum, packs) => sum + packs, 0), trialWeeks, closedAfterTrial: closing,
       ...(forceOpen ? { forcedOpen: true } : {}) })
     if (opening) {

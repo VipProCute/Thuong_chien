@@ -54,7 +54,7 @@ export function createExperiment(input: z.input<typeof optionsSchema> = {}, cont
 const onlineNumericFields = ['marketplaceOrders', 'd2cOrders', 'marketplaceRevenueVnd', 'd2cRevenueVnd',
   'marketplaceCogsVnd', 'd2cCogsVnd', 'marketplaceFeesVnd', 'd2cFeesVnd'] as const
 type OnlineTelemetry = Partial<Record<typeof onlineNumericFields[number], number>> & {
-  openingRejection?: string; admittedSkus?: string; provisionedPacks?: number
+  openingRejection?: string; admittedSkus?: string; provisionedPacks?: number; stockFit?: string
   trialWeeks?: number; closedAfterTrial?: boolean; forcedOpen?: true
 }
 
@@ -280,7 +280,7 @@ export function runChannelArm(content: Content, seat: Seat, seed: number, arm: C
     onlineOrders: 0, smallOnlineOrders: 0, smallOnlineLosses: 0, valueSmallOnlineOrders: 0, valueSmallOnlineLosses: 0,
     worstSmallOrderProfitVnd: null, worstSmallOrderFreightVnd: null, blockers: '' }
   if (b10) Object.assign(row, { openingRejection: '', admittedSkus: '', provisionedPacks: 0, trialWeeks: 0, closedAfterTrial: false,
-    ...Object.fromEntries(onlineNumericFields.map(key => [key, 0])) })
+    ...Object.fromEntries(onlineNumericFields.map(key => [key, 0])), stockFit: '' })
   const history: OnlinePolicyHistory = new Map(), admittedSkus = new Set<string>(), rejections: string[] = []
   const traces: ChannelTrace[] = [], siteTraces: ChannelSiteTrace[] = [], blockers = new Set<string>()
   const observed = new Map<string, { admitted: number; sold: number }>()
@@ -289,7 +289,7 @@ export function runChannelArm(content: Content, seat: Seat, seed: number, arm: C
   try {
     for (week = 1; week <= weeks; week++) {
       state = { ...state, round: week, phase: 'PREPARE', phaseDeadline: week * 30_000 }
-      let decision: OnlinePolicyDecision = { openingRejection: null, admittedSkus: [], provisionedPacks: 0, trialWeeks: 0, closedAfterTrial: false }
+      let decision: OnlinePolicyDecision = { openingRejection: null, admittedSkus: [], provisionedPacks: 0, trialWeeks: 0, closedAfterTrial: false, stockFit: '' }
       const policy = b10 && (canonicalArm === 'gt-marketplace' || canonicalArm === 'gt-d2c')
         ? { history, ...(forceOpen ? { forceOpen: true } : {}), observe: (value: OnlinePolicyDecision) => { decision = value } } : undefined
       const commands = [...(week === 1 ? [{ type: 'SET_PRICE_INDEX' as const, indexBps: 10_000 }] : []), ...channelPlayer(state, content, previous, arm, policy)]
@@ -360,6 +360,7 @@ export function runChannelArm(content: Content, seat: Seat, seed: number, arm: C
         row.admittedSkus = [...admittedSkus].sort().join(' ')
         // A stock target, not cumulative purchases: the weekly trace and terminal row retain the current working capital target.
         row.provisionedPacks = decision.provisionedPacks
+        row.stockFit = decision.stockFit
         row.trialWeeks = Math.max(row.trialWeeks ?? 0, decision.trialWeeks)
         row.closedAfterTrial ||= decision.closedAfterTrial
         if (decision.forcedOpen) row.forcedOpen = true
@@ -486,7 +487,7 @@ const runSchema = z.strictObject({
   ...Object.fromEntries(['ownedUnlockWeek', 'marketplaceUnlockWeek', 'd2cUnlockWeek', 'paybackWeek', 'allSitesOpenWeek',
     'scoreV2Bps', 'rank', 'worstSmallOrderProfitVnd', 'worstSmallOrderFreightVnd'].map(key => [key, z.number().int().safe().nullable()])),
   onlineEligible: z.boolean(), bankrupt: z.boolean(), equippedPortfolio: z.string(), blockers: z.string(),
-  openingRejection: z.string().optional(), admittedSkus: z.string().optional(),
+  openingRejection: z.string().optional(), admittedSkus: z.string().optional(), stockFit: z.string().optional(),
   provisionedPacks: z.number().int().nonnegative().safe().optional(),
   trialWeeks: z.number().int().min(0).max(TRIAL_WEEKS).optional(), closedAfterTrial: z.boolean().optional(),
   forcedOpen: z.literal(true).optional(),
@@ -665,6 +666,7 @@ export async function runCli() {
       manifest.measurement.policy = 'B-10: gt-only unchanged shared-prerequisite-tech control; gt-marketplace and gt-d2c use only their named online kind. Each SKU must have positive forecast contribution after actual lot COGS, fulfilment, new/repeat acquisition cost, expected returns and applicable admin. Before own finalized history, use a two-pack/new-customer trial basket and prior GT sell-through: choice.ts:267–277 makes actual packs/order depend on runtime need, funds and stock, not category/kind content alone. Recover usable returned inventory COGS as the engine does; afterwards use cumulative finalized packs/order, new-customer share and original transit-lot COGS, including returns. Forecast uses the stock offered by daily allocations, not a second surplus haircut. Reassess weekly: zero uneconomic SKU mixes, but protect the first six selling weeks from activation against forecast-only closure; afterwards close when prospective contribution cannot cover continuing fixed fees. Setup is sunk on continuation. Opening must cover setup plus remaining fixed fees. No compulsory store or store hires. Preserve signed GT commitments, 14-day censored-demand cover and cash/procurement reserves; C05 LARGE only. No grants, layoffs or rerolls.'
       manifest.measurement.pairing = 'Identical seed, fixed player seat and 7 utility-v3 NPC profiles/setup across three arms. Defaults intersect offered seats and public online SKU eligibility with GDD Hợp C03, C05 LARGE, C16-C20, choosing the first offered region per category. Unavailable/ineligible categories are skipped; explicit seats must remain eligible Hợp, one seat per category.'
       manifest.measurement.online += ' B-10 adds finalized order counts and ledger net revenue/COGS/channel fees by kind, including setup/fixed fees and return reversals/refunds. Combined fixed entries split by actual OPEN activated channels and catalogue fixed terms, with reconciliation. Admin remains in company logistics, not these channel-fee columns. Weekly numeric fields are cumulative; openingRejection is the current reason (blank if none), admittedSkus the current sorted SKU list. Final rows retain w<week>:<reason> logs and cumulative SKU unions, including empty/zero telemetry for gt-only. trialWeeks counts completed selling weeks before the decision (capped at six; final row keeps the maximum); closedAfterTrial flags a closure this week (final row: ever closed). Value-small orders have gross < 100,000 VND, irrespective of pack count; both one-pack and value-band losses use lifecycle contribution excluding shared admin/fixed/setup. Summary trialWeeks sums run maxima and closedAfterTrial counts runs.'
+      manifest.measurement.online += ' stockFit retains only the current decision in weekly traces and the last week in final rows: sku:durable/committed/reserve/inbound/po/target/credited, separated by semicolons. All quantities are sale packs; reserve is weekly reserveDemand and surplus = durable - committed - 2 * reserve. Target is capped observed weekly demand; credited is the positive-contribution feasible allocation, not a purchase or proof of opening. Capacity/MOQ-bounded partial stock is credited in provisioning and payback; zero is rejected. GT-only stockFit is empty.'
       manifest.measurement.summary += ' B-10 adds per-category strict paired profit wins, median incremental company profit, existing one-pack and gross-below-100,000-VND order/loss counts, plus summed per-kind ledger/order telemetry, admitted-SKU union and rejection-week counts per arm (also pooled across categories, including GT). Non-dominance checks both each online arm and the ex-post any-online envelope against GT on every sampled seed. Realized gt-marketplace/gt-d2c builds require the corresponding actual OPEN activation, not a store or the other online kind.'
       manifest.limits = ['B-10 candidate measurement, not acceptance. One offered region per eligible Hợp category, not dense/sparse or all-region coverage. Sampled non-dominance is not a universal guarantee.',
         'Public weekly surplus/forward-cover policy is an approximation: repeated daily mix fractions are not a hard daily reserve or dispatch cap. No minimum basket size/bundling command exists; small-order losses remain possible.',
