@@ -321,6 +321,47 @@ describe('T398 isolated online policy (no match resolver)', () => {
     return result
   }
 
+  it.each(['gt-marketplace', 'gt-d2c'] as const)('ERROR T406-basket-trial-%s seed=1 week=5..12: opens despite negative one-pack F0, then closes only after six selling weeks on losing own history', build => {
+    const { content, state, sku, previous } = provisioningFixture()
+    const kind = build === 'gt-d2c' ? 'D2C' as const : 'MARKETPLACE' as const
+    const terms = content.channels!.onlineChannels.find(row => row.kind === kind)!
+    content.techOperatingBases = undefined
+    terms.weeklyFixedVnd = 1
+    if (terms.kind === 'D2C') { terms.setupVnd = 0; terms.paymentFeeBps = 0 }
+    else terms.platformFeeBps = 0
+    terms.fulfilment = { ...terms.fulfilment, packingPerOrderVnd: 15, sellerShippingPerOrderVnd: 0,
+      newCustomerMarketingPerOrderVnd: 0, returnHandlingPerOrderVnd: 0, returnRateBps: 5000 }
+    sku.shelfPriceVnd = 100; state.inventoryLots[0].unitCostVnd = 80
+    content.suppliers[0].offers[0].unitCostVnd = 80
+    expect(100 * .5 - 80 - 15).toBeLessThan(0)
+    expect((2 * 100 - 2 * 80) * .5 - 15).toBeGreaterThan(0)
+    let decision: OnlinePolicyDecision | undefined
+    const history: OnlinePolicyHistory = new Map()
+    const run = () => channelPlayer(state, content, previous, build, { history, observe: row => { decision = row } })
+    expect(run()).toContainEqual({ type: 'OPEN_ONLINE_CHANNEL', kind })
+    expect(decision).toMatchObject({ trialWeeks: 0, closedAfterTrial: false, admittedSkus: [sku.id] })
+    const activationWeek = kind === 'D2C' ? 6 : 5
+    const channel = { companyId: 'player', kind, status: kind === 'D2C' ? 'BUILDING' as const : 'OPEN' as const,
+      openedWeek: 5, activationWeek, closedWeek: null }
+    state.channelsState!.companies[0].onlineChannels = [channel]
+    history.set(`${kind}:${sku.id}`, { orders: 100n, packs: 100n, cogsVnd: 8000n, newCustomers: 100n, firstDay: 29 })
+    for (let week = 5; week < activationWeek + 6; week++) {
+      state.round = week; previous.round = week - 1; state.techState!.companies[0].shop.week = week
+      if (week >= activationWeek) channel.status = 'OPEN'
+      expect(run().some(row => row.type === 'CLOSE_ONLINE_CHANNEL'), `ERROR T406-trial-${kind} seed=1 week=${week}`).toBe(false)
+      expect(decision).toMatchObject({ trialWeeks: Math.max(0, week - activationWeek), closedAfterTrial: false })
+    }
+    state.round = activationWeek + 6; previous.round = state.round - 1; state.techState!.companies[0].shop.week = state.round
+    const snapshot = structuredClone(state)
+    expect(run()).toContainEqual({ type: 'CLOSE_ONLINE_CHANNEL', kind })
+    expect(decision).toMatchObject({ trialWeeks: 6, closedAfterTrial: true, admittedSkus: [], provisionedPacks: 0 })
+    expect(state).toEqual(snapshot)
+    history.get(`${kind}:${sku.id}`)!.packs = 200n
+    history.get(`${kind}:${sku.id}`)!.cogsVnd = 16_000n
+    expect(run().some(row => row.type === 'CLOSE_ONLINE_CHANNEL')).toBe(false)
+    expect(decision).toMatchObject({ trialWeeks: 6, closedAfterTrial: false })
+  })
+
   it.each(['gt-marketplace', 'gt-d2c'] as const)('ERROR T404-zero-surplus-%s seed=1 week=5: opens from provisioned forecast and buys one online week above GT cover', build => {
     const { content, state, sku, previous } = provisioningFixture()
     const snapshot = structuredClone(state)
@@ -329,7 +370,7 @@ describe('T398 isolated online policy (no match resolver)', () => {
     expect(commands).toContainEqual({ type: 'OPEN_ONLINE_CHANNEL', kind: build === 'gt-d2c' ? 'D2C' : 'MARKETPLACE' })
     expect(commands.filter(row => row.type === 'PLACE_PO')).toEqual([{ type: 'PLACE_PO', supplierId: 'online-stock', skuId: sku.id, qty: 100 }])
     expect(commands.some(row => row.type === 'SET_CHANNEL_MIX' && (row.d2cBps || row.marketplaceBps))).toBe(false)
-    expect(decision).toEqual({ openingRejection: null, admittedSkus: [sku.id], provisionedPacks: 100 })
+    expect(decision).toEqual({ openingRejection: null, admittedSkus: [sku.id], provisionedPacks: 100, trialWeeks: 0, closedAfterTrial: false })
     expect(validateCommands(state, 'player', commands, content, config).rejected).toEqual([])
     expect(state).toEqual(snapshot)
     state.inventoryLots[0].qty = 400
@@ -348,7 +389,7 @@ describe('T398 isolated online policy (no match resolver)', () => {
     state.inventoryLots[0].qty = 0
     content.suppliers[0].offers[0].unitCostVnd = sku.shelfPriceVnd * 2
     channelPlayer(state, content, previous, build, { observe: row => { decision = row } })
-    expect(decision).toEqual({ openingRejection: 'forecast', admittedSkus: [], provisionedPacks: 0 })
+    expect(decision).toEqual({ openingRejection: 'forecast', admittedSkus: [], provisionedPacks: 0, trialWeeks: 0, closedAfterTrial: false })
   })
 
   it.each(['capacity', 'supplier-cost', 'history-cost'] as const)('ERROR T404-feasible-%s seed=1 week=5: refuses infeasible or newly losing provisioned stock, including with cheap old lots/history', constraint => {
@@ -361,11 +402,12 @@ describe('T398 isolated online policy (no match resolver)', () => {
     let decision: OnlinePolicyDecision | undefined
     const run = () => channelPlayer(state, content, previous, 'gt-marketplace', { history, observe: row => { decision = row } })
     expect(run().some(row => row.type === 'OPEN_ONLINE_CHANNEL')).toBe(false)
-    expect(decision).toEqual({ openingRejection: 'forecast', admittedSkus: [], provisionedPacks: 0 })
+    expect(decision).toEqual({ openingRejection: 'forecast', admittedSkus: [], provisionedPacks: 0, trialWeeks: 0, closedAfterTrial: false })
     state.channelsState!.companies[0].onlineChannels = [{ companyId: 'player', kind: 'MARKETPLACE', status: 'OPEN',
       openedWeek: 1, activationWeek: 1, closedWeek: null }]
+    state.round = 7; previous.round = 6; state.techState!.companies[0].shop.week = 7
     expect(run()).toContainEqual({ type: 'CLOSE_ONLINE_CHANNEL', kind: 'MARKETPLACE' })
-    expect(decision).toMatchObject({ admittedSkus: [], provisionedPacks: 0 })
+    expect(decision).toMatchObject({ admittedSkus: [], provisionedPacks: 0, trialWeeks: 6, closedAfterTrial: true })
   })
 
   it('ERROR T404-cash seed=1 week=5: setup and full provisioning must fit after due payables, wages and upkeep', () => {
@@ -382,7 +424,7 @@ describe('T398 isolated online policy (no match resolver)', () => {
     let decision: OnlinePolicyDecision | undefined
     const run = () => channelPlayer(state, content, previous, 'gt-d2c', { observe: row => { decision = row } })
     expect(run().some(row => row.type === 'OPEN_ONLINE_CHANNEL')).toBe(false)
-    expect(decision).toEqual({ openingRejection: 'cash', admittedSkus: [], provisionedPacks: 0 })
+    expect(decision).toEqual({ openingRejection: 'cash', admittedSkus: [], provisionedPacks: 0, trialWeeks: 0, closedAfterTrial: false })
     player.cash++
     const commands = run()
     expect(commands).toContainEqual({ type: 'OPEN_ONLINE_CHANNEL', kind: 'D2C' })
@@ -392,8 +434,9 @@ describe('T398 isolated online policy (no match resolver)', () => {
     expect(validateCommands(state, player.id, commands, content, config).rejected).toEqual([])
   })
 
-  it('ERROR T404-close seed=1 week=5..6: closes without online stock targets and does not order them next week', () => {
+  it('ERROR T404-close seed=1 week=7..8: closes without online stock targets and does not order them next week', () => {
     const { content, state, sku, previous } = provisioningFixture()
+    state.round = 7; previous.round = 6; state.techState!.companies[0].shop.week = 7
     const channels = state.channelsState!.companies[0]
     channels.onlineChannels = [{ companyId: 'player', kind: 'MARKETPLACE', status: 'OPEN', openedWeek: 1, activationWeek: 1, closedWeek: null }]
     let decision: OnlinePolicyDecision | undefined
@@ -404,10 +447,10 @@ describe('T398 isolated online policy (no match resolver)', () => {
     expect(closed).toContainEqual({ type: 'CLOSE_ONLINE_CHANNEL', kind: 'MARKETPLACE' })
     expect(closed.filter(row => row.type === 'PLACE_PO')).toEqual([])
     expect(decision).toMatchObject({ provisionedPacks: 0, admittedSkus: [] })
-    channels.onlineChannels[0].status = 'CLOSED'; channels.onlineChannels[0].closedWeek = 5
-    state.round = 6; previous.round = 5; state.techState!.companies[0].shop.week = 6
+    channels.onlineChannels[0].status = 'CLOSED'; channels.onlineChannels[0].closedWeek = 7
+    state.round = 8; previous.round = 7; state.techState!.companies[0].shop.week = 8
     expect(run().filter(row => row.type === 'PLACE_PO' || row.type === 'OPEN_ONLINE_CHANNEL')).toEqual([])
-    expect(decision).toEqual({ openingRejection: 'forecast', provisionedPacks: 0, admittedSkus: [] })
+    expect(decision).toEqual({ openingRejection: 'forecast', provisionedPacks: 0, admittedSkus: [], trialWeeks: 0, closedAfterTrial: false })
   })
 
   it('ERROR T398-surplus seed=1 week=5: seven daily allocations and incoming stock cannot consume GT commitments or forward cover', () => {
@@ -475,7 +518,7 @@ describe('T398 isolated online policy (no match resolver)', () => {
 
   it('ERROR T398-eligibility seed=1 week=5: marketplace needs eligible stock and C05 requires LARGE', () => {
     const { content, state, sku, previous } = fixture('C05')
-    sku.shelfPriceVnd *= 10 // Isolate eligibility from the separate production one-pack payback gate.
+    sku.shelfPriceVnd *= 10 // Isolate eligibility from the separate production basket payback gate.
     expect(channelPlayer(state, content, previous, 'gt-marketplace')).toContainEqual({ type: 'OPEN_ONLINE_CHANNEL', kind: 'MARKETPLACE' })
     const eligibility = content.channels!.onlineSkuEligibility.filter(row => row.categoryId === 'C05')
     eligibility.forEach(row => { row.packClass = 'STANDARD' })
@@ -542,7 +585,7 @@ describe('T398 isolated online policy (no match resolver)', () => {
     expect(channelPlayer(state, content, previous, 'gt-marketplace')).toContainEqual({ type: 'OPEN_ONLINE_CHANNEL', kind: 'MARKETPLACE' })
   })
 
-  it('ERROR T401-history seed=1 week=5: own finalized baskets, new/repeat fees and actual snapshot COGS replace the one-pack forecast', () => {
+  it('ERROR T401-history seed=1 week=5: own finalized baskets, new/repeat fees and actual snapshot COGS replace the cold-start basket', () => {
     const { content, state, sku, previous } = fixture('C05')
     content.techOperatingBases = undefined
     const terms = content.channels!.onlineChannels.find(row => row.kind === 'D2C')!
@@ -587,7 +630,7 @@ describe('T398 isolated online policy (no match resolver)', () => {
     const terms = content.channels!.onlineChannels.find(row => row.kind === 'MARKETPLACE')!
     terms.platformFeeBps = 0; terms.weeklyFixedVnd = 1
     terms.fulfilment = { ...terms.fulfilment, packingPerOrderVnd: 0, sellerShippingPerOrderVnd: 0, returnRateBps: 0 }
-    sku.shelfPriceVnd = 4000; state.inventoryLots[0].unitCostVnd = 0
+    sku.shelfPriceVnd = 2400; state.inventoryLots[0].unitCostVnd = 0
     content.techOperatingBases!.adminMinutesPerOrder = 10
     content.techOperatingBases!.variableAdminVndPerMinute = 500
     // Remove vendor bonuses to isolate RPA's workload reduction.
@@ -602,7 +645,7 @@ describe('T398 isolated online policy (no match resolver)', () => {
     expect(channelPlayer(state, content, previous, 'gt-marketplace')).toContainEqual({ type: 'OPEN_ONLINE_CHANNEL', kind: 'MARKETPLACE' })
   })
 
-  it('ERROR T401-active seed=1 week=5..6: zeros a newly losing SKU, then closes when no continuing offer pays fixed fees', () => {
+  it('ERROR T401-active seed=1 week=5..7: zeros a newly losing SKU, then closes when no continuing offer pays fixed fees', () => {
     const { content, state, sku, previous } = fixture('C18')
     const other = content.skus.find(row => row.categoryId === 'C18' && row.id !== sku.id && row.shelfPriceVnd > 10_000)!
     state.inventoryLots.push({ ...state.inventoryLots[0], id: 'other', skuId: other.id, unitCostVnd: 1000 })
@@ -615,7 +658,7 @@ describe('T398 isolated online policy (no match resolver)', () => {
     expect(first).toContainEqual({ type: 'SET_CHANNEL_MIX', skuId: sku.id, gtBps: 10_000, ownedStoreBps: 0, marketplaceBps: 0, d2cBps: 0 })
     expect(first.some(row => row.type === 'CLOSE_ONLINE_CHANNEL')).toBe(false)
     expect(validateCommands(state, 'player', first, content, config).rejected).toEqual([])
-    state.round = 6; previous.round = 5; state.techState!.companies[0].shop.week = 6
+    state.round = 7; previous.round = 6; state.techState!.companies[0].shop.week = 7
     other.shelfPriceVnd = 1
     const next = channelPlayer(state, content, previous, 'gt-marketplace')
     expect(next).toContainEqual({ type: 'CLOSE_ONLINE_CHANNEL', kind: 'MARKETPLACE' })
@@ -643,7 +686,7 @@ describe('T398 isolated online policy (no match resolver)', () => {
       if (reason === 'forecast') content.channels!.onlineChannels.find(row => row.kind === 'D2C')!.fulfilment.returnRateBps = 10_000
       let decision: OnlinePolicyDecision | undefined
       channelPlayer(state, content, previous, 'gt-d2c', { observe: row => { decision = row } })
-      expect(decision, `ERROR T401-${reason} seed=1 week=5`).toEqual({ openingRejection: reason, admittedSkus: [], provisionedPacks: 0 })
+      expect(decision, `ERROR T401-${reason} seed=1 week=5`).toEqual({ openingRejection: reason, admittedSkus: [], provisionedPacks: 0, trialWeeks: 0, closedAfterTrial: false })
     }
     const state = initial(); state.round = 5; portfolio(state); sign(state)
     for (const build of [undefined, 'gt-only', 'gt-owned', 'cluster-chain', 'hybrid'] as const) {

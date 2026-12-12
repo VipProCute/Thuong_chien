@@ -11,7 +11,7 @@ import { loadContent } from '@tc/content'
 import { ContentSchema, SeedSchema, type CompanyChannelState, type Content, type LedgerEntry, type MatchState, type OnlineChannelContent, type OwnerOnlineOrder, type WeeklyReport } from '@tc/contracts'
 import { createInitialState, makeResolveWeek, marketModels, roundCommands, setupPicks, startMatch, validateCommands } from '@tc/sim-core'
 import { pruneOnlineOrdersValidated } from '../../../sim-core/src/channels/online.ts'
-import { canonicalChannelBuild, channelPlayer, recordOnlineHistory, type CanonicalChannelBuild, type ChannelBuild, type OnlinePolicyDecision, type OnlinePolicyHistory } from '../channel-player.ts'
+import { TRIAL_WEEKS, canonicalChannelBuild, channelPlayer, recordOnlineHistory, type CanonicalChannelBuild, type ChannelBuild, type OnlinePolicyDecision, type OnlinePolicyHistory } from '../channel-player.ts'
 import { median } from '../experiment.ts'
 import { BETA_PRESET, matchConfig } from '../match.ts'
 import { eligibleSeats, experimentContent, profiles, safeSum, weeklyRows, type Seat } from './beta-common.ts'
@@ -54,6 +54,7 @@ const onlineNumericFields = ['marketplaceOrders', 'd2cOrders', 'marketplaceReven
   'marketplaceCogsVnd', 'd2cCogsVnd', 'marketplaceFeesVnd', 'd2cFeesVnd'] as const
 type OnlineTelemetry = Partial<Record<typeof onlineNumericFields[number], number>> & {
   openingRejection?: string; admittedSkus?: string; provisionedPacks?: number
+  trialWeeks?: number; closedAfterTrial?: boolean
 }
 
 export type ChannelRow = OnlineTelemetry & {
@@ -64,6 +65,7 @@ export type ChannelRow = OnlineTelemetry & {
   endingCashVnd: number; equippedPortfolio: string; siteBids: number; unsignedSiteBids: number
   techCapexVnd: number; techFeesVnd: number; paybackWeek: number | null; bankrupt: boolean
   scoreV2Bps: number | null; rank: number | null; onlineOrders: number; smallOnlineOrders: number; smallOnlineLosses: number
+  valueSmallOnlineOrders: number; valueSmallOnlineLosses: number
   worstSmallOrderProfitVnd: number | null; worstSmallOrderFreightVnd: number | null; blockers: string
 }
 export type ChannelTrace = ChannelRow & {
@@ -131,27 +133,34 @@ export function finalizedOnlineOrders(opening: CompanyChannelState | undefined, 
   })
 }
 
+// GDD §4.12 example basket 120,000; shortcut: fixed threshold, revisit per category if R33 targets change.
+export const SMALL_ORDER_VND = 100_000
+
 export function smallOrderEvidence(opening: CompanyChannelState | undefined, closing: CompanyChannelState | undefined,
   entries: LedgerEntry[], terms: readonly OnlineChannelContent[], week: number) {
   const completed = completedOnlineOrders(opening, closing, terms, week)
   const closingIds = new Set(closing?.onlineOrders.map(order => order.id))
   const small = completed.filter(row => safeSum(row.lines.map(line => line.qty)) === 1)
+  const valueSmall = completed.filter(row => row.grossVnd < SMALL_ORDER_VND)
   const prunedPostings = new Map<string, LedgerEntry[]>()
   for (const entry of entries.filter(entry => entry.week === week && entry.companyId === (closing ?? opening)?.companyId)) {
     if (!/^online-(deliver|return|settle)-/.test(entry.txId)) continue
     const id = entry.txId.replace(/^online-(deliver|return|settle)-/, '')
     const rows = prunedPostings.get(id) ?? []; rows.push(entry); prunedPostings.set(id, rows)
   }
-  const measured = small.flatMap(order => {
+  const measured = completed.flatMap(order => {
     if (!order.transitLots) return []
     const cogs = order.status === 'DELIVERED' ? safeSum(order.transitLots.map(lot => safeSum([lot.qty * lot.unitCostVnd, lot.costRemainderVnd]))) : 0
     const fees = safeSum(Object.entries(order.fees).filter(([key]) => order.status !== 'RETURNED' || !['platformVnd', 'paymentVnd'].includes(key)).map(([, value]) => value))
     // A pruned order's opening snapshot needs this week's delivery/return P&L; retained copies already include it.
     const delta = closingIds.has(order.id) ? 0 : contribution(prunedPostings.get(order.id) ?? [])
-    return [{ profit: safeSum([order.recognizedRevenueVnd, -cogs, -fees, delta]), freight: order.fees.sellerShippingVnd }]
+    return [{ order, profit: safeSum([order.recognizedRevenueVnd, -cogs, -fees, delta]), freight: order.fees.sellerShippingVnd }]
   }).sort((a, b) => a.profit - b.profit)
-  return { onlineOrders: completed.length, smallOnlineOrders: small.length, smallOnlineLosses: measured.filter(row => row.profit < 0).length,
-    worstSmallOrderProfitVnd: measured[0]?.profit ?? null, worstSmallOrderFreightVnd: measured[0]?.freight ?? null }
+  const onePack = measured.filter(row => safeSum(row.order.lines.map(line => line.qty)) === 1)
+  return { onlineOrders: completed.length, smallOnlineOrders: small.length, smallOnlineLosses: onePack.filter(row => row.profit < 0).length,
+    valueSmallOnlineOrders: valueSmall.length,
+    valueSmallOnlineLosses: measured.filter(row => row.order.grossVnd < SMALL_ORDER_VND && row.profit < 0).length,
+    worstSmallOrderProfitVnd: onePack[0]?.profit ?? null, worstSmallOrderFreightVnd: onePack[0]?.freight ?? null }
 }
 
 export function onlineKindEvidence(opening: CompanyChannelState | undefined, closing: CompanyChannelState | undefined,
@@ -263,8 +272,10 @@ export function runChannelArm(content: Content, seat: Seat, seed: number, arm: C
     channelCapexVnd: 0, channelFeesVnd: 0, channelContributionVnd: 0, onlineContributionVnd: 0,
     endingCashVnd: initialCash, equippedPortfolio: '', siteBids: 0, unsignedSiteBids: 0,
     techCapexVnd: 0, techFeesVnd: 0, paybackWeek: null, bankrupt: false, scoreV2Bps: null, rank: null,
-    onlineOrders: 0, smallOnlineOrders: 0, smallOnlineLosses: 0, worstSmallOrderProfitVnd: null, worstSmallOrderFreightVnd: null, blockers: '' }
-  if (b10) Object.assign(row, { openingRejection: '', admittedSkus: '', provisionedPacks: 0, ...Object.fromEntries(onlineNumericFields.map(key => [key, 0])) })
+    onlineOrders: 0, smallOnlineOrders: 0, smallOnlineLosses: 0, valueSmallOnlineOrders: 0, valueSmallOnlineLosses: 0,
+    worstSmallOrderProfitVnd: null, worstSmallOrderFreightVnd: null, blockers: '' }
+  if (b10) Object.assign(row, { openingRejection: '', admittedSkus: '', provisionedPacks: 0, trialWeeks: 0, closedAfterTrial: false,
+    ...Object.fromEntries(onlineNumericFields.map(key => [key, 0])) })
   const history: OnlinePolicyHistory = new Map(), admittedSkus = new Set<string>(), rejections: string[] = []
   const traces: ChannelTrace[] = [], siteTraces: ChannelSiteTrace[] = [], blockers = new Set<string>()
   const observed = new Map<string, { admitted: number; sold: number }>()
@@ -273,7 +284,7 @@ export function runChannelArm(content: Content, seat: Seat, seed: number, arm: C
   try {
     for (week = 1; week <= weeks; week++) {
       state = { ...state, round: week, phase: 'PREPARE', phaseDeadline: week * 30_000 }
-      let decision: OnlinePolicyDecision = { openingRejection: null, admittedSkus: [], provisionedPacks: 0 }
+      let decision: OnlinePolicyDecision = { openingRejection: null, admittedSkus: [], provisionedPacks: 0, trialWeeks: 0, closedAfterTrial: false }
       const policy = b10 && (canonicalArm === 'gt-marketplace' || canonicalArm === 'gt-d2c')
         ? { history, observe: (value: OnlinePolicyDecision) => { decision = value } } : undefined
       const commands = [...(week === 1 ? [{ type: 'SET_PRICE_INDEX' as const, indexBps: 10_000 }] : []), ...channelPlayer(state, content, previous, arm, policy)]
@@ -344,10 +355,14 @@ export function runChannelArm(content: Content, seat: Seat, seed: number, arm: C
         row.admittedSkus = [...admittedSkus].sort().join(' ')
         // A stock target, not cumulative purchases: the weekly trace and terminal row retain the current working capital target.
         row.provisionedPacks = decision.provisionedPacks
+        row.trialWeeks = Math.max(row.trialWeeks ?? 0, decision.trialWeeks)
+        row.closedAfterTrial ||= decision.closedAfterTrial
       }
       row.onlineOrders += evidence.onlineOrders
       row.smallOnlineOrders += evidence.smallOnlineOrders
       row.smallOnlineLosses += evidence.smallOnlineLosses
+      row.valueSmallOnlineOrders += evidence.valueSmallOnlineOrders
+      row.valueSmallOnlineLosses += evidence.valueSmallOnlineLosses
       if (evidence.worstSmallOrderProfitVnd !== null && (row.worstSmallOrderProfitVnd === null || evidence.worstSmallOrderProfitVnd < row.worstSmallOrderProfitVnd)) {
         row.worstSmallOrderProfitVnd = evidence.worstSmallOrderProfitVnd
         row.worstSmallOrderFreightVnd = evidence.worstSmallOrderFreightVnd
@@ -355,7 +370,8 @@ export function runChannelArm(content: Content, seat: Seat, seed: number, arm: C
       row.weeks = week; row.blockers = [...blockers].sort().join('; ')
       const player = resolved.state.companies.find(company => company.id === 'player')!
       const ownedSales = entries.filter(entry => entry.cause === 'Owned store consumer sale')
-      traces.push({ ...row, ...(b10 ? { openingRejection: decision.openingRejection ?? '', admittedSkus: [...decision.admittedSkus].sort().join(' ') } : {}),
+      traces.push({ ...row, ...(b10 ? { openingRejection: decision.openingRejection ?? '', admittedSkus: [...decision.admittedSkus].sort().join(' '),
+        trialWeeks: decision.trialWeeks, closedAfterTrial: decision.closedAfterTrial } : {}),
         week, weeklyProfitVnd: metrics.profitVnd, cashVnd: metrics.cashVnd, stateHash: resolved.stateHash,
         ownedRevenueVnd: -debit(ownedSales, 'revenue'),
         ownedPacks: resolved.report.channelRevenue?.find(channel => channel.channel === 'OWNED_STORE')?.packs ?? 0,
@@ -417,6 +433,13 @@ export function summarizeB10Channels(rows: ChannelRow[], weeks = 52, seats: read
   }
   const telemetry = (selected: ChannelRow[]) => ({
     ...Object.fromEntries(onlineNumericFields.map(key => [key, safeSum(selected.map(row => row[key] ?? 0))])),
+    smallOrderThresholdVnd: SMALL_ORDER_VND,
+    smallOnlineOrders: safeSum(selected.map(row => row.smallOnlineOrders)),
+    smallOnlineLosses: safeSum(selected.map(row => row.smallOnlineLosses)),
+    valueSmallOnlineOrders: safeSum(selected.map(row => row.valueSmallOnlineOrders)),
+    valueSmallOnlineLosses: safeSum(selected.map(row => row.valueSmallOnlineLosses)),
+    trialWeeks: safeSum(selected.map(row => row.trialWeeks ?? 0)),
+    closedAfterTrial: selected.filter(row => row.closedAfterTrial).length,
     admittedSkus: [...new Set(selected.flatMap(row => row.admittedSkus?.split(' ').filter(Boolean) ?? []))].sort().join(' '),
     openingRejections: Object.fromEntries(['no-tech', 'no-surplus', 'cash', 'forecast'].map(reason => [reason,
       selected.flatMap(row => row.openingRejection?.split('; ') ?? []).filter(value => value.endsWith(`:${reason}`)).length])),
@@ -433,8 +456,7 @@ export function summarizeB10Channels(rows: ChannelRow[], weeks = 52, seats: read
         .sort((a, b) => a.worstSmallOrderProfitVnd! - b.worstSmallOrderProfitVnd!)[0]
       return { arm, ...telemetry(paired), pairedSeeds: controls.length, pairedWinsVsGt: wins, pairedWinShareVsGt: wins / controls.length,
         medianIncrementalProfitVnd: median(deltas), beatsGtEverySeed: wins === controls.length,
-        onlineOrders: safeSum(paired.map(row => row.onlineOrders)), smallOnlineOrders: safeSum(paired.map(row => row.smallOnlineOrders)),
-        smallOnlineLosses: safeSum(paired.map(row => row.smallOnlineLosses)),
+        onlineOrders: safeSum(paired.map(row => row.onlineOrders)),
         worstSmallOrderProfitVnd: worst?.worstSmallOrderProfitVnd ?? null, worstSmallOrderFreightVnd: worst?.worstSmallOrderFreightVnd ?? null }
     })
     const anyOnlineWins = controls.filter(control => selected.some(row => row.seed === control.seed && row.arm !== 'gt-only' && row.profitVnd > control.profitVnd)).length
@@ -453,11 +475,14 @@ const runSchema = z.strictObject({
   ...Object.fromEntries(['profitVnd', 'minCashVnd', 'minCashWeek', 'gtUnlockWeek', 'channelCapexVnd', 'channelFeesVnd',
     'channelContributionVnd', 'onlineContributionVnd', 'endingCashVnd', 'siteBids', 'unsignedSiteBids', 'techCapexVnd', 'techFeesVnd',
     'onlineOrders', 'smallOnlineOrders', 'smallOnlineLosses', 'storeWagesVnd'].map(key => [key, z.number().int().safe()])),
+  valueSmallOnlineOrders: z.number().int().nonnegative().safe(),
+  valueSmallOnlineLosses: z.number().int().nonnegative().safe(),
   ...Object.fromEntries(['ownedUnlockWeek', 'marketplaceUnlockWeek', 'd2cUnlockWeek', 'paybackWeek', 'allSitesOpenWeek',
     'scoreV2Bps', 'rank', 'worstSmallOrderProfitVnd', 'worstSmallOrderFreightVnd'].map(key => [key, z.number().int().safe().nullable()])),
   onlineEligible: z.boolean(), bankrupt: z.boolean(), equippedPortfolio: z.string(), blockers: z.string(),
   openingRejection: z.string().optional(), admittedSkus: z.string().optional(),
   provisionedPacks: z.number().int().nonnegative().safe().optional(),
+  trialWeeks: z.number().int().min(0).max(TRIAL_WEEKS).optional(), closedAfterTrial: z.boolean().optional(),
   ...Object.fromEntries(onlineNumericFields.map(key => [key, z.number().int().safe().optional()])),
 })
 const traceSchema = runSchema.safeExtend({ week: z.number().int().min(1).max(52), stateHash: z.string().min(1),
@@ -609,8 +634,8 @@ export async function runCli() {
     const { seed: _seed, matchId: _matchId, ...effectiveConfig } = matchConfig(experiment.seeds[0], content, BETA_PRESET.model, 'utility-v3', 'off',
       BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52)
     const fingerprint = createHash('sha256').update(JSON.stringify({ content, sourceSha256, effectiveConfig, contractsVersion: version, gitCommit, arms: selectedArms,
-      ...(values.b10 ? { mode: 'b10', measurementVersion: 2 } : {}) })).digest('hex')
-    const manifest = { ...experiment, ...(values.b10 ? { measurementVersion: 2 } : {}), gitCommit, contractsVersion: version, startedAt, node: process.version, threads, fingerprint,
+      ...(values.b10 ? { mode: 'b10', measurementVersion: 3 } : {}) })).digest('hex')
+    const manifest = { ...experiment, ...(values.b10 ? { measurementVersion: 3 } : {}), gitCommit, contractsVersion: version, startedAt, node: process.version, threads, fingerprint,
       contentVersion: content.contentVersion, contentSha256: createHash('sha256').update(JSON.stringify(content)).digest('hex'), sourceSha256,
       arms: selectedArms, effectiveConfig, npcModel: 'utility-v3', events: 'off', risks: 'off', measurement: {
         policy: 'All arms p100-c14 servicePlayer operations and shared prerequisite-tech policy. gt-owned hires extra site staff and retains GT with 50/50 owned mix. cluster-chain hires for every home-region cluster, retaining GT until all sites are OPEN/staffed, then zeros GT. hybrid adds eligible online to gt-owned with equal shares. replace-one is the old single-site replacement (chain alias). No grants, layoffs or rerolls.',
@@ -627,10 +652,10 @@ export async function runCli() {
         'GT is a shared-prerequisite-tech control, not a no-tech control. B-9 insurance/DR is outside this experiment.',
         'Events/seasons/risks off for channel isolation. Builds may fail to unlock; report failures. Content candidates require paired confirmation; no engine tuning is performed by this experiment.'] }
     if (values.b10) {
-      manifest.measurement.policy = 'B-10: gt-only unchanged shared-prerequisite-tech control; gt-marketplace and gt-d2c use only their named online kind. Each SKU must have positive forecast contribution after actual lot COGS, fulfilment, new/repeat acquisition cost, expected returns and applicable admin. Before own finalized history, use conservative one-pack/new-customer economics and prior GT sell-through; afterwards use cumulative finalized packs/order, new-customer share and original transit-lot COGS, including returns. Forecast uses the stock offered by daily allocations, not a second surplus haircut. Reassess weekly: zero uneconomic SKU mixes and close when prospective contribution cannot cover continuing fixed fees; setup is sunk on continuation. Opening must cover setup plus remaining fixed fees. No compulsory store or store hires. Preserve signed GT commitments, 14-day censored-demand cover and cash/procurement reserves; C05 LARGE only. No grants, layoffs or rerolls.'
+      manifest.measurement.policy = 'B-10: gt-only unchanged shared-prerequisite-tech control; gt-marketplace and gt-d2c use only their named online kind. Each SKU must have positive forecast contribution after actual lot COGS, fulfilment, new/repeat acquisition cost, expected returns and applicable admin. Before own finalized history, use a two-pack/new-customer trial basket and prior GT sell-through: choice.ts:267–277 makes actual packs/order depend on runtime need, funds and stock, not category/kind content alone. Recover usable returned inventory COGS as the engine does; afterwards use cumulative finalized packs/order, new-customer share and original transit-lot COGS, including returns. Forecast uses the stock offered by daily allocations, not a second surplus haircut. Reassess weekly: zero uneconomic SKU mixes, but protect the first six selling weeks from activation against forecast-only closure; afterwards close when prospective contribution cannot cover continuing fixed fees. Setup is sunk on continuation. Opening must cover setup plus remaining fixed fees. No compulsory store or store hires. Preserve signed GT commitments, 14-day censored-demand cover and cash/procurement reserves; C05 LARGE only. No grants, layoffs or rerolls.'
       manifest.measurement.pairing = 'Identical seed, fixed player seat and 7 utility-v3 NPC profiles/setup across three arms. Defaults intersect offered seats and public online SKU eligibility with GDD Hợp C03, C05 LARGE, C16-C20, choosing the first offered region per category. Unavailable/ineligible categories are skipped; explicit seats must remain eligible Hợp, one seat per category.'
-      manifest.measurement.online += ' B-10 adds finalized order counts and ledger net revenue/COGS/channel fees by kind, including setup/fixed fees and return reversals/refunds. Combined fixed entries split by actual OPEN activated channels and catalogue fixed terms, with reconciliation. Admin remains in company logistics, not these channel-fee columns. Weekly numeric fields are cumulative; openingRejection is the current reason (blank if none), admittedSkus the current sorted SKU list. Final rows retain w<week>:<reason> logs and cumulative SKU unions, including empty/zero telemetry for gt-only.'
-      manifest.measurement.summary += ' B-10 adds per-category strict paired profit wins, median incremental company profit and existing one-pack loss telemetry, plus summed per-kind ledger/order telemetry, admitted-SKU union and rejection-week counts per arm (also pooled across categories, including GT). Non-dominance checks both each online arm and the ex-post any-online envelope against GT on every sampled seed. Realized gt-marketplace/gt-d2c builds require the corresponding actual OPEN activation, not a store or the other online kind.'
+      manifest.measurement.online += ' B-10 adds finalized order counts and ledger net revenue/COGS/channel fees by kind, including setup/fixed fees and return reversals/refunds. Combined fixed entries split by actual OPEN activated channels and catalogue fixed terms, with reconciliation. Admin remains in company logistics, not these channel-fee columns. Weekly numeric fields are cumulative; openingRejection is the current reason (blank if none), admittedSkus the current sorted SKU list. Final rows retain w<week>:<reason> logs and cumulative SKU unions, including empty/zero telemetry for gt-only. trialWeeks counts completed selling weeks before the decision (capped at six; final row keeps the maximum); closedAfterTrial flags a closure this week (final row: ever closed). Value-small orders have gross < 100,000 VND, irrespective of pack count; both one-pack and value-band losses use lifecycle contribution excluding shared admin/fixed/setup. Summary trialWeeks sums run maxima and closedAfterTrial counts runs.'
+      manifest.measurement.summary += ' B-10 adds per-category strict paired profit wins, median incremental company profit, existing one-pack and gross-below-100,000-VND order/loss counts, plus summed per-kind ledger/order telemetry, admitted-SKU union and rejection-week counts per arm (also pooled across categories, including GT). Non-dominance checks both each online arm and the ex-post any-online envelope against GT on every sampled seed. Realized gt-marketplace/gt-d2c builds require the corresponding actual OPEN activation, not a store or the other online kind.'
       manifest.limits = ['B-10 candidate measurement, not acceptance. One offered region per eligible Hợp category, not dense/sparse or all-region coverage. Sampled non-dominance is not a universal guarantee.',
         'Public weekly surplus/forward-cover policy is an approximation: repeated daily mix fractions are not a hard daily reserve or dispatch cap. No minimum basket size/bundling command exists; small-order losses remain possible.',
         'Either online kind may rationally remain unopened or close. Ties are not strict profit wins; unopened builds are not realized builds. GT sell-through before own history and observed online demand afterwards do not identify incremental demand: household cannibalization and GT opportunity cost are not directly measured. The fixed/setup forecast is not profitability evidence.',
