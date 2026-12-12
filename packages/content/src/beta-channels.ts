@@ -2,9 +2,9 @@ import { ContentSchema, type Content, type PublicChannelContent } from '@tc/cont
 
 const regionSeeds = [
   { regionId: 'industrial', name: 'Cửa hàng Cổng Xưởng', weeklyRentVnd: 1_800_000, reachBps: 600 },
-  { regionId: 'residential', name: 'Cửa hàng Phố Nhà', weeklyRentVnd: 1_500_000, reachBps: 1200 },
+  { regionId: 'residential', name: 'Cửa hàng Phố Nhà', weeklyRentVnd: 1_500_000, reachBps: 600 },
   { regionId: 'central_market', name: 'Cửa hàng Chợ Giữa', weeklyRentVnd: 4_000_000, reachBps: 900 },
-  { regionId: 'new_urban', name: 'Cửa hàng Phố Mới', weeklyRentVnd: 3_000_000, reachBps: 1600 },
+  { regionId: 'new_urban', name: 'Cửa hàng Phố Mới', weeklyRentVnd: 3_000_000, reachBps: 800 },
   { regionId: 'suburban', name: 'Cửa hàng Vườn Ven', weeklyRentVnd: 1_000_000, reachBps: 400 },
 ] as const
 
