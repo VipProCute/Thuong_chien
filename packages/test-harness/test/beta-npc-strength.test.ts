@@ -1,9 +1,10 @@
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadContent } from '@tc/content'
 import * as core from '@tc/sim-core'
-import { averageRanks, createExperiment, lastToTopTwo, rankSummary, spearman, summary, winnerShares } from '../src/experiments/beta-npc-strength.ts'
+import { averageRanks, componentSummary, createExperiment, lastToTopTwo, rankSummary, spearman, summary, winnerShares } from '../src/experiments/beta-npc-strength.ts'
 import { experimentContent, priceCoverArms, profiles, runBetaExperiment, toBetaCsv, type BetaRow } from '../src/experiments/beta-common.ts'
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs() })
@@ -25,6 +26,113 @@ function tracedRows(): BetaRow[] {
       index === 25 ? (row.profile === 'PLAYER' ? 8 : row.finalRank === 8 ? 1 : Number(row.finalRank)) : Number(row.finalRank))) : '',
   }))
 }
+
+describe('T411 risks and horizon components', () => {
+  it('ERROR beta-risks-options seed=1 week=0: requires events on and rejects invalid risk modes before any match', () => {
+    expect(createExperiment().risks).toBe('off')
+    expect(() => createExperiment({ risks: 'on' })).toThrow('Risks on requires events on')
+    expect(() => createExperiment({ risks: 'on', events: 'off' })).toThrow('Risks on requires events on')
+    expect(() => createExperiment({ risks: 'invalid' as never, events: 'on' })).toThrow()
+    const fixture = rows().filter(row => row.seed === 1 && row.arm === 'p100-c14')
+    const enabled = createExperiment({ seeds: 1, seats: 1, arms: ['p100-c14'], events: 'on', risks: 'on' })
+    expect(enabled.summary(fixture).split('\n')[0]).toContain('events/seasons on; risks on')
+    const base = loadContent('an-phu-beta'), metadata = { gitCommit: 'test', contractsVersion: 'test', startedAt: 'test' }
+    expect(() => runBetaExperiment({ ...enabled, events: 'off' }, base, metadata, { testWeeks: 1 })).toThrow(/Risks on requires/)
+    expect(() => runBetaExperiment({ ...enabled, name: 'beta-balance' }, base, metadata, { testWeeks: 1 })).toThrow(/requires beta-npc-strength/)
+  })
+
+  it('ERROR beta-components-scorer seed=1 week=4,13,26,52: samples raw parts from the rank scorer on one synthetic trajectory', () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    vi.stubEnv('TC_THREADS', '1')
+    const realResolve = core.resolveWeek
+    let first: ReturnType<typeof realResolve>
+    // One real week supplies a valid tiny scoring fixture; later weeks repeat it, not a second economy simulation.
+    vi.spyOn(core, 'validateCommands').mockReturnValue({ accepted: [], rejected: [] })
+    vi.spyOn(core, 'roundCommands').mockReturnValue([])
+    vi.spyOn(core, 'resolveWeek').mockImplementation((state, commands, config, content) => {
+      first ??= realResolve(state, commands, config, content)
+      const scoring = first.state.scoring!
+      return { ...first, report: { ...first.report, round: state.round }, state: { ...first.state, round: state.round,
+        scoring: { ...scoring, weeks: Array.from({ length: state.round }, (_, index) => ({ ...scoring.weeks[0], round: index + 1 })) } } }
+    })
+    const scorer = vi.spyOn(core, 'scoreFinalMatch')
+    const experiment = createExperiment({ seeds: 1, seats: 1, arms: ['p100-c14'] })
+    const result = runBetaExperiment(experiment, loadContent('an-phu-beta'),
+      { gitCommit: 'test', contractsVersion: 'test', startedAt: 'test' })
+    expect(scorer).toHaveBeenCalledTimes(52)
+    expect(result.rows.filter(row => row.week < 52).every(row => row.componentTrace === '')).toBe(true)
+    const final = result.rows.filter(row => row.week === 52)
+    for (const row of final) {
+      const trace = JSON.parse(row.componentTrace!)
+      expect(trace).toHaveLength(4)
+      for (const [index, week] of [4, 13, 26, 52].entries()) {
+        const ranked = scorer.mock.results[week - 1].value.find((rank: { companyId: string }) => rank.companyId === row.companyId)
+        const parts = ranked.v2.componentsBps
+        expect(trace[index]).toEqual([parts.profitVsPar, parts.seatShare, parts.capital, parts.resilience])
+        expect(scorer.mock.calls[week - 1][0].state.phase).toBe('FINISHED')
+      }
+    }
+    expect(toBetaCsv(result.rows).split('\n')[0]).toContain('componentTrace')
+    expect(result.manifest.measurement.componentTrace).toContain('W4, W13, W26')
+  })
+
+  it('ERROR beta-components-summary seed=fixture week=4,52: reports separate exact raw means and rejects malformed traces', () => {
+    const data = rows().filter(row => row.seed === 1 && row.arm === 'p100-c14').map(row => ({ ...row,
+      componentTrace: row.week === 52 ? JSON.stringify(row.profile === 'PLAYER'
+        ? [[10000, 2000, 3000, 4000], [1, 2, 3, 4], [4, 3, 2, 1], [11000, 3000, 4000, 5000]]
+        : [[8000, 4000, 6000, 10000], [1, 2, 3, 4], [4, 3, 2, 1], [9000, 5000, 7000, 11000]]) : '',
+    }))
+    const result = componentSummary(data)
+    expect(result).toContain('PLAYER [10000.00,2000.00,3000.00,4000.00] → [11000.00,3000.00,4000.00,5000.00]')
+    expect(result).toContain('NPCs [8000.00,4000.00,6000.00,10000.00] → [9000.00,5000.00,7000.00,11000.00]')
+    expect(summary(data, [], ['p100-c14'])).toContain(result)
+    const malformed = data.map(row => ({ ...row, componentTrace: row.week === 52 ? '[[]]' : '' }))
+    expect(() => componentSummary(malformed)).toThrow('ERROR beta-strength-components seed=1 week=52')
+    expect(componentSummary(rows())).toContain('n/a (unavailable component traces)')
+  })
+
+  it('ERROR beta-risks-cards seed=1 week=1..8: existing NPC tuning submits cards in a short overlapping-seat fixture', () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    vi.stubEnv('TC_THREADS', '1')
+    // Legal same-sector picks isolate the card wiring; production B-6 keeps its spreading setupPicks.
+    vi.spyOn(core, 'setupPicks').mockImplementation(state => state.companies.map(company =>
+      ({ companyId: company.id, regionId: 'industrial', categoryId: 'C07' })))
+    const commands = vi.spyOn(core, 'roundCommands'), initial = vi.spyOn(core, 'createInitialState'), resolve = vi.spyOn(core, 'resolveWeek')
+    const experiment = createExperiment({ seeds: 1, seats: 1, arms: ['p100-c14'], npcModel: 'utility-v3', events: 'on', risks: 'on' })
+    const base = loadContent('an-phu-beta')
+    const result = runBetaExperiment(experiment, base,
+      { gitCommit: 'test', contractsVersion: 'test', startedAt: 'test' }, { testWeeks: 8 })
+    const setup = initial.mock.results[0].value.riskState!
+    const [config, content, players] = initial.mock.calls[0]
+    expect(content.npcCardTuning).toEqual(base.npcCardTuning)
+    expect(setup.seasonWindows).toEqual(core.riskSetupFromContent(content, config, players)!.seasonWindows)
+    expect(setup.settings).toEqual({ disruptionEnabled: true, cyberEnabled: true, hazardsEnabled: true, peace: false })
+    expect(setup.hazardSchedule.length).toBeGreaterThan(0)
+    const submissions = commands.mock.results.flatMap(row => row.value).filter(row => row.command.type === 'PLAY_DISRUPTION_CARD')
+    expect(submissions.length).toBeGreaterThan(0)
+    expect(submissions.every(row => row.companyId !== 'player')).toBe(true)
+    expect(resolve.mock.results.at(-1)!.value.state.riskState!.cardResolutions).toHaveLength(submissions.length)
+    expect(commands.mock.calls.every(([, , , policy]) => Array.isArray(policy) && policy.every(row =>
+      !['BUY_OFFER', 'BUY_DIRECT_ACTIVE', 'REROLL_SHOP', 'SET_INVENTORY_INSURANCE'].includes(row.type)))).toBe(true)
+    expect(result.manifest.risks).toBe('on')
+    expect(result.manifest.limits.join('\n')).toContain('player buys no defenses')
+  }, 120_000)
+
+  it('ERROR beta-risks-off-bytes seed=1 week=1: preserves the legacy rows and CSV bytes apart from new component telemetry', () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    vi.stubEnv('TC_THREADS', '1')
+    const experiment = createExperiment({ seeds: 1, seats: 1, arms: ['p100-c14'], events: 'on' })
+    const result = runBetaExperiment(experiment, loadContent('an-phu-beta'),
+      { gitCommit: 'test', contractsVersion: 'test', startedAt: '2026-12-12T00:00:00.000Z' }, { testWeeks: 1 })
+    const legacy = result.rows.map(({ componentTrace: _components, ...row }) => row)
+    expect(createHash('sha256').update(JSON.stringify(legacy)).digest('hex')).toBe('ebc8338c57e9f5b82b3123bdf5f27116dba23fa2fe9843fc6efa5366891da915')
+    expect(createHash('sha256').update(toBetaCsv(legacy)).digest('hex')).toBe('c9e6d119e061cc829336aabda207e0a8bb8f1a6b595af3d71b8b6bbea8f551f3')
+    const explicit = runBetaExperiment(createExperiment({ seeds: 1, seats: 1, arms: ['p100-c14'], events: 'on', risks: 'off' }),
+      loadContent('an-phu-beta'), { gitCommit: 'test', contractsVersion: 'test', startedAt: '2026-12-12T00:00:00.000Z' }, { testWeeks: 1 })
+    expect(toBetaCsv(explicit.rows)).toBe(toBetaCsv(result.rows))
+    expect({ ...explicit.manifest, elapsedMs: 0 }).toEqual({ ...result.manifest, elapsedMs: 0 })
+  })
+})
 
 describe('B-6 rank traces', () => {
   it('ERROR beta-rank-math seed=fixture week=4: uses average tied ranks and Pearson of ranks, not the untied shortcut', () => {
@@ -89,9 +197,9 @@ describe('B-6 rank traces', () => {
     expect(result).toContain('matches=4; comebacks=0')
   })
 
-  it.each(['off', 'on'] as const)('ERROR beta-rank-wiring seed=1 week=1..2 events=%s: serial and worker traces agree with the recorded event mode', events => {
+  it.each([['off', 'off'], ['on', 'off'], ['on', 'on']] as const)('ERROR beta-rank-wiring seed=1 week=1..2 events=%s risks=%s: serial and worker traces agree with recorded modes', (events, risks) => {
     vi.spyOn(console, 'log').mockImplementation(() => {})
-    const experiment = createExperiment({ seeds: 1, seats: 1, arms: ['p100-c14', 'p105-c14'], events })
+    const experiment = createExperiment({ seeds: 1, seats: 1, arms: ['p100-c14', 'p105-c14'], events, risks })
     const base = loadContent('an-phu-beta')
     const metadata = { gitCommit: 'test', contractsVersion: 'test', startedAt: '2026-12-05T00:00:00.000Z' }
     vi.stubEnv('TC_THREADS', '1')
@@ -100,7 +208,7 @@ describe('B-6 rank traces', () => {
     expect(initial).toHaveBeenCalledTimes(2)
     for (const [config, content] of initial.mock.calls) {
       expect(config.events).toBe(events)
-      expect(content).toEqual(experimentContent(base, events))
+      expect(content).toEqual(experimentContent(base, events, risks))
       if (events === 'on') {
         const starts = base.scenarioStarts!
         const expected = starts[core.createRng(core.seedFor(1, 'start-week', 0)).nextInt(starts.length)]
@@ -111,7 +219,10 @@ describe('B-6 rank traces', () => {
         expect(serial.manifest.effectiveConfig).not.toHaveProperty('startWeekOfYear')
       }
     }
-    expect(serial.manifest.limits).toContain(events === 'on'
+    expect(serial.manifest.risks).toBe(risks)
+    expect(serial.manifest.limits).toContain(risks === 'on'
+      ? 'Events/seasons and risks on: content disruption/cyber/hazards enabled, peace off, default card fees/security prices and existing NPC tuning; player buys no defenses (no added security policy); NPC model: utility-v2.'
+      : events === 'on'
       ? 'Events/seasons are on with content scenario starts chosen by the seeded start-week stream; cards/hazards/cyber are off (risk content removed); NPC model: utility-v2.'
       : 'Events/seasons/cards/hazards/cyber are off for balance isolation (risk content removed); NPC model: utility-v2.')
     expect(scorer).toHaveBeenCalledTimes(4)
@@ -119,7 +230,7 @@ describe('B-6 rank traces', () => {
     expect(serial.manifest.effectiveConfig.events).toBe(events)
     if (events === 'off') {
       const plain = runBetaExperiment({ ...experiment, name: 'beta-balance' }, base, metadata, { testWeeks: 2 })
-      expect(serial.rows.map(({ rankTrace, ...row }) => row)).toEqual(plain.rows)
+      expect(serial.rows.map(({ rankTrace, componentTrace, ...row }) => row)).toEqual(plain.rows)
       expect(plain.rows.every(row => row.rankTrace === undefined)).toBe(true)
     }
     expect(serial.rows.filter(row => row.week === 1).every(row => row.rankTrace === '')).toBe(true)
@@ -134,7 +245,9 @@ describe('B-6 rank traces', () => {
     vi.stubEnv('TC_THREADS', '2')
     const parallel = runBetaExperiment(experiment, base, metadata, { testWeeks: 2 })
     expect(toBetaCsv(parallel.rows)).toBe(toBetaCsv(serial.rows))
+    expect({ ...parallel.manifest, elapsedMs: 0 }).toEqual({ ...serial.manifest, elapsedMs: 0 })
     expect(toBetaCsv(serial.rows)).toContain('rankTrace')
+    expect(toBetaCsv(serial.rows)).toContain('componentTrace')
   }, 120_000)
 })
 
