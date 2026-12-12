@@ -253,7 +253,7 @@ const base = {
   // Placeholders (GDD 8.3: calibrated at S0): 2x opening cash, 1x opening cash, a fair 1/8 share of eight companies.
   scoringTargets: { equityVnd: 1_000_000_000, cumulativeProfitVnd: 500_000_000, marketShareBps: 1250 },
   // PO ruling 2026-12-04: rank by profit vs the seat's par (scoring v2); cost of capital 10 %/year.
-  scoringV2: { costOfCapitalBps: 1000, seatShareWeeks: 4, seatPar: betaSeatPar },
+  scoringV2: { costOfCapitalBps: 1000, seatShareWeeks: 13, seatPar: betaSeatPar },
   logisticsPerPackVnd: anPhuM1.logisticsPerPackVnd,
   // T352 game assumptions, to measure: repeat GT orders, receiving damage, warehouse theft and outsourced paperwork.
   techOperatingBases: { repeatOrderRetentionBps: 9000, receivingProcessLossBps: 50, weeklyWarehouseTheftBps: 20,
