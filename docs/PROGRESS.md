@@ -1,7 +1,7 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-12-11 night, session 13 (coordinator Opus). `main` = T403 merge 9ec8fe4 (pushed). Read "Session 13 (night)" first.
+Last update: 2026-12-12 morning, session 14 (coordinator Opus). `main` = T406 merge 50fe329 (pushed). Read "Session 14" first.
 **Heavy runs go to Modal, not the user's machine** (user, 2026-12-01): `python -m modal run --detach scripts/modal/tune_npc.py --label <name> [--cmd "<npm command>"] --cores N --budget-usd X` ships `git archive $TC_REF` and caps cost by timeout. Modal Starter gives 30 USD credit per month (reset on the 1st); the user's cap is the 30 USD credit, max 25 USD per run. Logs and results: volume `tc-tune-npc` (`python -m modal volume get tc-tune-npc run-<sha>-<label>.log .`). Spend today ~0.1 USD before the big runs.
 Also read before any market, content-balance or engine work: `docs/PLAN-MARKET.md` (status table, gates G1–G4) and `docs/ENGINE-INTEGRATION.md` (how market models plug in). For NPCs: `docs/model/npc-utility-v1.md`.
 
@@ -67,6 +67,22 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
 - Worktree note: a fresh worktree has no `node_modules`; create junctions `node_modules/@tc/*` → the worktree packages before trusting cross-package tests (PowerShell `New-Item -ItemType Junction`).
 
 **Suites on the clean branch at the pause (2026-11-30 ~17:10):** contracts 246, content 11, web 153, server 193 (+4 Postgres skipped, run with `--no-file-parallelism`), sim-core 637 (+1 skipped, serial). Harness: see the merge commit message. Two sim-core cases and one stock-days case are skipped until T82 brings week-1 orders back (`shortcut:` comments).
+
+## Session 14 (2026-12-12 morning) — T406 merged, B-10 after T406, B-6 v3 baseline, T408
+- **Rule (user, 2026-12-11 night): nothing heavy on the user's PC.** `AGENTS.md` says workers run only named test files; `scripts/agents/run-worker.sh` now denies `npm test` (3f1ab58 on `task/T408-b10-forced-open`). Full suites, experiments and big merges run on GitHub Actions. Never touch Windows system processes (killing Explorer on 12-11 took the taskbar down).
+- **T406 merged** (50fe329): cold start forecasts on a bulk basket, 6-week trial, value-band small orders (< 100,000 VND), static order-economics test. Actions harness suite `v13h-3d2020b` green: 46 files, 994 tests, 2 expected fail. Static finding: C20-02 (LARGE tissue boxes) loses even as a two-pack (MP −7,394, D2C −17,993), held as `it.fails`.
+- **B-10 `b10t-3d2020b`** (seeds 1–8, merged locally, 16 MB):
+  - C05/C16/C17/C20: still never open (`forecast` 416/416 weeks; D2C 399 + 17 no-tech).
+  - C03: marketplace now opens (C03-02, 198 orders, 4/8 paired wins, median +0.8M).
+  - **Non-dominance fails worse:** C18 MP 8/8 (+150M), C19 MP 8/8 (+475M), C19 D2C 8/8 (+252M) beat GT every seed (b10s: only C19 MP).
+  - **Small orders lose where they exist:** C19 MP (now admits C19-03) has 17,205 value-small orders, of which 9,620 lose.
+  - Reading: the `forecast` label hides four causes. Bot vs content is still unknown.
+- **T408 running** (gpt-6.1-sol, branch `task/T408-b10-forced-open`): split the rejection reason into `unit-loss`, `no-demand`, `no-stock-fit` and `payback`, and add a `--force-open` diagnostic flag. Then run B-10 force-open on Actions, then decide content: C18/C19 dominance damping, the C20-02 designation.
+- **B-6 v3 `b6v3-dc211d6`** (16 seeds, events on, utility-v3 NPCs, service2 public-best):
+  - 3 shards (seeds 10/14/15 → shard 9, 13, 14) hit the 6 h job limit at about 321/336 jobs; 13 seeds remain.
+  - Per seed, B-6a ranges 0.13–0.39 and B-6b 0–3.6 %.
+  - Next time split B-6 into 2 shards per seed.
+- **Waiting on Actions:** `b6r-dc211d6` (same run with `TC_MARKET_MODEL=logit-v3r`) and `b4r-dc211d6` (B-4 `--controls` with v3r, seeds 17–80, compare with `b4p-1ea6121` using `scratchpad/pilot.py`). Then decide whether to adopt v3r and start the next lever (keyed tie RNG).
 
 ## Session 13 (2026-12-11 night) — decisions taken (user delegated), 64-seed pilot, T404/T405
 - **User delegated both open design questions to the CTO (2026-12-11: "chọn cách tối ưu nhất theo bạn đánh giá").** Decisions:
