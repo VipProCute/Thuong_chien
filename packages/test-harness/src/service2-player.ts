@@ -68,7 +68,8 @@ export function service2Player(state: MatchState, content: Content, previous?: W
       + requests.filter(order => order.skuId === sku.id).reduce((sum, order) => sum + BigInt(order.remainingQty), 0n)
     // Only one previous week is supplied; a zero week falls back to opening stock so ordering recovers.
     const fallback = estimate || opening
-    const demand = fallback > BigInt(sku.pack.standardUnits) ? fallback : BigInt(sku.pack.standardUnits)
+    // R34 §1: demand is in sale packs; standardUnits counts consumption units per pack, not a pack floor.
+    const demand = fallback > 1n ? fallback : 1n
     const units = BigInt(sku.pack.capacityUnits)
     const offers = content.suppliers.flatMap(supplier => supplier.offers.filter(offer => offer.skuId === sku.id).map(offer => {
       const affordable = cash <= 0n ? 0n : offer.unitCostVnd === 0 ? BigInt(MAX_COMMAND_QTY) : cash / BigInt(offer.unitCostVnd)

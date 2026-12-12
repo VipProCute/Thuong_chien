@@ -57,6 +57,15 @@ describe('T260a servicePlayer', () => {
     }
   })
 
+  it('ERROR T412-pack-floor seed=1 week=2: tiny measured pack demand is not floored by consumption units per pack', () => {
+    const { content, state, report, sku } = fixture()
+    state.round = 2
+    report.clusterSku[0] = { ...report.clusterSku[0], shelfSold: 1, stockoutDays: 0 }
+    const small = servicePlayer(state, content, report, 14)
+    sku.pack.standardUnits = 500
+    expect(servicePlayer(state, content, report, 14)).toEqual(small)
+  })
+
   it('ERROR service-zero-recovery seed=1 week=2: empty warehouse and zero delivered/sold still replenish', () => {
     const { content, state, report, sku } = fixture()
     state.round = 2
