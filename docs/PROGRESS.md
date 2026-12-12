@@ -1,7 +1,7 @@
 # PROGRESS — Thương Chiến Online
 
 **Read this first in every new session.** It says where the project stands and what to do next. Update it after every merge.
-Last update: 2026-12-12 midday, session 14 (coordinator Opus). `main` = T408 merge c608ef7 (pushed). Read "Session 14" first.
+Last update: 2026-12-12 afternoon, session 14 (coordinator Opus). `main` = R34 merge 4c33e89 (pushed). Read "Session 14" first.
 **Heavy runs go to Modal, not the user's machine** (user, 2026-12-01): `python -m modal run --detach scripts/modal/tune_npc.py --label <name> [--cmd "<npm command>"] --cores N --budget-usd X` ships `git archive $TC_REF` and caps cost by timeout. Modal Starter gives 30 USD credit per month (reset on the 1st); the user's cap is the 30 USD credit, max 25 USD per run. Logs and results: volume `tc-tune-npc` (`python -m modal volume get tc-tune-npc run-<sha>-<label>.log .`). Spend today ~0.1 USD before the big runs.
 Also read before any market, content-balance or engine work: `docs/PLAN-MARKET.md` (status table, gates G1–G4) and `docs/ENGINE-INTEGRATION.md` (how market models plug in). For NPCs: `docs/model/npc-utility-v1.md`.
 
@@ -102,6 +102,22 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
     - **Less noise did not raise B-6a**, so low B-6a is structural, not luck.
 - **Decision:** do not adopt v3r as is. **T409 running** (gpt-6.1-sol, worktree `.claude/worktrees/t409`, branch `task/T409-partial-recovery`): `logit-v3h` recovers the reorder target halfway (w = 5,000 bps), so a stockout still costs something. Then on Actions: B-4 `--controls` with `TC_MARKET_MODEL=logit-v3h`, seeds 17–80. Targets: jitter ≤ 2 %, rank change ≤ 25 %, WMS > 2 %.
 - **Next for B-6:** a diagnosis review (R35) on the b6v3/b6r rows. Questions: week-4 score spread and ties, who climbs and why (profile, sector pivots, events). Read one shard file at a time with Python.
+- **R34 merged** (4c33e89, `docs/reviews/r34-b10-forced.md`):
+  - **Bot units bug.** `channel-player.ts:250` and `service-player.ts:72` floor demand measured in sale packs by `pack.standardUnits`, which counts consumption units. That reserves, for example, 108 milk packs.
+  - **All-or-nothing stock fit.** A smaller feasible online lot is dropped.
+  - **C20 stays Hợp.** The automatic LARGE pick (180 tissues) is the wrong physical reference.
+  - **C18/C19 strength** comes from packs × map-wide reach. The probe is reach residential 1200→600 and new-urban 1600→800 (online reach for every category).
+  - **D2C −32M** is a stopped trial: 20M setup + 6 × 2M fixed.
+- **Reach probe** (branch `probe/r34-reach-half`, 950ec76, **not for main**): `b10rn-950ec76` (normal) and `b10rf-950ec76` (force-open) on Actions. Compare with `b10t` and `b10f`. Target: C18/C19 lose on at least 2/8 seeds and win on most.
+- **T410 running** (worktree `t410`, branch `task/T410-b10-bot-units`): 1-pack floor in `channel-player.ts`, partial online stock credited, and a `stockFit` operands column. The `service-player.ts:72` floor (every gate's player) is left for a separate coordinator A/B, because it changes all baselines.
+- **T409** (66ad3f8, branch `task/T409-partial-recovery`, not merged yet): `logit-v3h`, with `MarketModel.stockHistory` replacing the hard-coded v3r check in `round.ts`. Actions: suite `v13j-66ad3f8` and B-4 `b4h-66ad3f8` (seeds 17–80, `--controls`).
+- **B-6 numbers (coordinator, from `rankTrace`):**
+  - Spearman vs final rank at week 4/8/13/26/39: 0.23/0.32/0.44/0.62/0.73 (v3); v3r is the same.
+  - The week-26 last place finishes last in 52 % of matches.
+  - BRAND_BUILDER climbs (mean rank 4.7 → 3.3); the other NPCs stay at 4.3–5.4.
+  - Pattern: **noisy early, locked late.**
+  - **R35 running** (worktree `r35`): code/GDD review of the score J-curve, late lock and levers.
+  - Workers may not run Python (a permission was denied). The coordinator extracts the data and puts the numbers in the brief.
 - (done) **Waiting on Actions:** `b6r-dc211d6` (same run with `TC_MARKET_MODEL=logit-v3r`) and `b4r-dc211d6` (B-4 `--controls` with v3r, seeds 17–80, compare with `b4p-1ea6121` using `scratchpad/pilot.py`). Then decide whether to adopt v3r and start the next lever (keyed tie RNG).
 
 ## Session 13 (2026-12-11 night) — decisions taken (user delegated), 64-seed pilot, T404/T405
