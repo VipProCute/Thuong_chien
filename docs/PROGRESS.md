@@ -68,6 +68,12 @@ Milestone **M1** = GDD §12.3 "one real week on the web" + 12 weeks headless, pl
 
 **Suites on the clean branch at the pause (2026-11-30 ~17:10):** contracts 246, content 11, web 153, server 193 (+4 Postgres skipped, run with `--no-file-parallelism`), sim-core 637 (+1 skipped, serial). Harness: see the merge commit message. Two sim-core cases and one stock-days case are skipped until T82 brings week-1 orders back (`shortcut:` comments).
 
+## FROZEN — release at main 7fe4579 (2026-12-12, owner decision)
+Development stopped by the owner (budget). Deploy the current `main` as is; `docs/DEPLOY.md` has the steps.
+- **Shipped config:** market model `logit-v3`, NPC `utility-v3`, content An Phú as on main. Chosen over `logit-v3r`/`logit-v3h` because those remove WMS value (B-4: no-wms −4.9 % on v3 vs +0.2/+0.3 %) and still miss the luck target (`docs/reviews/gates-2026-12-12.md`).
+- **Balance state (known, accepted):** G1–G3 PASS. Beta gates B-4 (3/5 systems > 2 %), luck (jitter 2.7 %, rank change 43 %), B-6 (W4→final 0.22, comebacks 1.5 %) and B-10 (C19 online dominates; C05/C16/C17/C20 never open online) FAIL. The game is playable and profitable for a sensible player; the score is mostly cumulative profit and early ranks are noisy.
+- Probe branches (`probe/*`, `exp/*`) are not adopted. Proposed next work if resumed: the "Next" list in the gate report.
+
 ## Session 14 — gate battery at e218004 (2026-12-12 evening)
 - **Merged and pushed:** T409 (`logit-v3h`, `MarketModel.stockHistory`), T410 (bot 1-pack floor, partial online stock, `stockFit`), T411 (`--risks on|off`, `componentTrace`), T412 (`service-player`/`service2-player` 1-pack floor). Integration `int/s14` = e218004; suites `v14a-e218004` all green (sim-core 118 files/2,599 tests, harness 46/1,096 + 2 expected fail, server 41/344, contracts 642, content 278, web 1,023).
 - **Gate report: `docs/reviews/gates-2026-12-12.md`.** All gates still FAIL:
