@@ -23,11 +23,12 @@ main() {
   cd "$ROOT" || return 1
   # Shell access: tests, typecheck, build, repo scripts under packages/. No node -e, no install, no commit.
   # No experiment/sweep/plan/tune-npc: balance runs go to Kaggle/Colab/Modal, never the user's PC (user, 2026-12-08).
+  # No npm test (full suites froze the PC, 2026-12-11): workers run named files with npx vitest; suites run on Actions.
   env $UNSET ANTHROPIC_BASE_URL="$BASE" ANTHROPIC_AUTH_TOKEN="$CLIPROXY_KEY" CLAUDE_CONFIG_DIR="$CFG" \
     claude -p "Read the file $TASK and do the task it describes. Follow AGENTS.md. End with the final report it requires." \
     --model "$MODEL" --permission-mode acceptEdits \
-    --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "Bash(npm test*)" "Bash(npm run typecheck*)" "Bash(npm run build*)" "Bash(npx vitest *)" "Bash(npx tsc *)" "Bash(node --test *)" "Bash(node packages/*)" "Bash(node --cpu-prof *)" "Bash(mkdir *)" "Bash(ls *)" "Bash(git status*)" "Bash(git diff*)" \
-    --disallowedTools "WebFetch" "WebSearch" "PowerShell" \
+    --allowedTools "Read" "Edit" "Write" "Glob" "Grep" "Bash(npm run typecheck*)" "Bash(npm run build*)" "Bash(npx vitest *)" "Bash(npx tsc *)" "Bash(node --test *)" "Bash(node packages/*)" "Bash(node --cpu-prof *)" "Bash(mkdir *)" "Bash(ls *)" "Bash(git status*)" "Bash(git diff*)" \
+    --disallowedTools "WebFetch" "WebSearch" "PowerShell" "Bash(npm test*)" \
     --output-format stream-json --verbose --max-turns 120 > "$LOG.jsonl" 2>&1
   CODE=$?
   # Human-readable log: the final report plus every denied tool call.

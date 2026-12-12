@@ -23,8 +23,9 @@ const armSchema = z.enum([...arms, 'gt-marketplace', 'gt-d2c', 'replace-one', 'c
 const optionsSchema = z.strictObject({
   seeds: z.number().int().positive().max(10_000).default(1), seedFrom: SeedSchema.default(1),
   seats: z.union([z.literal('default'), z.array(z.string().min(1)).nonempty()]).default('default'),
-  b10: z.boolean().default(false),
+  b10: z.boolean().default(false), forceOpen: z.boolean().default(false),
 }).refine(row => row.seedFrom + row.seeds - 1 <= 0xffff_ffff, 'Seed range exceeds uint32')
+  .refine(row => !row.forceOpen || row.b10, '--force-open requires B-10 (--b10)')
 
 export function createExperiment(input: z.input<typeof optionsSchema> = {}, content = loadContent('an-phu-beta')) {
   const options = optionsSchema.parse(input), offered = eligibleSeats(content)
@@ -47,14 +48,14 @@ export function createExperiment(input: z.input<typeof optionsSchema> = {}, cont
     throw new Error('Default C07 comparison has no eligible online SKU')
   }
   return { name: 'beta-channels' as const, weeks: 52 as const, seeds: Array.from({ length: options.seeds }, (_, index) => options.seedFrom + index), seats,
-    ...(options.b10 ? { mode: 'b10' as const, arms: b10Arms } : {}) }
+    ...(options.b10 ? { mode: 'b10' as const, arms: b10Arms } : {}), ...(options.forceOpen ? { forceOpen: true as const } : {}) }
 }
 
 const onlineNumericFields = ['marketplaceOrders', 'd2cOrders', 'marketplaceRevenueVnd', 'd2cRevenueVnd',
   'marketplaceCogsVnd', 'd2cCogsVnd', 'marketplaceFeesVnd', 'd2cFeesVnd'] as const
 type OnlineTelemetry = Partial<Record<typeof onlineNumericFields[number], number>> & {
   openingRejection?: string; admittedSkus?: string; provisionedPacks?: number
-  trialWeeks?: number; closedAfterTrial?: boolean
+  trialWeeks?: number; closedAfterTrial?: boolean; forcedOpen?: true
 }
 
 export type ChannelRow = OnlineTelemetry & {
@@ -256,10 +257,14 @@ export function channelSiteRows(content: Content, before: MatchState, after: Mat
 }
 
 export function runChannelArm(content: Content, seat: Seat, seed: number, arm: ChannelBuild, testWeeks = 52,
-  b10 = arm === 'gt-marketplace' || arm === 'gt-d2c') {
+  b10 = arm === 'gt-marketplace' || arm === 'gt-d2c', forceOpen = false) {
+  optionsSchema.parse({ b10, forceOpen })
   const weeks = z.number().int().min(1).max(52).parse(testWeeks)
   SeedSchema.parse(seed)
   const canonicalArm = armSchema.parse(arm)
+  if (forceOpen && canonicalArm !== 'gt-only' && canonicalArm !== 'gt-marketplace' && canonicalArm !== 'gt-d2c') {
+    throw new Error('--force-open requires a B-10 arm')
+  }
   const config = matchConfig(seed, content, BETA_PRESET.model, 'utility-v3', 'off', BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52)
   let state = createInitialState(config, content, [{ id: 'player', name: 'Player', profile: 'PLAYER' },
     ...profiles.map(profile => ({ id: profile.toLowerCase(), name: profile, profile }))])
@@ -286,7 +291,7 @@ export function runChannelArm(content: Content, seat: Seat, seed: number, arm: C
       state = { ...state, round: week, phase: 'PREPARE', phaseDeadline: week * 30_000 }
       let decision: OnlinePolicyDecision = { openingRejection: null, admittedSkus: [], provisionedPacks: 0, trialWeeks: 0, closedAfterTrial: false }
       const policy = b10 && (canonicalArm === 'gt-marketplace' || canonicalArm === 'gt-d2c')
-        ? { history, observe: (value: OnlinePolicyDecision) => { decision = value } } : undefined
+        ? { history, ...(forceOpen ? { forceOpen: true } : {}), observe: (value: OnlinePolicyDecision) => { decision = value } } : undefined
       const commands = [...(week === 1 ? [{ type: 'SET_PRICE_INDEX' as const, indexBps: 10_000 }] : []), ...channelPlayer(state, content, previous, arm, policy)]
       const checked = validateCommands(state, 'player', commands, content, config)
       for (const rejected of checked.rejected) {
@@ -357,6 +362,7 @@ export function runChannelArm(content: Content, seat: Seat, seed: number, arm: C
         row.provisionedPacks = decision.provisionedPacks
         row.trialWeeks = Math.max(row.trialWeeks ?? 0, decision.trialWeeks)
         row.closedAfterTrial ||= decision.closedAfterTrial
+        if (decision.forcedOpen) row.forcedOpen = true
       }
       row.onlineOrders += evidence.onlineOrders
       row.smallOnlineOrders += evidence.smallOnlineOrders
@@ -441,7 +447,7 @@ export function summarizeB10Channels(rows: ChannelRow[], weeks = 52, seats: read
     trialWeeks: safeSum(selected.map(row => row.trialWeeks ?? 0)),
     closedAfterTrial: selected.filter(row => row.closedAfterTrial).length,
     admittedSkus: [...new Set(selected.flatMap(row => row.admittedSkus?.split(' ').filter(Boolean) ?? []))].sort().join(' '),
-    openingRejections: Object.fromEntries(['no-tech', 'no-surplus', 'cash', 'forecast'].map(reason => [reason,
+    openingRejections: Object.fromEntries(['no-tech', 'cash', 'unit-loss', 'no-demand', 'no-stock-fit', 'payback'].map(reason => [reason,
       selected.flatMap(row => row.openingRejection?.split('; ') ?? []).filter(value => value.endsWith(`:${reason}`)).length])),
   })
   const categories = [...new Set(rows.map(row => categoryBySeat.get(row.seat)!))].map(categoryId => {
@@ -483,6 +489,7 @@ const runSchema = z.strictObject({
   openingRejection: z.string().optional(), admittedSkus: z.string().optional(),
   provisionedPacks: z.number().int().nonnegative().safe().optional(),
   trialWeeks: z.number().int().min(0).max(TRIAL_WEEKS).optional(), closedAfterTrial: z.boolean().optional(),
+  forcedOpen: z.literal(true).optional(),
   ...Object.fromEntries(onlineNumericFields.map(key => [key, z.number().int().safe().optional()])),
 })
 const traceSchema = runSchema.safeExtend({ week: z.number().int().min(1).max(52), stateHash: z.string().min(1),
@@ -501,6 +508,7 @@ const checkpointSchema = z.strictObject({ fingerprint: z.string().regex(/^[a-f0-
 const csv = (data: object[]) => {
   if (!data.length) return ''
   const columns = Object.keys(data[0])
+  if (!columns.includes('forcedOpen') && data.some(row => 'forcedOpen' in row)) columns.push('forcedOpen')
   const cell = (value: unknown) => `"${String(value ?? '').replaceAll('"', '""')}"`
   return [columns.join(','), ...data.map(row => columns.map(key => cell((row as Record<string, unknown>)[key])).join(','))].join('\n') + '\n'
 }
@@ -560,21 +568,21 @@ require('node:module').registerHooks({ resolve(specifier, context, nextResolve) 
 }});
 import(workerData.url).then(module => {
   parentPort.on('message', job => {
-    try { parentPort.postMessage({ result: module.runChannelArm(workerData.content, job.seat, job.seed, job.arm, 52, workerData.b10) }); }
+    try { parentPort.postMessage({ result: module.runChannelArm(workerData.content, job.seat, job.seed, job.arm, 52, workerData.b10, workerData.forceOpen) }); }
     catch (error) { parentPort.postMessage({ error: String(error) }); }
   });
 }).catch(error => { throw error; });
 `
 
 async function runJobs(jobs: { seat: Seat; seed: number; arm: ChannelBuild }[], content: Content, threads: number,
-  save: (result: ReturnType<typeof runChannelArm>) => Promise<void>, b10 = false) {
+  save: (result: ReturnType<typeof runChannelArm>) => Promise<void>, b10 = false, forceOpen = false) {
   const workers: Worker[] = [], results = new Array<ReturnType<typeof runChannelArm>>(jobs.length)
   let cursor = 0, completed = 0
   try {
     await new Promise<void>((resolve, reject) => {
       for (let lane = 0; lane < Math.min(threads, jobs.length); lane++) {
         let index = cursor++
-        const worker = new Worker(workerSource, { eval: true, workerData: { url: import.meta.url, content, b10 } })
+        const worker = new Worker(workerSource, { eval: true, workerData: { url: import.meta.url, content, b10, ...(forceOpen ? { forceOpen: true } : {}) } })
         workers.push(worker)
         worker.on('error', reject)
         worker.on('exit', code => { if (completed !== jobs.length) reject(new Error(`Channel worker exited ${code}`)) })
@@ -601,7 +609,9 @@ export async function runCli() {
     const { positionals, values } = parseArgs({ allowPositionals: true, options: {
       seeds: { type: 'string' }, 'seed-from': { type: 'string' }, seats: { type: 'string' }, 'output-dir': { type: 'string' },
       arms: { type: 'string' }, summarize: { type: 'string', multiple: true }, b10: { type: 'boolean', default: false },
+      'force-open': { type: 'boolean', default: false },
     } })
+    optionsSchema.parse({ b10: values.b10, forceOpen: values['force-open'] })
     const directory = values['output-dir'] ?? fileURLToPath(new URL('../../results/beta-channels/', import.meta.url))
     const selectedArms = values.arms ? z.array(armSchema).nonempty().parse(values.arms.split(',')) : [...(values.b10 ? b10Arms : arms)]
     if (new Set(selectedArms).size !== selectedArms.length || !selectedArms.includes('gt-only')) throw new Error('Arms must include gt-only without duplicates')
@@ -619,7 +629,7 @@ export async function runCli() {
     z.tuple([z.literal('beta-channels')]).parse(positionals)
     const integer = z.string().regex(/^\d+$/).transform(Number).optional()
     const base = ContentSchema.parse(loadContent('an-phu-beta')), content = experimentContent(base)
-    const experiment = createExperiment({ seeds: integer.parse(values.seeds), seedFrom: integer.parse(values['seed-from']), b10: values.b10,
+    const experiment = createExperiment({ seeds: integer.parse(values.seeds), seedFrom: integer.parse(values['seed-from']), b10: values.b10, forceOpen: values['force-open'],
       seats: values.seats === undefined || values.seats === 'default' ? 'default' : values.seats.split(',') }, content)
     const startedAt = new Date().toISOString(), started = performance.now()
     const threads = z.number().int().positive().safe().parse(Number(process.env.TC_THREADS ?? Math.min(4, availableParallelism())))
@@ -634,7 +644,7 @@ export async function runCli() {
     const { seed: _seed, matchId: _matchId, ...effectiveConfig } = matchConfig(experiment.seeds[0], content, BETA_PRESET.model, 'utility-v3', 'off',
       BETA_PRESET.capacityRule, BETA_PRESET.priceMath, BETA_PRESET.stateRules, 52)
     const fingerprint = createHash('sha256').update(JSON.stringify({ content, sourceSha256, effectiveConfig, contractsVersion: version, gitCommit, arms: selectedArms,
-      ...(values.b10 ? { mode: 'b10', measurementVersion: 3 } : {}) })).digest('hex')
+      ...(values.b10 ? { mode: 'b10', measurementVersion: 3 } : {}), ...(experiment.forceOpen ? { forceOpen: true } : {}) })).digest('hex')
     const manifest = { ...experiment, ...(values.b10 ? { measurementVersion: 3 } : {}), gitCommit, contractsVersion: version, startedAt, node: process.version, threads, fingerprint,
       contentVersion: content.contentVersion, contentSha256: createHash('sha256').update(JSON.stringify(content)).digest('hex'), sourceSha256,
       arms: selectedArms, effectiveConfig, npcModel: 'utility-v3', events: 'off', risks: 'off', measurement: {
@@ -660,10 +670,14 @@ export async function runCli() {
         'Public weekly surplus/forward-cover policy is an approximation: repeated daily mix fractions are not a hard daily reserve or dispatch cap. No minimum basket size/bundling command exists; small-order losses remain possible.',
         'Either online kind may rationally remain unopened or close. Ties are not strict profit wins; unopened builds are not realized builds. GT sell-through before own history and observed online demand afterwards do not identify incremental demand: household cannibalization and GT opportunity cost are not directly measured. The fixed/setup forecast is not profitability evidence.',
         ...manifest.limits.slice(1)]
+      if (experiment.forceOpen) {
+        manifest.measurement.policy = 'B-10 FORCE-OPEN diagnostic: gt-only is the unchanged shared-prerequisite-tech control; gt-marketplace and gt-d2c use only their named online kind. Bypass the opening forecast only for the first channel of that kind, opening in week 1 or as soon as prerequisite tech and setup/fixed-fee cash reserves allow. One bounded forced trial: protect the first six selling weeks from activation against forecast-only closure, then retain the own-history close rule; a CLOSED channel does not receive another forced trial, though normal forecast-based reopening remains possible. Before finalized own history use the two-pack/new-customer cold-start basket and prior GT sell-through; afterwards use cumulative finalized packs/order, new-customer share and original transit-lot COGS, including returns. Forecast includes usable return COGS recovery, fulfilment, acquisition and admin. T404 procurement remains unchanged: positive unit contribution and positive demand are required for extra online stock; unit-loss/no-demand SKUs provision nothing new beyond GT policy and can sell only eligible durable surplus. Preserve signed GT commitments, 14-day censored-demand cover, cash/procurement reserves and C05 LARGE eligibility. No compulsory stores, store hires, grants, layoffs, rerolls or threshold tuning.'
+        manifest.measurement.online += ' forcedOpen=true marks diagnostic mode on every online-arm decision, including no-tech/cash blocks and post-trial closure, not a successful opening; omitted for GT and all default runs. admittedSkus includes eligible surplus-only SKUs as well as positive-forecast provisioning targets; provisionedPacks counts only the extraStock target. D2C surplus selling waits for activation.'
+      }
     }
     await mkdir(join(directory, 'runs'), { recursive: true })
     await writeFile(join(directory, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' })
-    const results = await runJobs(jobs, content, threads, result => writeChannelRun(directory, result, fingerprint), values.b10)
+    const results = await runJobs(jobs, content, threads, result => writeChannelRun(directory, result, fingerprint), values.b10, experiment.forceOpen)
     const { groups, rows, b10 } = await summarizeChannelDirectories([directory], directory, 52, selectedArms, values.b10, experiment.seats)
     const elapsedMs = Math.round(performance.now() - started)
     await writeFile(join(directory, 'manifest.json'), JSON.stringify({ ...manifest, elapsedMs, completedRuns: results.length }, null, 2) + '\n')

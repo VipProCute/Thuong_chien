@@ -1,15 +1,21 @@
+import { EventEmitter } from 'node:events'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { Worker } from 'node:worker_threads'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { loadContent } from '@tc/content'
 import { OnlineOrderSchema, type CompanyChannelState, type LedgerEntry, type MatchState, type OnlineOrder, type TechOwnedProduct } from '@tc/contracts'
 import { createInitialState, resolveWeek, roundCommands, startMatch, validateCommands } from '@tc/sim-core'
-import { channelPlayer, recordOnlineHistory, type OnlinePolicyHistory } from '../src/channel-player.ts'
+import { channelPlayer, recordOnlineHistory, type ChannelBuild, type OnlinePolicyHistory } from '../src/channel-player.ts'
 import { servicePlayer } from '../src/service-player.ts'
 import { BETA_PRESET, matchConfig } from '../src/match.ts'
 import { eligibleSeats, experimentContent } from '../src/experiments/beta-common.ts'
-import { arms, b10Arms, channelSiteRows, createChannelResolver, createExperiment, finalizedOnlineOrders, onlineKindEvidence, paybackWeek, runChannelArm, smallOrderEvidence, summarizeB10Channels, summarizeChannelDirectories, summarizeChannels, writeChannelRun, type ChannelRow } from '../src/experiments/beta-channels.ts'
+import { arms, b10Arms, channelSiteRows, createChannelResolver, createExperiment, finalizedOnlineOrders, onlineKindEvidence, paybackWeek, runChannelArm, runCli, smallOrderEvidence, summarizeB10Channels, summarizeChannelDirectories, summarizeChannels, writeChannelRun, type ChannelRow } from '../src/experiments/beta-channels.ts'
+
+vi.mock('node:worker_threads', async importOriginal => ({
+  ...await importOriginal<typeof import('node:worker_threads')>(), Worker: vi.fn(),
+}))
 
 const beta = experimentContent(loadContent('an-phu-beta'))
 const config = matchConfig(1, beta, BETA_PRESET.model, 'utility-v3', 'off', 'neutral', 'integer', 'v2', 52)
@@ -42,6 +48,21 @@ function b10Row(arm: typeof b10Arms[number], seed: number, profitVnd: number, ca
 }
 
 describe('T398 B-10 channel wiring', () => {
+  it('ERROR T408 options seed=1 week=0: force-open is a strict B-10-only opt-in with unchanged absent/false shape', () => {
+    for (const b10 of [false, true]) {
+      expect(createExperiment({ b10, forceOpen: false }, beta)).toEqual(createExperiment({ b10 }, beta))
+      expect(createExperiment({ b10 }, beta)).not.toHaveProperty('forceOpen')
+    }
+    expect(createExperiment({ b10: true, forceOpen: true }, beta)).toEqual({ ...createExperiment({ b10: true }, beta), forceOpen: true })
+    expect(() => createExperiment({ forceOpen: true }, beta)).toThrow('--force-open requires B-10')
+    expect(() => createExperiment({ b10: false, forceOpen: true }, beta)).toThrow('--force-open requires B-10')
+    expect(() => createExperiment({ b10: true, forceOpen: 'true' as unknown as boolean }, beta)).toThrow()
+    const seat = createExperiment({}, beta).seats[0]!
+    expect(() => runChannelArm(beta, seat, 1, 'gt-only', 1, false, true)).toThrow('--force-open requires B-10')
+    expect(() => runChannelArm(beta, seat, 1, 'gt-marketplace', 1, false, true)).toThrow('--force-open requires B-10')
+    expect(() => runChannelArm(beta, seat, 1, 'hybrid', 1, true, true)).toThrow('--force-open requires a B-10 arm')
+  })
+
   it('ERROR B10 selection seed=1 week=0: intersects public eligibility and offered Hợp seats, one region per category', () => {
     const experiment = createExperiment({ b10: true }, beta), offered = eligibleSeats(beta)
     const expected = ['C03', 'C05', 'C16', 'C17', 'C18', 'C19', 'C20'].filter(categoryId =>
@@ -76,7 +97,7 @@ describe('T398 B-10 channel wiring', () => {
       onlineOrders: 3, smallOnlineOrders: 2, smallOnlineLosses: 1, valueSmallOnlineOrders: 1, valueSmallOnlineLosses: 1,
       trialWeeks: 6, closedAfterTrial: true, worstSmallOrderProfitVnd: -15, worstSmallOrderFreightVnd: 40,
       marketplaceOrders: 3, marketplaceRevenueVnd: 200, marketplaceCogsVnd: 100, marketplaceFeesVnd: 40,
-      openingRejection: 'w1:no-surplus; w2:forecast; w3:forecast', admittedSkus: 'sku-b sku-a' })
+      openingRejection: 'w1:unit-loss; w2:payback; w3:payback', admittedSkus: 'sku-b sku-a' })
     const summary = summarizeB10Channels(rows, 1)
     expect(summary.categories).toHaveLength(1)
     expect(summary.categories[0]).toMatchObject({ categoryId: 'C03', seat: 'industrial-C03', seeds: [1, 2, 3],
@@ -92,7 +113,7 @@ describe('T398 B-10 channel wiring', () => {
       marketplaceCogsVnd: 100, marketplaceFeesVnd: 40, admittedSkus: 'sku-a sku-b',
       smallOrderThresholdVnd: 100_000, smallOnlineOrders: 2, smallOnlineLosses: 1,
       valueSmallOnlineOrders: 1, valueSmallOnlineLosses: 1, trialWeeks: 6, closedAfterTrial: 1,
-      openingRejections: { 'no-tech': 0, 'no-surplus': 1, cash: 0, forecast: 2 } })
+      openingRejections: { 'no-tech': 0, cash: 0, 'unit-loss': 1, 'no-demand': 0, 'no-stock-fit': 0, payback: 2 } })
     expect(summary.categories[0]!.arms[0]).toMatchObject(summary.telemetry[1]!)
     expect(summary.telemetry[0]).toMatchObject({ marketplaceOrders: 0, d2cOrders: 0, admittedSkus: '' })
     const ties = rows.map(row => ({ ...row, profitVnd: 100 }))
@@ -116,6 +137,89 @@ describe('T398 B-10 channel wiring', () => {
     expect(summarizeChannels(unopened, 1, b10Arms).filter(group => group.seat === 'ALL').map(group => group.realizedBuilds)).toEqual([3, 0, 0])
   })
 
+  it('ERROR T408 CLI seed=1 week=0: wires the boolean flag into manifest, fingerprint and workers without real simulations', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 't408-cli-')), argv = process.argv, exitCode = process.exitCode
+    const seat = createExperiment({ b10: true }, beta).seats[0]!
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubEnv('TC_THREADS', '1')
+    const launches: { source: string; forceOpen?: true; b10: boolean }[] = []
+    const jobs: ChannelBuild[] = []
+    vi.mocked(Worker).mockImplementation(function (source, options) {
+      const { forceOpen, b10 } = options!.workerData as { forceOpen?: true; b10: boolean }
+      launches.push({ source: String(source), forceOpen, b10 })
+      const worker = new EventEmitter()
+      return Object.assign(worker, {
+        postMessage(job: { seat: typeof seat; seed: number; arm: typeof b10Arms[number] }) {
+          jobs.push(job.arm)
+          const row: ChannelRow = { ...b10Row(job.arm, job.seed, 100, job.seat.categoryId), seat: job.seat.id, weeks: 52,
+            ...(forceOpen && job.arm !== 'gt-only' ? { forcedOpen: true as const } : {}) }
+          const traces = Array.from({ length: 52 }, (_, index) => ({ ...row, weeks: index + 1, week: index + 1,
+            weeklyProfitVnd: 0, cashVnd: 100, stateHash: 'mock-worker', ownedRevenueVnd: 0, ownedPacks: 0,
+            ownedCogsVnd: 0, ownedSpoilageVnd: 0, ownedFixedVnd: 0, ownedShelfPacks: 0, salesStaff: 0, payrollVnd: 0 }))
+          queueMicrotask(() => worker.emit('message', { result: { row, traces, siteTraces: [] } }))
+        },
+        terminate: async () => 0,
+      }) as unknown as Worker
+    })
+    try {
+      const manifests: { fingerprint: string; forceOpen?: true; measurement: { policy: string; online: string } }[] = []
+      for (const forceOpen of [false, true]) {
+        process.exitCode = 0
+        const output = join(directory, forceOpen ? 'forced' : 'default')
+        process.argv = [argv[0]!, argv[1]!, 'beta-channels', '--b10', '--seats', seat.id, '--output-dir', output,
+          ...(forceOpen ? ['--force-open'] : [])]
+        await runCli()
+        expect(error).not.toHaveBeenCalled()
+        expect(process.exitCode).toBe(0)
+        const manifest = JSON.parse(await readFile(join(output, 'manifest.json'), 'utf8'))
+        manifests.push(manifest)
+        expect(manifest.completedRuns).toBe(3)
+        if (forceOpen) expect(manifest.forceOpen).toBe(true)
+        else expect(manifest).not.toHaveProperty('forceOpen')
+      }
+      expect(launches.map(row => row.forceOpen)).toEqual([undefined, true])
+      expect(launches.every(row => row.b10 && row.source.includes('52, workerData.b10, workerData.forceOpen)'))).toBe(true)
+      expect(jobs).toEqual([...b10Arms, ...b10Arms])
+      expect(manifests[1]!.fingerprint).not.toBe(manifests[0]!.fingerprint)
+      expect(manifests[1]!.measurement.policy).toContain('One bounded forced trial')
+      expect(manifests[1]!.measurement.policy).toContain('T404 procurement remains unchanged')
+      expect(manifests[1]!.measurement.policy).toContain('unit-loss/no-demand SKUs provision nothing new')
+      expect(manifests[1]!.measurement.online).toContain('including no-tech/cash blocks')
+      await expect(summarizeChannelDirectories([join(directory, 'default'), join(directory, 'forced')],
+        join(directory, 'mixed'), 52, b10Arms, true)).rejects.toThrow('fingerprints')
+      for (const flags of [['--force-open'], ['--force-open', '--summarize', join(directory, 'forced')], ['--b10', '--force-open=true']]) {
+        error.mockClear(); process.exitCode = 0
+        process.argv = [argv[0]!, argv[1]!, 'beta-channels', ...flags, '--output-dir', join(directory, 'invalid')]
+        await runCli()
+        expect(process.exitCode).toBe(1)
+        expect(error).toHaveBeenCalled()
+        expect(launches).toHaveLength(2)
+      }
+    } finally {
+      process.argv = argv; process.exitCode = exitCode
+      log.mockRestore(); error.mockRestore(); vi.unstubAllEnvs(); vi.mocked(Worker).mockReset()
+      await rm(directory, { recursive: true, force: true })
+    }
+  }, 120_000)
+
+  it('ERROR T408 rejection counts seed=1 week=1: separates every reason by category and arm without obsolete labels', () => {
+    const reasons = ['no-tech', 'cash', 'unit-loss', 'no-demand', 'no-stock-fit', 'payback'] as const
+    const rows = ['C03', 'C16'].flatMap(categoryId => b10Arms.map(arm => ({ ...b10Row(arm, 1, 100, categoryId),
+      openingRejection: arm === 'gt-only' ? '' : reasons.map((reason, index) => `w${index + 1}:${reason}`)
+        .concat(categoryId === 'C16' && arm === 'gt-d2c' ? ['w7:payback'] : []).join('; ') })))
+    const summary = summarizeB10Channels(rows, 1)
+    for (const category of summary.categories) for (const arm of category.arms) {
+      expect(arm.openingRejections).toEqual(Object.fromEntries(reasons.map(reason => [reason,
+        reason === 'payback' && category.categoryId === 'C16' && arm.arm === 'gt-d2c' ? 2 : 1])))
+    }
+    for (const arm of summary.telemetry) {
+      expect(arm.openingRejections).toEqual(Object.fromEntries(reasons.map(reason => [reason,
+        arm.arm === 'gt-only' ? 0 : reason === 'payback' && arm.arm === 'gt-d2c' ? 3 : 2])))
+      expect(Object.keys(arm.openingRejections)).toEqual(reasons)
+    }
+  })
+
   it('ERROR B10 persistence seed=1 week=1: runs only three selected arms and validates checkpoint/trace schemas', async () => {
     const experiment = createExperiment({ b10: true }, beta), seat = experiment.seats[0]!
     const results = experiment.arms!.map(arm => runChannelArm(beta, seat, 1, arm, 1, true))
@@ -135,7 +239,8 @@ describe('T398 B-10 channel wiring', () => {
       expect(trace.provisionedPacks).toBe(0)
     }
     expect(results[0]!.row).toMatchObject({ openingRejection: '', admittedSkus: '', marketplaceFeesVnd: 0, d2cFeesVnd: 0 })
-    expect(results.slice(1).every(result => ['no-tech', 'no-surplus', 'cash', 'forecast'].includes(result.traces[0]!.openingRejection!))).toBe(true)
+    expect(results.slice(1).every(result => ['no-tech', 'cash', 'unit-loss', 'no-demand', 'no-stock-fit', 'payback'].includes(result.traces[0]!.openingRejection!))).toBe(true)
+    for (const result of results) for (const value of [result.row, ...result.traces]) expect(value).not.toHaveProperty('forcedOpen')
     const directory = await mkdtemp(join(tmpdir(), 't398-b10-')), fingerprint = 'c'.repeat(64)
     const first = join(directory, 'one'), second = join(directory, 'two'), output = join(directory, 'merged')
     try {
@@ -175,6 +280,35 @@ describe('T398 B-10 channel wiring', () => {
       const corrupted = { ...results[1]!, traces: results[1]!.traces.map(trace => ({ ...trace, arm: 'gt-d2c' as const })) }
       await writeChannelRun(join(directory, 'bad'), corrupted, fingerprint)
       await expect(summarizeChannelDirectories([first, join(directory, 'bad')], output, 1, b10Arms, true)).rejects.toThrow('inconsistent')
+      const forced = experiment.arms!.map(arm => runChannelArm(beta, seat, 1, arm, 1, true, true))
+      expect(JSON.stringify(forced[0])).toBe(JSON.stringify(results[0]))
+      for (const result of forced.slice(1)) for (const value of [result.row, ...result.traces]) {
+        expect(value).toHaveProperty('forcedOpen', true)
+      }
+      expect(forced[2]!.traces[0]).toMatchObject({ forcedOpen: true, openingRejection: 'no-tech' })
+      const forcedDirectory = join(directory, 'forced'), forcedControl = join(directory, 'forced-control')
+      const forcedOutput = join(directory, 'forced-merged'), forcedFingerprint = 'd'.repeat(64)
+      await writeChannelRun(forcedControl, forced[0]!, forcedFingerprint)
+      for (const result of forced.slice(1)) await writeChannelRun(forcedDirectory, result, forcedFingerprint)
+      const forcedSummary = await summarizeChannelDirectories([forcedControl, forcedDirectory], forcedOutput, 1, b10Arms, true, experiment.seats)
+      expect(forcedSummary.rows).toEqual(expect.arrayContaining(forced.map(result => result.row)))
+      expect(forcedSummary.rows.find(row => row.arm === 'gt-only')).not.toHaveProperty('forcedOpen')
+      const checkpoint = JSON.parse(await readFile(join(forcedDirectory, 'runs', `${encodeURIComponent(seat.id)}-1-gt-d2c.json`), 'utf8'))
+      expect(checkpoint.result.row.forcedOpen).toBe(true)
+      expect(checkpoint.result.traces[0].forcedOpen).toBe(true)
+      for (const filename of ['rows.csv', 'weekly.csv']) {
+        const lines = (await readFile(join(forcedOutput, filename), 'utf8')).trim().split('\n')
+        expect(lines[0]!.split(',').at(-1)).toBe('forcedOpen')
+        expect(lines[1]!.endsWith(',""')).toBe(true)
+        expect(lines.slice(2).every(line => line.endsWith(',"true"'))).toBe(true)
+      }
+      await expect(summarizeChannelDirectories([first, forcedDirectory], output, 1, b10Arms, true)).rejects.toThrow('fingerprints')
+      for (const forcedOpen of [false, 'true', 1]) {
+        await expect(writeChannelRun(join(directory, 'invalid-forced'), { ...forced[1]!,
+          row: { ...forced[1]!.row, forcedOpen } as ChannelRow }, forcedFingerprint)).rejects.toThrow()
+        await expect(writeChannelRun(join(directory, 'invalid-forced-trace'), { ...forced[1]!,
+          traces: forced[1]!.traces.map(trace => ({ ...trace, forcedOpen } as typeof trace)) }, forcedFingerprint)).rejects.toThrow()
+      }
     } finally { await rm(directory, { recursive: true, force: true }) }
   }, 120_000)
 })
