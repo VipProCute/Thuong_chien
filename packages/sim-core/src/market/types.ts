@@ -73,5 +73,7 @@ export type MarketModel = {
   id: string
   sellOutDay: SellOutDay
   outletReorderDay: OutletReorderDay
+  /** The round records outlet in-stock days and passes them to outletReorderDay. */
+  stockHistory?: true
   claims: { priceMonotone: boolean }
 }

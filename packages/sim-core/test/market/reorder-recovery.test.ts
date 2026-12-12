@@ -1,13 +1,83 @@
 import { MatchStateSchema, OutletStockHistorySchema, fixtureBetaMatchState, type MatchState } from '@tc/contracts'
 import { describe, expect, it } from 'vitest'
 import { marketModels } from '../../src/market/models/index.ts'
-import { recordOutletStockDay } from '../../src/market/reorder.ts'
+import { makeOutletReorderDay, recordOutletStockDay } from '../../src/market/reorder.ts'
 import { lcg, order, reorderInput, sale, shelf } from './fixtures.ts'
 
 type History = NonNullable<MatchState['outletStockHistory']>
 const observations = (days: { day: number; soldQty: number }[]): History => [{ outletId: 'gt_factory_01', skuId: 'noodle_cup', days }]
 const quantity = (model: string, input: ReturnType<typeof reorderInput>) =>
   marketModels[model].outletReorderDay({ ...input, rng: lcg(1) }).reduce((sum, row) => sum + row.qty, 0)
+
+describe('logit-v3h partial outlet recovery', () => {
+  it.each([[0, 'logit-v3'], [10_000, 'logit-v3r']] as const)('ERROR weight endpoint %i seed=1 week=2 matches %s', (inStockWeightBps, model) => {
+    const reorder = makeOutletReorderDay({ supplierBetaFromContent: true, inStockWeightBps })
+    for (const input of [
+      reorderInput({ day: 14, recentSales: [sale(5)],
+        outletStockHistory: observations([{ day: 8, soldQty: 2 }, { day: 10, soldQty: 3 }, { day: 14, soldQty: 0 }]) }),
+      reorderInput({ day: 14, recentSales: [], outletStockHistory: observations([{ day: 7, soldQty: 10 }]) }),
+      reorderInput({ day: 14, recentSales: [], outletStockHistory: [] }),
+      reorderInput({ day: 14 }),
+    ]) {
+      expect(reorder(input)).toEqual(marketModels[model].outletReorderDay({ ...input, rng: lcg(1) }))
+    }
+  })
+
+  it.each([[2500, 14], [5000, 17], [7500, 21]])('ERROR weighted target %i seed=1 week=2 rounds half-up to %i', (inStockWeightBps, expected) => {
+    const input = reorderInput({ day: 14, recentSales: [sale(5)],
+      outletStockHistory: observations([{ day: 8, soldQty: 2 }, { day: 10, soldQty: 3 }, { day: 14, soldQty: 0 }]) })
+    const baseline = quantity('logit-v3', input), recovered = quantity('logit-v3r', input)
+    const target = makeOutletReorderDay({ inStockWeightBps })(input).reduce((sum, row) => sum + row.qty, 0)
+    expect([baseline, recovered]).toEqual([10, 24])
+    expect(target).toBe(expected)
+    expect(target).toBeGreaterThan(baseline)
+    expect(target).toBeLessThan(recovered)
+    if (inStockWeightBps === 5000) {
+      expect(target).toBe(Math.floor((baseline + recovered + 1) / 2))
+      expect(quantity('logit-v3h', input)).toBe(target)
+    }
+  })
+
+  it('ERROR odd midpoint seed=1 week=3 rounds (1 + 140) / 2 up before subtracting stock/orders', () => {
+    const input = reorderInput({ day: 14, recentSales: [], outletStockHistory: observations([{ day: 7, soldQty: 10 }]) })
+    const baseline = quantity('logit-v3', input), recovered = quantity('logit-v3r', input)
+    expect([baseline, recovered]).toEqual([1, 140])
+    expect(quantity('logit-v3h', input)).toBe(Math.floor((baseline + recovered + 1) / 2))
+    expect(quantity('logit-v3h', { ...input, shelves: [shelf({ qty: 2 })], openOrders: [order({ qty: 3, remainingQty: 3 })] })).toBe(66)
+  })
+
+  it('ERROR falling target seed=1 week=2 rounds halfway toward a lower observed demand', () => {
+    const input = reorderInput({ day: 14, recentSales: [sale(10)], outletStockHistory: observations([{ day: 14, soldQty: 0 }]) })
+    expect(quantity('logit-v3', input)).toBe(20)
+    expect(quantity('logit-v3r', input)).toBe(1)
+    expect(quantity('logit-v3h', input)).toBe(11)
+    expect(quantity('logit-v3h', { ...input, outletStockHistory: undefined })).toBe(20)
+  })
+
+  it('ERROR legacy flag seed=1 week=3 still selects full recovery over an explicit zero weight', () => {
+    const input = reorderInput({ day: 14, recentSales: [], outletStockHistory: observations([{ day: 7, soldQty: 10 }]) })
+    expect(makeOutletReorderDay({ inStockRate: true, inStockWeightBps: 0 })(input))
+      .toEqual(marketModels['logit-v3r'].outletReorderDay({ ...input, rng: lcg(1) }))
+  })
+
+  it.each([-1, 10_001, 0.5, NaN, Infinity])('ERROR invalid weight %s seed=1 week=1 is rejected', inStockWeightBps => {
+    expect(() => makeOutletReorderDay({ inStockWeightBps })(reorderInput())).toThrow()
+  })
+
+  it('ERROR registry determinism seed=17 week=2 selects logit-v3h for reorder and sell-out', () => {
+    const model = marketModels['logit-v3h']
+    expect(model.id).toBe('logit-v3h')
+    const input = reorderInput({ day: 14, recentSales: [], outletStockHistory: observations([{ day: 7, soldQty: 10 }]) })
+    input.offers.push({ ...input.offers[0], companyId: 'company_b' })
+    const orders = model.outletReorderDay({ ...input, rng: lcg(17) })
+    expect(orders.reduce((sum, row) => sum + row.qty, 0)).toBe(71)
+    expect(model.outletReorderDay({ ...input, rng: lcg(17) })).toEqual(orders)
+    const sellOut = { day: 14, content: input.content, shelves: [shelf()], carry: {} }
+    const result = model.sellOutDay({ ...sellOut, rng: lcg(17) })
+    expect(model.sellOutDay({ ...sellOut, rng: lcg(17) })).toEqual(result)
+    expect(marketModels['logit-v3'].sellOutDay({ ...sellOut, rng: lcg(17) })).toEqual(result)
+  })
+})
 
 describe('logit-v3r outlet recovery', () => {
   it('ERROR empty week seed=1 week=3 keeps the previous target while v3 drops to trial', () => {

@@ -70,7 +70,8 @@ export function recordOutletStockDay(day: number, history: StockHistory, shelves
   return OutletStockHistorySchema.parse([...rows.values()].sort((a, b) => compare(a.outletId, b.outletId) || compare(a.skuId, b.skuId)))
 }
 
-export const makeOutletReorderDay = (options: { supplierBetaFromContent?: boolean; inStockRate?: boolean }): OutletReorderDay => ({ day, content, shelves, recentSales, outletStockHistory, openOrders, offers, reorderMultiplierBps, rng, priceMath }) => {
+export const makeOutletReorderDay = (options: { supplierBetaFromContent?: boolean; inStockRate?: boolean; inStockWeightBps?: number }): OutletReorderDay => ({ day, content, shelves, recentSales, outletStockHistory, openOrders, offers, reorderMultiplierBps, rng, priceMath }) => {
+  const inStockWeightBps = options.inStockRate ? BPS : BpsSchema.parse(options.inStockWeightBps ?? 0)
   const multipliers = new Map(Object.entries(reorderMultiplierBps ?? {}).map(([companyId, bps]) => [CompanyIdSchema.parse(companyId), BpsSchema.parse(bps)]))
   safe(day)
   if (day === 0) throw new RangeError('Market day must be positive')
@@ -79,7 +80,7 @@ export const makeOutletReorderDay = (options: { supplierBetaFromContent?: boolea
   const outlets = new Map(content.outlets.map(outlet => [outlet.id, outlet]))
   const categories = new Map(content.categories.map(category => [category.id, category]))
   const marketCategories = new Map(content.market?.categories.map(row => [row.categoryId, row]))
-  const observations = options.inStockRate && outletStockHistory !== undefined
+  const observations = inStockWeightBps > 0 && outletStockHistory !== undefined
     ? new Map(OutletStockHistorySchema.parse(outletStockHistory).map(row => {
       if (!skus.has(row.skuId) || !outlets.has(row.outletId) || row.days.some(entry => entry.day > day)) {
         throw new RangeError('Unknown or future stock observation')
@@ -158,10 +159,12 @@ export const makeOutletReorderDay = (options: { supplierBetaFromContent?: boolea
         const days = window.length ? window : observed.slice(-1)
         const inStockSold = sum(days.map(row => row.soldQty))
         const lastObservedWindowDay = window.length ? day : (days[0]?.day ?? 1) + HISTORY_DAYS - 1
-        target = !days.length ? openingGtTarget(content, outlet.id, skuId)
+        const inStockTarget = !days.length ? openingGtTarget(content, outlet.id, skuId)
           : inStockSold === 0 ? (lastObservedWindowDay <= HISTORY_DAYS ? openingGtTarget(content, outlet.id, skuId) : TRIAL_PACKS)
           : safe(Number((BigInt(inStockSold) * BigInt(Math.min(TARGET_COVER_DAYS, sku.expiryDays))
             + BigInt(days.length - 1)) / BigInt(days.length)))
+        target = safe(Number((BigInt(target) * BigInt(BPS - inStockWeightBps) + BigInt(inStockTarget) * BigInt(inStockWeightBps)
+          + BigInt(BPS / 2)) / BigInt(BPS)))
       }
       const onHand = sum(index.stockBySku.get(skuId) ?? [])
       const onOrder = sum(index.pendingBySku.get(skuId) ?? [])
