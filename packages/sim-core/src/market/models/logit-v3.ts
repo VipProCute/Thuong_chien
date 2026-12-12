@@ -123,10 +123,13 @@ function stockpileDay(input: SellOutInput, choice: ChoiceResult, projected: Choi
   return { ...choice, carry, memory, stock, sales: [...sales].sort(([a], [b]) => compare(a, b)).map(([, row]) => row) }
 }
 
-const makeLogitV3 = (inStockRate: boolean): MarketModel => {
-  const reorderDay = makeOutletReorderDay({ supplierBetaFromContent: true, inStockRate })
+const HALF_RECOVERY_BPS = 5000 // Recover from stockouts without removing their cost.
+
+const makeLogitV3 = (id: string, inStockWeightBps: number): MarketModel => {
+  const reorderDay = makeOutletReorderDay({ supplierBetaFromContent: true, inStockWeightBps })
   return {
-    id: inStockRate ? 'logit-v3r' : 'logit-v3',
+    id,
+    ...(inStockWeightBps > 0 ? { stockHistory: true as const } : {}),
     // Order per day: pantry consumes due reservations → choice on the reduced needs → extra pantry buys.
     sellOutDay: input => {
       input = applyCampaignDemand(input)
@@ -146,5 +149,6 @@ const makeLogitV3 = (inStockRate: boolean): MarketModel => {
   }
 }
 
-export const logitV3 = makeLogitV3(false)
-export const logitV3r = makeLogitV3(true)
+export const logitV3 = makeLogitV3('logit-v3', 0)
+export const logitV3r = makeLogitV3('logit-v3r', 10_000)
+export const logitV3h = makeLogitV3('logit-v3h', HALF_RECOVERY_BPS)

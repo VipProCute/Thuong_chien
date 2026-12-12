@@ -59,4 +59,10 @@ describe('v3r round observations', () => {
     expect(withHistory.ledger).toEqual(result.ledger)
     expect(withHistory.report).toEqual(result.report)
   })
+
+  it('ERROR logit-v3h round seed=1 week=1 records outlet stock observations like v3r', () => {
+    const { config, state } = opening('logit-v3h')
+    const result = makeResolveWeek(marketModels)(state, [], config, content)
+    expect(result.state.outletStockHistory?.length).toBeGreaterThan(0)
+  })
 })
