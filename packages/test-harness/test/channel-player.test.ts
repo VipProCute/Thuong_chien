@@ -321,7 +321,73 @@ describe('T398 isolated online policy (no match resolver)', () => {
     return result
   }
 
-  it('ERROR T408-default-bytes seed=1 week=5: preserves the pre-T408 commands and telemetry with force-open omitted or false', () => {
+  it('ERROR T410-pack-floor seed=1 week=5: reserves measured sale packs, with a one-pack minimum independent of pack contents', () => {
+    const { content, state, sku, previous } = provisioningFixture()
+    sku.pack.standardUnits = 108
+    previous.clusterSku[0].shelfSold = 3
+    state.inventoryLots[0].qty = 110
+    state.companies[0].warehouseCapacityUnits = 110 * sku.pack.capacityUnits
+    let decision: OnlinePolicyDecision | undefined
+    const run = () => channelPlayer(state, content, previous, 'gt-marketplace', { observe: row => { decision = row } })
+    expect(run()).toContainEqual({ type: 'OPEN_ONLINE_CHANNEL', kind: 'MARKETPLACE' })
+    expect(decision).toMatchObject({ provisionedPacks: 3, stockFit: `${sku.id}:110/100/3/0/0/3/3` })
+    previous.clusterSku[0].shelfSold = 0
+    content.startingInventory = []
+    run()
+    expect(decision).toMatchObject({ openingRejection: 'no-demand', stockFit: `${sku.id}:110/100/1/0/0/0/0` })
+  })
+
+  it('ERROR T410-partial-fit seed=1 week=5: credits inbound plus a partial PO, and prices payback at the allocation rather than the requested week', () => {
+    const { content, state, player, sku, previous } = provisioningFixture()
+    content.techOperatingBases = undefined
+    const terms = content.channels!.onlineChannels.find(row => row.kind === 'MARKETPLACE')!
+    terms.platformFeeBps = 0; terms.weeklyFixedVnd = 5000
+    terms.fulfilment = { ...terms.fulfilment, packingPerOrderVnd: 0, sellerShippingPerOrderVnd: 0, returnRateBps: 0 }
+    sku.shelfPriceVnd = 100; state.inventoryLots[0].unitCostVnd = 0
+    content.suppliers[0].offers[0].unitCostVnd = 0
+    state.purchaseOrders = [{ id: 'incoming', companyId: player.id, supplierId: 'online-stock', skuId: sku.id,
+      qty: 20, unitCostVnd: 0, placedDay: 28, etaDay: 29, payableId: null }]
+    player.warehouseCapacityUnits = 350 * sku.pack.capacityUnits
+    let decision: OnlinePolicyDecision | undefined
+    const run = () => channelPlayer(state, content, previous, 'gt-marketplace', { observe: row => { decision = row } })
+    const commands = run()
+    expect(commands).toContainEqual({ type: 'OPEN_ONLINE_CHANNEL', kind: 'MARKETPLACE' })
+    expect(commands.filter(row => row.type === 'PLACE_PO')).toEqual([{ type: 'PLACE_PO', supplierId: 'online-stock', skuId: sku.id, qty: 30 }])
+    expect(decision).toMatchObject({ admittedSkus: [sku.id], provisionedPacks: 50, stockFit: `${sku.id}:300/100/100/20/30/100/50` })
+    expect(validateCommands(state, player.id, commands, content, config).rejected).toEqual([])
+    terms.weeklyFixedVnd = 5001
+    expect(run().some(row => row.type === 'OPEN_ONLINE_CHANNEL')).toBe(false)
+    expect(decision).toMatchObject({ openingRejection: 'payback', provisionedPacks: 0, stockFit: `${sku.id}:300/100/100/20/30/100/50` })
+  })
+
+  it.each(['zero', 'negative', 'moq'] as const)('ERROR T410-no-stock-fit-%s seed=1 week=5: rejects zero feasible stock and preserves MOQ/capacity limits', constraint => {
+    const { content, state, player, sku, previous } = provisioningFixture()
+    const stock = constraint === 'negative' ? 299 : 300
+    state.inventoryLots[0].qty = stock
+    player.warehouseCapacityUnits = (stock + (constraint === 'moq' ? 19 : 0)) * sku.pack.capacityUnits
+    if (constraint === 'moq') content.suppliers[0].offers[0].moq = 20
+    let decision: OnlinePolicyDecision | undefined
+    const commands = channelPlayer(state, content, previous, 'gt-marketplace', { observe: row => { decision = row } })
+    expect(commands.some(row => row.type === 'OPEN_ONLINE_CHANNEL' || row.type === 'PLACE_PO' || row.type === 'BUY_ERP_ASSET')).toBe(false)
+    expect(decision).toMatchObject({ openingRejection: 'no-stock-fit', admittedSkus: [], provisionedPacks: 0,
+      stockFit: `${sku.id}:${stock}/100/100/0/0/100/0` })
+  })
+
+  it('ERROR T410-stockFit seed=1 week=5: formats admitted and rejected SKU operands in catalogue order without spaces', () => {
+    const { content, state, sku, previous } = provisioningFixture()
+    const rejected = { ...sku, id: 'C19-99', shelfPriceVnd: 1, pack: { ...sku.pack, standardUnits: 1 } }
+    content.skus.push(rejected)
+    content.suppliers[0].offers.push({ ...content.suppliers[0].offers[0], skuId: rejected.id })
+    content.channels!.onlineSkuEligibility.push({ ...content.channels!.onlineSkuEligibility.find(row => row.skuId === sku.id)!, skuId: rejected.id })
+    state.inventoryLots.push({ ...state.inventoryLots[0], id: 'rejected-stock', skuId: rejected.id, qty: 12 })
+    previous.clusterSku.push({ ...previous.clusterSku[0], skuId: rejected.id, shelfSold: 5 })
+    let decision: OnlinePolicyDecision | undefined
+    channelPlayer(state, content, previous, 'gt-marketplace', { observe: row => { decision = row } })
+    expect(decision).toMatchObject({ admittedSkus: [sku.id],
+      stockFit: `${sku.id}:300/100/100/0/100/100/100;${rejected.id}:12/0/5/0/3/5/0` })
+  })
+
+  it('ERROR T408-default-bytes seed=1 week=5: preserves default commands and matches telemetry with force-open omitted or false', () => {
     const { content, state, previous } = provisioningFixture()
     const run = (forceOpen?: boolean) => {
       let decision: OnlinePolicyDecision | undefined
@@ -330,7 +396,7 @@ describe('T398 isolated online policy (no match resolver)', () => {
       })
       return JSON.stringify({ commands, decision })
     }
-    expect(run()).toMatchInlineSnapshot(`"{"commands":[{"type":"OPEN_ONLINE_CHANNEL","kind":"MARKETPLACE"},{"type":"PLACE_PO","supplierId":"online-stock","skuId":"C19-02","qty":100}],"decision":{"openingRejection":null,"admittedSkus":["C19-02"],"provisionedPacks":100,"trialWeeks":0,"closedAfterTrial":false}}"`)
+    expect(run()).toMatchInlineSnapshot(`"{"commands":[{"type":"OPEN_ONLINE_CHANNEL","kind":"MARKETPLACE"},{"type":"PLACE_PO","supplierId":"online-stock","skuId":"C19-02","qty":100}],"decision":{"openingRejection":null,"admittedSkus":["C19-02"],"stockFit":"C19-02:300/100/100/0/100/100/100","provisionedPacks":100,"trialWeeks":0,"closedAfterTrial":false}}"`)
     expect(run(false)).toBe(run())
   })
 
@@ -365,7 +431,7 @@ describe('T398 isolated online policy (no match resolver)', () => {
       expect(bps).toBeGreaterThan(0)
       let remaining = 10_000
       for (let day = 0; day < 7; day++) remaining -= Math.floor(remaining * bps / 10_000)
-      expect(remaining).toBeGreaterThanOrEqual(100 + 2 * Math.max(100, sku.pack.standardUnits))
+      expect(remaining).toBeGreaterThanOrEqual(100 + 2 * 100)
       state.inventoryLots[0].qty = 300
       expect(run(true).some(row => row.type === 'SET_CHANNEL_MIX' && (row.marketplaceBps > 0 || row.d2cBps > 0))).toBe(false)
     })
@@ -476,7 +542,7 @@ describe('T398 isolated online policy (no match resolver)', () => {
     expect(commands).toContainEqual({ type: 'OPEN_ONLINE_CHANNEL', kind: build === 'gt-d2c' ? 'D2C' : 'MARKETPLACE' })
     expect(commands.filter(row => row.type === 'PLACE_PO')).toEqual([{ type: 'PLACE_PO', supplierId: 'online-stock', skuId: sku.id, qty: 100 }])
     expect(commands.some(row => row.type === 'SET_CHANNEL_MIX' && (row.d2cBps || row.marketplaceBps))).toBe(false)
-    expect(decision).toEqual({ openingRejection: null, admittedSkus: [sku.id], provisionedPacks: 100, trialWeeks: 0, closedAfterTrial: false })
+    expect(decision).toEqual({ stockFit: expect.any(String), openingRejection: null, admittedSkus: [sku.id], provisionedPacks: 100, trialWeeks: 0, closedAfterTrial: false })
     expect(validateCommands(state, 'player', commands, content, config).rejected).toEqual([])
     expect(state).toEqual(snapshot)
     state.inventoryLots[0].qty = 400
@@ -495,7 +561,7 @@ describe('T398 isolated online policy (no match resolver)', () => {
     state.inventoryLots[0].qty = 0
     content.suppliers[0].offers[0].unitCostVnd = sku.shelfPriceVnd * 2
     channelPlayer(state, content, previous, build, { observe: row => { decision = row } })
-    expect(decision).toEqual({ openingRejection: 'unit-loss', admittedSkus: [], provisionedPacks: 0, trialWeeks: 0, closedAfterTrial: false })
+    expect(decision).toEqual({ stockFit: expect.any(String), openingRejection: 'unit-loss', admittedSkus: [], provisionedPacks: 0, trialWeeks: 0, closedAfterTrial: false })
   })
 
   it.each(['capacity', 'supplier-cost', 'history-cost'] as const)('ERROR T404-feasible-%s seed=1 week=5: refuses infeasible or newly losing provisioned stock, including with cheap old lots/history', constraint => {
@@ -508,7 +574,7 @@ describe('T398 isolated online policy (no match resolver)', () => {
     let decision: OnlinePolicyDecision | undefined
     const run = () => channelPlayer(state, content, previous, 'gt-marketplace', { history, observe: row => { decision = row } })
     expect(run().some(row => row.type === 'OPEN_ONLINE_CHANNEL')).toBe(false)
-    expect(decision).toEqual({ openingRejection: constraint === 'capacity' ? 'no-stock-fit' : 'unit-loss',
+    expect(decision).toEqual({ stockFit: expect.any(String), openingRejection: constraint === 'capacity' ? 'no-stock-fit' : 'unit-loss',
       admittedSkus: [], provisionedPacks: 0, trialWeeks: 0, closedAfterTrial: false })
     state.channelsState!.companies[0].onlineChannels = [{ companyId: 'player', kind: 'MARKETPLACE', status: 'OPEN',
       openedWeek: 1, activationWeek: 1, closedWeek: null }]
@@ -531,7 +597,7 @@ describe('T398 isolated online policy (no match resolver)', () => {
     let decision: OnlinePolicyDecision | undefined
     const run = () => channelPlayer(state, content, previous, 'gt-d2c', { observe: row => { decision = row } })
     expect(run().some(row => row.type === 'OPEN_ONLINE_CHANNEL')).toBe(false)
-    expect(decision).toEqual({ openingRejection: 'cash', admittedSkus: [], provisionedPacks: 0, trialWeeks: 0, closedAfterTrial: false })
+    expect(decision).toEqual({ stockFit: expect.any(String), openingRejection: 'cash', admittedSkus: [], provisionedPacks: 0, trialWeeks: 0, closedAfterTrial: false })
     player.cash++
     const commands = run()
     expect(commands).toContainEqual({ type: 'OPEN_ONLINE_CHANNEL', kind: 'D2C' })
@@ -557,7 +623,7 @@ describe('T398 isolated online policy (no match resolver)', () => {
     channels.onlineChannels[0].status = 'CLOSED'; channels.onlineChannels[0].closedWeek = 7
     state.round = 8; previous.round = 7; state.techState!.companies[0].shop.week = 8
     expect(run().filter(row => row.type === 'PLACE_PO' || row.type === 'OPEN_ONLINE_CHANNEL')).toEqual([])
-    expect(decision).toEqual({ openingRejection: 'unit-loss', provisionedPacks: 0, admittedSkus: [], trialWeeks: 0, closedAfterTrial: false })
+    expect(decision).toEqual({ stockFit: expect.any(String), openingRejection: 'unit-loss', provisionedPacks: 0, admittedSkus: [], trialWeeks: 0, closedAfterTrial: false })
   })
 
   it('ERROR T398-surplus seed=1 week=5: seven daily allocations and incoming stock cannot consume GT commitments or forward cover', () => {
@@ -577,7 +643,7 @@ describe('T398 isolated online policy (no match resolver)', () => {
     expect(mix.marketplaceBps).toBeGreaterThan(0)
     expect(mix).toMatchObject({ ownedStoreBps: 0, d2cBps: 0, gtBps: 10_000 - mix.marketplaceBps })
     let stock = 10_500, online = 0
-    const cover = 2 * Math.max(100, sku.pack.standardUnits)
+    const cover = 2 * 100
     for (let day = 1; day <= 7; day++) {
       const allocated = Math.floor(stock * mix.marketplaceBps / 10_000)
       stock -= allocated; online += allocated
@@ -796,7 +862,7 @@ describe('T398 isolated online policy (no match resolver)', () => {
       if (reason === 'cash' || reason === 'no-tech') state.companies[0].cash = 0
       let decision: OnlinePolicyDecision | undefined
       channelPlayer(state, content, previous, 'gt-d2c', { observe: row => { decision = row } })
-      expect(decision, `ERROR T408-${reason} seed=1 week=5`).toEqual({ openingRejection: reason,
+      expect(decision, `ERROR T408-${reason} seed=1 week=5`).toEqual({ stockFit: expect.any(String), openingRejection: reason,
         admittedSkus: [], provisionedPacks: 0, trialWeeks: 0, closedAfterTrial: false })
     })
 

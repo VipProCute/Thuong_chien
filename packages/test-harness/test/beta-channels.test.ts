@@ -220,6 +220,18 @@ describe('T398 B-10 channel wiring', () => {
     }
   })
 
+  it('ERROR T410-latest-stockFit seed=1 week=2: retains only the current decision, with no stock operands in summary aggregates', () => {
+    const seat = createExperiment({ b10: true }, beta).seats.find(row => row.categoryId === 'C19')!
+    const result = runChannelArm(beta, seat, 1, 'gt-marketplace', 2, true)
+    expect(result.traces).toHaveLength(2)
+    expect(result.row.stockFit).toBe(result.traces[1]!.stockFit)
+    expect(result.traces[0]!.stockFit).not.toBe(result.traces[1]!.stockFit)
+    for (const trace of result.traces) {
+      expect(trace.stockFit).toMatch(/^C19-\d+:\d+\/\d+\/\d+\/\d+\/\d+\/\d+\/\d+(;C19-\d+:\d+\/\d+\/\d+\/\d+\/\d+\/\d+\/\d+)*$/)
+      expect(new Set(trace.stockFit!.split(';').map(row => row.split(':')[0])).size).toBe(trace.stockFit!.split(';').length)
+    }
+  })
+
   it('ERROR B10 persistence seed=1 week=1: runs only three selected arms and validates checkpoint/trace schemas', async () => {
     const experiment = createExperiment({ b10: true }, beta), seat = experiment.seats[0]!
     const results = experiment.arms!.map(arm => runChannelArm(beta, seat, 1, arm, 1, true))
@@ -236,6 +248,8 @@ describe('T398 B-10 channel wiring', () => {
       expect(result.row.openingRejection).toBe(trace.openingRejection ? `w1:${trace.openingRejection}` : '')
       expect(result.row.admittedSkus).toBe(trace.admittedSkus)
       expect(result.row.provisionedPacks).toBe(trace.provisionedPacks)
+      expect(result.row.stockFit).toBe(trace.stockFit)
+      expect(trace.stockFit).toEqual(result.row.arm === 'gt-only' ? '' : expect.stringContaining(`${seat.categoryId}-`))
       expect(trace.provisionedPacks).toBe(0)
     }
     expect(results[0]!.row).toMatchObject({ openingRejection: '', admittedSkus: '', marketplaceFeesVnd: 0, d2cFeesVnd: 0 })
@@ -252,12 +266,24 @@ describe('T398 B-10 channel wiring', () => {
       const saved = JSON.parse(await readFile(join(output, 'summary.json'), 'utf8'))
       expect(Object.keys(saved)).toEqual(['fingerprint', 'groups', 'rows', 'b10'])
       expect(saved.b10).toEqual(merged.b10)
+      expect(JSON.stringify(saved.b10)).not.toContain('stockFit')
       const weekly = await readFile(join(output, 'weekly.csv'), 'utf8')
       expect(weekly.trim().split('\n')).toHaveLength(4)
-      expect(weekly.split('\n')[0]).toContain('openingRejection,admittedSkus,provisionedPacks,trialWeeks,closedAfterTrial,marketplaceOrders,d2cOrders')
+      expect(weekly.split('\n')[0]).toContain('openingRejection,admittedSkus,stockFit,provisionedPacks,trialWeeks,closedAfterTrial,marketplaceOrders,d2cOrders')
       expect(weekly.split('\n')[0]).toContain('valueSmallOnlineOrders,valueSmallOnlineLosses')
       expect((await readFile(join(output, 'rows.csv'), 'utf8')).split('\n')[0]).toContain('marketplaceRevenueVnd,d2cRevenueVnd')
       expect(saved.rows).toEqual(expect.arrayContaining(results.map(result => result.row)))
+      for (const filename of ['rows.csv', 'weekly.csv']) {
+        const text = await readFile(join(output, filename), 'utf8')
+        expect(text.split('\n')[0]).toContain('stockFit')
+        expect(text).toContain(`"${results[1]!.row.stockFit}"`)
+      }
+      for (const stockFit of [1, null, {}]) {
+        await expect(writeChannelRun(join(directory, 'invalid-stockFit'), { ...results[0]!,
+          row: { ...results[0]!.row, stockFit } as ChannelRow }, fingerprint)).rejects.toThrow()
+        await expect(writeChannelRun(join(directory, 'invalid-stockFit-trace'), { ...results[0]!,
+          traces: results[0]!.traces.map(trace => ({ ...trace, stockFit } as typeof trace)) }, fingerprint)).rejects.toThrow()
+      }
       await expect(writeChannelRun(join(directory, 'invalid'), { ...results[0]!,
         row: { ...results[0]!.row, marketplaceFeesVnd: 1.5 } }, fingerprint)).rejects.toThrow()
       for (const provisionedPacks of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
