@@ -1,40 +1,54 @@
-# R35 — B-6 diagnosis: why the week-4 ranking barely predicts the final one
+# R35 — B-6 diagnosis: early reshuffle, late lock-in
 
-Review only. Read:
+Review only, from code and docs. Read:
 - `AGENTS.md`. Never run test suites or experiments on this machine.
-- GDD §12.5 rows B-6a and B-6b (search "B-6" in `docs/Thuong_Chien_Online_GDD_TDD_v1.3_Final.md`) and the scoring section they use.
-- `docs/reviews/r27-*.md` (earlier B-6 review: pivots, recency).
-- `packages/test-harness/src/experiments/beta-npc-strength.ts`: how B-6 ranks are computed, `rankTrace`, pivots.
-- The v2 final scorer it uses (follow the imports).
+- GDD §12.5 rows B-6a and B-6b, plus the scoring section they use (search "B-6" and the v2 score parts in `docs/Thuong_Chien_Online_GDD_TDD_v1.3_Final.md`). Also read the GDD text on tech recorded as assets ("ghi tài sản") and on any catch-up or comeback mechanics.
+- `docs/reviews/r27-b6-after-pivots.md`.
+- `packages/test-harness/src/experiments/beta-npc-strength.ts`: rank basis and `rankTrace`.
+- The v2 scorer it calls (follow the imports, likely in `packages/sim-core/src/score*`).
+- The NPC profiles in `packages/sim-core/src/npc/**`: what BRAND_BUILDER does differently.
 
-Model: gpt-6.1-sol. Write **one file**: `docs/reviews/r35-b6-diagnosis.md`. Do not change code or content.
+Model: gpt-6.1-sol. Write **one file**: `docs/reviews/r35-b6-diagnosis.md`. Do not change code or content. Do not open the large CSV files; the coordinator has already computed the numbers below.
 
-Small Python scripts that read **one `rows.csv` at a time** with `csv` streaming are fine; each file is about 30 MB. Keep only the columns you need and never load all shards at once. No `node`, no `npm`.
+## Evidence (coordinator)
+Both runs: `beta-npc-strength --player service2 --npc-model utility-v3 --rotate-profiles --player-seat public-best --events on`, 8 companies per match. The numbers come from `rankTrace` on final rows.
+- v3: `b6v3-dc211d6`, 13 seeds, 4,368 matches.
+- v3r (less market noise): `b6r-dc211d6`, 15 seeds, 5,040 matches.
 
-## Evidence
-Both runs use `beta-npc-strength --player service2 --npc-model utility-v3 --rotate-profiles --player-seat public-best --events on`, with 16 seeds (one per shard) and 336 matches per seed.
-- `I:/AnhTu/Side_Project/_tc_gha_out/b6v3-dc211d6/b6v3-dc211d6-<i>/b6v3/s<i>/rows.csv`: market model v3. Shards 9, 13 and 14 timed out and have no rows.
-- `I:/AnhTu/Side_Project/_tc_gha_out/b6r-dc211d6/b6r-dc211d6-<i>/b6r/s<i>/rows.csv`: v3r, with less market noise. Shard 2 timed out.
-- Each `run-<i>.log` ends with the B-6a and B-6b lines for its seed.
+Spearman of the week-w rank vs the final rank (mean over matches):
 
-Columns include `arm, seed, week, companyId, profile, categoryId, scoreBps, finalRank, profitVnd, cashVnd, rankTrace` and the v2 score parts. `rankTrace` (weeks 1..52) appears on final rows only.
+| w | 4 | 8 | 13 | 26 | 39 |
+|---|---|---|---|---|---|
+| v3 | 0.23 | 0.32 | 0.44 | 0.62 | 0.73 |
+| v3r | 0.18 | 0.27 | 0.43 | 0.61 | 0.73 |
 
-Results so far:
-- B-6a Spearman (week-4 rank vs final rank) is 0.13–0.39 per seed. The target is 0.5–0.8.
-- B-6b (the week-26 last place reaches the final top 2) is 0–6 %. The target is 10–25 %.
-- v3r cut re-draw noise by more than half but did not raise B-6a: on 12 common seeds the mean went 0.23 → 0.18. So the reshuffle is structural, not luck.
+- There are no exact ties at week 4.
+- Mean rank at week 4 → week 26 → final, v3 (v3r similar):
+
+| Profile | Week 4 | Week 26 | Final |
+|---|---|---|---|
+| PLAYER | 2.13 | 3.29 | 2.77 |
+| BRAND_BUILDER | 4.66 | 3.40 | **3.33** (climbs) |
+| DIGITAL_OPTIMIZER | 4.70 | 4.19 | 4.31 |
+| BALANCED | 4.49 | 4.72 | 4.75 |
+| COVERAGE_BUILDER | 4.57 | 5.00 | 4.93 |
+| COST_LEADER | 5.09 | 5.03 | 5.33 |
+| LEAN_OPERATOR | 5.25 | 5.08 | 5.18 |
+| SERVICE_CHAMPION | 5.11 | 5.30 | 5.40 |
+
+- **Week-26 last place, final rank** (v3, n = 4,368): 1st 24, 2nd 48, 3rd 164, 4th 212, 5th 268, 6th 460, 7th 912, **8th 2,280 (52 %)**. B-6b is 1.6 % against a target of 10–25 %. None of these companies is bankrupt.
+- Less noise (v3r) did not help B-6a. The pattern is **noisy early, locked late**; the GDD wants early ranks to mean something and late ranks to stay open.
 
 ## Questions
-1. **Week-4 spread.** At week 4, how close are the 8 companies' scores (gap between neighbours, share of near-ties within 1 %)? If week-4 ranks are near-ties, B-6a is low by construction: say so with numbers. Also report the Spearman of week-8, week-13 and week-26 rank vs final rank, so the curve is visible.
-2. **Who climbs and who falls between week 4 and the end.** Break it down by profile (PLAYER and each NPC profile), by category, and by whether the company pivoted sector. Is there a profile that starts last and always ends high (or the reverse), such as a slow builder with a delayed payoff? Give a table.
-3. **What drives the final rank.** Which v2 score component (profit, seat share, capital, resilience) moves most between week 4 and 52? Do events (search the log or the rows for event weeks) explain big jumps?
-4. **B-6b.** Why does the week-26 last place almost never reach the top 2? Is the gap at week 26 too large to close (score units per week needed vs the best observed climb rate), or does last place usually mean bankrupt or cash-starved?
-5. **Levers.** Rank 2–3 concrete levers that would move B-6a into 0.5–0.8 and B-6b into 10–25 % without breaking B-1/B-2 profile balance. Examples: a profile whose payoff curve is too back-loaded, scoring parts that only accrue late, NPC pivot timing. For each, name the file or content number and the expected direction. Scoring changes that add recency are ruled out (coordinator decision): name them only to reject them.
+1. **Early noise (B-6a).** What does the score measure at week 4? Does it count investment (tech, stores, hires, marketing) as an expense, so that early investors look weak and recover later (a J-curve)? Does tech count as an asset, as the GDD says? Name the file:line where each score part is computed, and say which parts swing in weeks 1–8 for reasons that do not persist (opening stock sell-off, one-off setup fees, event timing).
+2. **Late lock (B-6b).** What compounds the lead from week 26 on: market share snowball, outlet loyalty, cash for capacity, NPC strategy? Is there any catch-up or comeback mechanic in the GDD that the engine lacks or makes too weak? Cite both.
+3. **NPC parity.** Six NPC profiles have mean ranks within 4.3–5.4. Is that intended (B-1/B-2 balance)? Does near-parity among NPCs by itself force a low Spearman (their order is close to a coin flip)? Estimate it: with 6 of 8 companies exchangeable, what is the best B-6a achievable?
+4. **Levers.** Rank at most 3 changes that raise B-6a to 0.5 or more and B-6b to 10 % or more together. For each, give the file or content number, the direction, and what it risks (B-1/B-2, B-4, goldens). Recency in scoring is ruled out (coordinator decision).
 
 ## Report
 Write `docs/reviews/r35-b6-diagnosis.md`:
 - Verdict first, at most 8 bullets.
-- One section per question, with tables and the Python you used (short).
+- One section per question, with file:line citations.
 - Then the recommended next task.
 
 End with a final chat report in the AGENTS.md shape.
